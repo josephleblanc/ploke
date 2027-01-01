@@ -1,0 +1,3065 @@
+rustc 1.101.0 (4fe83d837 2026-12-22)
+RUSTC_BOOTSTRAP=1 cargo rustc --lib --profile test -- -Zunpretty=expanded
+#![feature(prelude_import)]
+// Uses of the macros in `src/known.rs`, one macro in each module. `make.sh` saves what rustc makes of them as tests.
+// The test `all/known.rs` compares: what is new has to be an impl that the line of the macro has.
+#![allow(dead_code)]
+extern crate std;
+#[prelude_import]
+use std::prelude::rust_2024::*;
+
+mod async_trait {
+    pub trait Plain {
+        type Out;
+        const SIZE: usize;
+        #[must_use]
+        #[allow(elided_named_lifetimes, clippy :: type_complexity, clippy ::
+        type_repetition_in_bounds)]
+        fn all<'life0, 'life1, 'life2,
+        'async_trait>(&'life0 self, name: &'life1 str, other: &'life2 mut u8)
+        ->
+            ::core::pin::Pin<Box<dyn ::core::future::Future<Output =
+            Option<u8>> + ::core::marker::Send + 'async_trait>>
+        where
+        'life0: 'async_trait,
+        'life1: 'async_trait,
+        'life2: 'async_trait,
+        Self: 'async_trait;
+        #[must_use]
+        #[allow(elided_named_lifetimes, clippy :: async_yields_async, clippy
+        :: diverging_sub_expression, clippy :: let_unit_value, clippy ::
+        needless_arbitrary_self_type, clippy :: no_effect_underscore_binding,
+        clippy :: shadow_same, clippy :: type_complexity, clippy ::
+        type_repetition_in_bounds, clippy :: used_underscore_binding)]
+        fn with_code<'async_trait>(self: Box<Self>, __arg1: (u8, u8))
+            ->
+                ::core::pin::Pin<Box<dyn ::core::future::Future<Output = u8> +
+                ::core::marker::Send + 'async_trait>> where Self: Sized,
+            Self: ::core::marker::Send + 'async_trait {
+            Box::pin(async move
+                    {
+                    if let ::core::option::Option::Some(__ret) =
+                            ::core::option::Option::None::<u8> {
+
+                        #[allow(unreachable_code)]
+                        return __ret;
+                    }
+                    let __self = self;
+                    let (a, b) = { let __arg1 = __arg1; __arg1 };
+                    let __ret: u8 = { a + b };
+
+                    #[allow(unreachable_code)]
+                    __ret
+                })
+        }
+        #[must_use]
+        #[allow(elided_named_lifetimes, clippy :: type_complexity, clippy ::
+        type_repetition_in_bounds)]
+        fn without_self<'async_trait, T>(value: T)
+        ->
+            ::core::pin::Pin<Box<dyn ::core::future::Future<Output = T> +
+            ::core::marker::Send + 'async_trait>>
+        where
+        T: 'async_trait +
+        Send;
+        fn same(&self) -> impl Sized where Self: Sized {}
+    }
+    pub trait Local<'a, T: 'a> {
+        #[must_use]
+        #[allow(elided_named_lifetimes, clippy :: type_complexity, clippy ::
+        type_repetition_in_bounds)]
+        fn get<'async_trait>(&'a mut self, value: T)
+        ->
+            ::core::pin::Pin<Box<dyn ::core::future::Future<Output = ()> +
+            'async_trait>>
+        where
+        'a: 'async_trait,
+        Self: 'async_trait;
+    }
+    pub struct Lamp<T>(T);
+    impl Plain for Lamp<u8> {
+        type Out = u8;
+        const SIZE: usize = 1;
+        #[allow(elided_named_lifetimes, clippy :: async_yields_async, clippy
+        :: diverging_sub_expression, clippy :: let_unit_value, clippy ::
+        needless_arbitrary_self_type, clippy :: no_effect_underscore_binding,
+        clippy :: shadow_same, clippy :: type_complexity, clippy ::
+        type_repetition_in_bounds, clippy :: used_underscore_binding)]
+        fn all<'life0, 'life1, 'life2,
+            'async_trait>(&'life0 self, _: &'life1 str, other: &'life2 mut u8)
+            ->
+                ::core::pin::Pin<Box<dyn ::core::future::Future<Output =
+                Option<u8>> + ::core::marker::Send + 'async_trait>> where
+            'life0: 'async_trait, 'life1: 'async_trait, 'life2: 'async_trait,
+            Self: 'async_trait {
+            Box::pin(async move
+                    {
+                    if let ::core::option::Option::Some(__ret) =
+                            ::core::option::Option::None::<Option<u8>> {
+
+                        #[allow(unreachable_code)]
+                        return __ret;
+                    }
+                    let __self = self;
+                    let __ret: Option<u8> =
+                        {
+                            struct Inner;
+                            impl Inner {
+                                fn one() -> u8 { 1 }
+                            }
+                            *other = Inner::one();
+                            Some(__self.0)
+                        };
+
+                    #[allow(unreachable_code)]
+                    __ret
+                })
+        }
+        #[allow(elided_named_lifetimes, clippy :: async_yields_async, clippy
+        :: diverging_sub_expression, clippy :: let_unit_value, clippy ::
+        needless_arbitrary_self_type, clippy :: no_effect_underscore_binding,
+        clippy :: shadow_same, clippy :: type_complexity, clippy ::
+        type_repetition_in_bounds, clippy :: used_underscore_binding)]
+        fn without_self<'async_trait, T>(value: T)
+            ->
+                ::core::pin::Pin<Box<dyn ::core::future::Future<Output = T> +
+                ::core::marker::Send + 'async_trait>> where T: 'async_trait +
+            Send {
+            Box::pin(async move
+                    {
+                    if let ::core::option::Option::Some(__ret) =
+                            ::core::option::Option::None::<T> {
+
+                        #[allow(unreachable_code)]
+                        return __ret;
+                    }
+                    let value = value;
+                    let __ret: T = { value };
+
+                    #[allow(unreachable_code)]
+                    __ret
+                })
+        }
+    }
+    impl<'a, T: 'a> Local<'a, T> for Lamp<T> {
+        #[allow(elided_named_lifetimes, clippy :: async_yields_async, clippy
+        :: diverging_sub_expression, clippy :: let_unit_value, clippy ::
+        needless_arbitrary_self_type, clippy :: no_effect_underscore_binding,
+        clippy :: shadow_same, clippy :: type_complexity, clippy ::
+        type_repetition_in_bounds, clippy :: used_underscore_binding)]
+        fn get<'async_trait>(&'a mut self, value: T)
+            ->
+                ::core::pin::Pin<Box<dyn ::core::future::Future<Output = ()> +
+                'async_trait>> where 'a: 'async_trait, Self: 'async_trait {
+            Box::pin(async move
+                    {
+                    let mut __self = self;
+                    let value = value;
+                    let () = { __self.0 = value; };
+                })
+        }
+    }
+}
+
+mod args {
+    #[command(next_help_heading = "Lamps", about = "All { lamps }")]
+    #[group(id = "lamps", required = false, multiple = true)]
+    pub struct Plain {
+        /// Its name
+        #[arg(short, long, default_value = "{ impl }", env = "LAMP")]
+        name: String,
+        #[arg(long, default_value_t = { let one = 1; one + 1 })]
+        count: u8,
+        #[arg(long, default_values_t = [1, 2])]
+        sizes: Vec<u8>,
+        #[arg(long, value_parser = parse, num_args = 1..3)]
+        pairs: Option<Vec<u16>>,
+        #[arg(long, default_value_os_t = std::path::PathBuf::from("a"))]
+        path: std::path::PathBuf,
+        #[arg(short, action = clap::ArgAction::Count)]
+        verbose: u8,
+        #[arg(skip = 3)]
+        skipped: u8,
+        #[command(flatten)]
+        inner: Inner,
+        #[command(flatten)]
+        perhaps: Option<Other>,
+    }
+    #[allow(dead_code, unreachable_code, unused_variables, unused_braces,
+    unused_qualifications,)]
+    #[allow(clippy :: style, clippy :: complexity, clippy :: pedantic, clippy
+    :: restriction, clippy :: perf, clippy :: deprecated, clippy :: nursery,
+    clippy :: cargo, clippy :: suspicious_else_formatting, clippy ::
+    almost_swapped, clippy :: redundant_locals,)]
+    #[automatically_derived]
+    impl clap::FromArgMatches for Plain {
+        fn from_arg_matches(__clap_arg_matches: &clap::ArgMatches)
+            -> ::std::result::Result<Self, clap::Error> {
+            Self::from_arg_matches_mut(&mut __clap_arg_matches.clone())
+        }
+        fn from_arg_matches_mut(__clap_arg_matches: &mut clap::ArgMatches)
+            -> ::std::result::Result<Self, clap::Error> {
+            #![allow(deprecated)]
+            let v =
+                Plain {
+                    name: __clap_arg_matches.remove_one::<String>("name").ok_or_else(||
+                                clap::Error::raw(clap::error::ErrorKind::MissingRequiredArgument,
+                                    "the following required argument was not provided: name"))?,
+                    count: __clap_arg_matches.remove_one::<u8>("count").ok_or_else(||
+                                clap::Error::raw(clap::error::ErrorKind::MissingRequiredArgument,
+                                    "the following required argument was not provided: count"))?,
+                    sizes: __clap_arg_matches.remove_many::<u8>("sizes").map(|v|
+                                v.collect::<Vec<_>>()).unwrap_or_else(Vec::new),
+                    pairs: if __clap_arg_matches.contains_id("pairs") {
+                        Some(__clap_arg_matches.remove_many::<u16>("pairs").map(|v|
+                                        v.collect::<Vec<_>>()).unwrap_or_else(Vec::new))
+                    } else { None },
+                    path: __clap_arg_matches.remove_one::<std::path::PathBuf>("path").ok_or_else(||
+                                clap::Error::raw(clap::error::ErrorKind::MissingRequiredArgument,
+                                    "the following required argument was not provided: path"))?,
+                    verbose: __clap_arg_matches.remove_one::<u8>("verbose").ok_or_else(||
+                                clap::Error::raw(clap::error::ErrorKind::MissingRequiredArgument,
+                                    "the following required argument was not provided: verbose"))?,
+                    skipped: (3).into(),
+                    inner: <Inner as
+                                clap::FromArgMatches>::from_arg_matches_mut(__clap_arg_matches)?,
+                    perhaps: {
+                        let group_id =
+                            <Other as
+                                        clap::Args>::group_id().expect("asserted during `Arg` creation");
+                        if __clap_arg_matches.contains_id(group_id.as_str()) {
+                            Some(<Other as
+                                            clap::FromArgMatches>::from_arg_matches_mut(__clap_arg_matches)?)
+                        } else { None }
+                    },
+                };
+            ::std::result::Result::Ok(v)
+        }
+        fn update_from_arg_matches(&mut self,
+            __clap_arg_matches: &clap::ArgMatches)
+            -> ::std::result::Result<(), clap::Error> {
+            self.update_from_arg_matches_mut(&mut __clap_arg_matches.clone())
+        }
+        fn update_from_arg_matches_mut(&mut self,
+            __clap_arg_matches: &mut clap::ArgMatches)
+            -> ::std::result::Result<(), clap::Error> {
+            #![allow(deprecated)]
+            if __clap_arg_matches.contains_id("name") {
+                #[allow(non_snake_case)]
+                let name = &mut self.name;
+                *name =
+                    __clap_arg_matches.remove_one::<String>("name").ok_or_else(||
+                                clap::Error::raw(clap::error::ErrorKind::MissingRequiredArgument,
+                                    "the following required argument was not provided: name"))?
+            }
+            if __clap_arg_matches.contains_id("count") {
+                #[allow(non_snake_case)]
+                let count = &mut self.count;
+                *count =
+                    __clap_arg_matches.remove_one::<u8>("count").ok_or_else(||
+                                clap::Error::raw(clap::error::ErrorKind::MissingRequiredArgument,
+                                    "the following required argument was not provided: count"))?
+            }
+            if __clap_arg_matches.contains_id("sizes") {
+                #[allow(non_snake_case)]
+                let sizes = &mut self.sizes;
+                *sizes =
+                    __clap_arg_matches.remove_many::<u8>("sizes").map(|v|
+                                v.collect::<Vec<_>>()).unwrap_or_else(Vec::new)
+            }
+            if __clap_arg_matches.contains_id("pairs") {
+                #[allow(non_snake_case)]
+                let pairs = &mut self.pairs;
+                *pairs =
+                    if __clap_arg_matches.contains_id("pairs") {
+                        Some(__clap_arg_matches.remove_many::<u16>("pairs").map(|v|
+                                        v.collect::<Vec<_>>()).unwrap_or_else(Vec::new))
+                    } else { None }
+            }
+            if __clap_arg_matches.contains_id("path") {
+                #[allow(non_snake_case)]
+                let path = &mut self.path;
+                *path =
+                    __clap_arg_matches.remove_one::<std::path::PathBuf>("path").ok_or_else(||
+                                clap::Error::raw(clap::error::ErrorKind::MissingRequiredArgument,
+                                    "the following required argument was not provided: path"))?
+            }
+            if __clap_arg_matches.contains_id("verbose") {
+                #[allow(non_snake_case)]
+                let verbose = &mut self.verbose;
+                *verbose =
+                    __clap_arg_matches.remove_one::<u8>("verbose").ok_or_else(||
+                                clap::Error::raw(clap::error::ErrorKind::MissingRequiredArgument,
+                                    "the following required argument was not provided: verbose"))?
+            }
+            {
+                #[allow(non_snake_case)]
+                let inner = &mut self.inner;
+                <Inner as
+                            clap::FromArgMatches>::update_from_arg_matches_mut(inner,
+                        __clap_arg_matches)?;
+            }
+            {
+                #[allow(non_snake_case)]
+                let perhaps = &mut self.perhaps;
+                if let Some(perhaps) = perhaps.as_mut() {
+                    <Other as
+                                clap::FromArgMatches>::update_from_arg_matches_mut(perhaps,
+                            __clap_arg_matches)?;
+                } else {
+                    *perhaps =
+                        Some(<Other as
+                                        clap::FromArgMatches>::from_arg_matches_mut(__clap_arg_matches)?);
+                }
+            }
+            ::std::result::Result::Ok(())
+        }
+    }
+    #[allow(dead_code, unreachable_code, unused_variables, unused_braces,
+    unused_qualifications,)]
+    #[allow(clippy :: style, clippy :: complexity, clippy :: pedantic, clippy
+    :: restriction, clippy :: perf, clippy :: deprecated, clippy :: nursery,
+    clippy :: cargo, clippy :: suspicious_else_formatting, clippy ::
+    almost_swapped, clippy :: redundant_locals,)]
+    #[automatically_derived]
+    impl clap::Args for Plain {
+        fn group_id() -> Option<clap::Id> { Some(clap::Id::from("lamps")) }
+        fn augment_args<'b>(__clap_app: clap::Command) -> clap::Command {
+            {
+                let __clap_app =
+                    __clap_app.next_help_heading("Lamps").group(clap::ArgGroup::new("lamps").multiple(true).required(false).multiple(true).args({
+                                let members: [clap::Id; 0] = [];
+                                members
+                            }));
+                let __clap_app =
+                    __clap_app.arg({
+                            #[allow(deprecated)]
+                            let arg =
+                                clap::Arg::new("name").value_name("NAME").required(false &&
+                                                clap::ArgAction::Set.takes_values()).value_parser(
+
+
+
+
+
+
+                                        {
+                                            use ::clap_builder::builder::impl_prelude::*;
+                                            let auto =
+                                                ::clap_builder::builder::_infer_ValueParser_for::<String>::new();
+                                            (&&&&&&auto).value_parser()
+                                        }).action(clap::ArgAction::Set);
+                            let arg =
+                                arg.help("Its name").long_help(None).short('n').long("name").default_value("{ impl }").env("LAMP");
+                            let arg = arg;
+                            arg
+                        });
+                let __clap_app =
+                    __clap_app.arg({
+                            #[allow(deprecated)]
+                            let arg =
+                                clap::Arg::new("count").value_name("COUNT").required(false
+                                                &&
+                                                clap::ArgAction::Set.takes_values()).value_parser({
+                                            use ::clap_builder::builder::impl_prelude::*;
+                                            let auto =
+                                                ::clap_builder::builder::_infer_ValueParser_for::<u8>::new();
+                                            (&&&&&&auto).value_parser()
+                                        }).action(clap::ArgAction::Set);
+                            let arg =
+                                arg.long("count").default_value({
+                                        static DEFAULT_VALUE: ::std::sync::OnceLock<String> =
+                                            ::std::sync::OnceLock::new();
+                                        let s =
+                                            DEFAULT_VALUE.get_or_init(||
+                                                    {
+                                                        let val: u8 = { let one = 1; one + 1 };
+                                                        ::std::string::ToString::to_string(&val)
+                                                    });
+                                        let s: &'static str = &*s;
+                                        s
+                                    });
+                            let arg = arg;
+                            arg
+                        });
+                let __clap_app =
+                    __clap_app.arg({
+                            #[allow(deprecated)]
+                            let arg =
+                                clap::Arg::new("sizes").value_name("SIZES").value_parser({
+                                            use ::clap_builder::builder::impl_prelude::*;
+                                            let auto =
+                                                ::clap_builder::builder::_infer_ValueParser_for::<u8>::new();
+                                            (&&&&&&auto).value_parser()
+                                        }).action(clap::ArgAction::Append);
+                            let arg =
+                                arg.long("sizes").default_values({
+                                        {
+                                            fn iter_to_vals<T>(iterable: impl IntoIterator<Item = T>)
+                                                -> impl Iterator<Item = String> where
+                                                T: ::std::borrow::Borrow<u8> {
+                                                iterable.into_iter().map(|val| val.borrow().to_string())
+                                            }
+                                            static DEFAULT_STRINGS: ::std::sync::OnceLock<Vec<String>> =
+                                                ::std::sync::OnceLock::new();
+                                            static DEFAULT_VALUES: ::std::sync::OnceLock<Vec<&str>> =
+                                                ::std::sync::OnceLock::new();
+                                            DEFAULT_VALUES.get_or_init(||
+                                                            {
+                                                                DEFAULT_STRINGS.get_or_init(||
+                                                                                    iter_to_vals([1,
+                                                                                                    2]).collect()).iter().map(::std::string::String::as_str).collect()
+                                                            }).iter().copied()
+                                        }
+                                    });
+                            let arg = arg;
+                            arg
+                        });
+                let __clap_app =
+                    __clap_app.arg({
+                            #[allow(deprecated)]
+                            let arg =
+                                clap::Arg::new("pairs").value_name("PAIRS").value_parser(parse).action(clap::ArgAction::Append);
+                            let arg = arg.long("pairs").num_args(1..3);
+                            let arg = arg;
+                            arg
+                        });
+                let __clap_app =
+                    __clap_app.arg({
+                            #[allow(deprecated)]
+                            let arg =
+                                clap::Arg::new("path").value_name("PATH").required(false &&
+                                                clap::ArgAction::Set.takes_values()).value_parser({
+                                            use ::clap_builder::builder::impl_prelude::*;
+                                            let auto =
+                                                ::clap_builder::builder::_infer_ValueParser_for::<std::path::PathBuf>::new();
+                                            (&&&&&&auto).value_parser()
+                                        }).action(clap::ArgAction::Set);
+                            let arg =
+                                arg.long("path").default_value({
+                                        static DEFAULT_VALUE:
+                                            ::std::sync::OnceLock<::std::ffi::OsString> =
+                                            ::std::sync::OnceLock::new();
+                                        let s =
+                                            DEFAULT_VALUE.get_or_init(||
+                                                    {
+                                                        let val: std::path::PathBuf = std::path::PathBuf::from("a");
+                                                        ::std::ffi::OsString::from(val)
+                                                    });
+                                        let s: &'static ::std::ffi::OsStr = &*s;
+                                        s
+                                    });
+                            let arg = arg;
+                            arg
+                        });
+                let __clap_app =
+                    __clap_app.arg({
+                            #[allow(deprecated)]
+                            let arg =
+                                clap::Arg::new("verbose").value_name("VERBOSE").required(true
+                                                &&
+                                                clap::ArgAction::Count.takes_values()).value_parser({
+                                            use ::clap_builder::builder::impl_prelude::*;
+                                            let auto =
+                                                ::clap_builder::builder::_infer_ValueParser_for::<u8>::new();
+                                            (&&&&&&auto).value_parser()
+                                        }).action(clap::ArgAction::Count);
+                            let arg = arg.short('v');
+                            let arg = arg;
+                            arg
+                        });
+                let __clap_app = __clap_app;
+                let __clap_app =
+                    <Inner as clap::Args>::augment_args(__clap_app);
+                <Other as
+                            clap::Args>::group_id().expect("cannot `#[flatten]` an `Option<Args>` with `#[group(skip)]`");
+                let __clap_app = __clap_app;
+                let __clap_app =
+                    <Other as clap::Args>::augment_args(__clap_app);
+                __clap_app.about("All { lamps }")
+            }
+        }
+        fn augment_args_for_update<'b>(__clap_app: clap::Command)
+            -> clap::Command {
+            {
+                let __clap_app =
+                    __clap_app.next_help_heading("Lamps").group(clap::ArgGroup::new("lamps").multiple(true).required(false).multiple(true).args({
+                                let members: [clap::Id; 0] = [];
+                                members
+                            }));
+                let __clap_app =
+                    __clap_app.arg({
+                            #[allow(deprecated)]
+                            let arg =
+                                clap::Arg::new("name").value_name("NAME").required(false &&
+                                                clap::ArgAction::Set.takes_values()).value_parser({
+                                            use ::clap_builder::builder::impl_prelude::*;
+                                            let auto =
+                                                ::clap_builder::builder::_infer_ValueParser_for::<String>::new();
+                                            (&&&&&&auto).value_parser()
+                                        }).action(clap::ArgAction::Set);
+                            let arg =
+                                arg.help("Its name").long_help(None).short('n').long("name").default_value("{ impl }").env("LAMP");
+                            let arg = arg.required(false);
+                            arg
+                        });
+                let __clap_app =
+                    __clap_app.arg({
+                            #[allow(deprecated)]
+                            let arg =
+                                clap::Arg::new("count").value_name("COUNT").required(false
+                                                &&
+                                                clap::ArgAction::Set.takes_values()).value_parser({
+                                            use ::clap_builder::builder::impl_prelude::*;
+                                            let auto =
+                                                ::clap_builder::builder::_infer_ValueParser_for::<u8>::new();
+                                            (&&&&&&auto).value_parser()
+                                        }).action(clap::ArgAction::Set);
+                            let arg =
+                                arg.long("count").default_value({
+                                        static DEFAULT_VALUE: ::std::sync::OnceLock<String> =
+                                            ::std::sync::OnceLock::new();
+                                        let s =
+                                            DEFAULT_VALUE.get_or_init(||
+                                                    {
+                                                        let val: u8 = { let one = 1; one + 1 };
+                                                        ::std::string::ToString::to_string(&val)
+                                                    });
+                                        let s: &'static str = &*s;
+                                        s
+                                    });
+                            let arg = arg.required(false);
+                            arg
+                        });
+                let __clap_app =
+                    __clap_app.arg({
+                            #[allow(deprecated)]
+                            let arg =
+                                clap::Arg::new("sizes").value_name("SIZES").value_parser({
+                                            use ::clap_builder::builder::impl_prelude::*;
+                                            let auto =
+                                                ::clap_builder::builder::_infer_ValueParser_for::<u8>::new();
+                                            (&&&&&&auto).value_parser()
+                                        }).action(clap::ArgAction::Append);
+                            let arg =
+                                arg.long("sizes").default_values({
+                                        {
+                                            fn iter_to_vals<T>(iterable: impl IntoIterator<Item = T>)
+                                                -> impl Iterator<Item = String> where
+                                                T: ::std::borrow::Borrow<u8> {
+                                                iterable.into_iter().map(|val| val.borrow().to_string())
+                                            }
+                                            static DEFAULT_STRINGS: ::std::sync::OnceLock<Vec<String>> =
+                                                ::std::sync::OnceLock::new();
+                                            static DEFAULT_VALUES: ::std::sync::OnceLock<Vec<&str>> =
+                                                ::std::sync::OnceLock::new();
+                                            DEFAULT_VALUES.get_or_init(||
+                                                            {
+                                                                DEFAULT_STRINGS.get_or_init(||
+                                                                                    iter_to_vals([1,
+                                                                                                    2]).collect()).iter().map(::std::string::String::as_str).collect()
+                                                            }).iter().copied()
+                                        }
+                                    });
+                            let arg = arg.required(false);
+                            arg
+                        });
+                let __clap_app =
+                    __clap_app.arg({
+                            #[allow(deprecated)]
+                            let arg =
+                                clap::Arg::new("pairs").value_name("PAIRS").value_parser(parse).action(clap::ArgAction::Append);
+                            let arg = arg.long("pairs").num_args(1..3);
+                            let arg = arg.required(false);
+                            arg
+                        });
+                let __clap_app =
+                    __clap_app.arg({
+                            #[allow(deprecated)]
+                            let arg =
+                                clap::Arg::new("path").value_name("PATH").required(false &&
+                                                clap::ArgAction::Set.takes_values()).value_parser({
+                                            use ::clap_builder::builder::impl_prelude::*;
+                                            let auto =
+                                                ::clap_builder::builder::_infer_ValueParser_for::<std::path::PathBuf>::new();
+                                            (&&&&&&auto).value_parser()
+                                        }).action(clap::ArgAction::Set);
+                            let arg =
+                                arg.long("path").default_value({
+                                        static DEFAULT_VALUE:
+                                            ::std::sync::OnceLock<::std::ffi::OsString> =
+                                            ::std::sync::OnceLock::new();
+                                        let s =
+                                            DEFAULT_VALUE.get_or_init(||
+                                                    {
+                                                        let val: std::path::PathBuf = std::path::PathBuf::from("a");
+                                                        ::std::ffi::OsString::from(val)
+                                                    });
+                                        let s: &'static ::std::ffi::OsStr = &*s;
+                                        s
+                                    });
+                            let arg = arg.required(false);
+                            arg
+                        });
+                let __clap_app =
+                    __clap_app.arg({
+                            #[allow(deprecated)]
+                            let arg =
+                                clap::Arg::new("verbose").value_name("VERBOSE").required(true
+                                                &&
+                                                clap::ArgAction::Count.takes_values()).value_parser({
+                                            use ::clap_builder::builder::impl_prelude::*;
+                                            let auto =
+                                                ::clap_builder::builder::_infer_ValueParser_for::<u8>::new();
+                                            (&&&&&&auto).value_parser()
+                                        }).action(clap::ArgAction::Count);
+                            let arg = arg.short('v');
+                            let arg = arg.required(false);
+                            arg
+                        });
+                let __clap_app = __clap_app;
+                let __clap_app =
+                    <Inner as clap::Args>::augment_args_for_update(__clap_app);
+                <Other as
+                            clap::Args>::group_id().expect("cannot `#[flatten]` an `Option<Args>` with `#[group(skip)]`");
+                let __clap_app = __clap_app;
+                let __clap_app =
+                    <Other as clap::Args>::augment_args_for_update(__clap_app);
+                __clap_app.about("All { lamps }")
+            }
+        }
+    }
+    fn parse(text: &str) -> Result<u16, std::num::ParseIntError> {
+        text.parse()
+    }
+    #[group(skip)]
+    pub struct Inner {
+        #[arg(raw = true)]
+        rest: Vec<String>,
+    }
+    #[allow(dead_code, unreachable_code, unused_variables, unused_braces,
+    unused_qualifications,)]
+    #[allow(clippy :: style, clippy :: complexity, clippy :: pedantic, clippy
+    :: restriction, clippy :: perf, clippy :: deprecated, clippy :: nursery,
+    clippy :: cargo, clippy :: suspicious_else_formatting, clippy ::
+    almost_swapped, clippy :: redundant_locals,)]
+    #[automatically_derived]
+    impl clap::FromArgMatches for Inner {
+        fn from_arg_matches(__clap_arg_matches: &clap::ArgMatches)
+            -> ::std::result::Result<Self, clap::Error> {
+            Self::from_arg_matches_mut(&mut __clap_arg_matches.clone())
+        }
+        fn from_arg_matches_mut(__clap_arg_matches: &mut clap::ArgMatches)
+            -> ::std::result::Result<Self, clap::Error> {
+            #![allow(deprecated)]
+            let v =
+                Inner {
+                    rest: __clap_arg_matches.remove_many::<String>("rest").map(|v|
+                                v.collect::<Vec<_>>()).unwrap_or_else(Vec::new),
+                };
+            ::std::result::Result::Ok(v)
+        }
+        fn update_from_arg_matches(&mut self,
+            __clap_arg_matches: &clap::ArgMatches)
+            -> ::std::result::Result<(), clap::Error> {
+            self.update_from_arg_matches_mut(&mut __clap_arg_matches.clone())
+        }
+        fn update_from_arg_matches_mut(&mut self,
+            __clap_arg_matches: &mut clap::ArgMatches)
+            -> ::std::result::Result<(), clap::Error> {
+            #![allow(deprecated)]
+            if __clap_arg_matches.contains_id("rest") {
+                #[allow(non_snake_case)]
+                let rest = &mut self.rest;
+                *rest =
+                    __clap_arg_matches.remove_many::<String>("rest").map(|v|
+                                v.collect::<Vec<_>>()).unwrap_or_else(Vec::new)
+            }
+            ::std::result::Result::Ok(())
+        }
+    }
+    #[allow(dead_code, unreachable_code, unused_variables, unused_braces,
+    unused_qualifications,)]
+    #[allow(clippy :: style, clippy :: complexity, clippy :: pedantic, clippy
+    :: restriction, clippy :: perf, clippy :: deprecated, clippy :: nursery,
+    clippy :: cargo, clippy :: suspicious_else_formatting, clippy ::
+    almost_swapped, clippy :: redundant_locals,)]
+    #[automatically_derived]
+    impl clap::Args for Inner {
+        fn group_id() -> Option<clap::Id> { None }
+        fn augment_args<'b>(__clap_app: clap::Command) -> clap::Command {
+            {
+                let __clap_app = __clap_app;
+                let __clap_app =
+                    __clap_app.arg({
+                            #[allow(deprecated)]
+                            let arg =
+                                clap::Arg::new("rest").value_name("REST").num_args(1..).value_parser({
+                                            use ::clap_builder::builder::impl_prelude::*;
+                                            let auto =
+                                                ::clap_builder::builder::_infer_ValueParser_for::<String>::new();
+                                            (&&&&&&auto).value_parser()
+                                        }).action(clap::ArgAction::Append);
+                            let arg = arg.raw(true);
+                            let arg = arg;
+                            arg
+                        });
+                __clap_app
+            }
+        }
+        fn augment_args_for_update<'b>(__clap_app: clap::Command)
+            -> clap::Command {
+            {
+                let __clap_app = __clap_app;
+                let __clap_app =
+                    __clap_app.arg({
+                            #[allow(deprecated)]
+                            let arg =
+                                clap::Arg::new("rest").value_name("REST").num_args(1..).value_parser({
+                                            use ::clap_builder::builder::impl_prelude::*;
+                                            let auto =
+                                                ::clap_builder::builder::_infer_ValueParser_for::<String>::new();
+                                            (&&&&&&auto).value_parser()
+                                        }).action(clap::ArgAction::Append);
+                            let arg = arg.raw(true);
+                            let arg = arg.required(false);
+                            arg
+                        });
+                __clap_app
+            }
+        }
+    }
+    pub struct Other {
+        #[arg(long)]
+        other: Option<Option<u8>>,
+    }
+    #[allow(dead_code, unreachable_code, unused_variables, unused_braces,
+    unused_qualifications,)]
+    #[allow(clippy :: style, clippy :: complexity, clippy :: pedantic, clippy
+    :: restriction, clippy :: perf, clippy :: deprecated, clippy :: nursery,
+    clippy :: cargo, clippy :: suspicious_else_formatting, clippy ::
+    almost_swapped, clippy :: redundant_locals,)]
+    #[automatically_derived]
+    impl clap::FromArgMatches for Other {
+        fn from_arg_matches(__clap_arg_matches: &clap::ArgMatches)
+            -> ::std::result::Result<Self, clap::Error> {
+            Self::from_arg_matches_mut(&mut __clap_arg_matches.clone())
+        }
+        fn from_arg_matches_mut(__clap_arg_matches: &mut clap::ArgMatches)
+            -> ::std::result::Result<Self, clap::Error> {
+            #![allow(deprecated)]
+            let v =
+                Other {
+                    other: if __clap_arg_matches.contains_id("other") {
+                        Some(__clap_arg_matches.remove_one::<u8>("other"))
+                    } else { None },
+                };
+            ::std::result::Result::Ok(v)
+        }
+        fn update_from_arg_matches(&mut self,
+            __clap_arg_matches: &clap::ArgMatches)
+            -> ::std::result::Result<(), clap::Error> {
+            self.update_from_arg_matches_mut(&mut __clap_arg_matches.clone())
+        }
+        fn update_from_arg_matches_mut(&mut self,
+            __clap_arg_matches: &mut clap::ArgMatches)
+            -> ::std::result::Result<(), clap::Error> {
+            #![allow(deprecated)]
+            if __clap_arg_matches.contains_id("other") {
+                #[allow(non_snake_case)]
+                let other = &mut self.other;
+                *other =
+                    if __clap_arg_matches.contains_id("other") {
+                        Some(__clap_arg_matches.remove_one::<u8>("other"))
+                    } else { None }
+            }
+            ::std::result::Result::Ok(())
+        }
+    }
+    #[allow(dead_code, unreachable_code, unused_variables, unused_braces,
+    unused_qualifications,)]
+    #[allow(clippy :: style, clippy :: complexity, clippy :: pedantic, clippy
+    :: restriction, clippy :: perf, clippy :: deprecated, clippy :: nursery,
+    clippy :: cargo, clippy :: suspicious_else_formatting, clippy ::
+    almost_swapped, clippy :: redundant_locals,)]
+    #[automatically_derived]
+    impl clap::Args for Other {
+        fn group_id() -> Option<clap::Id> { Some(clap::Id::from("Other")) }
+        fn augment_args<'b>(__clap_app: clap::Command) -> clap::Command {
+            {
+                let __clap_app =
+                    __clap_app.group(clap::ArgGroup::new("Other").multiple(true).args({
+                                let members: [clap::Id; 1usize] = [clap::Id::from("other")];
+                                members
+                            }));
+                let __clap_app =
+                    __clap_app.arg({
+                            #[allow(deprecated)]
+                            let arg =
+                                clap::Arg::new("other").value_name("OTHER").num_args(0..=1).value_parser({
+                                            use ::clap_builder::builder::impl_prelude::*;
+                                            let auto =
+                                                ::clap_builder::builder::_infer_ValueParser_for::<u8>::new();
+                                            (&&&&&&auto).value_parser()
+                                        }).action(clap::ArgAction::Set);
+                            let arg = arg.long("other");
+                            let arg = arg;
+                            arg
+                        });
+                __clap_app
+            }
+        }
+        fn augment_args_for_update<'b>(__clap_app: clap::Command)
+            -> clap::Command {
+            {
+                let __clap_app =
+                    __clap_app.group(clap::ArgGroup::new("Other").multiple(true).args({
+                                let members: [clap::Id; 1usize] = [clap::Id::from("other")];
+                                members
+                            }));
+                let __clap_app =
+                    __clap_app.arg({
+                            #[allow(deprecated)]
+                            let arg =
+                                clap::Arg::new("other").value_name("OTHER").num_args(0..=1).value_parser({
+                                            use ::clap_builder::builder::impl_prelude::*;
+                                            let auto =
+                                                ::clap_builder::builder::_infer_ValueParser_for::<u8>::new();
+                                            (&&&&&&auto).value_parser()
+                                        }).action(clap::ArgAction::Set);
+                            let arg = arg.long("other");
+                            let arg = arg.required(false);
+                            arg
+                        });
+                __clap_app
+            }
+        }
+    }
+    pub struct Empty;
+    #[allow(dead_code, unreachable_code, unused_variables, unused_braces,
+    unused_qualifications,)]
+    #[allow(clippy :: style, clippy :: complexity, clippy :: pedantic, clippy
+    :: restriction, clippy :: perf, clippy :: deprecated, clippy :: nursery,
+    clippy :: cargo, clippy :: suspicious_else_formatting, clippy ::
+    almost_swapped, clippy :: redundant_locals,)]
+    #[automatically_derived]
+    impl clap::FromArgMatches for Empty {
+        fn from_arg_matches(__clap_arg_matches: &clap::ArgMatches)
+            -> ::std::result::Result<Self, clap::Error> {
+            Self::from_arg_matches_mut(&mut __clap_arg_matches.clone())
+        }
+        fn from_arg_matches_mut(__clap_arg_matches: &mut clap::ArgMatches)
+            -> ::std::result::Result<Self, clap::Error> {
+            #![allow(deprecated)]
+            let v = Empty {};
+            ::std::result::Result::Ok(v)
+        }
+        fn update_from_arg_matches(&mut self,
+            __clap_arg_matches: &clap::ArgMatches)
+            -> ::std::result::Result<(), clap::Error> {
+            self.update_from_arg_matches_mut(&mut __clap_arg_matches.clone())
+        }
+        fn update_from_arg_matches_mut(&mut self,
+            __clap_arg_matches: &mut clap::ArgMatches)
+            -> ::std::result::Result<(), clap::Error> {
+            #![allow(deprecated)]
+            ::std::result::Result::Ok(())
+        }
+    }
+    #[allow(dead_code, unreachable_code, unused_variables, unused_braces,
+    unused_qualifications,)]
+    #[allow(clippy :: style, clippy :: complexity, clippy :: pedantic, clippy
+    :: restriction, clippy :: perf, clippy :: deprecated, clippy :: nursery,
+    clippy :: cargo, clippy :: suspicious_else_formatting, clippy ::
+    almost_swapped, clippy :: redundant_locals,)]
+    #[automatically_derived]
+    impl clap::Args for Empty {
+        fn group_id() -> Option<clap::Id> { Some(clap::Id::from("Empty")) }
+        fn augment_args<'b>(__clap_app: clap::Command) -> clap::Command {
+            {
+                let __clap_app =
+                    __clap_app.group(clap::ArgGroup::new("Empty").multiple(true).args({
+                                let members: [clap::Id; 0usize] = [];
+                                members
+                            }));
+                __clap_app
+            }
+        }
+        fn augment_args_for_update<'b>(__clap_app: clap::Command)
+            -> clap::Command {
+            {
+                let __clap_app =
+                    __clap_app.group(clap::ArgGroup::new("Empty").multiple(true).args({
+                                let members: [clap::Id; 0usize] = [];
+                                members
+                            }));
+                __clap_app
+            }
+        }
+    }
+    pub struct Shelf<T: clap::Args> where T: Clone {
+        #[command(flatten)]
+        inner: T,
+    }
+    #[allow(dead_code, unreachable_code, unused_variables, unused_braces,
+    unused_qualifications,)]
+    #[allow(clippy :: style, clippy :: complexity, clippy :: pedantic, clippy
+    :: restriction, clippy :: perf, clippy :: deprecated, clippy :: nursery,
+    clippy :: cargo, clippy :: suspicious_else_formatting, clippy ::
+    almost_swapped, clippy :: redundant_locals,)]
+    #[automatically_derived]
+    impl<T: clap::Args> clap::FromArgMatches for Shelf<T> where T: Clone {
+        fn from_arg_matches(__clap_arg_matches: &clap::ArgMatches)
+            -> ::std::result::Result<Self, clap::Error> {
+            Self::from_arg_matches_mut(&mut __clap_arg_matches.clone())
+        }
+        fn from_arg_matches_mut(__clap_arg_matches: &mut clap::ArgMatches)
+            -> ::std::result::Result<Self, clap::Error> {
+            #![allow(deprecated)]
+            let v =
+                Shelf {
+                    inner: <T as
+                                clap::FromArgMatches>::from_arg_matches_mut(__clap_arg_matches)?,
+                };
+            ::std::result::Result::Ok(v)
+        }
+        fn update_from_arg_matches(&mut self,
+            __clap_arg_matches: &clap::ArgMatches)
+            -> ::std::result::Result<(), clap::Error> {
+            self.update_from_arg_matches_mut(&mut __clap_arg_matches.clone())
+        }
+        fn update_from_arg_matches_mut(&mut self,
+            __clap_arg_matches: &mut clap::ArgMatches)
+            -> ::std::result::Result<(), clap::Error> {
+            #![allow(deprecated)]
+            {
+                #[allow(non_snake_case)]
+                let inner = &mut self.inner;
+                <T as
+                            clap::FromArgMatches>::update_from_arg_matches_mut(inner,
+                        __clap_arg_matches)?;
+            }
+            ::std::result::Result::Ok(())
+        }
+    }
+    #[allow(dead_code, unreachable_code, unused_variables, unused_braces,
+    unused_qualifications,)]
+    #[allow(clippy :: style, clippy :: complexity, clippy :: pedantic, clippy
+    :: restriction, clippy :: perf, clippy :: deprecated, clippy :: nursery,
+    clippy :: cargo, clippy :: suspicious_else_formatting, clippy ::
+    almost_swapped, clippy :: redundant_locals,)]
+    #[automatically_derived]
+    impl<T: clap::Args> clap::Args for Shelf<T> where T: Clone {
+        fn group_id() -> Option<clap::Id> { Some(clap::Id::from("Shelf")) }
+        fn augment_args<'b>(__clap_app: clap::Command) -> clap::Command {
+            {
+                let __clap_app =
+                    __clap_app.group(clap::ArgGroup::new("Shelf").multiple(true).args({
+                                let members: [clap::Id; 0] = [];
+                                members
+                            }));
+                let __clap_app = __clap_app;
+                let __clap_app = <T as clap::Args>::augment_args(__clap_app);
+                __clap_app
+            }
+        }
+        fn augment_args_for_update<'b>(__clap_app: clap::Command)
+            -> clap::Command {
+            {
+                let __clap_app =
+                    __clap_app.group(clap::ArgGroup::new("Shelf").multiple(true).args({
+                                let members: [clap::Id; 0] = [];
+                                members
+                            }));
+                let __clap_app = __clap_app;
+                let __clap_app =
+                    <T as clap::Args>::augment_args_for_update(__clap_app);
+                __clap_app
+            }
+        }
+    }
+}
+mod parser {
+    #[command(name = "lamp", version, author = "me", about, long_about =
+    None)]
+    pub struct Plain {
+        #[arg(long)]
+        name: Option<String>,
+        #[command(subcommand)]
+        task: Option<Task>,
+    }
+    #[automatically_derived]
+    #[allow(unused_qualifications, clippy :: redundant_locals,)]
+    impl clap::Parser for Plain { }
+    #[allow(dead_code, unreachable_code, unused_variables, unused_braces,
+    unused_qualifications,)]
+    #[allow(clippy :: style, clippy :: complexity, clippy :: pedantic, clippy
+    :: restriction, clippy :: perf, clippy :: deprecated, clippy :: nursery,
+    clippy :: cargo, clippy :: suspicious_else_formatting, clippy ::
+    almost_swapped, clippy :: redundant_locals,)]
+    #[automatically_derived]
+    impl clap::CommandFactory for Plain {
+        fn command<'b>() -> clap::Command {
+            let __clap_app = clap::Command::new("lamp");
+            <Self as clap::Args>::augment_args(__clap_app)
+        }
+        fn command_for_update<'b>() -> clap::Command {
+            let __clap_app = clap::Command::new("lamp");
+            <Self as clap::Args>::augment_args_for_update(__clap_app)
+        }
+    }
+    #[allow(dead_code, unreachable_code, unused_variables, unused_braces,
+    unused_qualifications,)]
+    #[allow(clippy :: style, clippy :: complexity, clippy :: pedantic, clippy
+    :: restriction, clippy :: perf, clippy :: deprecated, clippy :: nursery,
+    clippy :: cargo, clippy :: suspicious_else_formatting, clippy ::
+    almost_swapped, clippy :: redundant_locals,)]
+    #[automatically_derived]
+    impl clap::FromArgMatches for Plain {
+        fn from_arg_matches(__clap_arg_matches: &clap::ArgMatches)
+            -> ::std::result::Result<Self, clap::Error> {
+            Self::from_arg_matches_mut(&mut __clap_arg_matches.clone())
+        }
+        fn from_arg_matches_mut(__clap_arg_matches: &mut clap::ArgMatches)
+            -> ::std::result::Result<Self, clap::Error> {
+            #![allow(deprecated)]
+            let v =
+                Plain {
+                    name: __clap_arg_matches.remove_one::<String>("name"),
+                    task: {
+                        if __clap_arg_matches.subcommand_name().map(<Task as
+                                        clap::Subcommand>::has_subcommand).unwrap_or(false) {
+                            Some(<Task as
+                                            clap::FromArgMatches>::from_arg_matches_mut(__clap_arg_matches)?)
+                        } else { None }
+                    },
+                };
+            ::std::result::Result::Ok(v)
+        }
+        fn update_from_arg_matches(&mut self,
+            __clap_arg_matches: &clap::ArgMatches)
+            -> ::std::result::Result<(), clap::Error> {
+            self.update_from_arg_matches_mut(&mut __clap_arg_matches.clone())
+        }
+        fn update_from_arg_matches_mut(&mut self,
+            __clap_arg_matches: &mut clap::ArgMatches)
+            -> ::std::result::Result<(), clap::Error> {
+            #![allow(deprecated)]
+            if __clap_arg_matches.contains_id("name") {
+                #[allow(non_snake_case)]
+                let name = &mut self.name;
+                *name = __clap_arg_matches.remove_one::<String>("name")
+            }
+            {
+                #[allow(non_snake_case)]
+                let task = &mut self.task;
+                if let Some(task) = task.as_mut() {
+                    <Task as
+                                clap::FromArgMatches>::update_from_arg_matches_mut(task,
+                            __clap_arg_matches)?;
+                } else {
+                    *task =
+                        Some(<Task as
+                                        clap::FromArgMatches>::from_arg_matches_mut(__clap_arg_matches)?);
+                }
+            }
+            ::std::result::Result::Ok(())
+        }
+    }
+    #[allow(dead_code, unreachable_code, unused_variables, unused_braces,
+    unused_qualifications,)]
+    #[allow(clippy :: style, clippy :: complexity, clippy :: pedantic, clippy
+    :: restriction, clippy :: perf, clippy :: deprecated, clippy :: nursery,
+    clippy :: cargo, clippy :: suspicious_else_formatting, clippy ::
+    almost_swapped, clippy :: redundant_locals,)]
+    #[automatically_derived]
+    impl clap::Args for Plain {
+        fn group_id() -> Option<clap::Id> { Some(clap::Id::from("Plain")) }
+        fn augment_args<'b>(__clap_app: clap::Command) -> clap::Command {
+            {
+                let __clap_app =
+                    __clap_app.group(clap::ArgGroup::new("Plain").multiple(true).args({
+                                let members: [clap::Id; 1usize] = [clap::Id::from("name")];
+                                members
+                            }));
+                let __clap_app =
+                    __clap_app.arg({
+                            #[allow(deprecated)]
+                            let arg =
+                                clap::Arg::new("name").value_name("NAME").value_parser({
+                                            use ::clap_builder::builder::impl_prelude::*;
+                                            let auto =
+                                                ::clap_builder::builder::_infer_ValueParser_for::<String>::new();
+                                            (&&&&&&auto).value_parser()
+                                        }).action(clap::ArgAction::Set);
+                            let arg = arg.long("name");
+                            let arg = arg;
+                            arg
+                        });
+                let __clap_app =
+                    <Task as clap::Subcommand>::augment_subcommands(__clap_app);
+                let __clap_app = __clap_app;
+                __clap_app.version("0.0.0").author("me").long_about(None)
+            }
+        }
+        fn augment_args_for_update<'b>(__clap_app: clap::Command)
+            -> clap::Command {
+            {
+                let __clap_app =
+                    __clap_app.group(clap::ArgGroup::new("Plain").multiple(true).args({
+                                let members: [clap::Id; 1usize] = [clap::Id::from("name")];
+                                members
+                            }));
+                let __clap_app =
+                    __clap_app.arg({
+                            #[allow(deprecated)]
+                            let arg =
+                                clap::Arg::new("name").value_name("NAME").value_parser({
+                                            use ::clap_builder::builder::impl_prelude::*;
+                                            let auto =
+                                                ::clap_builder::builder::_infer_ValueParser_for::<String>::new();
+                                            (&&&&&&auto).value_parser()
+                                        }).action(clap::ArgAction::Set);
+                            let arg = arg.long("name");
+                            let arg = arg.required(false);
+                            arg
+                        });
+                let __clap_app =
+                    <Task as clap::Subcommand>::augment_subcommands(__clap_app);
+                let __clap_app =
+                    __clap_app.subcommand_required(false).arg_required_else_help(false);
+                __clap_app.version("0.0.0").author("me").long_about(None)
+            }
+        }
+    }
+    pub struct Empty;
+    #[automatically_derived]
+    #[allow(unused_qualifications, clippy :: redundant_locals,)]
+    impl clap::Parser for Empty { }
+    #[allow(dead_code, unreachable_code, unused_variables, unused_braces,
+    unused_qualifications,)]
+    #[allow(clippy :: style, clippy :: complexity, clippy :: pedantic, clippy
+    :: restriction, clippy :: perf, clippy :: deprecated, clippy :: nursery,
+    clippy :: cargo, clippy :: suspicious_else_formatting, clippy ::
+    almost_swapped, clippy :: redundant_locals,)]
+    #[automatically_derived]
+    impl clap::CommandFactory for Empty {
+        fn command<'b>() -> clap::Command {
+            let __clap_app = clap::Command::new("known");
+            <Self as clap::Args>::augment_args(__clap_app)
+        }
+        fn command_for_update<'b>() -> clap::Command {
+            let __clap_app = clap::Command::new("known");
+            <Self as clap::Args>::augment_args_for_update(__clap_app)
+        }
+    }
+    #[allow(dead_code, unreachable_code, unused_variables, unused_braces,
+    unused_qualifications,)]
+    #[allow(clippy :: style, clippy :: complexity, clippy :: pedantic, clippy
+    :: restriction, clippy :: perf, clippy :: deprecated, clippy :: nursery,
+    clippy :: cargo, clippy :: suspicious_else_formatting, clippy ::
+    almost_swapped, clippy :: redundant_locals,)]
+    #[automatically_derived]
+    impl clap::FromArgMatches for Empty {
+        fn from_arg_matches(__clap_arg_matches: &clap::ArgMatches)
+            -> ::std::result::Result<Self, clap::Error> {
+            Self::from_arg_matches_mut(&mut __clap_arg_matches.clone())
+        }
+        fn from_arg_matches_mut(__clap_arg_matches: &mut clap::ArgMatches)
+            -> ::std::result::Result<Self, clap::Error> {
+            #![allow(deprecated)]
+            let v = Empty {};
+            ::std::result::Result::Ok(v)
+        }
+        fn update_from_arg_matches(&mut self,
+            __clap_arg_matches: &clap::ArgMatches)
+            -> ::std::result::Result<(), clap::Error> {
+            self.update_from_arg_matches_mut(&mut __clap_arg_matches.clone())
+        }
+        fn update_from_arg_matches_mut(&mut self,
+            __clap_arg_matches: &mut clap::ArgMatches)
+            -> ::std::result::Result<(), clap::Error> {
+            #![allow(deprecated)]
+            ::std::result::Result::Ok(())
+        }
+    }
+    #[allow(dead_code, unreachable_code, unused_variables, unused_braces,
+    unused_qualifications,)]
+    #[allow(clippy :: style, clippy :: complexity, clippy :: pedantic, clippy
+    :: restriction, clippy :: perf, clippy :: deprecated, clippy :: nursery,
+    clippy :: cargo, clippy :: suspicious_else_formatting, clippy ::
+    almost_swapped, clippy :: redundant_locals,)]
+    #[automatically_derived]
+    impl clap::Args for Empty {
+        fn group_id() -> Option<clap::Id> { Some(clap::Id::from("Empty")) }
+        fn augment_args<'b>(__clap_app: clap::Command) -> clap::Command {
+            {
+                let __clap_app =
+                    __clap_app.group(clap::ArgGroup::new("Empty").multiple(true).args({
+                                let members: [clap::Id; 0usize] = [];
+                                members
+                            }));
+                __clap_app
+            }
+        }
+        fn augment_args_for_update<'b>(__clap_app: clap::Command)
+            -> clap::Command {
+            {
+                let __clap_app =
+                    __clap_app.group(clap::ArgGroup::new("Empty").multiple(true).args({
+                                let members: [clap::Id; 0usize] = [];
+                                members
+                            }));
+                __clap_app
+            }
+        }
+    }
+    pub struct Shelf<T: clap::Args> {
+        #[command(flatten)]
+        inner: T,
+    }
+    #[automatically_derived]
+    #[allow(unused_qualifications, clippy :: redundant_locals,)]
+    impl<T: clap::Args> clap::Parser for Shelf<T> { }
+    #[allow(dead_code, unreachable_code, unused_variables, unused_braces,
+    unused_qualifications,)]
+    #[allow(clippy :: style, clippy :: complexity, clippy :: pedantic, clippy
+    :: restriction, clippy :: perf, clippy :: deprecated, clippy :: nursery,
+    clippy :: cargo, clippy :: suspicious_else_formatting, clippy ::
+    almost_swapped, clippy :: redundant_locals,)]
+    #[automatically_derived]
+    impl<T: clap::Args> clap::CommandFactory for Shelf<T> {
+        fn command<'b>() -> clap::Command {
+            let __clap_app = clap::Command::new("known");
+            <Self as clap::Args>::augment_args(__clap_app)
+        }
+        fn command_for_update<'b>() -> clap::Command {
+            let __clap_app = clap::Command::new("known");
+            <Self as clap::Args>::augment_args_for_update(__clap_app)
+        }
+    }
+    #[allow(dead_code, unreachable_code, unused_variables, unused_braces,
+    unused_qualifications,)]
+    #[allow(clippy :: style, clippy :: complexity, clippy :: pedantic, clippy
+    :: restriction, clippy :: perf, clippy :: deprecated, clippy :: nursery,
+    clippy :: cargo, clippy :: suspicious_else_formatting, clippy ::
+    almost_swapped, clippy :: redundant_locals,)]
+    #[automatically_derived]
+    impl<T: clap::Args> clap::FromArgMatches for Shelf<T> {
+        fn from_arg_matches(__clap_arg_matches: &clap::ArgMatches)
+            -> ::std::result::Result<Self, clap::Error> {
+            Self::from_arg_matches_mut(&mut __clap_arg_matches.clone())
+        }
+        fn from_arg_matches_mut(__clap_arg_matches: &mut clap::ArgMatches)
+            -> ::std::result::Result<Self, clap::Error> {
+            #![allow(deprecated)]
+            let v =
+                Shelf {
+                    inner: <T as
+                                clap::FromArgMatches>::from_arg_matches_mut(__clap_arg_matches)?,
+                };
+            ::std::result::Result::Ok(v)
+        }
+        fn update_from_arg_matches(&mut self,
+            __clap_arg_matches: &clap::ArgMatches)
+            -> ::std::result::Result<(), clap::Error> {
+            self.update_from_arg_matches_mut(&mut __clap_arg_matches.clone())
+        }
+        fn update_from_arg_matches_mut(&mut self,
+            __clap_arg_matches: &mut clap::ArgMatches)
+            -> ::std::result::Result<(), clap::Error> {
+            #![allow(deprecated)]
+            {
+                #[allow(non_snake_case)]
+                let inner = &mut self.inner;
+                <T as
+                            clap::FromArgMatches>::update_from_arg_matches_mut(inner,
+                        __clap_arg_matches)?;
+            }
+            ::std::result::Result::Ok(())
+        }
+    }
+    #[allow(dead_code, unreachable_code, unused_variables, unused_braces,
+    unused_qualifications,)]
+    #[allow(clippy :: style, clippy :: complexity, clippy :: pedantic, clippy
+    :: restriction, clippy :: perf, clippy :: deprecated, clippy :: nursery,
+    clippy :: cargo, clippy :: suspicious_else_formatting, clippy ::
+    almost_swapped, clippy :: redundant_locals,)]
+    #[automatically_derived]
+    impl<T: clap::Args> clap::Args for Shelf<T> {
+        fn group_id() -> Option<clap::Id> { Some(clap::Id::from("Shelf")) }
+        fn augment_args<'b>(__clap_app: clap::Command) -> clap::Command {
+            {
+                let __clap_app =
+                    __clap_app.group(clap::ArgGroup::new("Shelf").multiple(true).args({
+                                let members: [clap::Id; 0] = [];
+                                members
+                            }));
+                let __clap_app = __clap_app;
+                let __clap_app = <T as clap::Args>::augment_args(__clap_app);
+                __clap_app
+            }
+        }
+        fn augment_args_for_update<'b>(__clap_app: clap::Command)
+            -> clap::Command {
+            {
+                let __clap_app =
+                    __clap_app.group(clap::ArgGroup::new("Shelf").multiple(true).args({
+                                let members: [clap::Id; 0] = [];
+                                members
+                            }));
+                let __clap_app = __clap_app;
+                let __clap_app =
+                    <T as clap::Args>::augment_args_for_update(__clap_app);
+                __clap_app
+            }
+        }
+    }
+    #[command(rename_all = "snake_case", multicall = true)]
+    pub enum Task {
+        On,
+
+        #[command(external_subcommand)]
+        Other(Vec<String>),
+    }
+    #[automatically_derived]
+    impl clap::Parser for Task { }
+    #[allow(dead_code, unreachable_code, unused_variables, unused_braces,
+    unused_qualifications,)]
+    #[allow(clippy :: style, clippy :: complexity, clippy :: pedantic, clippy
+    :: restriction, clippy :: perf, clippy :: deprecated, clippy :: nursery,
+    clippy :: cargo, clippy :: suspicious_else_formatting, clippy ::
+    almost_swapped, clippy :: redundant_locals,)]
+    #[automatically_derived]
+    impl clap::CommandFactory for Task {
+        fn command<'b>() -> clap::Command {
+            let __clap_app =
+                clap::Command::new("known").subcommand_required(true).arg_required_else_help(true);
+            <Self as clap::Subcommand>::augment_subcommands(__clap_app)
+        }
+        fn command_for_update<'b>() -> clap::Command {
+            let __clap_app = clap::Command::new("known");
+            <Self as
+                            clap::Subcommand>::augment_subcommands_for_update(__clap_app).subcommand_required(false).arg_required_else_help(false)
+        }
+    }
+    #[allow(dead_code, unreachable_code, unused_variables, unused_braces,
+    unused_qualifications,)]
+    #[allow(clippy :: style, clippy :: complexity, clippy :: pedantic, clippy
+    :: restriction, clippy :: perf, clippy :: deprecated, clippy :: nursery,
+    clippy :: cargo, clippy :: suspicious_else_formatting, clippy ::
+    almost_swapped, clippy :: redundant_locals,)]
+    #[automatically_derived]
+    impl clap::FromArgMatches for Task {
+        fn from_arg_matches(__clap_arg_matches: &clap::ArgMatches)
+            -> ::std::result::Result<Self, clap::Error> {
+            Self::from_arg_matches_mut(&mut __clap_arg_matches.clone())
+        }
+        fn from_arg_matches_mut(__clap_arg_matches: &mut clap::ArgMatches)
+            -> ::std::result::Result<Self, clap::Error> {
+            #![allow(deprecated)]
+            if let Some((__clap_name, mut __clap_arg_sub_matches)) =
+                    __clap_arg_matches.remove_subcommand() {
+                let __clap_arg_matches = &mut __clap_arg_sub_matches;
+                if __clap_name == "on" && !__clap_arg_matches.contains_id("")
+                    {
+                    return ::std::result::Result::Ok(Self::On)
+                }
+                ::std::result::Result::Ok(Self::Other(::std::iter::once(::std::string::String::from(__clap_name)).chain(__clap_arg_matches.remove_many::<::std::string::String>("").unwrap().map(::std::string::String::from)).collect::<::std::vec::Vec<_>>()))
+            } else {
+                ::std::result::Result::Err(clap::Error::raw(clap::error::ErrorKind::MissingSubcommand,
+                        "a subcommand is required but one was not provided"))
+            }
+        }
+        fn update_from_arg_matches(&mut self,
+            __clap_arg_matches: &clap::ArgMatches)
+            -> ::std::result::Result<(), clap::Error> {
+            self.update_from_arg_matches_mut(&mut __clap_arg_matches.clone())
+        }
+        fn update_from_arg_matches_mut<'b>(&mut self,
+            __clap_arg_matches: &mut clap::ArgMatches)
+            -> ::std::result::Result<(), clap::Error> {
+            #![allow(deprecated)]
+            if let Some(__clap_name) = __clap_arg_matches.subcommand_name() {
+                match self {
+                    Self::On if "on" == __clap_name => {
+                        let (_, mut __clap_arg_sub_matches) =
+                            __clap_arg_matches.remove_subcommand().unwrap();
+                        let __clap_arg_matches = &mut __clap_arg_sub_matches;
+                        {}
+                    }
+                    s => {
+                        *s =
+                            <Self as
+                                        clap::FromArgMatches>::from_arg_matches_mut(__clap_arg_matches)?;
+                    }
+                }
+            }
+            ::std::result::Result::Ok(())
+        }
+    }
+    #[allow(dead_code, unreachable_code, unused_variables, unused_braces,
+    unused_qualifications,)]
+    #[allow(clippy :: style, clippy :: complexity, clippy :: pedantic, clippy
+    :: restriction, clippy :: perf, clippy :: deprecated, clippy :: nursery,
+    clippy :: cargo, clippy :: suspicious_else_formatting, clippy ::
+    almost_swapped, clippy :: redundant_locals,)]
+    #[automatically_derived]
+    impl clap::Subcommand for Task {
+        fn augment_subcommands<'b>(__clap_app: clap::Command)
+            -> clap::Command {
+            ;
+            let __clap_app = __clap_app;
+            let __clap_app =
+                __clap_app.subcommand({
+                        let __clap_subcommand = clap::Command::new("on");
+                        let __clap_subcommand = __clap_subcommand;
+                        let __clap_subcommand = __clap_subcommand;
+                        __clap_subcommand
+                    });
+            let __clap_app =
+                __clap_app.external_subcommand_value_parser({
+                        use ::clap_builder::builder::impl_prelude::*;
+                        let auto =
+                            ::clap_builder::builder::_infer_ValueParser_for::<String>::new();
+                        (&&&&&&auto).value_parser()
+                    });
+            ;
+            __clap_app.multicall(true)
+        }
+        fn augment_subcommands_for_update<'b>(__clap_app: clap::Command)
+            -> clap::Command {
+            ;
+            let __clap_app = __clap_app;
+            let __clap_app =
+                __clap_app.subcommand({
+                        let __clap_subcommand = clap::Command::new("on");
+                        let __clap_subcommand = __clap_subcommand;
+                        let __clap_subcommand = __clap_subcommand;
+                        __clap_subcommand
+                    });
+            let __clap_app =
+                __clap_app.external_subcommand_value_parser({
+                        use ::clap_builder::builder::impl_prelude::*;
+                        let auto =
+                            ::clap_builder::builder::_infer_ValueParser_for::<String>::new();
+                        (&&&&&&auto).value_parser()
+                    });
+            ;
+            __clap_app.multicall(true)
+        }
+        fn has_subcommand(__clap_name: &str) -> bool { true }
+    }
+}
+mod subcommand {
+    use std::ffi::OsString;
+    pub enum Plain {
+
+        /// Switches it on
+        On {
+            #[arg(long)]
+            count: u8,
+        },
+
+        #[command(name = "off", alias = "dark")]
+        Off,
+
+        #[command(skip)]
+        Skipped,
+
+        #[command(subcommand)]
+        Inner(Inner),
+
+        #[command(flatten)]
+        Flat(Flat),
+
+        #[command(external_subcommand)]
+        Other(Vec<OsString>),
+    }
+    #[allow(dead_code, unreachable_code, unused_variables, unused_braces,
+    unused_qualifications,)]
+    #[allow(clippy :: style, clippy :: complexity, clippy :: pedantic, clippy
+    :: restriction, clippy :: perf, clippy :: deprecated, clippy :: nursery,
+    clippy :: cargo, clippy :: suspicious_else_formatting, clippy ::
+    almost_swapped, clippy :: redundant_locals,)]
+    #[automatically_derived]
+    impl clap::FromArgMatches for Plain {
+        fn from_arg_matches(__clap_arg_matches: &clap::ArgMatches)
+            -> ::std::result::Result<Self, clap::Error> {
+            Self::from_arg_matches_mut(&mut __clap_arg_matches.clone())
+        }
+        fn from_arg_matches_mut(__clap_arg_matches: &mut clap::ArgMatches)
+            -> ::std::result::Result<Self, clap::Error> {
+            #![allow(deprecated)]
+            if __clap_arg_matches.subcommand_name().map(|__clap_name|
+                            <Flat as
+                                    clap::Subcommand>::has_subcommand(__clap_name)).unwrap_or_default()
+                {
+                let __clap_res =
+                    <Flat as
+                                clap::FromArgMatches>::from_arg_matches_mut(__clap_arg_matches)?;
+                return ::std::result::Result::Ok(Self::Flat(__clap_res));
+            }
+            if let Some((__clap_name, mut __clap_arg_sub_matches)) =
+                    __clap_arg_matches.remove_subcommand() {
+                let __clap_arg_matches = &mut __clap_arg_sub_matches;
+                if __clap_name == "on" && !__clap_arg_matches.contains_id("")
+                    {
+                    return ::std::result::Result::Ok(Self::On {
+                                count: __clap_arg_matches.remove_one::<u8>("count").ok_or_else(||
+                                            clap::Error::raw(clap::error::ErrorKind::MissingRequiredArgument,
+                                                "the following required argument was not provided: count"))?,
+                            })
+                }
+                if __clap_name == "off" && !__clap_arg_matches.contains_id("")
+                    {
+                    return ::std::result::Result::Ok(Self::Off)
+                }
+                if __clap_name == "inner" &&
+                        !__clap_arg_matches.contains_id("") {
+                    return ::std::result::Result::Ok(Self::Inner(<Inner as
+                                            clap::FromArgMatches>::from_arg_matches_mut(__clap_arg_matches)?))
+                }
+                ::std::result::Result::Ok(Self::Other(::std::iter::once(::std::ffi::OsString::from(__clap_name)).chain(__clap_arg_matches.remove_many::<::std::ffi::OsString>("").unwrap().map(::std::ffi::OsString::from)).collect::<::std::vec::Vec<_>>()))
+            } else {
+                ::std::result::Result::Err(clap::Error::raw(clap::error::ErrorKind::MissingSubcommand,
+                        "a subcommand is required but one was not provided"))
+            }
+        }
+        fn update_from_arg_matches(&mut self,
+            __clap_arg_matches: &clap::ArgMatches)
+            -> ::std::result::Result<(), clap::Error> {
+            self.update_from_arg_matches_mut(&mut __clap_arg_matches.clone())
+        }
+        fn update_from_arg_matches_mut<'b>(&mut self,
+            __clap_arg_matches: &mut clap::ArgMatches)
+            -> ::std::result::Result<(), clap::Error> {
+            #![allow(deprecated)]
+            if let Some(__clap_name) = __clap_arg_matches.subcommand_name() {
+                match self {
+                    Self::On { count } if "on" == __clap_name => {
+                        let (_, mut __clap_arg_sub_matches) =
+                            __clap_arg_matches.remove_subcommand().unwrap();
+                        let __clap_arg_matches = &mut __clap_arg_sub_matches;
+                        {
+                            if __clap_arg_matches.contains_id("count") {
+                                *count =
+                                    __clap_arg_matches.remove_one::<u8>("count").ok_or_else(||
+                                                clap::Error::raw(clap::error::ErrorKind::MissingRequiredArgument,
+                                                    "the following required argument was not provided: count"))?
+                            }
+                        }
+                    }
+                    Self::Off if "off" == __clap_name => {
+                        let (_, mut __clap_arg_sub_matches) =
+                            __clap_arg_matches.remove_subcommand().unwrap();
+                        let __clap_arg_matches = &mut __clap_arg_sub_matches;
+                        {}
+                    }
+                    Self::Inner(ref mut __clap_arg) if "inner" == __clap_name =>
+                        {
+                        let (_, mut __clap_arg_sub_matches) =
+                            __clap_arg_matches.remove_subcommand().unwrap();
+                        let __clap_arg_matches = &mut __clap_arg_sub_matches;
+                        clap::FromArgMatches::update_from_arg_matches_mut(__clap_arg,
+                                __clap_arg_matches)?
+                    }
+                    s => {
+                        if <Flat as clap::Subcommand>::has_subcommand(__clap_name) {
+                            if let Self::Flat(child) = s {
+                                <Flat as
+                                            clap::FromArgMatches>::update_from_arg_matches_mut(child,
+                                        __clap_arg_matches)?;
+                                return ::std::result::Result::Ok(());
+                            }
+                        }
+                        *s =
+                            <Self as
+                                        clap::FromArgMatches>::from_arg_matches_mut(__clap_arg_matches)?;
+                    }
+                }
+            }
+            ::std::result::Result::Ok(())
+        }
+    }
+    #[allow(dead_code, unreachable_code, unused_variables, unused_braces,
+    unused_qualifications,)]
+    #[allow(clippy :: style, clippy :: complexity, clippy :: pedantic, clippy
+    :: restriction, clippy :: perf, clippy :: deprecated, clippy :: nursery,
+    clippy :: cargo, clippy :: suspicious_else_formatting, clippy ::
+    almost_swapped, clippy :: redundant_locals,)]
+    #[automatically_derived]
+    impl clap::Subcommand for Plain {
+        fn augment_subcommands<'b>(__clap_app: clap::Command)
+            -> clap::Command {
+            ;
+            let __clap_app = __clap_app;
+            let __clap_app =
+                __clap_app.subcommand({
+                        let __clap_subcommand = clap::Command::new("on");
+                        {
+                            let __clap_subcommand =
+                                __clap_subcommand.group(clap::ArgGroup::new("On").multiple(true).args({
+                                            let members: [clap::Id; 1usize] = [clap::Id::from("count")];
+                                            members
+                                        }));
+                            let __clap_subcommand =
+                                __clap_subcommand.arg({
+                                        #[allow(deprecated)]
+                                        let arg =
+                                            clap::Arg::new("count").value_name("COUNT").required(true &&
+                                                            clap::ArgAction::Set.takes_values()).value_parser({
+                                                        use ::clap_builder::builder::impl_prelude::*;
+                                                        let auto =
+                                                            ::clap_builder::builder::_infer_ValueParser_for::<u8>::new();
+                                                        (&&&&&&auto).value_parser()
+                                                    }).action(clap::ArgAction::Set);
+                                        let arg = arg.long("count");
+                                        let arg = arg;
+                                        arg
+                                    });
+                            __clap_subcommand.about("Switches it on").long_about(None)
+                        }
+                    });
+            let __clap_app =
+                __clap_app.subcommand({
+                        let __clap_subcommand = clap::Command::new("off");
+                        let __clap_subcommand = __clap_subcommand;
+                        let __clap_subcommand = __clap_subcommand;
+                        __clap_subcommand.alias("dark")
+                    });
+            let __clap_app =
+                __clap_app.subcommand({
+                        ;
+                        let __clap_subcommand = clap::Command::new("inner");
+                        let __clap_subcommand =
+                            __clap_subcommand.subcommand_required(true).arg_required_else_help(true);
+                        let __clap_subcommand = __clap_subcommand;
+                        let __clap_subcommand =
+                            {
+                                <Inner as
+                                        clap::Subcommand>::augment_subcommands(__clap_subcommand)
+                            };
+                        __clap_subcommand
+                    });
+            let __clap_app = __clap_app;
+            let __clap_app =
+                <Flat as clap::Subcommand>::augment_subcommands(__clap_app);
+            let __clap_app =
+                __clap_app.external_subcommand_value_parser({
+                        use ::clap_builder::builder::impl_prelude::*;
+                        let auto =
+                            ::clap_builder::builder::_infer_ValueParser_for::<OsString>::new();
+                        (&&&&&&auto).value_parser()
+                    });
+            ;
+            __clap_app
+        }
+        fn augment_subcommands_for_update<'b>(__clap_app: clap::Command)
+            -> clap::Command {
+            ;
+            let __clap_app = __clap_app;
+            let __clap_app =
+                __clap_app.subcommand({
+                        let __clap_subcommand = clap::Command::new("on");
+                        {
+                            let __clap_subcommand =
+                                __clap_subcommand.group(clap::ArgGroup::new("On").multiple(true).args({
+                                            let members: [clap::Id; 1usize] = [clap::Id::from("count")];
+                                            members
+                                        }));
+                            let __clap_subcommand =
+                                __clap_subcommand.arg({
+                                        #[allow(deprecated)]
+                                        let arg =
+                                            clap::Arg::new("count").value_name("COUNT").required(true &&
+                                                            clap::ArgAction::Set.takes_values()).value_parser({
+                                                        use ::clap_builder::builder::impl_prelude::*;
+                                                        let auto =
+                                                            ::clap_builder::builder::_infer_ValueParser_for::<u8>::new();
+                                                        (&&&&&&auto).value_parser()
+                                                    }).action(clap::ArgAction::Set);
+                                        let arg = arg.long("count");
+                                        let arg = arg.required(false);
+                                        arg
+                                    });
+                            __clap_subcommand.about("Switches it on").long_about(None)
+                        }
+                    });
+            let __clap_app =
+                __clap_app.subcommand({
+                        let __clap_subcommand = clap::Command::new("off");
+                        let __clap_subcommand = __clap_subcommand;
+                        let __clap_subcommand = __clap_subcommand;
+                        __clap_subcommand.alias("dark")
+                    });
+            let __clap_app =
+                __clap_app.subcommand({
+                        ;
+                        let __clap_subcommand = clap::Command::new("inner");
+                        let __clap_subcommand =
+                            __clap_subcommand.subcommand_required(true).arg_required_else_help(true);
+                        let __clap_subcommand = __clap_subcommand;
+                        let __clap_subcommand =
+                            {
+                                <Inner as
+                                        clap::Subcommand>::augment_subcommands_for_update(__clap_subcommand)
+                            };
+                        __clap_subcommand.subcommand_required(false).arg_required_else_help(false)
+                    });
+            let __clap_app = __clap_app;
+            let __clap_app =
+                <Flat as
+                        clap::Subcommand>::augment_subcommands_for_update(__clap_app);
+            let __clap_app =
+                __clap_app.external_subcommand_value_parser({
+                        use ::clap_builder::builder::impl_prelude::*;
+                        let auto =
+                            ::clap_builder::builder::_infer_ValueParser_for::<OsString>::new();
+                        (&&&&&&auto).value_parser()
+                    });
+            ;
+            __clap_app
+        }
+        fn has_subcommand(__clap_name: &str) -> bool { true }
+    }
+    pub enum Inner { One, }
+    #[allow(dead_code, unreachable_code, unused_variables, unused_braces,
+    unused_qualifications,)]
+    #[allow(clippy :: style, clippy :: complexity, clippy :: pedantic, clippy
+    :: restriction, clippy :: perf, clippy :: deprecated, clippy :: nursery,
+    clippy :: cargo, clippy :: suspicious_else_formatting, clippy ::
+    almost_swapped, clippy :: redundant_locals,)]
+    #[automatically_derived]
+    impl clap::FromArgMatches for Inner {
+        fn from_arg_matches(__clap_arg_matches: &clap::ArgMatches)
+            -> ::std::result::Result<Self, clap::Error> {
+            Self::from_arg_matches_mut(&mut __clap_arg_matches.clone())
+        }
+        fn from_arg_matches_mut(__clap_arg_matches: &mut clap::ArgMatches)
+            -> ::std::result::Result<Self, clap::Error> {
+            #![allow(deprecated)]
+            if let Some((__clap_name, mut __clap_arg_sub_matches)) =
+                    __clap_arg_matches.remove_subcommand() {
+                let __clap_arg_matches = &mut __clap_arg_sub_matches;
+                if __clap_name == "one" && !__clap_arg_matches.contains_id("")
+                    {
+                    return ::std::result::Result::Ok(Self::One)
+                }
+                ::std::result::Result::Err(clap::Error::raw(clap::error::ErrorKind::InvalidSubcommand,
+                        ::alloc::__export::must_use({
+                                ::alloc::fmt::format(format_args!("the subcommand \'{0}\' wasn\'t recognized",
+                                        __clap_name))
+                            })))
+            } else {
+                ::std::result::Result::Err(clap::Error::raw(clap::error::ErrorKind::MissingSubcommand,
+                        "a subcommand is required but one was not provided"))
+            }
+        }
+        fn update_from_arg_matches(&mut self,
+            __clap_arg_matches: &clap::ArgMatches)
+            -> ::std::result::Result<(), clap::Error> {
+            self.update_from_arg_matches_mut(&mut __clap_arg_matches.clone())
+        }
+        fn update_from_arg_matches_mut<'b>(&mut self,
+            __clap_arg_matches: &mut clap::ArgMatches)
+            -> ::std::result::Result<(), clap::Error> {
+            #![allow(deprecated)]
+            if let Some(__clap_name) = __clap_arg_matches.subcommand_name() {
+                match self {
+                    Self::One if "one" == __clap_name => {
+                        let (_, mut __clap_arg_sub_matches) =
+                            __clap_arg_matches.remove_subcommand().unwrap();
+                        let __clap_arg_matches = &mut __clap_arg_sub_matches;
+                        {}
+                    }
+                    s => {
+                        *s =
+                            <Self as
+                                        clap::FromArgMatches>::from_arg_matches_mut(__clap_arg_matches)?;
+                    }
+                }
+            }
+            ::std::result::Result::Ok(())
+        }
+    }
+    #[allow(dead_code, unreachable_code, unused_variables, unused_braces,
+    unused_qualifications,)]
+    #[allow(clippy :: style, clippy :: complexity, clippy :: pedantic, clippy
+    :: restriction, clippy :: perf, clippy :: deprecated, clippy :: nursery,
+    clippy :: cargo, clippy :: suspicious_else_formatting, clippy ::
+    almost_swapped, clippy :: redundant_locals,)]
+    #[automatically_derived]
+    impl clap::Subcommand for Inner {
+        fn augment_subcommands<'b>(__clap_app: clap::Command)
+            -> clap::Command {
+            ;
+            let __clap_app = __clap_app;
+            let __clap_app =
+                __clap_app.subcommand({
+                        let __clap_subcommand = clap::Command::new("one");
+                        let __clap_subcommand = __clap_subcommand;
+                        let __clap_subcommand = __clap_subcommand;
+                        __clap_subcommand
+                    });
+            ;
+            __clap_app
+        }
+        fn augment_subcommands_for_update<'b>(__clap_app: clap::Command)
+            -> clap::Command {
+            ;
+            let __clap_app = __clap_app;
+            let __clap_app =
+                __clap_app.subcommand({
+                        let __clap_subcommand = clap::Command::new("one");
+                        let __clap_subcommand = __clap_subcommand;
+                        let __clap_subcommand = __clap_subcommand;
+                        __clap_subcommand
+                    });
+            ;
+            __clap_app
+        }
+        fn has_subcommand(__clap_name: &str) -> bool {
+            if "one" == __clap_name { return true }
+            false
+        }
+    }
+    pub enum Flat { Two, }
+    #[allow(dead_code, unreachable_code, unused_variables, unused_braces,
+    unused_qualifications,)]
+    #[allow(clippy :: style, clippy :: complexity, clippy :: pedantic, clippy
+    :: restriction, clippy :: perf, clippy :: deprecated, clippy :: nursery,
+    clippy :: cargo, clippy :: suspicious_else_formatting, clippy ::
+    almost_swapped, clippy :: redundant_locals,)]
+    #[automatically_derived]
+    impl clap::FromArgMatches for Flat {
+        fn from_arg_matches(__clap_arg_matches: &clap::ArgMatches)
+            -> ::std::result::Result<Self, clap::Error> {
+            Self::from_arg_matches_mut(&mut __clap_arg_matches.clone())
+        }
+        fn from_arg_matches_mut(__clap_arg_matches: &mut clap::ArgMatches)
+            -> ::std::result::Result<Self, clap::Error> {
+            #![allow(deprecated)]
+            if let Some((__clap_name, mut __clap_arg_sub_matches)) =
+                    __clap_arg_matches.remove_subcommand() {
+                let __clap_arg_matches = &mut __clap_arg_sub_matches;
+                if __clap_name == "two" && !__clap_arg_matches.contains_id("")
+                    {
+                    return ::std::result::Result::Ok(Self::Two)
+                }
+                ::std::result::Result::Err(clap::Error::raw(clap::error::ErrorKind::InvalidSubcommand,
+                        ::alloc::__export::must_use({
+                                ::alloc::fmt::format(format_args!("the subcommand \'{0}\' wasn\'t recognized",
+                                        __clap_name))
+                            })))
+            } else {
+                ::std::result::Result::Err(clap::Error::raw(clap::error::ErrorKind::MissingSubcommand,
+                        "a subcommand is required but one was not provided"))
+            }
+        }
+        fn update_from_arg_matches(&mut self,
+            __clap_arg_matches: &clap::ArgMatches)
+            -> ::std::result::Result<(), clap::Error> {
+            self.update_from_arg_matches_mut(&mut __clap_arg_matches.clone())
+        }
+        fn update_from_arg_matches_mut<'b>(&mut self,
+            __clap_arg_matches: &mut clap::ArgMatches)
+            -> ::std::result::Result<(), clap::Error> {
+            #![allow(deprecated)]
+            if let Some(__clap_name) = __clap_arg_matches.subcommand_name() {
+                match self {
+                    Self::Two if "two" == __clap_name => {
+                        let (_, mut __clap_arg_sub_matches) =
+                            __clap_arg_matches.remove_subcommand().unwrap();
+                        let __clap_arg_matches = &mut __clap_arg_sub_matches;
+                        {}
+                    }
+                    s => {
+                        *s =
+                            <Self as
+                                        clap::FromArgMatches>::from_arg_matches_mut(__clap_arg_matches)?;
+                    }
+                }
+            }
+            ::std::result::Result::Ok(())
+        }
+    }
+    #[allow(dead_code, unreachable_code, unused_variables, unused_braces,
+    unused_qualifications,)]
+    #[allow(clippy :: style, clippy :: complexity, clippy :: pedantic, clippy
+    :: restriction, clippy :: perf, clippy :: deprecated, clippy :: nursery,
+    clippy :: cargo, clippy :: suspicious_else_formatting, clippy ::
+    almost_swapped, clippy :: redundant_locals,)]
+    #[automatically_derived]
+    impl clap::Subcommand for Flat {
+        fn augment_subcommands<'b>(__clap_app: clap::Command)
+            -> clap::Command {
+            ;
+            let __clap_app = __clap_app;
+            let __clap_app =
+                __clap_app.subcommand({
+                        let __clap_subcommand = clap::Command::new("two");
+                        let __clap_subcommand = __clap_subcommand;
+                        let __clap_subcommand = __clap_subcommand;
+                        __clap_subcommand
+                    });
+            ;
+            __clap_app
+        }
+        fn augment_subcommands_for_update<'b>(__clap_app: clap::Command)
+            -> clap::Command {
+            ;
+            let __clap_app = __clap_app;
+            let __clap_app =
+                __clap_app.subcommand({
+                        let __clap_subcommand = clap::Command::new("two");
+                        let __clap_subcommand = __clap_subcommand;
+                        let __clap_subcommand = __clap_subcommand;
+                        __clap_subcommand
+                    });
+            ;
+            __clap_app
+        }
+        fn has_subcommand(__clap_name: &str) -> bool {
+            if "two" == __clap_name { return true }
+            false
+        }
+    }
+    pub enum Shelf<T: clap::Subcommand> {
+
+        #[command(flatten)]
+        Inner(T),
+    }
+    #[allow(dead_code, unreachable_code, unused_variables, unused_braces,
+    unused_qualifications,)]
+    #[allow(clippy :: style, clippy :: complexity, clippy :: pedantic, clippy
+    :: restriction, clippy :: perf, clippy :: deprecated, clippy :: nursery,
+    clippy :: cargo, clippy :: suspicious_else_formatting, clippy ::
+    almost_swapped, clippy :: redundant_locals,)]
+    #[automatically_derived]
+    impl<T: clap::Subcommand> clap::FromArgMatches for Shelf<T> {
+        fn from_arg_matches(__clap_arg_matches: &clap::ArgMatches)
+            -> ::std::result::Result<Self, clap::Error> {
+            Self::from_arg_matches_mut(&mut __clap_arg_matches.clone())
+        }
+        fn from_arg_matches_mut(__clap_arg_matches: &mut clap::ArgMatches)
+            -> ::std::result::Result<Self, clap::Error> {
+            #![allow(deprecated)]
+            if __clap_arg_matches.subcommand_name().map(|__clap_name|
+                            <T as
+                                    clap::Subcommand>::has_subcommand(__clap_name)).unwrap_or_default()
+                {
+                let __clap_res =
+                    <T as
+                                clap::FromArgMatches>::from_arg_matches_mut(__clap_arg_matches)?;
+                return ::std::result::Result::Ok(Self::Inner(__clap_res));
+            }
+            if let Some((__clap_name, mut __clap_arg_sub_matches)) =
+                    __clap_arg_matches.remove_subcommand() {
+                let __clap_arg_matches = &mut __clap_arg_sub_matches;
+                ::std::result::Result::Err(clap::Error::raw(clap::error::ErrorKind::InvalidSubcommand,
+                        ::alloc::__export::must_use({
+                                ::alloc::fmt::format(format_args!("the subcommand \'{0}\' wasn\'t recognized",
+                                        __clap_name))
+                            })))
+            } else {
+                ::std::result::Result::Err(clap::Error::raw(clap::error::ErrorKind::MissingSubcommand,
+                        "a subcommand is required but one was not provided"))
+            }
+        }
+        fn update_from_arg_matches(&mut self,
+            __clap_arg_matches: &clap::ArgMatches)
+            -> ::std::result::Result<(), clap::Error> {
+            self.update_from_arg_matches_mut(&mut __clap_arg_matches.clone())
+        }
+        fn update_from_arg_matches_mut<'b>(&mut self,
+            __clap_arg_matches: &mut clap::ArgMatches)
+            -> ::std::result::Result<(), clap::Error> {
+            #![allow(deprecated)]
+            if let Some(__clap_name) = __clap_arg_matches.subcommand_name() {
+                match self {
+                    s => {
+                        if <T as clap::Subcommand>::has_subcommand(__clap_name) {
+                            if let Self::Inner(child) = s {
+                                <T as
+                                            clap::FromArgMatches>::update_from_arg_matches_mut(child,
+                                        __clap_arg_matches)?;
+                                return ::std::result::Result::Ok(());
+                            }
+                        }
+                        *s =
+                            <Self as
+                                        clap::FromArgMatches>::from_arg_matches_mut(__clap_arg_matches)?;
+                    }
+                }
+            }
+            ::std::result::Result::Ok(())
+        }
+    }
+    #[allow(dead_code, unreachable_code, unused_variables, unused_braces,
+    unused_qualifications,)]
+    #[allow(clippy :: style, clippy :: complexity, clippy :: pedantic, clippy
+    :: restriction, clippy :: perf, clippy :: deprecated, clippy :: nursery,
+    clippy :: cargo, clippy :: suspicious_else_formatting, clippy ::
+    almost_swapped, clippy :: redundant_locals,)]
+    #[automatically_derived]
+    impl<T: clap::Subcommand> clap::Subcommand for Shelf<T> {
+        fn augment_subcommands<'b>(__clap_app: clap::Command)
+            -> clap::Command {
+            ;
+            let __clap_app = __clap_app;
+            let __clap_app = __clap_app;
+            let __clap_app =
+                <T as clap::Subcommand>::augment_subcommands(__clap_app);
+            ;
+            __clap_app
+        }
+        fn augment_subcommands_for_update<'b>(__clap_app: clap::Command)
+            -> clap::Command {
+            ;
+            let __clap_app = __clap_app;
+            let __clap_app = __clap_app;
+            let __clap_app =
+                <T as
+                        clap::Subcommand>::augment_subcommands_for_update(__clap_app);
+            ;
+            __clap_app
+        }
+        fn has_subcommand(__clap_name: &str) -> bool {
+            if <T as clap::Subcommand>::has_subcommand(__clap_name) {
+                return true;
+            }
+            false
+        }
+    }
+}
+mod value_enum {
+    #[value(rename_all = "UPPER")]
+    pub enum Plain {
+
+        /// Help
+        On,
+
+        #[value(name = "off", alias = "dark", help = "no { light }")]
+        Off,
+
+        #[value(skip)]
+        Other(u8),
+    }
+    #[automatically_derived]
+    impl ::core::clone::Clone for Plain {
+        #[inline]
+        fn clone(&self) -> Self {
+            match self {
+                Self::On => Plain::On,
+                Self::Off => Plain::Off,
+                Self::Other(__self_0) =>
+                    Plain::Other(::core::clone::Clone::clone(__self_0)),
+            }
+        }
+    }
+    #[allow(dead_code, unreachable_code, unused_variables, unused_braces,
+    unused_qualifications,)]
+    #[allow(clippy :: style, clippy :: complexity, clippy :: pedantic, clippy
+    :: restriction, clippy :: perf, clippy :: deprecated, clippy :: nursery,
+    clippy :: cargo, clippy :: suspicious_else_formatting, clippy ::
+    almost_swapped, clippy :: redundant_locals,)]
+    #[automatically_derived]
+    impl clap::ValueEnum for Plain {
+        fn value_variants<'a>() -> &'a [Self] { &[Self::On, Self::Off] }
+        fn to_possible_value<'a>(&self)
+            -> ::std::option::Option<clap::builder::PossibleValue> {
+            match self {
+                Self::On =>
+                    Some({
+                            clap::builder::PossibleValue::new("ON").help("Help")
+                        }),
+                Self::Off =>
+                    Some({
+                            clap::builder::PossibleValue::new("off").alias("dark").help("no { light }")
+                        }),
+                _ => None,
+            }
+        }
+    }
+}
+mod main {
+    fn plain() {
+        let body = async {};
+        let body =
+            {
+                if false {
+                    let _: &dyn ::core::future::Future<Output = ()> = &body;
+                }
+                body
+            };
+
+        #[allow(clippy :: expect_used, clippy :: diverging_sub_expression,
+        clippy :: needless_return, clippy :: unwrap_in_result)]
+        {
+            use tokio::runtime::Builder;
+            return Builder::new_multi_thread().enable_all().build().expect("Failed building the Runtime").block_on(body);
+        }
+    }
+    pub fn with_type() -> Result<u8, String> {
+        let body =
+            async {
+                struct Inner;
+                impl Inner {}
+                Ok(1)
+            };
+        let body =
+            {
+                if false {
+                    let _:
+                            &dyn ::core::future::Future<Output = Result<u8, String>> =
+                        &body;
+                }
+                body
+            };
+
+        #[allow(clippy :: expect_used, clippy :: diverging_sub_expression,
+        clippy :: needless_return, clippy :: unwrap_in_result)]
+        {
+            use tokio::runtime::Builder;
+            return Builder::new_current_thread().start_paused(true).enable_all().build().expect("Failed building the Runtime").block_on(body);
+        }
+    }
+    fn with_argument<T: Clone>(value: T) -> T {
+        let body = async { value.clone() };
+        let body =
+            {
+                if false {
+                    let _: &dyn ::core::future::Future<Output = T> = &body;
+                }
+                body
+            };
+
+        #[allow(clippy :: expect_used, clippy :: diverging_sub_expression,
+        clippy :: needless_return, clippy :: unwrap_in_result)]
+        {
+            use tokio::runtime::Builder;
+            return Builder::new_multi_thread().worker_threads(2usize).enable_all().build().expect("Failed building the Runtime").block_on(body);
+        }
+    }
+    pub struct Lamp;
+    impl Lamp {
+        fn method(&self) {
+            let body = async {};
+            let body =
+                {
+                    if false {
+                        let _: &dyn ::core::future::Future<Output = ()> = &body;
+                    }
+                    body
+                };
+
+            #[allow(clippy :: expect_used, clippy :: diverging_sub_expression,
+            clippy :: needless_return, clippy :: unwrap_in_result)]
+            {
+                use tokio::runtime::Builder;
+                return Builder::new_multi_thread().enable_all().build().expect("Failed building the Runtime").block_on(body);
+            }
+        }
+    }
+}
+mod test {
+    extern crate test;
+    #[rustc_test_marker = "test::plain"]
+    #[doc(hidden)]
+    pub static plain: test::TestDescAndFn =
+        test::TestDescAndFn {
+            desc: test::TestDesc {
+                name: test::StaticTestName("test::plain"),
+                ignore: false,
+                ignore_message: ::core::option::Option::None,
+                source_file: "known.rs",
+                start_line: 201usize,
+                start_col: 14usize,
+                end_line: 201usize,
+                end_col: 19usize,
+                compile_fail: false,
+                no_run: false,
+                should_panic: test::ShouldPanic::No,
+                test_type: test::TestType::Unknown,
+            },
+            testfn: test::StaticTestFn(#[coverage(off)] ||
+                    test::assert_test_result(plain())),
+        };
+    fn plain() {
+        let body = async {};
+        let mut body = body;
+        #[allow(unused_mut)]
+        let mut body =
+            unsafe {
+                ::tokio::macros::support::Pin::new_unchecked(&mut body)
+            };
+        let body:
+                ::core::pin::Pin<&mut dyn ::core::future::Future<Output =
+                ()>> = body;
+
+        #[allow(clippy :: expect_used, clippy :: diverging_sub_expression,
+        clippy :: needless_return, clippy :: unwrap_in_result)]
+        {
+            use tokio::runtime::Builder;
+            return Builder::new_current_thread().enable_all().build().expect("Failed building the Runtime").block_on(body);
+        }
+    }
+    extern crate test;
+    #[rustc_test_marker = "test::with_type"]
+    #[doc(hidden)]
+    pub static with_type: test::TestDescAndFn =
+        test::TestDescAndFn {
+            desc: test::TestDesc {
+                name: test::StaticTestName("test::with_type"),
+                ignore: true,
+                ignore_message: ::core::option::Option::Some("no reason"),
+                source_file: "known.rs",
+                start_line: 204usize,
+                start_col: 14usize,
+                end_line: 204usize,
+                end_col: 23usize,
+                compile_fail: false,
+                no_run: false,
+                should_panic: test::ShouldPanic::No,
+                test_type: test::TestType::Unknown,
+            },
+            testfn: test::StaticTestFn(#[coverage(off)] ||
+                    test::assert_test_result(with_type())),
+        };
+    #[ignore = "no reason"]
+    fn with_type() -> Result<(), String> {
+        let body = async { Ok(()) };
+        let mut body = body;
+        #[allow(unused_mut)]
+        let mut body =
+            unsafe {
+                ::tokio::macros::support::Pin::new_unchecked(&mut body)
+            };
+        let body:
+                ::core::pin::Pin<&mut dyn ::core::future::Future<Output =
+                Result<(), String>>> = body;
+
+        #[allow(clippy :: expect_used, clippy :: diverging_sub_expression,
+        clippy :: needless_return, clippy :: unwrap_in_result)]
+        {
+            use tokio::runtime::Builder;
+            return Builder::new_multi_thread().worker_threads(2usize).enable_all().build().expect("Failed building the Runtime").block_on(body);
+        }
+    }
+    extern crate test;
+    #[rustc_test_marker = "test::panics"]
+    #[doc(hidden)]
+    pub static panics: test::TestDescAndFn =
+        test::TestDescAndFn {
+            desc: test::TestDesc {
+                name: test::StaticTestName("test::panics"),
+                ignore: false,
+                ignore_message: ::core::option::Option::None,
+                source_file: "known.rs",
+                start_line: 209usize,
+                start_col: 14usize,
+                end_line: 209usize,
+                end_col: 20usize,
+                compile_fail: false,
+                no_run: false,
+                should_panic: test::ShouldPanic::Yes,
+                test_type: test::TestType::Unknown,
+            },
+            testfn: test::StaticTestFn(#[coverage(off)] ||
+                    test::assert_test_result(panics())),
+        };
+    #[should_panic]
+    fn panics() {
+        let body =
+            async {
+                struct Inner;
+                impl Inner {}
+                ::core::panicking::panic_default_msg()
+            };
+        let mut body = body;
+        #[allow(unused_mut)]
+        let mut body =
+            unsafe {
+                ::tokio::macros::support::Pin::new_unchecked(&mut body)
+            };
+        let body:
+                ::core::pin::Pin<&mut dyn ::core::future::Future<Output =
+                ()>> = body;
+
+        #[allow(clippy :: expect_used, clippy :: diverging_sub_expression,
+        clippy :: needless_return, clippy :: unwrap_in_result)]
+        {
+            use tokio::runtime::Builder;
+            return Builder::new_current_thread().start_paused(true).enable_all().build().expect("Failed building the Runtime").block_on(body);
+        }
+    }
+}
+mod instrument {
+    pub fn plain(a: u8, (b, c): (u8, u8)) -> u8 {
+        {}
+
+        #[allow(clippy :: suspicious_else_formatting)]
+        {
+            let __tracing_attr_span;
+            let __tracing_attr_guard;
+            if ::tracing::Level::INFO <=
+                            ::tracing::level_filters::STATIC_MAX_LEVEL &&
+                        ::tracing::Level::INFO <=
+                            ::tracing::level_filters::LevelFilter::current() ||
+                    { false } {
+                __tracing_attr_span =
+                    {
+                        use ::tracing::__macro_support::Callsite as _;
+                        static __CALLSITE: ::tracing::callsite::DefaultCallsite =
+                            {
+                                static META: ::tracing::Metadata<'static> =
+                                    {
+                                        ::tracing_core::metadata::Metadata::new("plain",
+                                            "known::instrument", ::tracing::Level::INFO,
+                                            ::tracing_core::__macro_support::Option::Some("known.rs"),
+                                            ::tracing_core::__macro_support::Option::Some(217u32),
+                                            ::tracing_core::__macro_support::Option::Some("known::instrument"),
+                                            ::tracing_core::field::FieldSet::new(&[{
+                                                                const NAME:
+                                                                    ::tracing::__macro_support::FieldName<{
+                                                                        ::tracing::__macro_support::FieldName::len("a")
+                                                                    }> =
+                                                                    ::tracing::__macro_support::FieldName::new("a");
+                                                                NAME.as_str()
+                                                            },
+                                                            {
+                                                                const NAME:
+                                                                    ::tracing::__macro_support::FieldName<{
+                                                                        ::tracing::__macro_support::FieldName::len("b")
+                                                                    }> =
+                                                                    ::tracing::__macro_support::FieldName::new("b");
+                                                                NAME.as_str()
+                                                            },
+                                                            {
+                                                                const NAME:
+                                                                    ::tracing::__macro_support::FieldName<{
+                                                                        ::tracing::__macro_support::FieldName::len("c")
+                                                                    }> =
+                                                                    ::tracing::__macro_support::FieldName::new("c");
+                                                                NAME.as_str()
+                                                            }], ::tracing_core::callsite::Identifier(&__CALLSITE)),
+                                            ::tracing::metadata::Kind::SPAN)
+                                    };
+                                ::tracing::callsite::DefaultCallsite::new(&META)
+                            };
+                        let mut interest = ::tracing::subscriber::Interest::never();
+                        if ::tracing::Level::INFO <=
+                                            ::tracing::level_filters::STATIC_MAX_LEVEL &&
+                                        ::tracing::Level::INFO <=
+                                            ::tracing::level_filters::LevelFilter::current() &&
+                                    { interest = __CALLSITE.interest(); !interest.is_never() }
+                                &&
+                                ::tracing::__macro_support::__is_enabled(__CALLSITE.metadata(),
+                                    interest) {
+                            let meta = __CALLSITE.metadata();
+                            ::tracing::Span::new(meta,
+                                &{
+                                        #[allow(unused_imports)]
+                                        use ::tracing::field::{debug, display, Value};
+                                        meta.fields().value_set_all(&[(::tracing::__macro_support::Option::Some(&a
+                                                                    as &dyn ::tracing::field::Value)),
+                                                        (::tracing::__macro_support::Option::Some(&::tracing::field::debug(&b)
+                                                                    as &dyn ::tracing::field::Value)),
+                                                        (::tracing::__macro_support::Option::Some(&::tracing::field::debug(&c)
+                                                                    as &dyn ::tracing::field::Value))])
+                                    })
+                        } else {
+                            let span =
+                                ::tracing::__macro_support::__disabled_span(__CALLSITE.metadata());
+                            {};
+                            span
+                        }
+                    };
+                __tracing_attr_guard = __tracing_attr_span.enter();
+            }
+
+            #[warn(clippy :: suspicious_else_formatting)]
+            {
+
+                #[allow(unknown_lints, unreachable_code, clippy ::
+                diverging_sub_expression, clippy :: empty_loop, clippy ::
+                let_unit_value, clippy :: let_with_type_underscore, clippy ::
+                needless_return, clippy :: unreachable)]
+                if false {
+                    let __tracing_attr_fake_return: u8 = loop {};
+                    return __tracing_attr_fake_return;
+                }
+                { a + b + c }
+            }
+        }
+    }
+    pub async fn with_all(a: &str) -> Result<u8, String> {
+        {}
+        let __tracing_attr_span =
+            {
+                use ::tracing::__macro_support::Callsite as _;
+                static __CALLSITE: ::tracing::callsite::DefaultCallsite =
+                    {
+                        static META: ::tracing::Metadata<'static> =
+                            {
+                                ::tracing_core::metadata::Metadata::new("a { name }",
+                                    "here", ::tracing::Level::DEBUG,
+                                    ::tracing_core::__macro_support::Option::Some("known.rs"),
+                                    ::tracing_core::__macro_support::Option::Some(221u32),
+                                    ::tracing_core::__macro_support::Option::Some("known::instrument"),
+                                    ::tracing_core::field::FieldSet::new(&[{
+                                                        const NAME:
+                                                            ::tracing::__macro_support::FieldName<{
+                                                                ::tracing::__macro_support::FieldName::len("size")
+                                                            }> =
+                                                            ::tracing::__macro_support::FieldName::new("size");
+                                                        NAME.as_str()
+                                                    },
+                                                    {
+                                                        const NAME:
+                                                            ::tracing::__macro_support::FieldName<{
+                                                                ::tracing::__macro_support::FieldName::len("other")
+                                                            }> =
+                                                            ::tracing::__macro_support::FieldName::new("other");
+                                                        NAME.as_str()
+                                                    },
+                                                    {
+                                                        const NAME:
+                                                            ::tracing::__macro_support::FieldName<{
+                                                                ::tracing::__macro_support::FieldName::len("text")
+                                                            }> =
+                                                            ::tracing::__macro_support::FieldName::new("text");
+                                                        NAME.as_str()
+                                                    }], ::tracing_core::callsite::Identifier(&__CALLSITE)),
+                                    ::tracing::metadata::Kind::SPAN)
+                            };
+                        ::tracing::callsite::DefaultCallsite::new(&META)
+                    };
+                let mut interest = ::tracing::subscriber::Interest::never();
+                if ::tracing::Level::DEBUG <=
+                                    ::tracing::level_filters::STATIC_MAX_LEVEL &&
+                                ::tracing::Level::DEBUG <=
+                                    ::tracing::level_filters::LevelFilter::current() &&
+                            { interest = __CALLSITE.interest(); !interest.is_never() }
+                        &&
+                        ::tracing::__macro_support::__is_enabled(__CALLSITE.metadata(),
+                            interest) {
+                    let meta = __CALLSITE.metadata();
+                    ::tracing::Span::new(meta,
+                        &{
+                                #[allow(unused_imports)]
+                                use ::tracing::field::{debug, display, Value};
+                                meta.fields().value_set_all(&[(::tracing::__macro_support::Option::Some(&a.len()
+                                                            as &dyn ::tracing::field::Value)),
+                                                (::tracing::__macro_support::Option::Some(&::tracing::field::Empty
+                                                            as &dyn ::tracing::field::Value)),
+                                                (::tracing::__macro_support::Option::Some(&::tracing::field::display(&{
+                                                                            let b = 1;
+                                                                            b
+                                                                        }) as &dyn ::tracing::field::Value))])
+                            })
+                } else {
+                    let span =
+                        ::tracing::__macro_support::__disabled_span(__CALLSITE.metadata());
+                    {};
+                    span
+                }
+            };
+        let __tracing_instrument_future =
+            async move
+                {
+                let __match_scrutinee =
+                    async move
+                            {
+
+                            #[allow(unknown_lints, unreachable_code, clippy ::
+                            diverging_sub_expression, clippy :: empty_loop, clippy ::
+                            let_unit_value, clippy :: let_with_type_underscore, clippy
+                            :: needless_return, clippy :: unreachable)]
+                            if false {
+                                let __tracing_attr_fake_return: Result<u8, String> =
+                                    loop {};
+                                return __tracing_attr_fake_return;
+                            }
+                            {
+                                struct Inner;
+                                impl Inner {}
+                                Ok(a.len() as u8)
+                            }
+                        }.await;
+                match __match_scrutinee
+                    {
+                        #[allow(clippy :: unit_arg)]
+                        Ok(x) => {
+                        {
+                            use ::tracing::__macro_support::Callsite as _;
+                            static __CALLSITE: ::tracing::callsite::DefaultCallsite =
+                                {
+                                    static META: ::tracing::Metadata<'static> =
+                                        {
+                                            ::tracing_core::metadata::Metadata::new("event known.rs:221",
+                                                "here", ::tracing::Level::WARN,
+                                                ::tracing_core::__macro_support::Option::Some("known.rs"),
+                                                ::tracing_core::__macro_support::Option::Some(221u32),
+                                                ::tracing_core::__macro_support::Option::Some("known::instrument"),
+                                                ::tracing_core::field::FieldSet::new(&[{
+                                                                    const NAME:
+                                                                        ::tracing::__macro_support::FieldName<{
+                                                                            ::tracing::__macro_support::FieldName::len("return")
+                                                                        }> =
+                                                                        ::tracing::__macro_support::FieldName::new("return");
+                                                                    NAME.as_str()
+                                                                }], ::tracing_core::callsite::Identifier(&__CALLSITE)),
+                                                ::tracing::metadata::Kind::EVENT)
+                                        };
+                                    ::tracing::callsite::DefaultCallsite::new(&META)
+                                };
+                            let enabled =
+                                ::tracing::Level::WARN <=
+                                            ::tracing::level_filters::STATIC_MAX_LEVEL &&
+                                        ::tracing::Level::WARN <=
+                                            ::tracing::level_filters::LevelFilter::current() &&
+                                    {
+                                        let interest = __CALLSITE.interest();
+                                        !interest.is_never() &&
+                                            ::tracing::__macro_support::__is_enabled(__CALLSITE.metadata(),
+                                                interest)
+                                    };
+                            if enabled {
+                                (|value_set: ::tracing::field::ValueSet|
+                                            {
+                                                let meta = __CALLSITE.metadata();
+                                                ::tracing::Event::dispatch(meta, &value_set);
+                                                ;
+                                            })({
+                                        #[allow(unused_imports)]
+                                        use ::tracing::field::{debug, display, Value};
+                                        __CALLSITE.metadata().fields().value_set_all(&[(::tracing::__macro_support::Option::Some(&::tracing::field::debug(&x)
+                                                                    as &dyn ::tracing::field::Value))])
+                                    });
+                            } else { ; }
+                        };
+                        Ok(x)
+                    }
+                    Err(e) => {
+                        {
+                            use ::tracing::__macro_support::Callsite as _;
+                            static __CALLSITE: ::tracing::callsite::DefaultCallsite =
+                                {
+                                    static META: ::tracing::Metadata<'static> =
+                                        {
+                                            ::tracing_core::metadata::Metadata::new("event known.rs:221",
+                                                "here", ::tracing::Level::ERROR,
+                                                ::tracing_core::__macro_support::Option::Some("known.rs"),
+                                                ::tracing_core::__macro_support::Option::Some(221u32),
+                                                ::tracing_core::__macro_support::Option::Some("known::instrument"),
+                                                ::tracing_core::field::FieldSet::new(&[{
+                                                                    const NAME:
+                                                                        ::tracing::__macro_support::FieldName<{
+                                                                            ::tracing::__macro_support::FieldName::len("error")
+                                                                        }> =
+                                                                        ::tracing::__macro_support::FieldName::new("error");
+                                                                    NAME.as_str()
+                                                                }], ::tracing_core::callsite::Identifier(&__CALLSITE)),
+                                                ::tracing::metadata::Kind::EVENT)
+                                        };
+                                    ::tracing::callsite::DefaultCallsite::new(&META)
+                                };
+                            let enabled =
+                                ::tracing::Level::ERROR <=
+                                            ::tracing::level_filters::STATIC_MAX_LEVEL &&
+                                        ::tracing::Level::ERROR <=
+                                            ::tracing::level_filters::LevelFilter::current() &&
+                                    {
+                                        let interest = __CALLSITE.interest();
+                                        !interest.is_never() &&
+                                            ::tracing::__macro_support::__is_enabled(__CALLSITE.metadata(),
+                                                interest)
+                                    };
+                            if enabled {
+                                (|value_set: ::tracing::field::ValueSet|
+                                            {
+                                                let meta = __CALLSITE.metadata();
+                                                ::tracing::Event::dispatch(meta, &value_set);
+                                                ;
+                                            })({
+                                        #[allow(unused_imports)]
+                                        use ::tracing::field::{debug, display, Value};
+                                        __CALLSITE.metadata().fields().value_set_all(&[(::tracing::__macro_support::Option::Some(&::tracing::field::debug(&e)
+                                                                    as &dyn ::tracing::field::Value))])
+                                    });
+                            } else { ; }
+                        };
+                        Err(e)
+                    }
+                }
+            };
+        if !__tracing_attr_span.is_disabled() {
+            for cause in None::<tracing::Id> {
+                __tracing_attr_span.follows_from(cause);
+            }
+            ::tracing::Instrument::instrument(__tracing_instrument_future,
+                    __tracing_attr_span).await
+        } else { __tracing_instrument_future.await }
+    }
+    pub fn with_type<T: Clone>(value: T) -> Result<impl Clone, String> {
+        {}
+        let __tracing_attr_span;
+        let __tracing_attr_guard;
+        if ::tracing::Level::INFO <=
+                        ::tracing::level_filters::STATIC_MAX_LEVEL &&
+                    ::tracing::Level::INFO <=
+                        ::tracing::level_filters::LevelFilter::current() ||
+                { false } {
+            __tracing_attr_span =
+                {
+                    use ::tracing::__macro_support::Callsite as _;
+                    static __CALLSITE: ::tracing::__macro_support::MacroCallsite
+                        =
+                        {
+                            static META: ::tracing::Metadata<'static> =
+                                {
+                                    ::tracing_core::metadata::Metadata::new("with_type",
+                                        "known::instrument", ::tracing::Level::INFO,
+                                        ::tracing_core::__macro_support::Option::Some("known.rs"),
+                                        ::tracing_core::__macro_support::Option::Some(230u32),
+                                        ::tracing_core::__macro_support::Option::Some("known::instrument"),
+                                        ::tracing_core::field::FieldSet::new(&[],
+                                            ::tracing_core::callsite::Identifier(&__CALLSITE)),
+                                        ::tracing::metadata::Kind::SPAN)
+                                };
+                            ::tracing::callsite::DefaultCallsite::new(&META)
+                        };
+                    let mut interest = ::tracing::subscriber::Interest::never();
+                    if ::tracing::Level::INFO <=
+                                        ::tracing::level_filters::STATIC_MAX_LEVEL &&
+                                    ::tracing::Level::INFO <=
+                                        ::tracing::level_filters::LevelFilter::current() &&
+                                { interest = __CALLSITE.interest(); !interest.is_never() }
+                            &&
+                            ::tracing::__macro_support::__is_enabled(__CALLSITE.metadata(),
+                                interest) {
+                        let meta = __CALLSITE.metadata();
+                        ::tracing::Span::child_of(None, meta,
+                            &{ meta.fields().value_set_all(&[]) })
+                    } else {
+                        let span =
+                            ::tracing::__macro_support::__disabled_span(__CALLSITE.metadata());
+                        {};
+                        span
+                    }
+                };
+            __tracing_attr_guard = __tracing_attr_span.enter();
+        }
+
+        #[allow(clippy :: redundant_closure_call)]
+        match (move ||
+                        {
+
+                            #[allow(unknown_lints, unreachable_code, clippy ::
+                            diverging_sub_expression, clippy :: empty_loop, clippy ::
+                            let_unit_value, clippy :: let_with_type_underscore, clippy
+                            :: needless_return, clippy :: unreachable)]
+                            if false {
+                                let __tracing_attr_fake_return: Result<_, String> = loop {};
+                                return __tracing_attr_fake_return;
+                            }
+                            { Ok(value) }
+                        })()
+            {
+                #[allow(clippy :: unit_arg)]
+                Ok(x) => Ok(x),
+            Err(e) => {
+                {
+                    use ::tracing::__macro_support::Callsite as _;
+                    static __CALLSITE: ::tracing::callsite::DefaultCallsite =
+                        {
+                            static META: ::tracing::Metadata<'static> =
+                                {
+                                    ::tracing_core::metadata::Metadata::new("event known.rs:230",
+                                        "known::instrument", ::tracing::Level::ERROR,
+                                        ::tracing_core::__macro_support::Option::Some("known.rs"),
+                                        ::tracing_core::__macro_support::Option::Some(230u32),
+                                        ::tracing_core::__macro_support::Option::Some("known::instrument"),
+                                        ::tracing_core::field::FieldSet::new(&[{
+                                                            const NAME:
+                                                                ::tracing::__macro_support::FieldName<{
+                                                                    ::tracing::__macro_support::FieldName::len("error")
+                                                                }> =
+                                                                ::tracing::__macro_support::FieldName::new("error");
+                                                            NAME.as_str()
+                                                        }], ::tracing_core::callsite::Identifier(&__CALLSITE)),
+                                        ::tracing::metadata::Kind::EVENT)
+                                };
+                            ::tracing::callsite::DefaultCallsite::new(&META)
+                        };
+                    let enabled =
+                        ::tracing::Level::ERROR <=
+                                    ::tracing::level_filters::STATIC_MAX_LEVEL &&
+                                ::tracing::Level::ERROR <=
+                                    ::tracing::level_filters::LevelFilter::current() &&
+                            {
+                                let interest = __CALLSITE.interest();
+                                !interest.is_never() &&
+                                    ::tracing::__macro_support::__is_enabled(__CALLSITE.metadata(),
+                                        interest)
+                            };
+                    if enabled {
+                        (|value_set: ::tracing::field::ValueSet|
+                                    {
+                                        let meta = __CALLSITE.metadata();
+                                        ::tracing::Event::dispatch(meta, &value_set);
+                                        ;
+                                    })({
+                                #[allow(unused_imports)]
+                                use ::tracing::field::{debug, display, Value};
+                                __CALLSITE.metadata().fields().value_set_all(&[(::tracing::__macro_support::Option::Some(&::tracing::field::display(&e)
+                                                            as &dyn ::tracing::field::Value))])
+                            });
+                    } else { ; }
+                };
+                Err(e)
+            }
+        }
+    }
+    pub fn boxed(a: u8) -> std::pin::Pin<Box<dyn Future<Output = u8>>> {
+        ::std::boxed::Box::pin(async move
+                {
+                let __tracing_attr_span =
+                    {
+                        use ::tracing::__macro_support::Callsite as _;
+                        static __CALLSITE: ::tracing::callsite::DefaultCallsite =
+                            {
+                                static META: ::tracing::Metadata<'static> =
+                                    {
+                                        ::tracing_core::metadata::Metadata::new("boxed",
+                                            "known::instrument", ::tracing::Level::INFO,
+                                            ::tracing_core::__macro_support::Option::Some("known.rs"),
+                                            ::tracing_core::__macro_support::Option::Some(234u32),
+                                            ::tracing_core::__macro_support::Option::Some("known::instrument"),
+                                            ::tracing_core::field::FieldSet::new(&[{
+                                                                const NAME:
+                                                                    ::tracing::__macro_support::FieldName<{
+                                                                        ::tracing::__macro_support::FieldName::len("a")
+                                                                    }> =
+                                                                    ::tracing::__macro_support::FieldName::new("a");
+                                                                NAME.as_str()
+                                                            }], ::tracing_core::callsite::Identifier(&__CALLSITE)),
+                                            ::tracing::metadata::Kind::SPAN)
+                                    };
+                                ::tracing::callsite::DefaultCallsite::new(&META)
+                            };
+                        let mut interest = ::tracing::subscriber::Interest::never();
+                        if ::tracing::Level::INFO <=
+                                            ::tracing::level_filters::STATIC_MAX_LEVEL &&
+                                        ::tracing::Level::INFO <=
+                                            ::tracing::level_filters::LevelFilter::current() &&
+                                    { interest = __CALLSITE.interest(); !interest.is_never() }
+                                &&
+                                ::tracing::__macro_support::__is_enabled(__CALLSITE.metadata(),
+                                    interest) {
+                            let meta = __CALLSITE.metadata();
+                            ::tracing::Span::new(meta,
+                                &{
+                                        #[allow(unused_imports)]
+                                        use ::tracing::field::{debug, display, Value};
+                                        meta.fields().value_set_all(&[(::tracing::__macro_support::Option::Some(&a
+                                                                    as &dyn ::tracing::field::Value))])
+                                    })
+                        } else {
+                            let span =
+                                ::tracing::__macro_support::__disabled_span(__CALLSITE.metadata());
+                            {};
+                            span
+                        }
+                    };
+                let __tracing_instrument_future =
+                    async move
+                        {
+                        let x = async move { a }.await;
+                        {
+                            use ::tracing::__macro_support::Callsite as _;
+                            static __CALLSITE: ::tracing::callsite::DefaultCallsite =
+                                {
+                                    static META: ::tracing::Metadata<'static> =
+                                        {
+                                            ::tracing_core::metadata::Metadata::new("event known.rs:234",
+                                                "known::instrument", ::tracing::Level::INFO,
+                                                ::tracing_core::__macro_support::Option::Some("known.rs"),
+                                                ::tracing_core::__macro_support::Option::Some(234u32),
+                                                ::tracing_core::__macro_support::Option::Some("known::instrument"),
+                                                ::tracing_core::field::FieldSet::new(&[{
+                                                                    const NAME:
+                                                                        ::tracing::__macro_support::FieldName<{
+                                                                            ::tracing::__macro_support::FieldName::len("return")
+                                                                        }> =
+                                                                        ::tracing::__macro_support::FieldName::new("return");
+                                                                    NAME.as_str()
+                                                                }], ::tracing_core::callsite::Identifier(&__CALLSITE)),
+                                                ::tracing::metadata::Kind::EVENT)
+                                        };
+                                    ::tracing::callsite::DefaultCallsite::new(&META)
+                                };
+                            let enabled =
+                                ::tracing::Level::INFO <=
+                                            ::tracing::level_filters::STATIC_MAX_LEVEL &&
+                                        ::tracing::Level::INFO <=
+                                            ::tracing::level_filters::LevelFilter::current() &&
+                                    {
+                                        let interest = __CALLSITE.interest();
+                                        !interest.is_never() &&
+                                            ::tracing::__macro_support::__is_enabled(__CALLSITE.metadata(),
+                                                interest)
+                                    };
+                            if enabled {
+                                (|value_set: ::tracing::field::ValueSet|
+                                            {
+                                                let meta = __CALLSITE.metadata();
+                                                ::tracing::Event::dispatch(meta, &value_set);
+                                                ;
+                                            })({
+                                        #[allow(unused_imports)]
+                                        use ::tracing::field::{debug, display, Value};
+                                        __CALLSITE.metadata().fields().value_set_all(&[(::tracing::__macro_support::Option::Some(&::tracing::field::debug(&x)
+                                                                    as &dyn ::tracing::field::Value))])
+                                    });
+                            } else { ; }
+                        };
+                        x
+                    };
+                if !__tracing_attr_span.is_disabled() {
+                    ::tracing::Instrument::instrument(__tracing_instrument_future,
+                            __tracing_attr_span).await
+                } else { __tracing_instrument_future.await }
+            })
+    }
+    pub struct Lamp;
+    pub trait Shine {
+        fn shine(&self) {
+            {}
+
+            #[allow(clippy :: suspicious_else_formatting)]
+            {
+                let __tracing_attr_span;
+                let __tracing_attr_guard;
+                if ::tracing::Level::INFO <=
+                                ::tracing::level_filters::STATIC_MAX_LEVEL &&
+                            ::tracing::Level::INFO <=
+                                ::tracing::level_filters::LevelFilter::current() ||
+                        { false } {
+                    __tracing_attr_span =
+                        {
+                            use ::tracing::__macro_support::Callsite as _;
+                            static __CALLSITE: ::tracing::callsite::DefaultCallsite =
+                                {
+                                    static META: ::tracing::Metadata<'static> =
+                                        {
+                                            ::tracing_core::metadata::Metadata::new("shine",
+                                                "known::instrument", ::tracing::Level::INFO,
+                                                ::tracing_core::__macro_support::Option::Some("known.rs"),
+                                                ::tracing_core::__macro_support::Option::Some(240u32),
+                                                ::tracing_core::__macro_support::Option::Some("known::instrument"),
+                                                ::tracing_core::field::FieldSet::new(&[],
+                                                    ::tracing_core::callsite::Identifier(&__CALLSITE)),
+                                                ::tracing::metadata::Kind::SPAN)
+                                        };
+                                    ::tracing::callsite::DefaultCallsite::new(&META)
+                                };
+                            let mut interest = ::tracing::subscriber::Interest::never();
+                            if ::tracing::Level::INFO <=
+                                                ::tracing::level_filters::STATIC_MAX_LEVEL &&
+                                            ::tracing::Level::INFO <=
+                                                ::tracing::level_filters::LevelFilter::current() &&
+                                        { interest = __CALLSITE.interest(); !interest.is_never() }
+                                    &&
+                                    ::tracing::__macro_support::__is_enabled(__CALLSITE.metadata(),
+                                        interest) {
+                                let meta = __CALLSITE.metadata();
+                                ::tracing::Span::new(meta,
+                                    &{ meta.fields().value_set_all(&[]) })
+                            } else {
+                                let span =
+                                    ::tracing::__macro_support::__disabled_span(__CALLSITE.metadata());
+                                {};
+                                span
+                            }
+                        };
+                    __tracing_attr_guard = __tracing_attr_span.enter();
+                }
+
+                #[warn(clippy :: suspicious_else_formatting)]
+                {
+
+                    #[allow(unknown_lints, unreachable_code, clippy ::
+                    diverging_sub_expression, clippy :: empty_loop, clippy ::
+                    let_unit_value, clippy :: let_with_type_underscore, clippy
+                    :: needless_return, clippy :: unreachable)]
+                    if false {
+                        let __tracing_attr_fake_return: () = loop {};
+                        return __tracing_attr_fake_return;
+                    }
+                    {}
+                }
+            }
+        }
+        fn other(&self);
+    }
+    impl Lamp {
+        pub async fn method(&mut self, a: u8) -> u8 {
+            {}
+            let __tracing_attr_span =
+                {
+                    use ::tracing::__macro_support::Callsite as _;
+                    static __CALLSITE: ::tracing::callsite::DefaultCallsite =
+                        {
+                            static META: ::tracing::Metadata<'static> =
+                                {
+                                    ::tracing_core::metadata::Metadata::new("method",
+                                        "known::instrument", ::tracing::Level::INFO,
+                                        ::tracing_core::__macro_support::Option::Some("known.rs"),
+                                        ::tracing_core::__macro_support::Option::Some(245u32),
+                                        ::tracing_core::__macro_support::Option::Some("known::instrument"),
+                                        ::tracing_core::field::FieldSet::new(&[{
+                                                            const NAME:
+                                                                ::tracing::__macro_support::FieldName<{
+                                                                    ::tracing::__macro_support::FieldName::len("a")
+                                                                }> =
+                                                                ::tracing::__macro_support::FieldName::new("a");
+                                                            NAME.as_str()
+                                                        },
+                                                        {
+                                                            const NAME:
+                                                                ::tracing::__macro_support::FieldName<{
+                                                                    ::tracing::__macro_support::FieldName::len("self.size")
+                                                                }> =
+                                                                ::tracing::__macro_support::FieldName::new("self.size");
+                                                            NAME.as_str()
+                                                        }], ::tracing_core::callsite::Identifier(&__CALLSITE)),
+                                        ::tracing::metadata::Kind::SPAN)
+                                };
+                            ::tracing::callsite::DefaultCallsite::new(&META)
+                        };
+                    let mut interest = ::tracing::subscriber::Interest::never();
+                    if ::tracing::Level::INFO <=
+                                        ::tracing::level_filters::STATIC_MAX_LEVEL &&
+                                    ::tracing::Level::INFO <=
+                                        ::tracing::level_filters::LevelFilter::current() &&
+                                { interest = __CALLSITE.interest(); !interest.is_never() }
+                            &&
+                            ::tracing::__macro_support::__is_enabled(__CALLSITE.metadata(),
+                                interest) {
+                        let meta = __CALLSITE.metadata();
+                        ::tracing::Span::new(meta,
+                            &{
+                                    #[allow(unused_imports)]
+                                    use ::tracing::field::{debug, display, Value};
+                                    meta.fields().value_set_all(&[(::tracing::__macro_support::Option::Some(&a
+                                                                as &dyn ::tracing::field::Value)),
+                                                    (::tracing::__macro_support::Option::Some(&1 as
+                                                                &dyn ::tracing::field::Value))])
+                                })
+                    } else {
+                        let span =
+                            ::tracing::__macro_support::__disabled_span(__CALLSITE.metadata());
+                        {};
+                        span
+                    }
+                };
+            let __tracing_instrument_future =
+                async move
+                    {
+
+                    #[allow(unknown_lints, unreachable_code, clippy ::
+                    diverging_sub_expression, clippy :: empty_loop, clippy ::
+                    let_unit_value, clippy :: let_with_type_underscore, clippy
+                    :: needless_return, clippy :: unreachable)]
+                    if false {
+                        let __tracing_attr_fake_return: u8 = loop {};
+                        return __tracing_attr_fake_return;
+                    }
+                    { a }
+                };
+            if !__tracing_attr_span.is_disabled() {
+                ::tracing::Instrument::instrument(__tracing_instrument_future,
+                        __tracing_attr_span).await
+            } else { __tracing_instrument_future.await }
+        }
+    }
+    impl Shine for Lamp {
+        fn other(&self) {
+            {}
+
+            #[allow(clippy :: suspicious_else_formatting)]
+            {
+                let __tracing_attr_span;
+                let __tracing_attr_guard;
+                if tracing::Level::TRACE <=
+                                ::tracing::level_filters::STATIC_MAX_LEVEL &&
+                            tracing::Level::TRACE <=
+                                ::tracing::level_filters::LevelFilter::current() ||
+                        { false } {
+                    __tracing_attr_span =
+                        {
+                            use ::tracing::__macro_support::Callsite as _;
+                            static __CALLSITE: ::tracing::callsite::DefaultCallsite =
+                                {
+                                    static META: ::tracing::Metadata<'static> =
+                                        {
+                                            ::tracing_core::metadata::Metadata::new("other",
+                                                "known::instrument", tracing::Level::TRACE,
+                                                ::tracing_core::__macro_support::Option::Some("known.rs"),
+                                                ::tracing_core::__macro_support::Option::Some(251u32),
+                                                ::tracing_core::__macro_support::Option::Some("known::instrument"),
+                                                ::tracing_core::field::FieldSet::new(&[],
+                                                    ::tracing_core::callsite::Identifier(&__CALLSITE)),
+                                                ::tracing::metadata::Kind::SPAN)
+                                        };
+                                    ::tracing::callsite::DefaultCallsite::new(&META)
+                                };
+                            let mut interest = ::tracing::subscriber::Interest::never();
+                            if tracing::Level::TRACE <=
+                                                ::tracing::level_filters::STATIC_MAX_LEVEL &&
+                                            tracing::Level::TRACE <=
+                                                ::tracing::level_filters::LevelFilter::current() &&
+                                        { interest = __CALLSITE.interest(); !interest.is_never() }
+                                    &&
+                                    ::tracing::__macro_support::__is_enabled(__CALLSITE.metadata(),
+                                        interest) {
+                                let meta = __CALLSITE.metadata();
+                                ::tracing::Span::new(meta,
+                                    &{ meta.fields().value_set_all(&[]) })
+                            } else {
+                                let span =
+                                    ::tracing::__macro_support::__disabled_span(__CALLSITE.metadata());
+                                {};
+                                span
+                            }
+                        };
+                    __tracing_attr_guard = __tracing_attr_span.enter();
+                }
+
+                #[warn(clippy :: suspicious_else_formatting)]
+                {
+
+                    #[allow(unknown_lints, unreachable_code, clippy ::
+                    diverging_sub_expression, clippy :: empty_loop, clippy ::
+                    let_unit_value, clippy :: let_with_type_underscore, clippy
+                    :: needless_return, clippy :: unreachable)]
+                    if false {
+                        let __tracing_attr_fake_return: () = loop {};
+                        return __tracing_attr_fake_return;
+                    }
+                    {}
+                }
+            }
+        }
+    }
+}
+extern crate test;
+#[rustc_main]
+#[coverage(off)]
+#[doc(hidden)]
+pub fn main() -> test::ExitCode {
+    test::test_main_env_args(&[&panics, &plain, &with_type])
+}

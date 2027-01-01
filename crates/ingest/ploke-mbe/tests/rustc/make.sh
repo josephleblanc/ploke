@@ -66,3 +66,36 @@ modelled() {
 }
 modelled modelled "serde = { version = \"=1.0.230\", features = [\"derive\"] }\nthiserror = \"=2.0.18\""
 modelled modelled_first "thiserror = \"=1.0.69\""
+
+# What the macros of `src/known.rs` make, in a build of the tests since `#[tokio::test]` makes nothing in another one. An impl
+# in a function counts too, so the bodies stay. Then the packages with the versions that Cargo took.
+known() {
+    folder=/tmp/ploke-mbe-known
+    mkdir -p "$folder"
+    cat > "$folder/Cargo.toml" <<END
+[package]
+name = "known"
+edition = "2024"
+[lib]
+path = "$PWD/known.rs"
+[workspace]
+[dependencies]
+async-trait = "=0.1.88"
+clap = { version = "4.5", features = ["derive", "env", "string"] }
+clap_derive = "=4.5.49"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "test-util"] }
+tokio-macros = "=2.7.0"
+tracing = "0.1"
+tracing-attributes = "=0.1.31"
+END
+    {
+        rustc --version
+        echo "RUSTC_BOOTSTRAP=1 cargo rustc --lib --profile test -- -Zunpretty=expanded"
+        cargo rustc --offline --lib --profile test --manifest-path "$folder/Cargo.toml" -- -Zunpretty=expanded \
+            | sed "s|$PWD/||"
+    } > known.txt
+    awk '/^name = /{ name = $3 } /^version = /{ print name, $3 }' "$folder/Cargo.lock" | tr -d '"' \
+        | grep -E '^(async-trait|clap_derive|tokio-macros|tracing-attributes) ' > known_versions.txt
+    rm -r "$folder"
+}
+known
