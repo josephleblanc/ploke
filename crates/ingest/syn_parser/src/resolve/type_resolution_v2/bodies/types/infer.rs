@@ -4,10 +4,13 @@
 //! What follows from two types being equal, or from a goal, is true whenever it is found. What rustc chooses by what it
 //! knows at one place, ploke may choose only if nothing that counts there is withheld.
 
+mod waiting;
+
 use std::cell::RefCell;
 
 use super::*;
 use crate::resolve::impls::{Adjust, CallAsked, Declares, Goal, Holds, Hole, Scheme, VarKind};
+use waiting::{Contact, GapAt, Gaps, Waiting, What};
 
 /// How often one goal is asked. Each time one more of its unknowns is known, and there can always be new ones.
 const MAX_ASKED: usize = 64;
@@ -63,7 +66,6 @@ impl From<Rule> for Rules {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum State {
     Open,
-    Withheld,
     Is(Part, Rule),
 }
 
@@ -71,36 +73,30 @@ enum State {
 struct Unknown {
     state: State,
     kind: VarKind,
-    /// Why it is not known, if it stays so.
-    gap: TypeGap,
-}
-
-/// A goal that has to hold and can still say something.
-struct Waiting<'a> {
-    site: Rc<CodeSite<'a>>,
-    /// Its unknowns are [`OpenId::Code`] and [`Const::Var`], with the numbers of the body.
-    goal: Goal,
-    /// Those in it that were not known when it was asked last, and what they were then.
-    about: Vec<(u32, (State, VarKind))>,
-    asked: usize,
-    /// Whether it has to hold. If not, only a whole answer counts.
-    is_sure: bool,
-}
-
-enum Asks<'a> {
-    Holds,
-    /// More of its unknowns have to be known.
-    Again(Waiting<'a>),
-    /// Nothing more can be learned from it.
-    Nothing,
+    /// Why it is not known, if it stays so and was not decided at one of the `gaps`.
+    cause: TypeGap,
+    /// Where it can have been decided. It is withheld as long as one of them is open.
+    gaps: Vec<GapAt>,
+    /// When it was changed last, by [`Unknowns::clock`].
+    changed: u32,
 }
 
 #[derive(Default)]
 pub(super) struct Unknowns<'a> {
     all: Vec<Unknown>,
+    gaps: Gaps,
+    /// In the order of the code.
     waiting: Vec<Waiting<'a>>,
+    /// How many there were.
+    count: u32,
+    /// Goes on with each change of an unknown.
+    clock: u32,
     /// Whether something was learned since the goals were asked.
     has_news: bool,
+    /// Whether one of those that wait is looked at, other than a goal.
+    is_choosing: bool,
+    /// What the conversion that is looked at now still needs.
+    contact: Option<Contact>,
     /// While something is only tried: what was there before.
     before: Option<Vec<(u32, Unknown)>>,
     /// Those that a value was converted to which never comes.
@@ -109,14 +105,6 @@ pub(super) struct Unknowns<'a> {
     pub(super) fault: Option<String>,
     /// The first one of the code that is read now. The earlier ones are done.
     first: usize,
-}
-
-impl Unknowns<'_> {
-    /// What can be learned of an unknown. That it is a number can decide which impl fits.
-    fn known_of(&self, number: u32) -> (State, VarKind) {
-        let own = &self.all[number as usize];
-        (own.state, own.kind)
-    }
 }
 
 /// Whether two types are the same.
@@ -148,6 +136,8 @@ pub(super) struct Joined {
     count: usize,
     /// The expressions whose values they are.
     values: Vec<ExprId>,
+    /// Where the later ones wait, if it was not clear what one of them does.
+    waits: Option<GapAt>,
 }
 
 impl Joined {
@@ -157,14 +147,6 @@ impl Joined {
 
     pub(super) fn count(&self) -> usize {
         self.count
-    }
-
-    /// What the next one is converted to. `None` for the first one, if nobody says what the place is.
-    pub(super) fn target(&self) -> Option<TyAt> {
-        match self.is_given {
-            true => Some(self.place),
-            false => self.found,
-        }
     }
 }
 
@@ -182,9 +164,31 @@ fn number_of(ty: &Ty) -> Option<u32> {
 impl<'a> Typing<'_, 'a, '_> {
     // ---- Unknowns ----
 
-    fn add_unknown(&mut self, state: State, kind: VarKind, gap: TypeGap) -> u32 {
-        self.unknowns.all.push(Unknown { state, kind, gap });
+    fn add_unknown(&mut self, kind: VarKind, cause: TypeGap) -> u32 {
+        self.unknowns.all.push(Unknown {
+            state: State::Open,
+            kind,
+            cause,
+            gaps: Vec::new(),
+            changed: self.unknowns.clock,
+        });
         self.unknowns.all.len() as u32 - 1
+    }
+
+    /// One that rustc may know, and ploke does not because of `gap`.
+    fn add_withheld(&mut self, kind: VarKind, gap: TypeGap) -> u32 {
+        let number = self.add_unknown(kind, TypeGap::Later);
+        let gap = self.unknowns.gaps.add_final(gap);
+        self.unknowns.all[number as usize].gaps.push(gap);
+        number
+    }
+
+    /// One that the rest of the code says for [`TypeGap::Later`], and that is withheld for every other cause.
+    fn add_by(&mut self, kind: VarKind, gap: &TypeGap) -> u32 {
+        match gap {
+            TypeGap::Later => self.add_unknown(kind, TypeGap::Later),
+            gap => self.add_withheld(kind, gap.clone()),
+        }
     }
 
     /// A type that other expressions say.
@@ -194,7 +198,7 @@ impl<'a> Typing<'_, 'a, '_> {
 
     /// The same with the cause that it has if nothing says it.
     pub(super) fn open_until(&mut self, gap: TypeGap) -> TyAt {
-        let number = self.add_unknown(State::Open, VarKind::Any, gap);
+        let number = self.add_unknown(VarKind::Any, gap);
         self.table.unknown(number)
     }
 
@@ -211,13 +215,13 @@ impl<'a> Typing<'_, 'a, '_> {
             true => VarKind::Float,
             false => VarKind::Int,
         };
-        let number = self.add_unknown(State::Open, kind, TypeGap::Number { is_float });
+        let number = self.add_unknown(kind, TypeGap::Number { is_float });
         self.table.unknown(number)
     }
 
     /// A type that rustc may know, and ploke does not because of `gap`.
     pub(super) fn hole(&mut self, gap: TypeGap) -> TyAt {
-        let number = self.add_unknown(State::Withheld, VarKind::Any, gap);
+        let number = self.add_withheld(VarKind::Any, gap);
         self.table.unknown(number)
     }
 
@@ -230,7 +234,7 @@ impl<'a> Typing<'_, 'a, '_> {
     /// Why `ty` is not known.
     pub(super) fn gap_of(&self, ty: TyAt) -> TypeGap {
         match self.table.kind(self.head(ty)) {
-            Kind::Unknown(number) => self.unknowns.all[number as usize].gap.clone(),
+            Kind::Unknown(number) => self.unknowns.cause(number).clone(),
             _ => TypeGap::Missed,
         }
     }
@@ -248,13 +252,6 @@ impl<'a> Typing<'_, 'a, '_> {
 
     pub(super) fn kind(&self, ty: TyAt) -> Kind {
         self.table.kind(self.head(ty))
-    }
-
-    fn state(&self, ty: TyAt) -> Option<State> {
-        match self.kind(ty) {
-            Kind::Unknown(number) => Some(self.unknowns.all[number as usize].state),
-            _ => None,
-        }
     }
 
     /// Whether all that is known of it is a name in a package that nobody has read. It can be an alias for a reference.
@@ -276,15 +273,18 @@ impl<'a> Typing<'_, 'a, '_> {
     }
 
     pub(super) fn is_unknown(&self, ty: TyAt) -> bool {
-        self.state(ty).is_some()
+        matches!(self.kind(ty), Kind::Unknown(_))
     }
 
     pub(super) fn is_open(&self, ty: TyAt) -> bool {
-        self.state(ty) == Some(State::Open)
+        self.is_unknown(ty) && !self.is_withheld(ty)
     }
 
     pub(super) fn is_withheld(&self, ty: TyAt) -> bool {
-        self.state(ty) == Some(State::Withheld)
+        match self.kind(ty) {
+            Kind::Unknown(number) => self.unknowns.withheld_by(number).is_some(),
+            _ => false,
+        }
     }
 
     /// Whether it is a number of which only `1` or `1.0` is known.
@@ -353,34 +353,19 @@ impl<'a> Typing<'_, 'a, '_> {
     }
 
     fn change(&mut self, number: u32, change: impl FnOnce(&mut Unknown)) {
+        self.unknowns.clock += 1;
         let own = &mut self.unknowns.all[number as usize];
         if let Some(before) = &mut self.unknowns.before {
             before.push((number, own.clone()));
         }
         change(own);
+        own.changed = self.unknowns.clock;
     }
 
     fn set(&mut self, number: u32, value: Part) {
         let rule = self.rule;
         self.change(number, |own| own.state = State::Is(value, rule));
         self.unknowns.has_news = true;
-    }
-
-    /// R1: what is open in `ty` can have been decided where `gap` is.
-    pub(super) fn withhold(&mut self, ty: TyAt, gap: &TypeGap) {
-        for number in self.unknowns_in(ty) {
-            self.withhold_one(number, gap);
-        }
-    }
-
-    fn withhold_one(&mut self, number: u32, gap: &TypeGap) {
-        if self.unknowns.all[number as usize].state == State::Open {
-            self.change(number, |own| {
-                own.state = State::Withheld;
-                own.gap = gap.clone();
-            });
-            self.unknowns.has_news = true;
-        }
     }
 
     // ---- Types from outside ----
@@ -422,15 +407,9 @@ impl<'a> Typing<'_, 'a, '_> {
     }
 
     fn fresh_part(&mut self, hole: Hole<'_>, gap: &TypeGap) -> Option<Arg> {
-        let state = match gap {
-            TypeGap::Later => State::Open,
-            _ => State::Withheld,
-        };
         let numbered = |number| Some(Arg::Type(Ty::Open(Some(OpenId::Code(number)))));
         match hole {
-            Hole::Type(Ty::Open(None)) => {
-                numbered(self.add_unknown(state, VarKind::Any, gap.clone()))
-            }
+            Hole::Type(Ty::Open(None)) => numbered(self.add_by(VarKind::Any, gap)),
             Hole::Type(Ty::Open(Some(OpenId::Code(_)))) => None,
             Hole::Type(Ty::Open(id)) => {
                 let gap = match id {
@@ -439,7 +418,7 @@ impl<'a> Typing<'_, 'a, '_> {
                     }
                     _ => TypeGap::Written,
                 };
-                numbered(self.add_unknown(State::Withheld, VarKind::Any, gap))
+                numbered(self.add_withheld(VarKind::Any, gap))
             }
             Hole::Type(Ty::Assoc(of)) => {
                 let of = AssocOf {
@@ -451,13 +430,13 @@ impl<'a> Typing<'_, 'a, '_> {
                     },
                     name: of.name.clone(),
                 };
-                let value = self.add_unknown(State::Open, VarKind::Any, TypeGap::Later);
+                let value = self.add_unknown(VarKind::Any, TypeGap::Later);
                 let ty = Ty::Open(Some(OpenId::Code(value)));
                 self.add_goal(Goal::Equal(of, ty.clone()));
                 Some(Arg::Type(ty))
             }
             Hole::Const(Const::Written(text)) if text == "_" => {
-                let number = self.add_unknown(state, VarKind::Const, gap.clone());
+                let number = self.add_by(VarKind::Const, gap);
                 Some(Arg::Const(Const::Var(number)))
             }
             Hole::Type(_) | Hole::Const(_) => None,
@@ -469,11 +448,11 @@ impl<'a> Typing<'_, 'a, '_> {
     pub(super) fn declared(&mut self, scheme: &Scheme, written: &[Arg]) -> (Declares, Vec<Arg>) {
         let values = scheme.params.iter().map(|param| match param {
             Arg::Type(_) => {
-                let number = self.add_unknown(State::Open, VarKind::Any, TypeGap::Later);
+                let number = self.add_unknown(VarKind::Any, TypeGap::Later);
                 Arg::Type(Ty::Open(Some(OpenId::Code(number))))
             }
             Arg::Const(_) => {
-                let number = self.add_unknown(State::Open, VarKind::Const, TypeGap::Later);
+                let number = self.add_unknown(VarKind::Const, TypeGap::Later);
                 Arg::Const(Const::Var(number))
             }
         });
@@ -492,7 +471,7 @@ impl<'a> Typing<'_, 'a, '_> {
                             let ty = self.keyed(ty);
                             self.withhold(ty, &gap);
                         }
-                        Arg::Const(Const::Var(number)) => self.withhold_one(*number, &gap),
+                        Arg::Const(Const::Var(number)) => self.withhold_all(&[*number], &gap),
                         Arg::Const(_) => {}
                     }
                 }
@@ -678,12 +657,13 @@ impl<'a> Typing<'_, 'a, '_> {
             return Same::Yes;
         }
         match (self.table.length(a).clone(), self.table.length(b).clone()) {
-            (Const::Var(own), Const::Var(_)) => {
-                let is_withheld = self.unknowns.all[own as usize].state == State::Withheld;
-                match (is_withheld, self.table.length(b)) {
-                    (true, Const::Var(other)) => self.set(*other, Part::Const(a)),
-                    _ => self.set(own, Part::Const(b)),
-                }
+            (Const::Var(own), Const::Var(other)) => {
+                let (left, gone, at) = match self.unknowns.withheld_by(own) {
+                    Some(_) => (own, other, a),
+                    None => (other, own, b),
+                };
+                self.touch_as(left, gone);
+                self.set(gone, Part::Const(at));
                 Same::Yes
             }
             (Const::Var(number), _) => {
@@ -713,10 +693,11 @@ impl<'a> Typing<'_, 'a, '_> {
             _ => return Same::No,
         };
         // The cause of one that is withheld stays.
-        let (left, gone) = match own.state {
-            State::Withheld => (a, b),
-            _ => (b, a),
+        let (left, gone) = match self.unknowns.withheld_by(a) {
+            Some(_) => (a, b),
+            None => (b, a),
         };
+        self.touch_as(left, gone);
         if self.unknowns.all[left as usize].kind != kind {
             self.change(left, |own| own.kind = kind);
         }
@@ -751,9 +732,10 @@ impl<'a> Typing<'_, 'a, '_> {
             }
         }
         // What can say the one that is withheld can say each part of it (R1).
-        if self.unknowns.all[number as usize].state == State::Withheld {
-            let gap = self.unknowns.all[number as usize].gap.clone();
-            self.withhold(ty, &gap);
+        if !self.unknowns.all[number as usize].gaps.is_empty() {
+            for part in self.unknowns_in(ty) {
+                self.touch_as(part, number);
+            }
         }
         self.set(number, Part::Type(ty));
         Same::Yes
@@ -761,17 +743,9 @@ impl<'a> Typing<'_, 'a, '_> {
 
     // ---- Conversions (R3) ----
 
-    /// A value of type `from` stands where one of type `to` is needed.
+    /// The same for a value that no expression is.
     pub(super) fn coerce(&mut self, from: TyAt, to: TyAt) -> Found<()> {
-        if self.kind(from) == Kind::Never
-            && let Kind::Unknown(number) = self.kind(to)
-        {
-            self.unknowns.never.push(number);
-        }
-        if self.convert(from, to)? == Same::No {
-            self.not_converted(from, to);
-        }
-        Ok(())
+        self.convert_value(None, from, to)
     }
 
     /// No conversion makes a `to` of a `from`, and the code compiles (R13).
@@ -803,18 +777,18 @@ impl<'a> Typing<'_, 'a, '_> {
         }
     }
 
-    /// `No` leaves both as they are.
+    /// `No` leaves both as they are. What `Maybe` needs is in [`Unknowns::contact`].
     fn convert(&mut self, from: TyAt, to: TyAt) -> Found<Same> {
         let (from, to) = (self.known(from)?, self.known(to)?);
+        let from = self.head(from);
         if from == to || from == self.basic.never {
             return Ok(Same::Yes);
         }
-        match (self.state(from), self.state(to)) {
-            (Some(State::Withheld), _) => return Ok(self.unclear(from, to)),
-            (None, Some(State::Withheld)) if self.is_convertible(from) => {
-                return Ok(self.unclear(to, from));
-            }
-            _ => {}
+        if self.is_withheld_type(from) {
+            return Ok(self.unclear(from, to));
+        }
+        if self.is_withheld(to) && !self.is_unknown(from) && self.is_convertible(from) {
+            return Ok(self.unclear(to, from));
         }
         match (self.table.kind(from), self.table.kind(to)) {
             // `&mut` to `&` and `*mut` to `*const`, and never the other way (`coerce_mutbls`).
@@ -900,7 +874,10 @@ impl<'a> Typing<'_, 'a, '_> {
     /// The same for the pointer in a `Pin`.
     fn convert_pointer(&mut self, own: TyAt, wanted: TyAt) -> Found<Option<Same>> {
         let (own, wanted) = (self.known(own)?, self.known(wanted)?);
-        if self.is_withheld(own) {
+        if self.is_open_type(wanted) {
+            return Ok(None);
+        }
+        if self.is_withheld_type(own) {
             return Ok(Some(self.unclear(own, wanted)));
         }
         if self.is_withheld(wanted) && self.is_convertible(own) {
@@ -924,18 +901,28 @@ impl<'a> Typing<'_, 'a, '_> {
     /// What `withheld` is decides what happens, and `other` can have learned from it.
     fn unclear(&mut self, withheld: TyAt, other: TyAt) -> Same {
         let gap = self.gap_of(withheld);
-        self.withhold(other, &gap);
-        Same::Maybe
+        self.not_yet(gap, &[other])
+    }
+
+    /// Whether rustc does not know it either, and it can be any type. Behind a pointer nothing is converted to such a one,
+    /// whatever the value is: `T: Unsize<_>` is ambiguous, and the first step of `*` fits (`coerce_unsized_old_solver` and
+    /// `coerce_to_ref`). A number that is open fits only some of the steps.
+    fn is_open_type(&self, ty: TyAt) -> bool {
+        self.is_open(ty) && self.open_kind(ty) == Some(VarKind::Any)
+    }
+
+    /// Whether nothing is known of it. A number is not such a type, whichever it is: it is no `!`, and never converted.
+    fn is_withheld_type(&self, ty: TyAt) -> bool {
+        self.is_withheld(ty) && self.open_kind(ty) == Some(VarKind::Any)
     }
 
     /// Nothing is converted, if both can be the same.
     fn converted_as(&mut self, from: TyAt, to: TyAt) -> Same {
         self.rule = Rule::Converted;
-        let same = self.try_unify(from, to);
-        if same == Same::Maybe {
-            self.withhold_both(from, to);
+        match self.try_unify(from, to) {
+            Same::Maybe => self.not_yet(doubt_if_same(), &[from, to]),
+            same => same,
         }
-        same
     }
 
     /// The types behind two pointers. `has_steps`: `&String` becomes `&str` by its `Deref`.
@@ -967,8 +954,7 @@ impl<'a> Typing<'_, 'a, '_> {
         if is_whole {
             return Ok(Same::No);
         }
-        self.withhold_both(own, wanted);
-        Ok(Same::Maybe)
+        Ok(self.not_yet(doubt_if_same(), &[own, wanted]))
     }
 
     /// `[T; 3]` to `[T]` and `Lamp` to `dyn Shape`, behind a pointer. `None` if it is not such a conversion.
@@ -977,7 +963,10 @@ impl<'a> Typing<'_, 'a, '_> {
         if own == wanted {
             return Ok(Some(Same::Yes));
         }
-        if self.is_withheld(own) {
+        if self.is_open_type(wanted) {
+            return Ok(None);
+        }
+        if self.is_withheld_type(own) {
             return Ok(Some(self.unclear(own, wanted)));
         }
         if self.is_withheld(wanted) {
@@ -1034,8 +1023,8 @@ impl<'a> Typing<'_, 'a, '_> {
             return Ok(None);
         }
         if self.inside.len() == MAX_INSIDE {
-            self.withhold_both(own, wanted);
-            return Ok(Some(Same::Maybe));
+            let same = self.not_yet(doubt_if_same(), &[own, wanted]);
+            return Ok(Some(same));
         }
         self.inside.push((own, wanted));
         let found = self.unsize(last_own, last_wanted);
@@ -1108,103 +1097,7 @@ impl<'a> Typing<'_, 'a, '_> {
             found: None,
             count: 0,
             values: Vec::new(),
-        }
-    }
-
-    /// One more of them. The first one says what the place is if nothing did before. If a later one cannot become what
-    /// there is, all the earlier ones become what it is (`FnCtxt::try_find_coercion_lub`).
-    pub(super) fn join(&mut self, all: &mut Joined, ty: TyAt) -> Found<()> {
-        all.count += 1;
-        let found = match all.found {
-            Some(found) if !all.is_given => found,
-            _ => {
-                all.found = Some(all.place);
-                return self.coerce(ty, all.place);
-            }
-        };
-        all.found = Some(match self.convert(ty, found)? {
-            Same::Yes => found,
-            Same::Maybe => self.either(ty, found),
-            Same::No => match self.convert(found, ty)? {
-                Same::Yes => {
-                    for own in &all.values {
-                        self.turned.insert(*own, Turned::To(ty));
-                    }
-                    ty
-                }
-                Same::Maybe => self.either(ty, found),
-                Same::No => match self.pointer_for(ty, found)? {
-                    Some(pointer) => {
-                        if let Some(turned) = self.turned_into(pointer) {
-                            for own in &all.values {
-                                self.turned.insert(*own, turned.clone());
-                            }
-                        }
-                        pointer
-                    }
-                    None => {
-                        self.not_converted(ty, found);
-                        self.hole(TypeGap::Join)
-                    }
-                },
-            },
-        });
-        Ok(())
-    }
-
-    /// Two different functions or closures become a pointer (`try_find_coercion_lub`). `None` if one is neither.
-    fn pointer_for(&mut self, ty: TyAt, found: TyAt) -> Found<Option<TyAt>> {
-        let (Kind::Code(_), Kind::Code(_)) = (self.kind(ty), self.kind(found)) else {
-            return Ok(None);
-        };
-        let Ty::Code(own) = self.tree(found) else {
-            unreachable!("it has this kind");
-        };
-        let Some(pointer) = own.pointer() else {
-            return Ok(Some(self.hole(TypeGap::Join)));
-        };
-        let pointer = self.keyed(&pointer);
-        Ok(match self.convert(ty, pointer)? {
-            Same::Yes => Some(pointer),
-            Same::Maybe => Some(self.either(ty, pointer)),
-            Same::No => None,
-        })
-    }
-
-    /// The same for the value of `id`.
-    pub(super) fn join_value(&mut self, all: &mut Joined, id: ExprId, ty: TyAt) -> Found<()> {
-        let before = all.target();
-        if let Some(to) = before {
-            self.note_target(id, to)?;
-        }
-        self.join(all, ty)?;
-        all.values.push(id);
-        if let (false, Some(_), Some(found)) = (all.is_given, before, all.found) {
-            if self.is_withheld(found) {
-                // Any of them can be converted to what nobody knows.
-                let gap = self.gap_of(found);
-                for own in &all.values {
-                    self.turned.insert(*own, Turned::Unclear(gap.clone()));
-                }
-            } else if before != Some(found) && found == ty {
-                // The others became what this one is.
-                self.turned.remove(&id);
-            } else if before != Some(found)
-                && let Some(turned) = self.turned_into(found)
-            {
-                // All of them became a pointer.
-                self.turned.insert(id, turned);
-            }
-        }
-        Ok(())
-    }
-
-    /// Of two types, one is not clear.
-    fn either(&mut self, a: TyAt, b: TyAt) -> TyAt {
-        match (self.is_withheld(a), self.is_withheld(b)) {
-            (true, _) => self.hole_like(a),
-            (_, true) => self.hole_like(b),
-            _ => self.hole(TypeGap::Join),
+            waits: None,
         }
     }
 
@@ -1260,26 +1153,14 @@ impl<'a> Typing<'_, 'a, '_> {
     // ---- Goals ----
 
     pub(super) fn add_goal(&mut self, goal: Goal) {
-        self.unknowns.waiting.push(Waiting {
-            site: self.site.clone(),
-            goal,
-            about: Vec::new(),
-            asked: 0,
-            is_sure: true,
-        });
-        self.unknowns.has_news = true;
+        self.add_waiting(What::Goal(goal));
     }
 
     /// Asks once for a goal that may not hold, and takes what follows if it does. Says whether it does.
     pub(super) fn learn(&mut self, goal: Goal) -> Found<bool> {
-        let asked = self.ask(Waiting {
-            site: self.site.clone(),
-            goal,
-            about: Vec::new(),
-            asked: 0,
-            is_sure: false,
-        })?;
-        Ok(matches!(asked, Asks::Holds))
+        let site = self.site.clone();
+        let holds = self.ask_solver(&site, &goal, false)?;
+        Ok(matches!(holds, Some(Holds::Yes)))
     }
 
     /// What `f()` asks and gives if a trait says it: `f` is a type parameter, a `dyn Fn()`, or a `Box` with one. Each of the
@@ -1355,7 +1236,11 @@ impl<'a> Typing<'_, 'a, '_> {
         let mut goals = Vec::new();
         if let Kind::Unknown(number) = self.table.kind(place) {
             let waiting = &self.unknowns.waiting;
-            let all: Vec<_> = waiting.iter().map(|own| own.goal.clone()).collect();
+            let all = waiting.iter().filter_map(|own| match &own.what {
+                What::Goal(goal) => Some(goal.clone()),
+                What::Convert(_) | What::Join(_) => None,
+            });
+            let all: Vec<_> = all.collect();
             for goal in all {
                 let goal = self.with_known(&goal);
                 let subject = match &goal {
@@ -1378,47 +1263,22 @@ impl<'a> Typing<'_, 'a, '_> {
         Ok((asked, gap))
     }
 
-    /// Asks the goals until nothing more follows.
-    pub(super) fn settle(&mut self) -> Found<()> {
-        while std::mem::take(&mut self.unknowns.has_news) {
-            for goal in std::mem::take(&mut self.unknowns.waiting) {
-                if let Asks::Again(goal) = self.ask(goal)? {
-                    self.unknowns.waiting.push(goal);
-                }
-            }
-        }
-        Ok(())
-    }
-
-    fn ask(&mut self, waiting: Waiting<'a>) -> Found<Asks<'a>> {
-        let Waiting {
-            site,
-            goal,
-            about,
-            asked,
-            is_sure,
-        } = waiting;
-        if asked > 0
-            && about
-                .iter()
-                .all(|(number, before)| self.unknowns.known_of(*number) == *before)
-        {
-            return Ok(Asks::Again(Waiting {
-                site,
-                goal,
-                about,
-                asked,
-                is_sure,
-            }));
-        }
-        let goal = self.with_known(&goal);
+    /// What the solver says of the goal. The values that it has for the unknowns are taken, also if it is not sure that the
+    /// goal holds, but then only if it has to hold (`is_sure`). `None`: nothing in it can be learned now.
+    fn ask_solver(
+        &mut self,
+        site: &CodeSite<'a>,
+        goal: &Goal,
+        is_sure: bool,
+    ) -> Found<Option<Holds>> {
+        let goal = self.with_known(goal);
         let (own, mut question) = self.numbered_goal(&goal);
         let is_value = |of: &Goal| match of {
             Goal::Equal(_, ty) => number_of(ty).is_some(),
             _ => false,
         };
         if question.vars.is_empty() && !is_value(&goal) {
-            return Ok(Asks::Nothing);
+            return Ok(None);
         }
         // Then only this one can be learned, and `Solver` takes it as equal to anything.
         let value = match (&own, &goal) {
@@ -1430,11 +1290,10 @@ impl<'a> Typing<'_, 'a, '_> {
             }
             _ => None,
         };
-        let reply = self
-            .impls
-            .ask(&site, &value.unwrap_or(own), &question.vars)?;
+        let asked = value.unwrap_or(own);
+        let reply = self.impls.ask(site, &asked, &question.vars)?;
         if !is_sure && !matches!(reply.holds, Holds::Yes) {
-            return Ok(Asks::Nothing);
+            return Ok(Some(reply.holds));
         }
         let count = question.numbers.len();
         for (at, value) in reply.values.into_iter().enumerate().take(count) {
@@ -1454,40 +1313,7 @@ impl<'a> Typing<'_, 'a, '_> {
                 }
             }
         }
-        let about = self.unknowns_of(&goal).into_iter();
-        let about = about.map(|number| (number, self.unknowns.known_of(number)));
-        let about: Vec<_> = about.collect();
-        match reply.holds {
-            Holds::Yes => return Ok(Asks::Holds),
-            Holds::No => {
-                if self.unknowns.fault.is_none() {
-                    self.unknowns.fault = Some(self.impls.text_of_goal(&goal));
-                }
-                return Ok(Asks::Nothing);
-            }
-            // What an `async` block keeps says nothing of the unknowns.
-            Holds::Maybe { doubts, .. } if doubts.iter().all(|own| *own == Doubt::Kept) => {
-                return Ok(Asks::Nothing);
-            }
-            Holds::Maybe { doubts, is_early } => {
-                if !is_early || asked >= MAX_ASKED {
-                    let gap = self.gap_from(&doubts);
-                    about
-                        .iter()
-                        .for_each(|(number, _)| self.withhold_one(*number, &gap));
-                }
-            }
-        }
-        if asked >= MAX_ASKED {
-            return Ok(Asks::Nothing);
-        }
-        Ok(Asks::Again(Waiting {
-            site,
-            goal,
-            about,
-            asked: asked + 1,
-            is_sure,
-        }))
+        Ok(Some(reply.holds))
     }
 
     /// The goal as a question, and its unknowns.
@@ -1502,7 +1328,7 @@ impl<'a> Typing<'_, 'a, '_> {
             };
             let own = &all[number as usize];
             // What is withheld gets no number, so that nothing is chosen because of it.
-            if own.state != State::Open {
+            if self.unknowns.withheld_by(number).is_some() {
                 return is_const.then(|| Arg::Const(Const::Written("_".to_string())));
             }
             let at = question.borrow_mut().number(number, own.kind);
@@ -1525,9 +1351,12 @@ impl<'a> Typing<'_, 'a, '_> {
         self.unknowns.before = Some(Vec::new());
         let mut asked = Vec::new();
         for own in &waiting {
-            let goal = self.with_known(&own.goal);
+            let What::Goal(goal) = &own.what else {
+                continue;
+            };
+            let goal = self.with_known(goal);
             if self.unknowns_of(&goal).contains(&number) {
-                asked.push((own.site.clone(), own.goal.clone()));
+                asked.push((own.site.clone(), goal));
             }
         }
         self.set(number, Part::Type(ty));
@@ -1615,7 +1444,7 @@ impl<'a> Typing<'_, 'a, '_> {
                             .with_args(of.of_trait.args.iter().map(own).collect()),
                         name: of.name.clone(),
                     };
-                    let value = typing.add_unknown(State::Open, VarKind::Any, TypeGap::Later);
+                    let value = typing.add_unknown(VarKind::Any, TypeGap::Later);
                     let ty = Ty::Open(Some(OpenId::Code(value)));
                     typing.add_goal(Goal::Equal(of, ty.clone()));
                     Some(Arg::Type(ty))
@@ -1639,8 +1468,7 @@ impl<'a> Typing<'_, 'a, '_> {
         if question.numbers.len() <= at {
             question.numbers.resize(at + 1, None);
         }
-        *question.numbers[at]
-            .get_or_insert_with(|| self.add_unknown(State::Open, kind, TypeGap::Later))
+        *question.numbers[at].get_or_insert_with(|| self.add_unknown(kind, TypeGap::Later))
     }
 
     /// The type of `x` in `x.name()` as a question, and its unknowns.
@@ -1651,7 +1479,7 @@ impl<'a> Typing<'_, 'a, '_> {
         let tree = self.table.tree_with(ty, &|number| {
             let own = &all[number as usize];
             let is_const = own.kind == VarKind::Const;
-            if own.state != State::Open {
+            if self.unknowns.withheld_by(number).is_some() {
                 return None;
             }
             let at = question.borrow_mut().number(number, own.kind);
@@ -1767,7 +1595,7 @@ impl<'a> Typing<'_, 'a, '_> {
             _ => None,
         });
         match of_code {
-            Some(number) => self.unknowns.all[number as usize].gap.clone(),
+            Some(number) => self.unknowns.cause(number).clone(),
             None => TypeGap::doubted(self.impls, doubts),
         }
     }
@@ -1785,7 +1613,11 @@ impl<'a> Typing<'_, 'a, '_> {
         let mut stopped = Vec::new();
         let waiting = std::mem::take(&mut self.unknowns.waiting);
         for own in &waiting {
-            let goal = self.with_known(&own.goal);
+            // What a conversion can have decided is touched by its gap.
+            let What::Goal(goal) = &own.what else {
+                continue;
+            };
+            let goal = self.with_known(goal);
             let subject = match &goal {
                 Goal::Has(ty, _) => Some(ty),
                 Goal::Equal(of, _) => Some(&of.subject),
@@ -1796,19 +1628,18 @@ impl<'a> Typing<'_, 'a, '_> {
             let stops = |number: &u32| {
                 let own = &self.unknowns.all[*number as usize];
                 let is_subject = subject == Some(*number) && own.kind == VarKind::Any;
-                own.state == State::Withheld || (is_subject && own.state == State::Open)
+                is_subject || self.unknowns.withheld_by(*number).is_some()
             };
             if let Some(by) = all.iter().find(|number| stops(number)) {
-                stopped.push((all.clone(), self.unknowns.all[*by as usize].gap.clone()));
+                stopped.push((all.clone(), self.unknowns.cause(*by).clone()));
             }
         }
         self.unknowns.waiting = waiting;
         let mut has_new = false;
         for (all, gap) in stopped {
-            for number in all {
-                has_new |= self.unknowns.all[number as usize].state == State::Open;
-                self.withhold_one(number, &gap);
-            }
+            let is_open = |number: &u32| self.unknowns.withheld_by(*number).is_none();
+            has_new |= all.iter().any(is_open);
+            self.withhold_all(&all, &gap);
         }
         has_new
     }
@@ -1820,49 +1651,65 @@ impl<'a> Typing<'_, 'a, '_> {
             let ty = self.table.unknown(number);
             self.withhold(ty, &TypeGap::Never);
         }
-        self.withhold_numbers();
-        let mut next = self.unknowns.first;
-        while let Some(own) = self.unknowns.all.get(next) {
-            let number = next;
-            next += 1;
-            let (state, name) = match own.kind {
-                VarKind::Int => (own.state, "i32"),
-                VarKind::Float => (own.state, "f64"),
-                VarKind::Any | VarKind::Const => continue,
-            };
-            if state == State::Open {
-                let mut ty = self.table.builtin(name);
-                // For `f32: From<_>` rustc takes `f32` (`calculate_fallback_to_f32`, `rustc_hir_typeck/src/fallback.rs`). There
-                // are only these two, so it is the same to see that it cannot be the other one.
-                if name == "f64" && self.is_refused(number as u32, ty)? {
-                    ty = self.table.builtin("f32");
-                }
-                self.rule = Rule::Number;
-                self.set(number as u32, Part::Type(ty));
-                self.settle()?;
+        // A number can be released by what another one says.
+        loop {
+            self.withhold_numbers();
+            if !self.default_numbers()? {
+                break;
             }
         }
         for (from, to) in std::mem::take(&mut self.casts) {
             // A `_` takes the type of `x` (`CastCheck::do_check` in `rustc_hir_typeck/src/cast.rs` tries a conversion first).
             // What stands where nobody has read it can be a number of another kind.
             let left = self.unknowns_in(to);
-            let withheld = left.iter().find_map(|number| {
-                let own = &self.unknowns.all[*number as usize];
-                (own.state == State::Withheld).then(|| own.gap.clone())
-            });
+            let mut withheld = left.iter();
+            let withheld = withheld.find_map(|number| self.unknowns.withheld_by(*number).cloned());
             match withheld {
                 Some(gap) => self.withhold(to, &gap),
                 None if left.is_empty() => {}
                 None => {
-                    let _ = self.convert(from, to)?;
+                    self.unknowns.contact = None;
+                    if self.convert(from, to)? == Same::Maybe {
+                        self.withhold_contact();
+                    }
                 }
             }
         }
         self.settle()?;
+        self.note_open_joins();
         self.take_captures()?;
-        self.unknowns.waiting.clear();
+        self.end_waiting();
         self.unknowns.first = self.unknowns.all.len();
         Ok(())
+    }
+
+    /// Gives each number that is still open its default (R6). Says whether there was one.
+    fn default_numbers(&mut self) -> Found<bool> {
+        let mut next = self.unknowns.first;
+        let mut has_any = false;
+        while let Some(own) = self.unknowns.all.get(next) {
+            let number = next as u32;
+            next += 1;
+            let name = match own.kind {
+                VarKind::Int => "i32",
+                VarKind::Float => "f64",
+                VarKind::Any | VarKind::Const => continue,
+            };
+            if own.state != State::Open || self.unknowns.withheld_by(number).is_some() {
+                continue;
+            }
+            let mut ty = self.table.builtin(name);
+            // For `f32: From<_>` rustc takes `f32` (`calculate_fallback_to_f32`, `rustc_hir_typeck/src/fallback.rs`). There
+            // are only these two, so it is the same to see that it cannot be the other one.
+            if name == "f64" && self.is_refused(number, ty)? {
+                ty = self.table.builtin("f32");
+            }
+            self.rule = Rule::Number;
+            self.set(number, Part::Type(ty));
+            self.settle()?;
+            has_any = true;
+        }
+        Ok(has_any)
     }
 }
 
@@ -1878,8 +1725,7 @@ impl Closing {
     /// The number that an unknown has from now on.
     pub(super) fn number(&mut self, typing: &Typing<'_, '_, '_>, number: u32) -> u32 {
         *self.numbers.entry(number).or_insert_with(|| {
-            let own = &typing.unknowns.all[number as usize];
-            self.gaps.push(own.gap.clone());
+            self.gaps.push(typing.unknowns.cause(number).clone());
             self.gaps.len() as u32 - 1
         })
     }

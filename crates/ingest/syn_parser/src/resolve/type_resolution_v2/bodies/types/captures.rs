@@ -21,6 +21,9 @@ pub(super) enum Turned {
     Whole(TyAt),
     /// Nobody knows to what it is converted.
     Unclear(TypeGap),
+    /// It was converted to its own type, which is a reference or not known. A reference is a new one to `*x` if rustc knew that
+    /// there, and else it is moved or copied.
+    Again(TypeGap),
     /// Before a field, or where it is called. Nobody knows how often `*` is added, which any type with a `Deref` can have.
     Steps(TypeGap),
 }
@@ -625,6 +628,7 @@ impl Walk<'_, '_, '_, '_> {
                 // It is moved or copied, whatever it becomes.
                 _ => Ok(Vec::new()),
             },
+            Some(Turned::Again(gap)) => Err(Stop::Gap(gap.clone())),
             Some(Turned::Steps(gap)) => {
                 let gap = gap.clone();
                 match self.typing.has_deref(place.ty)? {

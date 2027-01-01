@@ -348,6 +348,8 @@ impl<'a> Walk<'_, '_, 'a, '_> {
                 }
             }
             None | Some(Turned::By(_) | Turned::Steps(_)) => {}
+            // Nothing is forgotten between two of the same type.
+            Some(Turned::Again(_)) => {}
         }
         // Whatever the type of a `1` or `"a"` is, it has no `Deref`.
         if let Expr::Literal(_) = self.typing.code[id] {
@@ -367,6 +369,14 @@ impl<'a> Walk<'_, '_, 'a, '_> {
                     self.add(id, What::Deref, runs);
                 }
                 Ok(changed)
+            }
+            // `&mut *x` changes the place, and no `*` in it is a call.
+            Some(Turned::Again(_)) => {
+                let ty = self.type_of(id);
+                Ok(match (self.typing.kind(ty), changed) {
+                    (Kind::Reference(true) | Kind::Unknown(_), Changed::No) => Changed::Maybe,
+                    _ => changed,
+                })
             }
             Some(Turned::Unclear(gap)) => {
                 let ty = self.type_of(id);

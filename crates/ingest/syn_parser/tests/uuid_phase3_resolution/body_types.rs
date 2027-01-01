@@ -104,6 +104,12 @@ fn check(body: &str) {
 /// The same for the function that `before` ends with.
 #[track_caller]
 fn check_in(before: &str, body: &str) {
+    check_beside("", before, body);
+}
+
+/// The same with items that only rustc sees, such as a `mod other` that is a package for ploke, which nobody has read.
+#[track_caller]
+fn check_beside(unread: &str, before: &str, body: &str) {
     let text = format!("#![allow(warnings)]\n{before} {{\n{body}\n}}\n");
     let found = locals(&parse_in("2021", &text));
 
@@ -127,6 +133,7 @@ fn check_in(before: &str, body: &str) {
         }
     }
     judged += "fn is<T: ?Sized>(_: *const T) {}\n";
+    judged += unread;
     assert!(count > 0, "nothing is asked");
 
     let dir = tempfile::tempdir().expect("temporary folder");
@@ -2353,5 +2360,197 @@ let e = run(async { async { name } }); // e: {async -> &str} = _
 let f = e.await; // f: &str
 let g = async { let x = 1; async { x }.await; 'a' }.await; // g: char
 let h = run(async { if ok { Err(Fault)?; } Ok::<u8, Fault>(1) }); // h: Result<u8, Fault>",
+    );
+}
+
+/// What `other` is for rustc. ploke takes each of these for a function of another package.
+const OTHER: &str = "
+pub mod other {
+pub fn thing() -> &'static String { loop {} }
+pub fn text() -> &'static str { \"\" }
+pub fn level() -> u8 { 1 }
+pub fn stop() -> ! { loop {} }
+pub fn pair() -> (u8, bool) { (1, true) }
+pub fn strs() -> Vec<&'static str> { Vec::new() }
+pub fn lows() -> Vec<&'static dyn super::Low> { Vec::new() }
+pub fn shapes() -> Vec<Box<dyn super::Shape>> { Vec::new() }
+pub fn hooks() -> Vec<fn(u8) -> u8> { Vec::new() }
+pub trait Turn<T> {}
+impl Turn<u8> for u8 {}
+}
+";
+
+/// Functions that say one type by another one. A tuple is never converted.
+const SAID: &str = "
+pub trait Low {}
+impl<T> Low for Pair<T> {}
+pub fn is_in<T>(x: &T, y: (T,)) {}
+pub fn listed<T>(x: &Vec<T>) -> List<T> { List::new() }
+pub fn alike<T>(x: List<T>, y: (T,)) {}
+pub fn behind<T>(x: &T) -> Option<T> { None }
+pub fn in_box<T>(x: Box<T>) -> Option<T> { None }
+pub fn up(x: u8) -> u8 { x }
+pub struct Said<'a> { pub to: &'a str }
+pub trait Near<T> {}
+impl Near<i32> for i32 {} impl Near<u8> for u8 {}
+pub fn near<A: Near<B>, B: Near<A>>(x: A, y: B) {}
+pub fn turned<A: other::Turn<B>, B: Near<B> + Clone>(x: A) -> B { loop {} }
+pub fn put<T>(x: &mut List<T>, y: T) {}
+";
+
+#[track_caller]
+fn check_late(body: &str) {
+    let go = "pub fn go(lamp: Lamp, name: String, names: (&String,), strs: (&str,), level: u8, levels: (u8,), lows: (&dyn Low,), shapes: (Box<dyn Shape>,), hooks: (fn(u8) -> u8,), text: &'static str, boxed: Box<Lamp>)";
+    check_beside(OTHER, &format!("{ITEMS}{SAID}{go}"), body);
+}
+
+/// A conversion waits until both types are known, whichever side is not (`Coerce::coerce`,
+/// `rustc_hir_typeck/src/coercion.rs`): a `&` by its `Deref`, a `Box` to a trait, and a function to a pointer.
+#[test]
+fn a_conversion_waits_for_both_types() {
+    check_late(
+        "\
+let a = other::thing(); // a: &String
+let b: &str = a; // b: &str
+is_in(&a, names);
+let mut c = listed(&other::strs()); // c: List<&str>
+put(&mut c, &name); alike(c, strs);
+let mut d = listed(&other::shapes()); // d: List<Box<dyn Shape>>
+put(&mut d, boxed); alike(d, shapes);
+let mut e = listed(&other::hooks()); // e: List<fn(u8) -> u8>
+put(&mut e, up); put(&mut e, |x| x); alike(e, hooks);",
+    );
+}
+
+/// Into an open type nothing but a `!` is converted, so there the value alone says what it is.
+#[test]
+fn into_an_open_type_only_a_never_is_converted() {
+    check_late(
+        "\
+let a = other::thing(); // a: &String
+let mut b = List::new(); // b: List<&String>
+put(&mut b, a); is_in(&a, names);
+let mut c = List::new(); // c: List<&str>
+if lamp.on { put(&mut c, other::stop()); }
+alike(c, strs);
+let d = other::level(); // d: u8
+let mut e = 1; // e: u8
+e = d; is_in(&d, levels);
+let f = other::level(); // f: ? not found = u8
+let mut g = List::new(); // g: ? not found = List<u8>
+put(&mut g, f);",
+    );
+}
+
+/// Behind a pointer an open type is that of the value, whatever that is (`coerce_unsized_old_solver`).
+#[test]
+fn behind_a_pointer_an_open_type_is_that_of_the_value() {
+    check_late(
+        "\
+let a = other::level(); // a: u8
+let b = behind(&a); // b: Option<u8>
+is_in(&a, levels);
+let c = [1u8, 2];
+let d = behind(&c); // d: Option<[u8; 2]>
+let e = in_box(boxed); // e: Option<Lamp>
+let f = behind(&other::level()); // f: ? not found = Option<u8>",
+    );
+}
+
+/// Several values of one place wait too, and go on in their order (`CoerceMany`).
+#[test]
+fn values_of_one_place_wait_for_each_other() {
+    check_late(
+        "\
+let a = other::text(); // a: &str
+let b = if lamp.on { a } else { &name }; // b: &str
+let c = if lamp.on { &name } else { a }; // c: &str
+let d = match level { 1 => &name, 2 => a, 3 => &name, _ => text }; // d: &str
+let e = [&name, a, &name]; // e: [&str; 3]
+let f = loop { if lamp.on { break a; } break &name; }; // f: &str
+let g = 'a: { if lamp.on { break 'a a; } &name }; // g: &str
+is_in(&a, strs);
+let h = other::text(); // h: ? not found = &str
+let i = if lamp.on { &name } else { h }; // i: ? not found = &str",
+    );
+}
+
+/// A number, a `bool` or a tuple is never converted, and nothing but a `!` to it. So one such value says what the
+/// place is, in every order. What is open in it, the others can say.
+#[test]
+fn a_type_without_conversions_says_what_all_values_are() {
+    check_late(
+        "\
+let a = match level { 1 => other::level(), 2 => other::level(), _ => level }; // a: u8
+let b = [level, other::level(), other::level()]; // b: [u8; 3]
+let c = if lamp.on { (level, true) } else { other::pair() }; // c: (u8, bool)
+let d = match level { 1 => other::pair(), 2 => other::pair(), _ => (1, true) }; // d: ? not found = (u8, bool)
+let e = match level { 1 => other::stop(), 2 => other::stop(), _ => level }; // e: u8
+let f = match level { 1 => other::pair(), 2 => other::pair(), _ => (level, true) }; // f: (u8, bool)
+let g = [other::level(), other::level(), 1]; // g: ? not found = [u8; 3]
+let h = [1, other::level(), other::level()]; // h: ? not found = [u8; 3]
+let i = match level { 1 => other::text(), 2 => other::text(), _ => text }; // i: ? not found = &str",
+    );
+}
+
+/// The same where a place is no argument: a local name with a type, an assignment, a field, a part of an array or a tuple, and
+/// what a function gives.
+#[test]
+fn each_place_that_has_a_type_waits() {
+    check_late(
+        "\
+let a = other::thing(); // a: &String
+let b: &str = a; // b: &str
+let mut c = text; // c: &str
+c = a;
+let d = Said { to: a }; // d: Said
+let e: [&str; 2] = [a, text]; // e: [&str; 2]
+let f: (&str, u8) = (a, 1); // f: (&str, u8)
+let g: &str = if lamp.on { a } else { text }; // g: &str
+let h: &str = { a }; // h: &str
+let i: &str = loop { break a; }; // i: &str
+let j = || -> &str { return a; }; j();
+is_in(&a, names);",
+    );
+}
+
+/// What a conversion can have decided is open again when it is known what it did. The number here is in no goal.
+#[test]
+fn an_answer_gives_back_what_it_had_touched() {
+    check_late(
+        "\
+let a = Pair(1, 1); // a: Pair<i32>
+let mut b = listed(&other::lows()); // b: List<&dyn Low>
+put(&mut b, &a); alike(b, lows);
+let c = Pair(1, 1); // c: ? not found = Pair<i32>
+let mut d = listed(&other::lows()); // d: ? not found = List<&dyn Low>
+put(&mut d, &c);",
+    );
+}
+
+/// Two traits that name each other are no reason for each other: once the conversion is known, both numbers are open again.
+#[test]
+fn goals_in_a_circle_hold_nothing_back() {
+    check_late(
+        "\
+let a = 1; // a: i32
+let b = 2; // b: i32
+let c = Pair(a, 1); // c: Pair<i32>
+let mut d = listed(&other::lows()); // d: List<&dyn Low>
+put(&mut d, &c); near(a, b); alike(d, lows);
+let e = 1; // e: ? not found = i32
+let f = 2; // f: ? not found = i32
+let g = Pair(e, 1); // g: ? not found = Pair<i32>
+let mut h = listed(&other::lows()); // h: ? not found = List<&dyn Low>
+put(&mut h, &g); near(e, f);",
+    );
+}
+
+/// If ploke has a doubt of its own about one of them, that is a reason for all, however often they are asked.
+#[test]
+fn a_doubt_in_a_circle_stays() {
+    check_late(
+        "\
+let a = turned(level); // a: ? doubt about a type = u8",
     );
 }
