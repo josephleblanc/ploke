@@ -315,7 +315,10 @@ pub(crate) fn discover(
             normal.chain(tests)
         });
         let outside = packages.features_outside().to_string();
-        let texts = texts.chain(in_build).chain([outside]);
+        // What the script said can stop to count while no file says something else: a file that is newer is enough.
+        let script = build_script.as_ref().and_then(BuildScript::open_kind);
+        let script = script.map(|kind| format!("script {kind}"));
+        let texts = texts.chain(in_build).chain([outside]).chain(script);
         let inputs_hash = inputs_hash.map(|hash| texts.fold(hash, |hash, text| hash.with(&text)));
 
         // --- Combine into CrateContext (Always created, might have empty files) ---
