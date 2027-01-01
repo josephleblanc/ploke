@@ -27,6 +27,11 @@ const KNOWN_MISSED: &[(&str, &str)] = &[
     ("quiet_plain_convert", "door"),
     ("quiet_plain_convert_and_give_back", "<Loud as Node>::kind"),
     ("quiet_plain_convert_and_give_back", "door"),
+    // `C` has no `clone_from` of its own, so this is the one that `core/src/clone.rs` provides, which ploke reads there.
+    (
+        "quiet_inside_option_clone_from",
+        "<C as std::clone::Clone>::clone_from",
+    ),
     // The constructor of a tuple struct as a value.
     ("constructor_as_value", "L"),
 ];

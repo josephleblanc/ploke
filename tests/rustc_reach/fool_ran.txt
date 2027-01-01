@@ -343,6 +343,6 @@ inside_allocator	door	<A as std::alloc::GlobalAlloc>::alloc; <A as std::alloc::G
 prelude_value_hidden_by_what_a_macro_makes	door	door; drop; main; start
 prelude_type_hidden_by_what_a_macro_makes	door	Option::from; door; main; start
 package_hidden_by_what_a_macro_makes	door	door; main; start
-primitive_hidden_by_what_a_macro_makes	door	door; main; start; u8::clone
+primitive_hidden_by_what_a_macro_makes	door	door; main; start
 prelude_hidden_behind_a_glob	door	all::drop; door; main; start
 prelude_trait_hidden_by_what_a_macro_makes	door	Clone::clone; door; main; start

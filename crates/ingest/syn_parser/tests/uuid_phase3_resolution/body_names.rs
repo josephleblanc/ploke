@@ -1430,7 +1430,7 @@ fn all_are_open<'a>(cases: impl IntoIterator<Item = (String, &'a str)>) {
 }
 
 /// What is further out is only certain if nothing nearer can be there, and an item that only the build script could bring is
-/// known by name. Each has a program `own_script_*` in tests/rustc_reach/scripts.txt, where rustc runs the nearer one.
+/// known by name. In the programs `own_script_*` of tests/rustc_reach/scripts.txt rustc runs the nearer one.
 #[test]
 fn a_name_that_an_item_behind_a_script_can_have_is_open() {
     let cases = [

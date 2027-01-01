@@ -193,10 +193,15 @@ For a tuple rustc makes the code of `clone`, one call for each part (`build_clon
 
 | Unread | In code | In a signature, field or header |
 |---|---|---|
-| An item that a build script decides, `#[cfg(loud)] fn drop(..)` | Open for its name | Open for its name |
+| An item that a build script decides, `#[cfg(loud)] fn drop(..)` | Open for its name, as a value, type or macro | The same |
 | `#[cfg(loud)] use all::*` | Open for the names in `all`; for each name if `all` is not of this package | The same |
+| `use low::*` and `use Mode::*`, where a build script decides the module, the enum or a variant | Open for each name that it has not | The same |
 | A file that is missing | Open for each name | Open for each name |
 | A macro call that is not expanded | Open for each name | **Still taken as that of `std`.** A wrong "clear" needs a macro that makes a type called `Option` or `u16` |
+
+The rule is asked in one place, where a lookup goes on to what is further out (`Place::lookup_once`, `resolve/unresolved.rs`), so it also holds for a block, for the path of a `use` (there only for names that are written: rustc refuses the others, E0659), and for a `#[cfg(loud)] extern crate self as core;` in the whole package. A macro of `std` such as `thread_local!` makes only the names in its brackets, and these are not looked for.
+
+Members are the same: `#[cfg(loud)] fn fill(&self)` in an impl without a trait leaves the `fill` of a trait and of `Deref` open (`Unread::members`, `resolve/impls.rs`).
 
 The last box is open on purpose: to fill it would change what 13 tests expect, and is for the owner or the orchestrator to decide.
 
