@@ -20,6 +20,7 @@ use proc_macro2::{Group, TokenStream, TokenTree};
 use quote::ToTokens as _;
 
 use super::{Call, Entry, MadeText, NoMacros, Site, Source, pieces_of};
+use crate::parser::bodies::DefnScope;
 use crate::parser::nodes::{
     AnyNodeId, CallGap, CallOutcome, CallPlace, MacroCall, MacroCallNodeId, OrdinaryTypeUseId,
     PrimaryNodeId, TypeOwner,
@@ -145,7 +146,7 @@ impl VisitorState {
             call.cfgs = self.with_call_cfgs(call.cfgs);
             call.cfgs.splice(0..0, site.scope_cfgs.iter().cloned());
             // The item is not known before it is visited.
-            let owner = TypeOwner::Item(owner);
+            let owner = TypeOwner::in_scope(owner);
             here.extend([self.record_type_call(call, owner, outer, site.clone())]);
         }
         let range = match range {
@@ -259,10 +260,10 @@ impl VisitorState {
         let index = self.types.here.get(&start)?.index;
         let assoc = self.current_assoc_defn_scope.last();
         let scope = self.current_primary_defn_scope.last();
-        let item = self.types.of_value.as_ref().or(scope);
-        let owner = match (assoc, item) {
+        let item = self.types.of_value.map(DefnScope::Item);
+        let owner = match (assoc, item.or(scope.copied())) {
             (Some(id), _) => TypeOwner::AssocItem(*id),
-            (None, Some(id)) => TypeOwner::Item(*id),
+            (None, Some(scope)) => TypeOwner::in_scope(scope),
             (None, None) => unreachable!("the module of the file is always a scope"),
         };
         let made = self.types.made.get(&index).cloned();

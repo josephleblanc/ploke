@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 
 use cargo_toml::Edition;
 
-use super::{Known, StdId, stored::List};
-use crate::resolve::type_resolution_v2::BUILT_IN;
+use super::{Known, StdId, names::OTHER_NAMES, stored::List};
+use crate::resolve::{type_resolution_v2::BUILT_IN, unresolved::outside::FORMAT};
 
 /// The prelude that has all names of the others.
 pub(super) const LAST_PRELUDE: &str = "rust_2024";
@@ -109,7 +109,11 @@ impl Known {
         let Some((library, names)) = path.split_first() else {
             return There::Unknown;
         };
-        let Some(root) = self.root(library) else {
+        let of_format = match names {
+            [_, _, rest @ ..] if path[..3] == FORMAT => self.of_format().map(|root| (root, rest)),
+            _ => None,
+        };
+        let Some((root, names)) = of_format.or_else(|| Some((self.root(library)?, names))) else {
             return There::Unknown;
         };
         let mut found = There::Items(vec![NamedItem::Module(root)]);
@@ -206,12 +210,23 @@ impl Known {
         items.find(|item| matches!(item, NamedItem::Type(_) | NamedItem::Trait(_)))
     }
 
+    /// The module [`FORMAT`]. It is private, so it is a root of its own: no path in a module and no glob import leads to it.
+    fn of_format(&self) -> Option<StdId> {
+        let package = self.package_of(FORMAT[0])?;
+        let roots = &self.record_of(package)?.tree.roots;
+        roots.get(&FORMAT.join("::")).copied()
+    }
+
     /// The root module of what code calls `library`.
     pub(super) fn root(&self, library: &str) -> Option<StdId> {
         let package = self.package_of(library)?;
         let roots = &self.record_of(package)?.tree.roots;
         match package {
-            super::PackageId::STD => roots.get(library).copied(),
+            super::PackageId::STD => {
+                let mut others = OTHER_NAMES.into_iter();
+                let other = others.find(|(other, _)| *other == library);
+                roots.get(other.map_or(library, |(_, own)| own)).copied()
+            }
             // Its own name can be another one.
             _ => roots.values().next().copied(),
         }

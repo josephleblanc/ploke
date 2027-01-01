@@ -67,7 +67,8 @@ fn parts_of(arguments: TokenStream) -> Vec<TokenStream> {
 /// The attributes in `condition, first, second` if the condition holds in a normal build.
 ///
 /// If only the build script could decide that, nobody knows what the item is. That is the same as an item of which nobody knows
-/// whether it is there, so it gets a `cfg` that says so, and holds whatever the script says.
+/// whether it is there, so it gets a `cfg` that says so, and holds whatever the script says. A `cfg` that it adds asks only if the
+/// condition holds: `cfg_attr(a, cfg(b))` is `cfg(any(not(a), b))`.
 fn active_attributes(
     arguments: TokenStream,
     active: &ActiveCfg,
@@ -82,9 +83,28 @@ fn active_attributes(
         parts.clear();
     }
     if is_open {
+        parts = parts.into_iter().map(|part| under(&tokens, part)).collect();
         parts.push(quote::quote!(cfg(any(#tokens, not(#tokens)))));
     }
     Ok(parts)
+}
+
+/// What `cfg_attr(condition, part)` says of the builds, if `part` is a `cfg` or `cfg_attr`.
+fn under(condition: &TokenStream, part: TokenStream) -> TokenStream {
+    let Ok(list) = syn::parse2::<syn::MetaList>(part.clone()) else {
+        return part;
+    };
+    let inside = &list.tokens;
+    if list.path.is_ident("cfg") {
+        return quote::quote!(cfg(any(not(#condition), #inside)));
+    }
+    if list.path.is_ident("cfg_attr") {
+        let mut parts = parts_of(inside.clone()).into_iter();
+        let own = parts.next().expect("never empty");
+        let added = parts.filter(|part| !part.is_empty());
+        return quote::quote!(cfg_attr(all(#condition, #own), #(#added),*));
+    }
+    part
 }
 
 /// Whether nobody knows if the body of a function has what this `cfg_attr` adds, and it can change what the code means.
@@ -202,6 +222,18 @@ fn names_of<'a>(
     let colon = has_colon.then(String::new).into_iter();
     let names = names.map(|name| name.to_string());
     (colon.chain(names).collect(), start)
+}
+
+/// An item in the code of a function with the attributes that its `cfg_attr`s stand for. What is around it does not say what
+/// `rustversion` means there, so only `::rustversion::..` counts as it.
+pub(in crate::parser) fn with_active(
+    item: &syn::Item,
+    active: &ActiveCfg,
+) -> Result<syn::Item, syn::Error> {
+    let mut item = item.clone();
+    let mut active = Active::in_code(active);
+    syn2_file::add_to_items(std::slice::from_mut(&mut item), &mut active)?;
+    Ok(item)
 }
 
 macro_rules! add_active_attributes {
@@ -385,7 +417,10 @@ macro_rules! add_active_attributes {
                 inputs.chain(params!(signature))
             }
 
-            fn add_to_items(items: &mut [Item], active: &mut Active) -> Result<(), syn::Error> {
+            pub(in super::super) fn add_to_items(
+                items: &mut [Item],
+                active: &mut Active,
+            ) -> Result<(), syn::Error> {
                 for item in items {
                     match item {
                         Item::Const(item) => {

@@ -12,11 +12,12 @@ use {
     super::replace_crate::{Linked, link_packages},
     crate::schema::create_schema_all,
     cozo::{Db, MemStorage},
+    ploke_core::Answer,
     std::cmp::Reverse,
     syn_parser::discovery::CrateContext,
     syn_parser::error::SynParserError,
     syn_parser::in_parallel,
-    syn_parser::resolve::impls::{Impls, Member as Package, OutsideLinks},
+    syn_parser::resolve::impls::{AssocId, Impls, Member as Package, OutsideLinks, Unlisted},
     syn_parser::resolve::type_resolution_v2::bodies::{Around, CodeReport, resolve_bodies},
     uuid::Uuid,
 };
@@ -131,6 +132,10 @@ pub(super) fn read_codes(
     Ok(typed.into_values().collect())
 }
 
+/// See [`Together::runs_of_traits`].
+#[cfg(feature = "body_uses")]
+pub type RunsOfTraits = BTreeMap<AssocId, (BTreeSet<AssocId>, Vec<Unlisted>)>;
+
 /// The packages of one run, with what their signatures mean in each other.
 #[cfg(feature = "body_uses")]
 pub struct Together<'g> {
@@ -221,6 +226,35 @@ impl<'g> Together<'g> {
     pub fn impls_of(&self, at: usize) -> Result<Vec<Impls<'g>>, TransformError> {
         let impls = self.packages[at].impls(&self.members_of(at)?);
         impls.map_err(unresolved)
+    }
+
+    /// For each item of a trait of these packages: what a call can run that knows only the trait, in any target of any of
+    /// them, and why there can be more.
+    pub fn runs_of_traits(&self) -> Result<RunsOfTraits, TransformError> {
+        let mut all: RunsOfTraits = BTreeMap::new();
+        for at in 0..self.packages.len() {
+            let members = self.members_of(at)?;
+            let targets = self.packages[at].with_others(&members);
+            for target in 0..self.crates[at].1.len() {
+                let impls = targets.impls(target).map_err(unresolved)?;
+                for (item, runs) in impls.runs_of_traits() {
+                    let (runs, gaps) = match runs {
+                        Answer::All(runs) => (runs, Vec::new()),
+                        Answer::AtLeast(part) => (part.found.clone(), part.gaps().to_vec()),
+                    };
+                    let (known, open) = all.entry(item).or_default();
+                    known.extend(runs);
+                    // The packages above are among these.
+                    let gaps = gaps.into_iter().filter(|gap| *gap != Unlisted::Above);
+                    for gap in gaps {
+                        if !open.contains(&gap) {
+                            open.push(gap);
+                        }
+                    }
+                }
+            }
+        }
+        Ok(all)
     }
 
     /// What the code of the package at this position names.

@@ -261,11 +261,11 @@ pub(super) fn remove_parts(folder: &Path) -> Result<(), StdError> {
     Ok(())
 }
 
-fn of_std(bytes: Vec<u8>) -> Known {
+pub(super) fn of_std(bytes: Vec<u8>) -> Known {
     Known::of_std(Record::from_bytes(bytes, vec![PackageId::STD]))
 }
 
-fn bytes_of_std(record: &Record) -> Result<Vec<u8>, SynParserError> {
+pub(super) fn bytes_of_std(record: &Record) -> Result<Vec<u8>, SynParserError> {
     let (bytes, packages) = record.to_bytes(PackageId::STD)?;
     match packages[..] {
         [PackageId::STD] => Ok(bytes),

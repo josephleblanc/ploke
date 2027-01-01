@@ -40,6 +40,7 @@ pub(super) struct Named<'g> {
     pub(super) types: CodeTypes,
     /// Only while the code of `std` is read.
     pub(super) steps: Option<Vec<CodeStep>>,
+    pub(super) std_runs: Option<Box<StdRuns>>,
 }
 
 /// The uses in the order of the text.
@@ -73,6 +74,13 @@ pub(super) fn uses_in<'g, 'a>(
     let is_source = names.impls.reads_source();
     if is_source {
         found.steps = steps::steps_of(names.impls, &found.uses, &typed, &places);
+    }
+    if names.impls.lists_runs() {
+        found.std_runs = Some(Box::new(StdRuns::of(
+            (names.impls, &walk.scope),
+            (&typed.types, &typed.unwritten),
+            &found.uses,
+        )?));
     }
     let mut drops = Drops::default();
     for own in std::mem::take(&mut typed.unwritten) {
@@ -768,6 +776,7 @@ impl<'a, 'g> Walk<'_, '_, 'a, 'g> {
             imports: _,
             statements,
             made_names: _,
+            number: _,
         } = &self.code[id];
         self.within(|walk| {
             walk.scope.ribs.push(Rib::Block(id));
@@ -897,7 +906,10 @@ impl<'a, 'g> Walk<'_, '_, 'a, 'g> {
                         }));
                     walk.block(*block)
                 }
-                ItemKind::ExternCrate { .. } | ItemKind::Foreign(_) | ItemKind::Unread => Ok(()),
+                ItemKind::ExternCrate { .. }
+                | ItemKind::Foreign(_)
+                | ItemKind::InGraph { .. }
+                | ItemKind::Unread => Ok(()),
             }
         })
     }

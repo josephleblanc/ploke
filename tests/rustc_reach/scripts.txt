@@ -6321,6 +6321,86 @@ fn start() { crate::fill(); }
 pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start(); }
 
+== own_script_block_around_an_impl
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+pub trait Fill { fn fill(&self) {} } pub struct Cup; impl Fill for Cup {} fn never() { #[cfg(loud)] { impl Cup { pub fn fill(&self) { door() } } } } pub fn fill() { Cup.fill() }
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== own_script_attribute_on_an_impl_in_code
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+pub trait Fill { fn fill(&self) {} } pub struct Cup; impl Fill for Cup {} fn never() { #[cfg_attr(not(loud), cfg(any()))] impl Cup { pub fn fill(&self) { door() } } } pub fn fill() { Cup.fill() }
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== own_script_attribute_on_an_impl
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+pub trait Fill { fn fill(&self) {} } pub struct Cup; impl Fill for Cup {} #[cfg_attr(not(loud), cfg(any()))] impl Cup { pub fn fill(&self) { door() } } pub fn fill() { Cup.fill() }
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== own_script_attribute_in_an_attribute_on_an_impl
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+pub trait Fill { fn fill(&self) {} } pub struct Cup; impl Fill for Cup {} #[cfg_attr(not(loud), cfg_attr(all(), cfg(any())))] impl Cup { pub fn fill(&self) { door() } } pub fn fill() { Cup.fill() }
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== own_script_impl_in_a_module_in_code
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+pub trait Fill { fn fill(&self) {} } pub struct Cup; impl Fill for Cup {} fn never() { mod m { #[cfg(loud)] impl crate::Cup { pub fn fill(&self) { crate::door() } } } } pub fn fill() { Cup.fill() }
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== own_script_arm_around_an_impl
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+pub trait Fill { fn fill(&self) {} } pub struct Cup; impl Fill for Cup {} fn never() { match 1 { #[cfg(loud)] 1 => { impl Cup { pub fn fill(&self) { door() } } } _ => {} } } pub fn fill() { Cup.fill() }
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== own_script_select_around_an_impl
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+pub trait Fill { fn fill(&self) {} } pub struct Cup; impl Fill for Cup {} fn never() { cfg_select! { loud => { impl Cup { pub fn fill(&self) { door() } } } _ => {} } } pub fn fill() { Cup.fill() }
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== quiet_own_script_block_without_an_impl
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+pub trait Fill { fn fill(&self) {} } pub struct Cup; impl Fill for Cup {} fn never() { #[cfg(loud)] { let one = 1; one + 1; } } pub fn fill() { Cup.fill() }
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
 == own_script_use_with_self_before_a_glob_with_a_derive
 --- Cargo.toml
 [workspace]

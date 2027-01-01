@@ -1,6 +1,9 @@
 // TODO: Go through the #needslinking tags in comments to make real links to other doc comments.
 
-use crate::parser::code::lower::{argument_can_have_impl, item_can_have_impl};
+use crate::parser::bodies::DefnScope;
+use crate::parser::code::lower::{
+    argument_can_have_impl, derived_can_have_impl, item_can_have_impl,
+};
 use crate::parser::expand::{
     AttributeCall, Call, CallKind, Definition, Derives, Entered, Entry, Hides, Home, Marks,
     Reserved, RestatedItems, Site, Source, Step, TypesOfCalls, Use,
@@ -62,7 +65,7 @@ pub struct VisitorState {
     pub(crate) current_module_path: Vec<String>, // e.g., ["crate", "parser", "visitor"]
     pub(crate) current_module: Vec<String>,      // Stack of module IDs/names? Needs clarification.
     /// Stack tracking the NodeId of the current primary node definition scope (e.g., struct, fn, impl, trait)
-    pub(crate) current_primary_defn_scope: Vec<PrimaryNodeId>,
+    pub(crate) current_primary_defn_scope: Vec<DefnScope>,
     /// Stack tracking the NodeId of the current secondary node definition scope (e.g., enum
     /// variant). See the `push_secondary_scope` method for more. #needslinking
     pub(crate) current_secondary_defn_scope: Vec<SecondaryNodeId>,
@@ -176,6 +179,7 @@ impl VisitorState {
                 unread_items: Vec::new(),
                 codes: Vec::new(),
                 code_words: Vec::new(),
+                code_blocks: Vec::new(),
             },
             // New values needed for Uuid generation of Synthetic NodeId/TypeId variants
             crate_namespace,
@@ -346,9 +350,11 @@ impl VisitorState {
 
     /// Whether something without a node of its own is there as it is written: no macro gets it, or a module around it.
     pub(crate) fn is_as_written(&self, attributes: &[syn::Attribute]) -> bool {
-        let mut around = self.current_primary_defn_scope.iter();
+        let around = self.current_primary_defn_scope.iter();
         self.unclear_attribute(attributes).is_none()
-            && !around.any(|scope| self.unclear_modules.contains(scope))
+            && !around
+                .filter_map(|scope| scope.item())
+                .any(|scope| self.unclear_modules.contains(&scope))
     }
 
     /// Records each attribute of an item that can be a macro, and a derive on what is not a type. The scope has to be the one around the item. `block`: the
@@ -443,7 +449,12 @@ impl VisitorState {
                     return;
                 };
                 let tokens = text.as_ref().and_then(|text| text.parse().ok());
-                let has_impl = tokens.is_none_or(item_can_have_impl);
+                let scope = self.current_primary_defn_scope.last();
+                let can_have_impl = match scope {
+                    Some(DefnScope::Code(_)) => derived_can_have_impl,
+                    _ => item_can_have_impl,
+                };
+                let has_impl = tokens.is_none_or(can_have_impl);
                 for call in &mut self.code_graph.macro_calls[calls.clone()] {
                     call.has_impl = has_impl;
                 }
@@ -651,7 +662,9 @@ impl VisitorState {
         let scope = self.current_primary_defn_scope.last();
         if matches!(
             scope,
-            Some(PrimaryNodeId::Impl(_) | PrimaryNodeId::Trait(_))
+            Some(DefnScope::Item(
+                PrimaryNodeId::Impl(_) | PrimaryNodeId::Trait(_)
+            ))
         ) {
             return;
         }
@@ -703,7 +716,10 @@ impl VisitorState {
     /// `#[rename_item::rename(..)] mod foo { .. }` stands in some macros. The attribute macro, which is not
     /// expanded, would give each its real name.
     pub(crate) fn is_named_again(&mut self, kind: ItemKind, name: &str, cfgs: &[String]) -> bool {
-        if matches!(self.source, Source::File(_)) {
+        // In code each block can have one.
+        let scope = self.current_primary_defn_scope.last();
+        let is_in_code = scope.is_some_and(|scope| matches!(scope, DefnScope::Code(_)));
+        if matches!(self.source, Source::File(_)) || is_in_code {
             return false;
         }
         let cfgs = [&self.current_scope_cfgs, cfgs].concat();

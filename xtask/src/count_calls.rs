@@ -29,6 +29,7 @@ use crate::reach::crates_of;
 use crate::scripts::Scripts;
 use crate::std_record::known_packages;
 
+mod library;
 mod packages;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -54,13 +55,19 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
     {
         return packages::run(dir);
     }
+    if args == ["--std"] {
+        return library::run(false);
+    }
+    if args == ["--std", "--mir"] {
+        return library::run(true);
+    }
     let (dir, uses) = match &args[..] {
         [] => (".", None),
         [dir] => (&dir[..], None),
         [dir, option, file] if option == "--uses" => (&dir[..], Some(file)),
         _ => {
             return Err(XtaskError::new(
-                "Usage: cargo xtask count-calls [dir] [--uses <file> | --packages]",
+                "Usage: cargo xtask count-calls [dir] [--uses <file> | --packages], or count-calls --std",
             ));
         }
     };

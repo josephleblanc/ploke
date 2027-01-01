@@ -338,6 +338,14 @@ impl<'a> Typing<'_, 'a, '_> {
         })
     }
 
+    /// `None` if it is not known by now.
+    pub(super) fn const_of(&self, at: ConstAt) -> Option<Const> {
+        match self.table.length(self.head_const(at)) {
+            Const::Var(_) => None,
+            value => Some(value.clone()),
+        }
+    }
+
     /// The unknowns in `ty` that are not known by now.
     pub(super) fn unknowns_in(&mut self, ty: TyAt) -> Vec<u32> {
         let ty = self.deep(ty);

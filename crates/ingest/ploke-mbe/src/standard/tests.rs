@@ -30,8 +30,8 @@ fn made(package: StandardCrate, name: &str, argument: &str) -> Tokens {
             made.expect("a rule fits")
         }
         StandardMacro::Builtin(builtin) => {
-            let mut eager = |_: &Tokens| Ok(None);
-            match builtin.expand(&argument, &mut eager, &mut fresh) {
+            let is_format = |call: &Tokens| plain(call).contains("format_args!");
+            match builtin.expand(&argument, &mut (|_: &Tokens| None, is_format), &mut fresh) {
                 Ok(Built::Tokens(made)) => made,
                 other => panic!("{name} made {other:?}"),
             }
@@ -142,6 +142,47 @@ fn a_format_text_says_what_runs() {
     assert_eq!(twice.matches("new_debug").count(), 1, "{twice}");
 }
 
+/// As `rustc_ast_lowering/src/format.rs` does: `flatten_format_args` and `inline_literals`.
+#[test]
+fn what_is_known_becomes_a_part_of_the_text() {
+    let runs = |argument| {
+        let made = plain(&made(StandardCrate::Core, "format_args", argument));
+        let how = made.split("Argument::").skip(1);
+        let how = how.map(|one| one.split(')').next().unwrap_or_default().to_string());
+        how.collect::<Vec<_>>()
+    };
+    for text in [
+        r#""{}", "text""#,
+        r#""{} {}", &("text"), 5u8"#,
+        r#""error: {}", $crate::format_args!("text")"#,
+        r#""error: {}", format_args!("{}", format_args!("text {}", 1))"#,
+    ] {
+        let argument = text.replace("$crate", "crate");
+        let made = plain(&made(StandardCrate::Core, "format_args", &argument));
+        let start = "crate::fmt::Arguments::from_str_nonconst(";
+        assert_eq!(made.starts_with(start), true, "{text}: {made}");
+    }
+    assert_eq!(
+        runs(r#""{} {} {}", a, format_args!("{:?}", b), d"#),
+        ["new_display(&(a", "new_debug(&(b", "new_display(&(d"]
+    );
+    assert_eq!(
+        runs(r#""{} {} {}", a, format_args!("{c:?} {}", 7, c = b), d"#),
+        ["new_display(&(a", "new_debug(&(b", "new_display(&(d"]
+    );
+    // A literal that is not written with `{}` alone, one that does not fit, and a call that is used twice stay.
+    for text in [
+        r#""{:>5}", "text""#,
+        r#""{:?}", "text""#,
+        r#""{}", 300u8"#,
+        r#""{}", 1.5"#,
+        r#""{0} {0}", format_args!("text")"#,
+    ] {
+        let made = plain(&made(StandardCrate::Core, "format_args", text));
+        assert_eq!(made.contains("Arguments::new("), true, "{text}: {made}");
+    }
+}
+
 #[test]
 fn a_captured_name_belongs_to_who_wrote_the_text() {
     let words = words(StandardCrate::Core, "format_args", r#""{x} {y}", y = 2"#);
@@ -153,7 +194,8 @@ fn a_captured_name_belongs_to_who_wrote_the_text() {
 fn a_wrong_call_of_format_args_is_an_error() {
     for argument in ["", "x", r#""{}""#, r#""{1}", a"#, r#""{:y}", a"#] {
         let argument = Tokens::made(argument).expect("the argument is Rust");
-        let made = Builtin::FormatArgs.expand(&argument, &mut |_| Ok(None), &mut |context| context);
+        let mut inner = (|_: &Tokens| None, |_: &Tokens| false);
+        let made = Builtin::FormatArgs.expand(&argument, &mut inner, &mut |context| context);
         assert!(made.is_err(), "{made:?}");
     }
 }
@@ -162,8 +204,9 @@ fn a_wrong_call_of_format_args_is_an_error() {
 fn concat_joins_what_is_known() {
     let text = |argument: &str| {
         let argument = Tokens::made(argument).expect("the argument is Rust");
-        let mut eager = |call: &Tokens| Ok((plain(call) == "known!()").then(|| "k".to_string()));
-        let made = Builtin::Concat.expand(&argument, &mut eager, &mut |context| context);
+        let text = |call: &Tokens| (plain(call) == "known!()").then(|| "k".to_string());
+        let mut inner = (text, |_: &Tokens| false);
+        let made = Builtin::Concat.expand(&argument, &mut inner, &mut |context| context);
         made.expect("all parts are texts")
     };
     let known = text(r#""a", 1, 'b', -2.5, true, known!(),"#);

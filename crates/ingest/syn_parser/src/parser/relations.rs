@@ -1,5 +1,6 @@
 // Import specific typed IDs AND the new category enums
 use super::nodes::{AnyNodeId, PrimaryNodeIdTrait};
+use crate::parser::bodies::BodyOwnerId;
 use crate::parser::nodes::{
     AnyGenericParamId, AssociatedItemNodeId, ConstGenericParamNodeId, EnumNodeId, FieldNodeId,
     GenericParamOwnerId, ImplNodeId, ImportNodeId, InitializerId, ModuleNodeId,
@@ -250,6 +251,13 @@ pub enum SyntacticRelation {
         target: PrimaryNodeId,
     },
 
+    /// An item anywhere else in code: `fn go() { struct Lamp; }`. Its names are in `CodeGraph::code_blocks`. The nearest module
+    /// has a [`Contains`](Self::Contains) relation to it too.
+    CodeItem {
+        source: BodyOwnerId,
+        target: PrimaryNodeId,
+    },
+
     /// Impl block contains an associated item (method, type, const).
     /// Source: ImplNodeId
     /// Target: AssociatedItemNodeId (Restricts target to valid associated item types)
@@ -359,6 +367,7 @@ impl SyntacticRelation {
             SyntacticRelation::VariantField { source, .. } => source.into(),
             SyntacticRelation::EnumVariant { source, .. } => source.into(),
             SyntacticRelation::InitializerItem { source, .. } => source.into(),
+            SyntacticRelation::CodeItem { source, .. } => source.into(),
             SyntacticRelation::ImplAssociatedItem { source, .. } => source.into(),
             SyntacticRelation::TraitAssociatedItem { source, .. } => source.into(),
         }
@@ -380,6 +389,7 @@ impl SyntacticRelation {
             SyntacticRelation::VariantField { target, .. } => target.into(),
             SyntacticRelation::EnumVariant { target, .. } => target.into(),
             SyntacticRelation::InitializerItem { target, .. } => target.into(),
+            SyntacticRelation::CodeItem { target, .. } => target.into(),
             SyntacticRelation::ImplAssociatedItem { target, .. } => target.into(),
             SyntacticRelation::TraitAssociatedItem { target, .. } => target.into(),
         }
@@ -417,6 +427,7 @@ impl SyntacticRelation {
             SyntacticRelation::VariantField { .. } => "VariantField",
             SyntacticRelation::EnumVariant { .. } => "EnumVariant",
             SyntacticRelation::InitializerItem { .. } => "InitializerItem",
+            SyntacticRelation::CodeItem { .. } => "CodeItem",
             SyntacticRelation::ImplAssociatedItem { .. } => "ImplAssociatedItem",
             SyntacticRelation::TraitAssociatedItem { .. } => "TraitAssociatedItem",
         }
@@ -488,6 +499,9 @@ impl std::fmt::Display for SyntacticRelation {
             SyntacticRelation::InitializerItem { source, target } => {
                 write!(f, "InitializerItem({} → {})", source, target)
             }
+            SyntacticRelation::CodeItem { source, target } => {
+                write!(f, "CodeItem({} → {})", AnyNodeId::from(*source), target)
+            }
             SyntacticRelation::ImplAssociatedItem { source, target } => {
                 write!(f, "ImplAssociatedItem({} → {})", source, target)
             }
@@ -532,6 +546,7 @@ impl TryInto<ScopeKind> for SyntacticRelation {
 
             // Relations that don't fit the ScopeKind model
             Self::InitializerItem { .. } => Err(RelationConversionError::NotApplicable(self)),
+            Self::CodeItem { .. } => Err(RelationConversionError::NotApplicable(self)),
             Self::ResolvesToDefinition { .. } => Err(RelationConversionError::NotApplicable(self)),
             Self::Sibling { .. } => Err(RelationConversionError::NotApplicable(self)),
         }

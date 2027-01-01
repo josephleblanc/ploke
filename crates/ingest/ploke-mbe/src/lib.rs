@@ -25,7 +25,7 @@ pub use known::{KnownMacro, is_same_with};
 pub use modelled::ModelledDerive;
 pub use rules::{Rules, Toolchain};
 pub use standard::{
-    Built, BuiltValue, Builtin, Eager, STANDARD_RELEASE, StandardCrate, StandardMacro,
+    Built, BuiltValue, Builtin, InnerCalls, STANDARD_RELEASE, StandardCrate, StandardMacro,
     StandardRules,
 };
 pub use structural::{MbeError, StructuralItem, collect_structural_items, parse_expanded_items};

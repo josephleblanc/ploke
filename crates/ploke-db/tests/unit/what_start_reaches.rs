@@ -155,7 +155,7 @@ fn how_many_are_solved() {
             .count()
     };
     let results = ["Door", "Nothing", "InList", "Open", "TooMuch", "Missed"];
-    assert_eq!(results.map(count), [42, 1, 15, 11, 1, 0]);
+    assert_eq!(results.map(count), [45, 1, 12, 11, 1, 0]);
 }
 
 /// Each function that rustc compiles into a program is reached from `main` by the rows, or a gap on the way hides it. What
@@ -222,7 +222,7 @@ cases! {
 
     trait_const_pointer Door
     spawn_value Door
-    impl_drop_in_other_fn InList
+    impl_drop_in_other_fn Door
     generic_const_arg Door
     async_await Door
     partial_eq_match Door
@@ -240,9 +240,9 @@ cases! {
     /// `max` runs `partial_cmp`, never `cmp`. Only the source of `std` could tell.
     closure_handed_over TooMuch
     outside_calls_ours InList
-    impl_method_in_other_fn InList
+    impl_method_in_other_fn Door
     impl_trait_in_other_fn InList
-    impl_for_alias_in_other_fn InList
+    impl_for_alias_in_other_fn Door
     assoc_type_of_argument InList
     const_pointer_as_value Door
     constructor_as_value InList
@@ -253,6 +253,6 @@ cases! {
     dyn_in_static Open["a value that other code can put in a static: V"]
     own_dyn_in_static InList
     function_in_static Open["a value that other code can put in a static: H"]
-    derive_in_body Open["a macro call that is not expanded: ext::Go"]
+    derive_in_body Open["a derive that is not expanded: ext::Go", "a name without a link: g"]
 
 }

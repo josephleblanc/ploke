@@ -4,7 +4,7 @@ extern crate alloc as alloc_crate;
 
 pub use alloc_crate::{boxed, slice, vec};
 pub use core::{
-    array, clone, cmp, future, iter, marker, mem, num, ops, option, ptr, range, result, str,
+    array, clone, cmp, future, iter, marker, mem, num, ops, option, pin, ptr, range, result, str,
 };
 
 pub mod alloc {

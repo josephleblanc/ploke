@@ -13,7 +13,7 @@ use proc_macro2::{Group, TokenStream, TokenTree};
 use quote::ToTokens;
 
 use super::{
-    AssocId, ImplDef, ImplKey, Missing,
+    ImplDef, ImplKey, Missing,
     in_code::{Header, Of},
     lives::Lives,
     ty::{
@@ -22,7 +22,7 @@ use super::{
     },
 };
 use crate::{
-    parser::nodes::{OrdinaryTypeDefId, TraitNodeId},
+    parser::nodes::TraitNodeId,
     resolve::unresolved::{BUILTIN_TYPES, Importable, outside::OutsideGlob},
 };
 
@@ -31,6 +31,7 @@ mod file;
 mod index;
 mod items;
 mod kept;
+mod keys;
 mod make;
 mod names;
 mod packages;
@@ -142,6 +143,8 @@ pub(super) struct KnownType {
     fields: Vec<Field>,
     /// The names of the variants of an enum.
     variants: Vec<String>,
+    /// The type of the number that says which variant an enum has. `None` for another type.
+    pub(super) discriminant: Option<String>,
     /// Its fields are never dropped.
     pub(super) is_union: bool,
     /// It has traits that the file does not name, or a macro is on it that is not expanded.
@@ -398,21 +401,8 @@ pub(super) struct Known {
     by_own_trait: HashMap<TraitNodeId, ByHead<StdId>>,
     /// The packages that are the library, if some of their items are not in `ours`.
     itself: Vec<PackageId>,
-    /// While the code of the packages is read that the first record was made of: see [`Keys`].
-    keys: Option<Arc<Keys>>,
-}
-
-/// The items in the graph of a package that has a record already, by the keys that they have in it. Each type is then that of
-/// the record however the code names it: as `Option`, `crate::option::Option` or `core::option::Option`, and by what
-/// `core::prelude::v1::Some` makes.
-#[derive(Debug, Default)]
-pub(super) struct Keys {
-    pub(super) types: HashMap<OrdinaryTypeDefId, StdId>,
-    /// The same the other way round.
-    pub(super) nodes: HashMap<StdId, OrdinaryTypeDefId>,
-    pub(super) traits: HashMap<TraitNodeId, StdId>,
-    /// What is in an impl without a trait and not public. Only the code of the package itself can name these, and not all of it.
-    pub(super) private: HashMap<StdItem, AssocId>,
+    /// While the code of the packages is read that the first record was made of: see [`keys::Keys`].
+    keys: Option<Arc<keys::Keys>>,
 }
 
 /// A package and all that it depends on. Only these can it name.
@@ -485,6 +475,8 @@ pub(super) struct Record {
     gaps: List<Gap>,
     /// The name of each parameter, by the number in [`ParamKey::Std`].
     params: List<String>,
+    /// Of the source that it was made of. Only for whoever makes the record: a file does not have them.
+    keys: Option<Arc<keys::Keys>>,
 }
 
 /// Why a type or bound in a record is not known.
@@ -834,46 +826,6 @@ impl Known {
         }
     }
 
-    /// The same for the code that `record` was made of.
-    fn of_source(record: Record, keys: Keys) -> Self {
-        Self {
-            keys: Some(Arc::new(keys)),
-            ..Self::of_std(record)
-        }
-    }
-
-    /// Whether code of the package itself is read: see [`Keys`].
-    pub(super) fn is_of_source(&self) -> bool {
-        self.keys.is_some()
-    }
-
-    /// The node of an item that is not public: who can name it, its visibility says. `None` if everyone can.
-    pub(super) fn private_node(&self, item: StdItem) -> Option<AssocId> {
-        self.keys.as_ref()?.private.get(&item).copied()
-    }
-
-    /// The key of a type of the graph.
-    pub(super) fn key_of_type(&self, id: OrdinaryTypeDefId) -> TypeKey {
-        let keys = self.keys.as_ref();
-        let at = keys.and_then(|keys| keys.types.get(&id));
-        at.map_or(TypeKey::Own(id), |at| TypeKey::Std(*at))
-    }
-
-    /// The key of a trait of the graph.
-    pub(super) fn key_of_trait(&self, id: TraitNodeId) -> TraitKey {
-        let keys = self.keys.as_ref();
-        let at = keys.and_then(|keys| keys.traits.get(&id));
-        at.map_or(TraitKey::Own(id), |at| TraitKey::Std(*at))
-    }
-
-    /// The type of the graph that has this key.
-    pub(super) fn node_of_type(&self, key: TypeKey) -> Option<OrdinaryTypeDefId> {
-        match key {
-            TypeKey::Own(id) => Some(id),
-            TypeKey::Std(id) => self.keys.as_ref()?.nodes.get(&id).copied(),
-        }
-    }
-
     pub(super) fn std(&self) -> &Record {
         self.record_of(PackageId::STD).expect("it is always there")
     }
@@ -1045,6 +997,7 @@ impl Known {
             alias: None,
             fields: Vec::new(),
             variants: Vec::new(),
+            discriminant: None,
             is_union: false,
             is_partial: is_partial(attrs),
         });
@@ -1842,10 +1795,14 @@ impl Known {
     }
 
     pub(super) fn unnamed(&self, package: PackageId) -> String {
+        let library = self.library_of(package);
+        format!("impl in {library}, which the code does not name for certain")
+    }
+
+    pub(super) fn library_of(&self, package: PackageId) -> &str {
         let record = self.record_of(package);
         let library = record.and_then(|record| record.tree.roots.keys().next());
-        let library = library.map_or("a package", |library| library);
-        format!("impl in {library}, which the code does not name for certain")
+        library.map_or("a package", |library| library)
     }
 
     /// Those of all packages that can be of this trait, each with its package.
@@ -2046,6 +2003,52 @@ impl Known {
         }
     }
 
+    /// `<Vec<T> as Clone>`, where `text` writes a type.
+    pub(super) fn text_of_impl(&self, id: StdId, text: &dyn Fn(&Ty) -> String) -> String {
+        let def = self.impl_of(id);
+        let of = text(&def.self_type);
+        match &def.of_trait {
+            Some(TraitRef {
+                key: TraitKey::Std(id),
+                args,
+                ..
+            }) => {
+                let args = args.iter().map(|arg| match arg {
+                    Arg::Type(ty) => text(ty),
+                    Arg::Const(_) => "_".to_string(),
+                });
+                let args: Vec<_> = args.collect();
+                let args = match args.is_empty() {
+                    true => String::new(),
+                    false => format!("<{}>", args.join(", ")),
+                };
+                format!("<{of} as {}{args}>", self.trait_of(*id).shown())
+            }
+            _ => format!("<{of}>"),
+        }
+    }
+
+    /// The path of the item, with the type that an impl is for.
+    pub(super) fn text_of_item(&self, item: StdItem, text: &dyn Fn(&Ty) -> String) -> String {
+        let name = self.name_of(item);
+        match item {
+            StdItem::Function(id) => {
+                let (home, path, _) = &self.record(id).functions[id.at()];
+                home_path(home, path)
+            }
+            StdItem::Const(id) => {
+                let (home, path, _) = &self.record(id).consts[id.at()];
+                home_path(home, path)
+            }
+            StdItem::OfTrait(id, _) | StdItem::ConstOfTrait(id, _) => {
+                format!("{}::{name}", self.trait_of(id).shown())
+            }
+            StdItem::OfImpl(id, _) | StdItem::ConstOfImpl(id, _) => {
+                format!("{}::{name}", self.text_of_impl(id, text))
+            }
+        }
+    }
+
     /// The feature that a crate has to name to use it.
     pub(super) fn feature_of(&self, item: StdItem) -> Option<&str> {
         match self.function(item) {
@@ -2066,8 +2069,14 @@ impl Known {
     /// Whether the code of `name` in this impl runs nothing else. What the impl leaves out is that of the trait, which is not
     /// looked at.
     pub(super) fn is_quiet(&self, of: StdId, name: &str) -> bool {
-        let own = self.method_of_impl(of, name);
+        // Whoever lists what `std` runs asks for each function of it.
+        let own = self.method_of_impl(of, name).filter(|_| !self.lists_runs());
         own.is_some_and(|own| self.steps_of(own).is_some_and(<[Step]>::is_empty))
+    }
+
+    /// Whether the function has code.
+    pub(super) fn has_code(&self, item: StdItem) -> bool {
+        self.function(item).is_ok_and(|of| of.code != Code::None)
     }
 
     /// What its code does. `None` if nobody has read it.
@@ -2128,7 +2137,8 @@ impl Known {
             Some(own) => own == name,
             None => name.parse() == Ok(*at),
         })?;
-        let is_open = self.record(id).is_whole && field.is_public && field.variant.is_none();
+        let is_seen = field.is_public || self.lists_runs();
+        let is_open = self.record(id).is_whole && is_seen && field.variant.is_none();
         let put = |leaf: Leaf<'_>| put_in(&of.params, args, &leaf);
         is_open.then(|| field.ty.replace(&put))
     }
@@ -2228,19 +2238,47 @@ impl Known {
         params.map(Param::as_arg).collect()
     }
 
+    /// What an impl can run: its own methods, and the defaults of its trait that it does not replace.
+    pub(super) fn methods_with_defaults(&self, id: StdId) -> Vec<StdItem> {
+        let own = &self.record(id).items[id.at()].methods;
+        let all = (0..own.len() as u32).map(|at| StdItem::OfImpl(id, at));
+        let mut all: Vec<_> = all.collect();
+        if let Some(TraitRef {
+            key: TraitKey::Std(of),
+            ..
+        }) = self.impl_of(id).of_trait
+        {
+            let methods = self.trait_of(of).methods.iter().zip(0..);
+            let methods = methods.filter(|(one, _)| one.code != Code::None);
+            let methods = methods.filter(|(one, _)| own.iter().all(|own| own.name != one.name));
+            all.extend(methods.map(|(_, at)| StdItem::OfTrait(of, at)));
+        }
+        all
+    }
+
+    pub(super) fn method_name(&self, id: StdId, at: usize) -> &str {
+        &self.trait_of(id).methods[at].name
+    }
+
     /// The number of the method `name` in a trait.
     pub(super) fn method(&self, id: StdId, name: &str) -> Option<usize> {
         let mut methods = self.trait_of(id).methods.iter();
         methods.position(|method| method.name == name)
     }
 
-    pub(super) fn declares_item(&self, id: StdId, name: &str) -> bool {
-        let mut consts = self.trait_of(id).consts.iter();
-        self.method(id, name).is_some() || consts.any(|own| own.name == name)
+    /// The method or constant `name` of a trait.
+    pub(super) fn item_of_trait(&self, id: StdId, name: &str) -> Option<StdItem> {
+        let method = self.method(id, name);
+        let method = method.map(|at| StdItem::OfTrait(id, at as u32));
+        method.or_else(|| {
+            let mut consts = self.trait_of(id).consts.iter().zip(0..);
+            let (_, at) = consts.find(|(own, _)| own.name == name)?;
+            Some(StdItem::ConstOfTrait(id, at))
+        })
     }
 
-    pub(super) fn method_name(&self, id: StdId, at: usize) -> &str {
-        &self.trait_of(id).methods[at].name
+    pub(super) fn declares_item(&self, id: StdId, name: &str) -> bool {
+        self.item_of_trait(id, name).is_some()
     }
 
     pub(super) fn is_deref(&self, key: &TraitKey) -> bool {

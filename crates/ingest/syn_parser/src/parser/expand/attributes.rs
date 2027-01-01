@@ -14,10 +14,10 @@ use rayon::prelude::*;
 
 use super::names::Meant;
 use super::{Builds, Elsewhere, Expansion, Home, Module, NameKind, Question};
+use crate::parser::bodies::DefnScope;
 use crate::parser::graph::CodeGraph;
 use crate::parser::nodes::{
     AnyNodeId, AttributeInputId, AttributeState, CallGap, CallOutcome, DeriveInputId, MacroCall,
-    PrimaryNodeId,
 };
 use crate::parser::visitor::{OpenFile, state_of_standard};
 
@@ -29,7 +29,7 @@ pub(crate) struct AttributeCall {
     /// The crate that `$crate` means, if the path starts with it.
     pub(crate) home: Option<Home>,
     /// The items around the one that has the attribute.
-    pub(crate) scopes: Vec<PrimaryNodeId>,
+    pub(crate) scopes: Vec<DefnScope>,
     pub(crate) builds: Builds,
 }
 
@@ -180,7 +180,7 @@ impl Expansion<'_> {
                 let on = calls[call.index].place.attribute_on().map(AnyNodeId::from);
                 let has_owner = || {
                     let is_before = |on| macros.get(on).is_some_and(|first| *first < call.index);
-                    let mut around = call.scopes.iter().map(|scope| AnyNodeId::from(*scope));
+                    let mut around = call.scopes.iter().map(|scope| scope.as_any());
                     on.as_ref()
                         .is_some_and(|on| is_before(on) || unread.contains(on))
                         || around.any(|around| macros.contains_key(&around))

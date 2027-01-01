@@ -61,6 +61,7 @@ fn unread(edition: &str, text: &str) -> Vec<Shown> {
         MacroCallOwner::Impl(_) => "impl".to_string(),
         MacroCallOwner::Trait(_) => "trait".to_string(),
         MacroCallOwner::Initializer(_) => "value".to_string(),
+        MacroCallOwner::Code(_) => "code".to_string(),
     };
     let show = |item: &UnreadItem| {
         assert_eq!(item.file, Path::new("src/lib.rs"));

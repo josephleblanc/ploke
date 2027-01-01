@@ -19,9 +19,10 @@ use super::{
     lives::Lives,
     lower::{Place, internal, own_args},
     solve::{AssocValue, Eval, Solver, is_const_var},
+    std_runs::StdRun,
     ty::{
-        self, Arg, AssocOf, Const, Doubt, Goal, Leaf, OpaqueId, OpenId, ParamKey, StdId, TraitKey,
-        TraitRef, Ty, TypeKey,
+        self, Arg, AssocOf, CodeId, Const, Doubt, Goal, Leaf, OpaqueId, OpenId, ParamKey, StdId,
+        TraitKey, TraitRef, Ty, TypeKey,
     },
 };
 use crate::{
@@ -54,6 +55,18 @@ pub enum CodeOwner {
     Inside(InitializerId),
 }
 
+impl CodeOwner {
+    pub(super) fn node(self) -> AnyNodeId {
+        match self {
+            Self::Function(id) => id.into(),
+            Self::Method(id) => id.into(),
+            Self::AssocConst(id) => id.into(),
+            Self::Item(id) => id.as_any(),
+            Self::Inside(id) => PrimaryNodeId::from(id).as_any(),
+        }
+    }
+}
+
 /// Where code stands: what its names mean, which bounds count and which traits are in scope.
 #[derive(Clone)]
 pub struct CodeSite<'a> {
@@ -65,7 +78,7 @@ pub struct CodeSite<'a> {
     /// Names in scope from other packages. Each may be a trait, and nobody knows the methods of these.
     unread: Vec<Doubt>,
     /// Each `impl Shape` in the parameters of the function: a type parameter in other words.
-    arguments: Vec<OpaqueId>,
+    pub(super) arguments: Vec<OpaqueId>,
 }
 
 impl<'a> CodeSite<'a> {
@@ -112,6 +125,15 @@ pub enum AssocId {
     Method(MethodNodeId),
     /// Only a path can mean one, such as `Lamp::SIZE`.
     Const(AssocConstNodeId),
+}
+
+impl From<AssocId> for AnyNodeId {
+    fn from(id: AssocId) -> Self {
+        match id {
+            AssocId::Method(id) => id.into(),
+            AssocId::Const(id) => id.into(),
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -219,8 +241,15 @@ pub enum Runs {
     Outside,
     /// One of `std` whose code runs nothing else.
     Nothing,
+    /// That of an impl in this package, which code of `std` runs: `opener.sort()` the `cmp` of `ext::Opener`.
+    Package(String),
     /// That of some impl of this trait, as for `T: Shape` and `dyn Shape`. `Impls::reach` lists them.
     Open(TraitKey),
+    /// No method but the code of this closure or function, whose value stands in the code that the question is about: what
+    /// `lamps.iter().map(|lamp| lamp.area())` runs.
+    Code(CodeId),
+    /// Code of `std` itself. Only what `std` runs has it, beside the method that says what is meant. See [`Impls::lists_runs`].
+    Std(StdRun),
 }
 
 /// A method that the package does not have: one of one of these.
@@ -360,13 +389,6 @@ impl Home {
 }
 
 impl<'a> Methods<'a> {
-    /// Keeps where each item stands, so that its code can be read, and lets no name lead to one of an impl.
-    pub(super) fn forget_impls(&mut self) {
-        self.inherent.clear();
-        self.foreign.clear();
-        self.given.clear();
-    }
-
     fn add(&mut self, own: AssocNode<'a>, home: Home) {
         self.owners.insert(own.id(), home);
         self.nodes.insert(own.id(), own);
@@ -410,7 +432,7 @@ impl<'a> Methods<'a> {
         for own in AssocNode::of_impl(node) {
             let is_known = match of_trait {
                 TraitKey::Own(_) => true,
-                TraitKey::Std(id) => known.method(*id, own.name()).is_some(),
+                TraitKey::Std(id) => known.declares_item(*id, own.name()),
                 TraitKey::Outside { .. } | TraitKey::Unnamed(_) => false,
             };
             if !is_known {
@@ -463,14 +485,15 @@ enum Candidate<'a> {
 #[derive(Clone, Copy)]
 enum TraitMethod<'a> {
     Own(TraitNodeId, AssocNode<'a>),
-    Std(StdId, usize),
+    /// It is in this trait.
+    Std(StdId, StdItem),
 }
 
 impl TraitMethod<'_> {
     fn is_of(self, method: &Method) -> bool {
         match self {
             Self::Own(_, node) => method.declared == Declared::Here(node.id()),
-            Self::Std(id, at) => method.of_std == Some(StdItem::OfTrait(id, at as u32)),
+            Self::Std(_, item) => method.of_std == Some(item),
         }
     }
 }
@@ -1364,7 +1387,7 @@ impl<'a> Impls<'a> {
         // The impl of a trait of `std` can be ours: `lamp.clone()`.
         let known = self.links.known;
         let has_it = |key: &TraitKey| {
-            matches!(key, TraitKey::Std(id) if known.method(*id, name).is_some())
+            matches!(key, TraitKey::Std(id) if known.declares_item(*id, name))
                 || self.more_items(key).is_some()
         };
         let of_bounds = |goal: &Goal| matches!(goal, Goal::Has(_, of) if has_it(&of.key));
@@ -1963,15 +1986,20 @@ impl<'a> Impls<'a> {
                 let (_, node) = same.iter().find(|(own, _)| own == id)?;
                 Some(TraitMethod::Own(*id, *node))
             }
-            TraitKey::Std(id) => Some(TraitMethod::Std(*id, self.links.known.method(*id, name)?)),
+            TraitKey::Std(id) => {
+                let item = self.links.known.item_of_trait(*id, name)?;
+                Some(TraitMethod::Std(*id, item))
+            }
             TraitKey::Outside { .. } | TraitKey::Unnamed(_) => None,
         }
     }
 
     /// Whether the crate can use it without a feature that it does not name.
     fn is_offered(&self, item: StdItem, search: &Search<'_, 'a>) -> bool {
-        let feature = self.links.known.feature_of(item);
-        search.has_unstable || feature.is_none_or(|name| self.scopes.has_feature(name))
+        let known = self.links.known;
+        let feature = known.feature_of(item);
+        let can_use = |name| known.lists_runs() || self.scopes.has_feature(name);
+        search.has_unstable || feature.is_none_or(can_use)
     }
 
     /// Whether the code may name this item of the impl.
@@ -1985,9 +2013,11 @@ impl<'a> Impls<'a> {
         let Some(id) = self.links.known.private_node(item) else {
             return Ok(true);
         };
-        match self.methods.owners[&id] {
-            Home::Impl(of) => self.can_use(site, of, self.methods.nodes[&id]),
-            Home::Trait(_) => unreachable!("it is in an impl"),
+        match self.methods.owners.get(&id) {
+            Some(Home::Impl(of)) => self.can_use(site, *of, self.methods.nodes[&id]),
+            Some(Home::Trait(_)) => unreachable!("it is in an impl"),
+            // `core` is read without `alloc`, and no crate can name what is not public in another.
+            None => Ok(false),
         }
     }
 
@@ -2002,10 +2032,8 @@ impl<'a> Impls<'a> {
     ) -> Found<Option<Fit>> {
         let of_std = match candidate {
             Candidate::OfStd(item) => Some(*item),
-            Candidate::Bound(_, _, TraitMethod::Std(id, at))
-            | Candidate::Trait(_, TraitMethod::Std(id, at)) => {
-                Some(StdItem::OfTrait(*id, *at as u32))
-            }
+            Candidate::Bound(_, _, TraitMethod::Std(_, item))
+            | Candidate::Trait(_, TraitMethod::Std(_, item)) => Some(*item),
             _ => None,
         };
         if of_std.is_some_and(|item| !self.is_offered(item, search)) {
@@ -2228,7 +2256,7 @@ impl<'a> Impls<'a> {
         is_bound: bool,
     ) -> Found<Option<Fit>> {
         let of_std = match method {
-            TraitMethod::Std(id, at) => Some(StdItem::OfTrait(id, at as u32)),
+            TraitMethod::Std(_, item) => Some(item),
             TraitMethod::Own(..) => None,
         };
         let (receiver, output, declared) = match method {
@@ -2244,7 +2272,7 @@ impl<'a> Impls<'a> {
                     Declared::Here(node.id()),
                 )
             }
-            TraitMethod::Std(id, at) => {
+            TraitMethod::Std(id, item) => {
                 let known = self.links.known;
                 // As in rustc, whoever has written the name decides, and not the crate that has the call
                 // (`method_name.span.edition()` in `rustc_hir_typeck/src/method/probe.rs`).
@@ -2253,7 +2281,6 @@ impl<'a> Impls<'a> {
                 if !search.is_path && known.is_hidden(id, own, edition) {
                     return Ok(None);
                 }
-                let item = StdItem::OfTrait(id, at as u32);
                 let around = Some((&subject, &of_trait));
                 let of = self.signature_of_std(solver, item, search.args, around);
                 let path = with_name(known.trait_of(id).full_path(), search.name);
@@ -2282,9 +2309,7 @@ impl<'a> Impls<'a> {
                         let default = node.has_default().then_some(Runs::One(node.id()));
                         (node.name(), default)
                     }
-                    TraitMethod::Std(id, at) => {
-                        (self.links.known.method_name(id, at), Some(Runs::Outside))
-                    }
+                    TraitMethod::Std(..) => (search.name, Some(Runs::Outside)),
                 };
                 let known = match by {
                     By::Impl(ImplKey::Own(id)) => match self.given_by(id, name) {
@@ -2351,18 +2376,34 @@ impl<'a> Impls<'a> {
 
     /// The methods with code that a call of this one can run. An empty [`Answer::All`] is right for a trait without impls:
     /// then no value has it, and the call never runs. If the method is [`Runs::One`], it is that one with each release of Rust;
-    /// whether the call means this method is a question for [`Self::method`].
+    /// whether the call means this method is a question for [`Self::method`]. [`Runs::Code`] runs none.
     pub fn reach(&self, method: &Method) -> Answer<Vec<AssocId>, Unlisted> {
-        let key = match &method.runs {
-            Runs::One(id) => return Answer::All(vec![*id]),
-            Runs::Outside => return Answer::new(Vec::new(), vec![Unlisted::Outside]),
-            Runs::Nothing => return Answer::All(Vec::new()),
-            Runs::Open(key) => key,
-        };
+        match &method.runs {
+            Runs::One(id) => Answer::All(vec![*id]),
+            Runs::Outside | Runs::Package(_) => Answer::new(Vec::new(), vec![Unlisted::Outside]),
+            Runs::Open(key) => self.reach_of(key, &method.declared),
+            Runs::Nothing | Runs::Code(_) | Runs::Std(_) => Answer::All(Vec::new()),
+        }
+    }
+
+    /// For each item of each trait that is declared in a package of the workspace: what a call can run that knows only the
+    /// trait, as for `T: Shape` and `dyn Shape`. Where nobody knows what a macro makes, each of these has a gap.
+    pub fn runs_of_traits(
+        &self,
+    ) -> impl Iterator<Item = (AssocId, Answer<Vec<AssocId>, Unlisted>)> + '_ {
+        self.links.trait_nodes.iter().flat_map(move |(id, node)| {
+            let key = self.links.known.key_of_trait(*id);
+            let methods = node.methods.iter().map(AssocNode::Method);
+            let items = methods.chain(node.assoc_consts.iter().map(AssocNode::Const));
+            items.map(move |own| (own.id(), self.reach_of(&key, &Declared::Here(own.id()))))
+        })
+    }
+
+    fn reach_of(&self, key: &TraitKey, declared: &Declared) -> Answer<Vec<AssocId>, Unlisted> {
         let mut methods = Vec::new();
         let mut gaps = Vec::new();
 
-        let (name, default) = match &method.declared {
+        let (name, default) = match declared {
             Declared::Here(id) => {
                 let node = self.methods.nodes[id];
                 (node.name(), node.has_default().then_some(*id))
@@ -2749,8 +2790,7 @@ impl<'a> Impls<'a> {
                     let path = self.links.known.type_of(*id).shown();
                     return Ok(FieldLookup::Unknown(vec![Doubt::Partial(path)]));
                 }
-                Ty::Item(key @ TypeKey::Std(id), args) => match self.links.known.node_of_type(*key)
-                {
+                Ty::Item(TypeKey::Std(id), args) => match self.def_of_std(*id) {
                     Some(own) => match self.visible_field(site, own, name)? {
                         Some(at) => self.links.known.field_at(*id, args, at),
                         None => None,

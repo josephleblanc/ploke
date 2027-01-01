@@ -1,6 +1,6 @@
 # Design: items written inside of functions
 
-2026-12-30, branch `wren/m-bodymacros`. **Step 1 is built. Step 2 goes to the inference. Step 3 waits until names, signatures and types are through; its form is decided.** Counted with a changed `count-calls` on `wren/m-runs` (`d44db6079`); the change is not kept.
+2026-12-30, branch `wren/m-bodymacros`. **Steps 1 and 2 are built, and step 3 for items that are written out (1 January 2027, see "As built"). What macro calls make in code, and modules in code, have no nodes yet.** Counted with a changed `count-calls` on `wren/m-runs` (`d44db6079`); the change is not kept.
 
 ```rust
 fn go() { struct Lamp; impl Lamp { fn glow(&self) {} } Lamp.glow() }
@@ -101,7 +101,7 @@ A new `debug!` above others moves their `__CALLSITE#n`. The number of the block 
 **On rule 8** (2027-01-01, `parser/expand/bodies/makers.rs`). `Attribute::can_make_impl` starts as yes for each derive and each attribute that is none of rustc. Names are looked up once all calls in the body are expanded, and only a macro that is known for certain takes the yes away. So a place that nobody thought of stays open. Left open though rustc would know:
 - an item in a `mod` inside of a body, as for `name!`;
 - code that is only kept as text (array lengths, discriminants and arguments outside of bodies, the brackets of `thread_local!`): no name in it is looked up, so each derive there counts as unknown, `Debug` too;
-- what a `cfg_attr` adds, and a macro on a statement, which only nightly Rust takes;
+- what a `cfg_attr` adds, unless it is on an item with a node, and a macro on a statement, which only nightly Rust takes;
 - a known derive with a `{` in a text of its attributes, or a macro call in them.
 - `ExpectedData`, `GenerateNodeInfo` and `CozoRow` on an item in a body: they make a second struct besides impls.
 
@@ -121,6 +121,20 @@ A macro that makes no impl can still make a *trait*, which the code beside it ha
 - A new relation `CodeItem` (owner to item). `InitializerItem` stays as it is.
 - More rows for functions, structs, impls and so on. Uses of an inner function move from the outer one to it.
 - `check-reach` counts more functions, so before and after are compared by ID, not by sums.
+
+## As built
+
+- A block whose items have nodes, or with such a block inside, has a number: `BlockKey { owner, number }`, where `owner` is the function, method or constant with the code. Number 0 is the block that is the value of a const or static. The number is in no ID.
+- `CodeGraph::code_blocks` has for each of them the block around it, the module, the items, and the names that only macro calls have made (`others`). Only the resolver of the package itself reads it, so it is not stored.
+- The tree of the code (`Code`) says in place of the item only its name and whether that is a type or a value: `ItemKind::InGraph`. The code and the attributes of the item are not part of the outer function any more.
+- A name is looked up from the inner block to the outer one and then in the module (`ModuleNames`, `Scope::Block`). If a macro call in a block can have made the name, the answer is open and the lookup does not go on outside.
+- What the code around an item asks (`#[cfg(test)]`, `#[test]`) holds for the item too. A `cfg` on a block between them is not noted on the item. Instead, if any part of the code depends on the build (`CodeBlock::in_one`), an impl in it is one that may not be there (`resolve/builds.rs`).
+- A `cfg_attr` on an item in code is applied before the item gets its node (`cfg_attr::with_active`), as for an item in a module. One with a condition that cannot be read leaves the item unread. A macro of `rustversion` counts only by the path `::rustversion::..`, and is a macro that nobody knows otherwise.
+- A part of the code that only the build script could bring is not read. If an impl can be in the text of that code, there can be any impl in the package (`in_code::leaves_out_impl`): `#[cfg(loud)] { impl Cup { .. } }`. `cfg_attr(a, cfg(b))` is read as `cfg(any(not(a), b))` if only the script could decide `a`, in modules too.
+- `check-reach` names such an item by the code around it, as rustc does: `app::start::inner`. An impl for a type from elsewhere keeps the path of that type, `app::L::go`. An attribute macro on the function counts for the items in it too.
+- Without nodes: what macro calls make, all in `mod m { .. }` inside of code, and `extern` blocks. All of it stays in `Code` as before.
+- In the record of a package, the path of such an item is `m::{fn go}::Lamp`. No path in code can lead through it.
+- Two items with one name and kind in the same block are numbered too, where the value of a const gave an error before. rustc refuses such code.
 
 ## Decided
 

@@ -412,8 +412,10 @@ mod tests {
             fn with_item() { fn inner() { let c = || 3; c(); } let a = || 1; let b = || gone(); a(); b(); inner(); }
             fn main() { with_cfg(); with_item(); }";
         let [right, wrong, together] = holes(&(GONE.to_string() + code));
-        assert_eq!(together, ["with_cfg", "with_item"]);
+        assert_eq!(together, ["with_cfg"]);
         assert_eq!(right, [""; 0]);
-        assert_eq!(wrong, ["with_cfg", "with_cfg", "with_item"]);
+        // An item in the code has its own numbers.
+        let all = ["main", "with_cfg", "with_cfg", "with_item", "with_item"];
+        assert_eq!(wrong, all);
     }
 }

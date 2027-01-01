@@ -211,14 +211,54 @@ fn what_a_cfg_leaves_out_is_not_in_the_tree() {
     assert_eq!(names, ["f", "c", "d"]);
 }
 
+/// The block of `mod own { .. }` in `fn go() { .. }`, whose items have no nodes.
+fn block_of_module(tree: &Code) -> &Block {
+    let mut blocks = tree.blocks.iter().flat_map(|(_, block)| &block.items);
+    let own = blocks.find_map(|item| match item.kind {
+        ItemKind::Module(id) if item.name.map(|name| tree.text(name)) == Some("own") => Some(id),
+        _ => None,
+    });
+    &tree[own.expect("the module")]
+}
+
+/// The text of an item that has a node is no part of the code around it.
+#[test]
+fn an_item_with_a_node_is_only_named() {
+    let output = parse_in(
+        "2021",
+        "fn go() { struct H(u8); fn f() { g() } #[i::j] enum K {} const L: u8 = 1; impl H { fn m() {} } }",
+    );
+    let all = trees(&output);
+    assert_eq!(all.len(), 4, "`go`, `f`, `L` and `m`");
+    let tree = all
+        .iter()
+        .find(|tree| tree.blocks.iter().count() == 1 && tree.calls.iter().count() == 0);
+    let tree = tree.expect("the code of `go`");
+    let (_, block) = tree.blocks.iter().next().expect("one block");
+    let items = block.items.iter().map(|item| match item.kind {
+        ItemKind::InGraph { is_type, is_value } => {
+            (item.name.map(|name| tree.text(name)), is_type, is_value)
+        }
+        ref other => panic!("{other:?}"),
+    });
+    let wanted = [
+        (Some("H"), true, true),
+        (Some("f"), false, true),
+        (Some("K"), true, false),
+        (Some("L"), false, true),
+        (None, false, false),
+    ];
+    assert_eq!(items.collect::<Vec<_>>(), wanted);
+    assert!(tree.attributes.is_empty());
+}
+
 #[test]
 fn a_block_has_its_items_and_imports() {
     let tree = tree_of(
-        "fn go() { use a::{self, b as c, d::*, e as _}; fn f(&self, g: u8) -> u8 { 1 } struct H(u8);
-         impl I for H { const J: u8 = 1; } mod k {} extern { fn l(); } m! { fn n() {} } }",
+        "fn go() { mod own { use a::{self, b as c, d::*, e as _}; fn f(&self, g: u8) -> u8 { 1 } struct H(u8);
+         impl I for H { const J: u8 = 1; } mod k {} extern { fn l(); } m! { fn n() {} } } }",
     );
-    let blocks: Vec<_> = tree.blocks.iter().map(|(_, block)| block).collect();
-    let block = blocks.last().expect("the outermost block");
+    let block = block_of_module(&tree);
     let imports = block.imports.iter().map(|import| {
         let path: Vec<_> = import.path.iter().map(|name| tree.text(*name)).collect();
         let brings = match import.brings {
@@ -262,11 +302,10 @@ fn a_block_has_its_items_and_imports() {
 #[test]
 fn an_item_in_code_has_its_fields_derives_and_code() {
     let tree = tree_of(
-        "fn go() { #[derive(Clone, a::B)] struct C { d: E, f: G } struct H(u8, I);
-         enum J { K { l: M }, N = 1 } mod o { use p::q; async fn r() { s() } } }",
+        "fn go() { mod own { #[derive(Clone, a::B)] struct C { d: E, f: G } struct H(u8, I);
+         enum J { K { l: M }, N = 1 } mod o { use p::q; async fn r() { s() } } } }",
     );
-    let blocks: Vec<_> = tree.blocks.iter().map(|(_, block)| block).collect();
-    let block = blocks.last().expect("the outermost block");
+    let block = block_of_module(&tree);
     let path = |id: PathId| {
         let names: Vec<_> = tree[id].names.iter().map(|name| tree.text(*name)).collect();
         names.join("::")
@@ -320,10 +359,11 @@ fn an_item_in_code_has_its_fields_derives_and_code() {
 
 #[test]
 fn attributes_that_can_change_code_are_marked() {
-    let text = "fn go() { #[allow(a)] #[cfg(unix)] #[inline] b; #[tokio::main] async fn c() {}
+    let text =
+        "fn go() { #[allow(a)] #[cfg(unix)] #[inline] b; mod c { #[tokio::main] async fn c() {} }
                 #[serde(d)] e; match f { #[g] _ => {} } #[rustfmt::skip] let h = 1;
-                #[cfg_attr(i, inline, doc = \"k\")] fn j() {} #[cfg_attr(i, cfg(k))] l;
-                #[cfg_attr(i, cfg_attr(k, tokio::main))] fn m() {} #[::clippy::n] o; }";
+                mod j { #[cfg_attr(i, inline, doc = \"k\")] fn j() {} } #[cfg_attr(i, cfg(k))] l;
+                mod m { #[cfg_attr(i, cfg_attr(k, tokio::main))] fn m() {} } #[::clippy::n] o; }";
     let tree = tree_of(text);
     let found = tree.attributes.iter().map(|one| {
         let written = &text[one.place.start as usize..one.place.end as usize];
@@ -485,8 +525,11 @@ fn all_that_is_written_is_in_the_ids() {
         ("A { b: 1 }", "A { c: 1 }"),
         ("use a::b;", "use a::c;"),
         ("use a::b;", "use a::b as _;"),
-        ("struct A { b: u8 }", "struct A { c: u8 }"),
-        ("fn a() {}", "async fn a() {}"),
+        (
+            "mod a { struct A { b: u8 } }",
+            "mod a { struct A { c: u8 } }",
+        ),
+        ("mod a { fn a() {} }", "mod a { async fn a() {} }"),
         ("mod a { fn b() {} }", "mod a { fn c() {} }"),
         (
             "macro_rules! a { () => { b(1) } }",

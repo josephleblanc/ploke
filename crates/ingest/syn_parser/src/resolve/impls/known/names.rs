@@ -24,7 +24,7 @@ use crate::{
 type Offers<'e> = BTreeMap<&'e str, Vec<&'e ExportTo>>;
 
 /// Packages from crates.io that `std` is made of depend on these. Each has only `pub use core::*;`, or the same of `alloc`.
-const OTHER_NAMES: [(&str, &str); 2] = [
+pub(super) const OTHER_NAMES: [(&str, &str); 2] = [
     ("rustc_std_workspace_core", "core"),
     ("rustc_std_workspace_alloc", "alloc"),
 ];

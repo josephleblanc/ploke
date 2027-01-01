@@ -5,6 +5,7 @@
 //! Each that is left has its cause ([`TypeGap`]).
 
 mod captures;
+mod handed;
 mod infer;
 mod later;
 mod lives;
@@ -31,6 +32,8 @@ use crate::parser::code::{
     PatId, PathId, Statement, StatementEnd, TypeRefId,
 };
 use captures::{Parts, Taking, Turned};
+pub use handed::HandedOver;
+use handed::ToStd;
 use infer::{Closing, Joined, Unknowns};
 pub use infer::{Rule, Rules};
 use later::{Look, Place};
@@ -168,6 +171,7 @@ pub struct CodeTypes {
     locals: Box<[TyAt]>,
     erased: Box<[ErasedAt]>,
     value_calls: Box<[ValueCallAt]>,
+    handed: Box<[HandedOver]>,
     /// The cause of each unknown.
     gaps: Vec<TypeGap>,
     /// Two types that have to be equal and are not. Then ploke has a fault, and no type here is known (R13).
@@ -255,6 +259,12 @@ impl CodeTypes {
             });
             (own.place, call)
         })
+    }
+
+    /// For each place that names a function of `std`: what that can run of this package, or of what only the caller knows,
+    /// because of the types that it is used with.
+    pub fn handed(&self) -> &[HandedOver] {
+        &self.handed
     }
 
     /// The causes of the unknowns, by their numbers.
@@ -563,6 +573,9 @@ struct Typing<'w, 'a, 'g> {
     unwritten: Vec<Unwritten>,
     erased: Vec<ErasedAt>,
     value_calls: Vec<ValueCallAt>,
+    /// The calls that [`Typing::note_handed`] has still to ask about.
+    to_std: Vec<ToStd>,
+    handed_over: Vec<HandedOver>,
     /// The drops of values that go to the caller.
     given_away: Vec<Unwritten>,
     /// The expressions that [`Typing::note_runs`] has looked at.
@@ -668,6 +681,8 @@ pub(super) fn types_in<'a>(impls: &Impls<'a>, code: &Code, meant: &Meant<'a>) ->
         unwritten: Vec::new(),
         erased: Vec::new(),
         value_calls: Vec::new(),
+        to_std: Vec::new(),
+        handed_over: Vec::new(),
         given_away: Vec::new(),
         walked: vec![false; code.exprs.len()],
     };
@@ -750,8 +765,25 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 call.by = closing.ty(&mut self, call.by).0;
             }
         }
+        let handed_over = std::mem::take(&mut self.handed_over).into_iter();
+        // One that many calls share has no unknown of this body in it.
+        let mut closed = |runs| match Arc::try_unwrap(runs) {
+            Ok(own) => Arc::new(closing.answer(&self, own)),
+            Err(shared) => shared,
+        };
+        let handed_over = handed_over.map(|(place, mut given)| {
+            given.runs = closed(given.runs);
+            if let Some(drops) = Arc::get_mut(&mut given.drops) {
+                for own in drops {
+                    let nothing = Arc::new(Answer::All(Vec::new()));
+                    *own = closed(std::mem::replace(own, nothing));
+                }
+            }
+            (place, given)
+        });
         Ok(Typed {
             types: CodeTypes {
+                handed: handed_over.collect(),
                 exprs: exprs.into(),
                 rules: rules.into(),
                 locals,
@@ -838,6 +870,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 locals: vec![unknown; self.locals.len()].into(),
                 erased: Box::default(),
                 value_calls: Box::default(),
+                handed: Box::default(),
                 table: Arc::new(self.table.closed()),
                 gaps: vec![TypeGap::Fault],
                 fault: Some(fault),
@@ -883,7 +916,8 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         self.expr_as(*body, self.given)?;
         self.close()?;
         self.ask_again(first_call)?;
-        self.note_runs(&taken, *body, first_call)
+        self.note_runs(&taken, *body, first_call)?;
+        self.note_handed()
     }
 
     // ---- Types ----
@@ -963,8 +997,17 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 Some(local) => self.local(*local),
                 None => match self.value(*path)? {
                     Ok(Value::Is(ty)) => ty,
-                    Ok(Value::Called(own, of, head)) => self.function(own, of, head),
-                    Err(gap) => self.hole(gap),
+                    Ok(Value::Called(own, of, head)) => {
+                        // `lamps.map(ToString::to_string)`: whoever gets it can call it.
+                        if let FunctionOf::Declared(SchemeOf::Std(item)) = of {
+                            self.hands(self.code.place_of(*path), item, &own);
+                        }
+                        self.function(own, of, head)
+                    }
+                    Err(gap) => {
+                        self.hands_unknown(self.code.place_of(*path), &gap);
+                        self.hole(gap)
+                    }
                 },
             },
             Expr::Literal(literal) => self.literal(*literal, expected)?,
@@ -1848,7 +1891,10 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 let ty = self.hole(TypeGap::Callee);
                 self.exprs[self.code.number_of(call.callee)] = Some(ty);
                 match self.value(*path)? {
-                    Ok(Value::Called(callee, ..)) => {
+                    Ok(Value::Called(callee, of, _)) => {
+                        if let FunctionOf::Declared(SchemeOf::Std(item)) = of {
+                            self.hands(self.code.place_of(*path), item, &callee);
+                        }
                         self.args(&call.args, &callee, expected)?;
                         return Ok(callee.output);
                     }
@@ -1950,10 +1996,19 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             self.hand(HandedAt::Method(id), scheme, args);
         }
         let callee = match callee {
-            Some(callee) => Ok(Callee {
-                of: callee.of.filter(|_| !call.has_lifetime),
-                ..callee
-            }),
+            Some(callee) => {
+                if let Answer::All(all) = &found
+                    && let Some(method) = all.meant()
+                    && let Some(item) = method.of_std
+                    && (self.impls.lists_runs() || matches!(method.runs, Runs::Outside))
+                {
+                    self.hands(self.code.sign(id.expr()), item, &callee);
+                }
+                Ok(Callee {
+                    of: callee.of.filter(|_| !call.has_lifetime),
+                    ..callee
+                })
+            }
             None => Err(match &found {
                 Answer::All(all) => TypeGap::of(all),
                 Answer::AtLeast(some) => self.gap_from(some.gaps()),

@@ -525,6 +525,7 @@ impl SyntacticRelationSchema {
             SyntacticRelation::VariantField { .. } => ("Variant", "Field"),
             SyntacticRelation::EnumVariant { .. } => ("Enum", "Variant"),
             SyntacticRelation::InitializerItem { .. } => ("Initializer", "Primary"),
+            SyntacticRelation::CodeItem { .. } => ("BodyOwner", "Primary"),
             SyntacticRelation::ImplAssociatedItem { .. } => ("Impl", "AssociatedItem"),
             SyntacticRelation::TraitAssociatedItem { .. } => ("Trait", "AssociatedItem"),
             SyntacticRelation::ImportedBy { .. } => ("Primary", "Import"),

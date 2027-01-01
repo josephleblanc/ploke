@@ -13,7 +13,7 @@
 mod asked;
 #[cfg(feature = "body_uses")]
 mod between;
-mod bodies;
+pub(crate) mod bodies;
 mod calls;
 mod derived;
 mod impls;

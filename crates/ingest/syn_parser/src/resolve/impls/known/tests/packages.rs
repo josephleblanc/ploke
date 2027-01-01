@@ -5,11 +5,13 @@ use std::{
     path::Path,
 };
 
+use itertools::Itertools;
+
 use super::{super::PackageRecords, *};
 use crate::{
     parser::{KnownPackages, Unrecorded, bodies::UseKind},
     resolve::{
-        impls::take_codes,
+        impls::{Method, TraitRef, handed::Running, take_codes},
         module_tree::ModuleTree,
         type_resolution_v2::bodies::{BodyTargetId, How, Lead, LeadTo, resolve_types_and_bodies},
     },
@@ -22,6 +24,8 @@ const BASE: &str = "
     impl Glow for Lamp {}
     impl Glow for u16 {}
     impl Lamp { pub fn wire(&self) -> Wire { Wire } }
+    impl Clone for Wire { fn clone(&self) -> Self { Wire } }
+    impl Copy for Wire {}
     pub mod parts {
         pub struct Bulb;
         pub enum Colour { Red, Blue(u8) }
@@ -39,11 +43,14 @@ const BASE: &str = "
     pub struct Raw(*const u8);
     const _: () = { impl Glow for Dusk {} };
     pub fn go() {
-        impl Glow for Dark {}
-        impl Dark { pub fn wire(&self) -> u8 { 1 } }
-        // No macro is called on a part of an item, so this makes nothing.
-        struct Own { #[gone::part] a: u8 }
-        impl Glow for Own {}
+        mod hidden {
+            use crate::{Dark, Glow};
+            impl Glow for Dark {}
+            impl Dark { pub fn wire(&self) -> u8 { 1 } }
+            // No macro is called on a part of an item, so this makes nothing.
+            struct Own { #[gone::part] a: u8 }
+            impl Glow for Own {}
+        }
     }";
 /// Nothing but a body is not read.
 const MURKY: &str = "pub struct Mist; pub fn go() { gone::make!(); }";
@@ -56,8 +63,11 @@ const ASIDE: &str = "
 const ABOVE: &str = "
     pub struct Fog;
     pub fn go() {
-        impl base::Give<Fog> for base::Lamp { fn give(self) -> u8 { 1 } }
-        impl base::Make<Fog> for base::Wire { fn make(&self) -> Fog { Fog } }
+        mod hidden {
+            use crate::Fog;
+            impl base::Give<Fog> for base::Lamp { fn give(self) -> u8 { 1 } }
+            impl base::Make<Fog> for base::Wire { fn make(&self) -> Fog { Fog } }
+        }
     }";
 const MIDDLE: &str = "
     pub use lights::Lamp as Light;
@@ -710,7 +720,7 @@ fn an_impl_counts_wherever_it_is() {
     });
 }
 
-/// `fn go() { impl Glow for Dark {} }` counts for the whole program, also in another package.
+/// `fn go() { mod hidden { impl Glow for Dark {} } }` counts for the whole program, also in another package.
 #[test]
 fn an_impl_inside_of_code_of_another_package_can_count() {
     let library = "
@@ -748,13 +758,12 @@ fn an_impl_inside_of_code_of_another_package_can_count() {
         let above = "? impl inside of code in above";
         let aside = "impl in aside, which the code does not name for certain";
         let both = format!("{above}, {aside}");
-        let aside = format!("? {aside}");
         let expected = [
             &open[..],
             &open,
             &open,
             &both,
-            &aside,
+            above,
             above,
             "nothing",
             "nothing",
@@ -850,6 +859,59 @@ fn a_method_of_another_package_is_found() {
             assert_eq!(given(impls, types, &names), expected);
         },
     );
+}
+
+/// Whoever calls `std` is told of which package it runs code: of an impl that it asks for, and of a value that it drops.
+#[test]
+fn code_of_a_package_that_std_runs_has_its_name() {
+    let types = [
+        "Mine",
+        "middle::Own",
+        "base::Wire",
+        "aside::Pier",
+        "[aside::Pier; 2]",
+        "Option<(u8, beyond::Far)>",
+        "Vec<base::Lamp>",
+        "Vec<u8>",
+    ];
+    let library = "struct Mine; impl middle::Glow for Mine { fn glow(&self) -> u8 { 2 } }";
+    let packages = |methods: &[Method]| {
+        let names = methods.iter().filter_map(|method| match &method.runs {
+            Runs::Package(name) => Some(name.clone()),
+            Runs::One(_) => Some("ours".to_string()),
+            _ => None,
+        });
+        names.collect::<BTreeSet<_>>().into_iter().join(" ")
+    };
+    with_packages(library, &types, |impls, types| {
+        let glow = impls.by_trait.keys().next().expect("the trait").clone();
+        // `Copy` has no method of its own.
+        let copy = impls.trait_of_std("marker", "Copy");
+        let traits = [&glow, &glow, &copy];
+        let asked = types.iter().zip(traits).map(|(ty, of_trait)| {
+            let mut solver = Solver::new(impls, &[]);
+            let mut running = Running::default();
+            let goal = ty.clone().has(TraitRef::plain(of_trait.clone()));
+            let found = impls.through(&mut solver, vec![goal], &mut running);
+            found.expect("an answer");
+            packages(&running.methods)
+        });
+        let asked: Vec<_> = asked.collect();
+        // Code of `std` asks for no trait of a package.
+        assert_eq!(asked, ["ours", "", "base"]);
+        let dropped = types[3..].iter().map(|ty| {
+            let mut solver = Solver::new(impls, &[]);
+            let found = impls.drops_of(&mut solver, ty).expect("an answer");
+            match &*found {
+                Answer::All(methods) => packages(methods),
+                Answer::AtLeast(some) => panic!("{:?}", some.gaps()),
+            }
+        });
+        assert_eq!(
+            dropped.collect::<Vec<_>>(),
+            ["aside", "aside", "aside", "", ""]
+        );
+    });
 }
 
 /// What an item says that an attribute macro gets is open in the record of its package too.

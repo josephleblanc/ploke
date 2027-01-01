@@ -264,8 +264,11 @@ fn hidden_impls_are_told_with_the_types_of_the_record() {
     let known = known(records.path());
     make_record(records.path(), &read(app.path(), &known).0);
     let told = |path: &str| {
-        let code =
-            format!("pub trait Make {{}} pub fn go() {{ impl Make for std::{path}<u8> {{}} }}");
+        // What a macro call makes in code has no node.
+        let code = format!(
+            "macro_rules! same {{ ($($item:item)*) => {{ $($item)* }} }}
+             pub trait Make {{}} pub fn go() {{ same! {{ impl Make for std::{path}<u8> {{}} }} }}"
+        );
         std::fs::write(app.path().join("src/lib.rs"), code).expect("a file");
         let (graph, trees) = read(app.path(), &known);
         let package = Member::read(&graph, &trees, OutsideLinks::default()).expect("a package");

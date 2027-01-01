@@ -113,7 +113,7 @@ impl<T: Stored> Stored for ByHead<T> {
 }
 
 impl<T: Copy + Ord> ByHead<T> {
-    fn add(&mut self, of: &Ty, value: T) {
+    pub(super) fn add(&mut self, of: &Ty, value: T) {
         match Head::of_impl(of) {
             Some(head) => self.by_head.entry(head).or_default().push(value),
             None => self.of_any.push(value),

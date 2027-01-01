@@ -731,6 +731,7 @@ as_is! { pub struct Written; }
 absent!(desk);
 pub fn sit(_: Desk) {}
 #[derive(Clone)] pub struct Rug;
+pub fn hang() { struct Hook; impl Hook { fn hold() {} } }
 ";
 
 /// Two packages: a feature that only the build turns on, names of the one in the other, with and without a link, and a file

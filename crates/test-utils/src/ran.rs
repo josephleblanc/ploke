@@ -864,7 +864,7 @@ pub fn judge(nodes: &[Node], start: usize, ran: &[Function], root: &str) -> Judg
     let run: BTreeSet<usize> = hits_of.iter().flatten().copied().collect();
     // A gap that hides a function of which no piece has the code hides what that runs too, and that is anything: the code is
     // not here.
-    let wild = wild_gaps(nodes, &reached, ran, &hits_of);
+    let wild = wild_gaps(nodes, (&reached, &certain), ran, &hits_of);
     let mut hidden = HiddenAll::all(nodes, &reached, &wild);
     // The same of a gap by name that hides nothing rustc runs: what ran under that name is not here either.
     let doubtful = hidden.doubtful(nodes, &run);
@@ -947,10 +947,11 @@ fn hits(nodes: &[Node], entry: &Function) -> Vec<usize> {
 /// so also when the only pieces so named run nothing: a leaf without a gap is code that was read and calls nothing, and what
 /// rustc runs is not that, when a macro is open near the leaf, which can have made the function in the impl or the trait around
 /// it ([`is_near`]), or when rustc writes the function as an impl inside of code, whose code is never beside the type. A leaf
-/// with neither is taken for what runs, and the function is open by its name only.
+/// with neither is taken for what runs, and the function is open by its name only. A leaf that is reached only as one of
+/// several that can run is no better known than one that is not reached.
 fn wild_gaps(
     nodes: &[Node],
-    reached: &BTreeMap<usize, usize>,
+    (reached, certain): (&BTreeMap<usize, usize>, &BTreeMap<usize, usize>),
     ran: &[Function],
     hits_of: &[Vec<usize>],
 ) -> BTreeSet<(usize, usize)> {
@@ -977,7 +978,7 @@ fn wild_gaps(
     };
     for (entry, hits) in ran.iter().zip(hits_of) {
         let function = entry.normal();
-        let is_known = |number: usize| reached.contains_key(&number) || !runs_nothing(number);
+        let is_known = |number: usize| certain.contains_key(&number) || !runs_nothing(number);
         // The code of a function that rustc writes as an impl inside of code is not beside the type, so a leaf there with
         // the same name is not what runs.
         let in_code = function.way.len() > 1

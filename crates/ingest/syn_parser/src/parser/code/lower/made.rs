@@ -14,6 +14,7 @@ use syn::parse::{ParseStream, Parser as _};
 use super::super::ids::Maker;
 use super::*;
 use crate::parser::expand::{MadeText, words};
+use crate::parser::nodes::MacroNodeId;
 use crate::parser::visitor::inside;
 
 /// What the expansion has to know of some code.
@@ -49,6 +50,15 @@ pub(in crate::parser) struct OpenMaker {
     pub(in crate::parser) path: (Vec<String>, usize),
     /// Whether an impl can stand in the brackets of the attribute.
     pub(in crate::parser) has_impl: bool,
+}
+
+/// On the way through the blocks that have items with nodes, in the order of the text. For the visitor, which makes the nodes.
+pub(in crate::parser) enum InnerStep {
+    /// See [`Block::number`].
+    Enter(u32),
+    /// Or a `use` or `macro_rules!` beside one: the item can name what they bring.
+    Item(Box<syn::Item>),
+    Leave,
 }
 
 /// The text of an item that a macro call around it has made.
@@ -176,6 +186,8 @@ pub(in crate::parser) struct Mark {
     pub(in crate::parser) call: MacroCallId,
     /// See [`Hidden::definition`].
     pub(in crate::parser) definition: Option<MacroRulesId>,
+    /// See [`Hidden::home`].
+    pub(in crate::parser) home: Option<MacroNodeId>,
     /// The context of the word in the definition.
     pub(in crate::parser) inside: Context,
     /// That of the definition.
@@ -204,6 +216,19 @@ struct More {
     made_names: Vec<Name>,
     /// Whether some call in it is not expanded.
     has_failed: bool,
+}
+
+/// What an item in code is in the graph, if it gets a node: whether its name is that of a type, and that of a value.
+pub(super) fn in_graph(item: &syn::Item) -> Option<(bool, bool)> {
+    Some(match item {
+        syn::Item::Const(_) | syn::Item::Static(_) | syn::Item::Fn(_) => (false, true),
+        syn::Item::Struct(own) => (true, !matches!(own.fields, syn::Fields::Named(_))),
+        syn::Item::Enum(_) | syn::Item::Union(_) | syn::Item::Type(_) | syn::Item::Trait(_) => {
+            (true, false)
+        }
+        syn::Item::Impl(_) => (false, false),
+        _ => return None,
+    })
 }
 
 /// Whether an item can change what a macro name means.
@@ -271,6 +296,7 @@ impl<'a> Lowering<'a> {
         let marks = item.text.marks.iter().map(|mark| Mark {
             call: mark.call.into(),
             definition: None,
+            home: None,
             inside: Context::ROOT,
             edition: mark.edition,
         });
@@ -454,15 +480,19 @@ impl<'a> Lowering<'a> {
         let Mark {
             call,
             definition,
+            home,
             inside,
             ..
         } = self.made.marks[at];
         let inside = self.in_context(name, word, inside);
         let hidden = self.ids.hidden(inside, call);
         self.code.names.push(hidden, word.into(), ());
-        self.code
-            .hidden
-            .push(hidden, Hidden { definition, inside }, ());
+        let of = Hidden {
+            definition,
+            home,
+            inside,
+        };
+        self.code.hidden.push(hidden, of, ());
         self.made.hidden.insert((name, context), hidden);
         hidden
     }
@@ -748,7 +778,7 @@ impl Read {
     /// `None` if it is not what can stand there.
     fn new(stands: Stands, text: &str) -> Option<Self> {
         let mut tokens: TokenStream = text.parse().ok()?;
-        let mut attributes = Attributes::default();
+        let mut attributes = Attributes::new(false);
         let code = match stands {
             Stands::Expr => {
                 // rustc allows a `;` there

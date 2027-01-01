@@ -878,7 +878,9 @@ fn open_file_syn1(
         .push(ModuleNode::new(root_module_info));
 
     let root_module_pid: PrimaryNodeId = state.code_graph.modules[0].id.into();
-    state.current_primary_defn_scope.push(root_module_pid);
+    state
+        .current_primary_defn_scope
+        .push(root_module_pid.into());
     state.hide_names_of_file(&state.current_scope_cfgs.clone());
 
     // Create and run syn1 visitor
@@ -1096,7 +1098,7 @@ fn made_file(text: &str, place: MadePlace) -> syn::Result<syn::File> {
             around.items = all.parse_str(text)?;
             syn::Item::Trait(around)
         }
-        MacroCallOwner::Initializer(_) => {
+        MacroCallOwner::Initializer(_) | MacroCallOwner::Code(_) => {
             let mut block: syn::ExprBlock = syn::parse_quote!({});
             block.block.stmts = syn::Block::parse_within.parse_str(text)?;
             let mut around: syn::ItemConst = syn::parse_quote!(
@@ -1159,7 +1161,7 @@ fn around_made_syn1(
             around.items = all.parse2(tokens)?;
             syn1::Item::Trait(around)
         }
-        MacroCallOwner::Initializer(_) => {
+        MacroCallOwner::Initializer(_) | MacroCallOwner::Code(_) => {
             let mut block: syn1::ExprBlock = syn1::parse_quote!({});
             block.block.stmts = syn1::Block::parse_within.parse2(tokens)?;
             let mut around: syn1::ItemConst = syn1::parse_quote!(
@@ -1409,7 +1411,9 @@ fn open_file(
     let root_module_pid: PrimaryNodeId = state.code_graph.modules[0].id.into();
 
     // Default parent scope for top-level items visited next.
-    state.current_primary_defn_scope.push(root_module_pid);
+    state
+        .current_primary_defn_scope
+        .push(root_module_pid.into());
     state.hide_names_of_file(&state.current_scope_cfgs.clone());
 
     // 4. Create and run the visitor
@@ -1611,7 +1615,9 @@ pub fn analyze_file_phase2(
     let root_module_pid: PrimaryNodeId = state.code_graph.modules[0].id.into();
 
     // Default parent scope for top-level items visited next.
-    state.current_primary_defn_scope.push(root_module_pid);
+    state
+        .current_primary_defn_scope
+        .push(root_module_pid.into());
     state.hide_names_of_file(&state.current_scope_cfgs.clone());
 
     // 4. Create and run the visitor

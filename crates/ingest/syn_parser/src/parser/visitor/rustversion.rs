@@ -193,6 +193,16 @@ impl<'a> Active<'a> {
         }
     }
 
+    /// For an item in code, where no name is known to mean `rustversion`.
+    pub(super) fn in_code(cfg: &'a ActiveCfg) -> Self {
+        Self {
+            names: Names::default(),
+            cfg,
+            path: Vec::new(),
+            decided: Decided::default(),
+        }
+    }
+
     /// Looks at what is declared among the items that `run` goes through. A module in this one sees no `use` of this one.
     pub(super) fn within<T>(
         &mut self,

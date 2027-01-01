@@ -233,6 +233,32 @@ impl StdItem {
     }
 }
 
+/// `trait Thin = Pointee<Metadata = ()>;` as the two items that mean the same: a trait with these bounds above it, and an impl
+/// for each type that has them (`confirm_trait_alias_candidate` of rustc). Only the standard library has such an item.
+pub(super) fn items_of_alias(
+    alias: &syn::ItemTraitAlias,
+) -> syn::Result<(syn::ItemTrait, syn::ItemImpl)> {
+    let syn::ItemTraitAlias {
+        attrs,
+        vis,
+        ident,
+        generics,
+        bounds,
+        ..
+    } = alias;
+    let (params, args, predicates) = generics.split_for_impl();
+    let span = ident.span();
+    let of_trait = quote::quote_spanned! { span =>
+        #(#attrs)* #vis trait #ident #params: #bounds #predicates {}
+    };
+    let mut generics = generics.clone();
+    let any = quote::quote_spanned! { span => Any: ?Sized + #bounds };
+    generics.params.push(syn::parse2(any)?);
+    let (params, _, _) = generics.split_for_impl();
+    let of_all = quote::quote_spanned! { span => impl #params #ident #args for Any #predicates {} };
+    Ok((syn::parse2(of_trait)?, syn::parse2(of_all)?))
+}
+
 /// `macro name(..) { .. }`, or `macro name { (..) => { .. } .. }`. Only the standard library has them. `syn` returns
 /// them as plain tokens.
 pub(super) struct MacroItem {

@@ -303,7 +303,11 @@ fn in_tables(head: &str, body: &str) -> Vec<String> {
             Declared::Here(id) => format!("any {}", names[id]),
             other => format!("any {other:?}"),
         },
-        Runs::Outside | Runs::Nothing => format!("outside {:?}", method.declared),
+        Runs::Outside | Runs::Nothing | Runs::Package(_) => {
+            format!("outside {:?}", method.declared)
+        }
+        Runs::Code(code) => format!("{code:?}"),
+        Runs::Std(run) => panic!("only code of `std` has steps: {run:?}"),
     };
     let mut functions = graph.functions().iter();
     let own = functions.find(|node| node.name() == "asked");
