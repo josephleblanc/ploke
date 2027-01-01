@@ -405,6 +405,32 @@ pub fn facts(db: &Database, trees: &Trees, forbidden: &Forbidden) -> Result<Fact
     Ok(facts)
 }
 
+/// What `of` gives for each of `all`, on all threads, in the order of `all`.
+fn in_threads<T: Send, R: Send>(
+    all: Vec<T>,
+    of: impl Fn(T) -> Result<R, XtaskError> + Send + Sync,
+) -> Result<Vec<R>, XtaskError> {
+    let of = &of;
+    std::thread::scope(|scope| {
+        let workers = std::thread::available_parallelism().map_or(1, usize::from);
+        let part = all.len().div_ceil(workers).max(1);
+        let parts = all
+            .into_iter()
+            .chunks(part)
+            .into_iter()
+            .map(|group| {
+                let group: Vec<_> = group.collect();
+                scope.spawn(move || group.into_iter().map(&of).collect::<Result<Vec<_>, _>>())
+            })
+            .collect::<Vec<_>>();
+        let parts: Vec<_> = parts
+            .into_iter()
+            .map(|part| part.join().expect("no panic"))
+            .collect::<Result<_, XtaskError>>()?;
+        Ok(parts.into_iter().flatten().collect())
+    })
+}
+
 fn listed(
     db: &Database,
     graph: &Graph,
@@ -454,18 +480,35 @@ impl Graph {
             );
         }
         let mut files = BTreeMap::new();
-        for row in rows.of(
+        let scripts = rows.of(
             "?[id, path, ns, by] := *file_mod{owner_id: id, file_path: path, namespace: ns, declared_by: by @ 'NOW'}",
-        )? {
+        )?;
+        let read = in_threads(scripts.clone(), |row| {
             let path = text(&row[1]);
             let content = std::fs::read_to_string(&path).map_err(|e| failed(&path, e))?;
             let starts = content.match_indices('\n').map(|(at, _)| at + 1);
             let lines = std::iter::once(0).chain(starts).collect();
+            Ok((path, content, lines))
+        })?;
+        for (row, (path, content, lines)) in scripts.into_iter().zip(read) {
             let of = id(&row[0])?;
-            files.insert(of, File { path, package: id(&row[2])?, text: content, lines });
-            let by = list(&row[3]).iter().map(id).collect::<Result<Vec<_>, _>>()?;
+            files.insert(
+                of,
+                File {
+                    path,
+                    package: id(&row[2])?,
+                    text: content,
+                    lines,
+                },
+            );
+            let by = list(&row[3])
+                .iter()
+                .map(id)
+                .collect::<Result<Vec<_>, _>>()?;
             if !by.is_empty() {
-                let module = modules.get_mut(&of).ok_or_else(|| failed("a file", "it has no module"))?;
+                let module = modules
+                    .get_mut(&of)
+                    .ok_or_else(|| failed("a file", "it has no module"))?;
                 module.above = by;
             }
         }
@@ -905,10 +948,12 @@ impl Graph {
             }
         }
         // What calls have made or passed on stands inside them, which is not looked at here.
+        let files: Vec<_> = self.files.values().collect();
+        let found = in_threads(files, |file| Ok(source::functions(&file.text)))?;
         let mut off = 0;
-        for (of, file) in &self.files {
+        for ((of, file), found) in self.files.iter().zip(found) {
             let known = stored.remove(of).unwrap_or_default();
-            match source::functions(&file.text) {
+            match found {
                 Ok(all) => {
                     for one in all.into_iter().filter(|one| !known.contains(&one.start)) {
                         match one.has_cfg {
