@@ -1476,8 +1476,10 @@ impl<'a> Impls<'a> {
                     search.maybe.push(method);
                 }
             }
-            // Several bounds of one trait are one method, as in rustc; which argument of the trait is meant, the call says.
-            if sure.len() > 1
+            // Several bounds of one trait are one method, as in rustc; which argument of the trait is meant, the call
+            // says. They count before `is_same`, which does not look at the arguments of the trait: with the same output
+            // the first bound would be taken as certain.
+            if fitted.len() > 1
                 && let Some(method) = self.one_method(solver, &fitted, &sure, (own, by), search)?
             {
                 sure = vec![method];

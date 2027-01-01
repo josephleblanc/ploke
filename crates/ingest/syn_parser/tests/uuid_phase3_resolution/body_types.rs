@@ -1158,7 +1158,6 @@ let b: u16 = a; // b: u16";
 /// The same where the method gives nothing, so only the code after the call says what `a` is. Before, the first bound was
 /// taken as certain, and `a` was `u8`: a wrong type that counted as certain.
 #[test]
-#[ignore = "step 4 of the design: several bounds of one trait with the same output are still taken as the first one"]
 fn a_method_of_several_bounds_lets_its_argument_be_decided_later() {
     let lib = "\
 pub trait Give<A> { fn plain(&self, a: A); }
@@ -1190,6 +1189,31 @@ let b: u16 = a; // b: u16";
             format!("let a = Default::default(); // a: u16\n{call};\nlet b: u16 = a; // b: u16");
         check_in(&format!("{lib}\npub fn {x}"), &body);
     }
+    // Nothing says what `a` is: rustc refuses it (E0790), and `a` stays open.
+    let x = "go<T: Give<u8> + Give<u16>>(x: T)";
+    let text = format!("{lib}\npub fn {x} {{\nlet a = Default::default();\nx.plain(a);\n}}");
+    let found = locals(&parse_in("2021", &text));
+    let a = &found.iter().find(|(name, _)| name == "a").expect("`a`").1;
+    assert!(a.starts_with("? "), "{text}: {found:?}");
+    // With `u32`, which no bound has, rustc refuses it too (E0277). Nothing asks for the goal here, so ploke has only
+    // what the code says: `u32`, and not the `u8` of the first bound.
+    let text = format!(
+        "{lib}\npub fn {x} {{\nlet a = Default::default();\nx.plain(a);\nlet b: u32 = a;\n}}"
+    );
+    let found = locals(&parse_in("2021", &text));
+    let said = |name: &str| {
+        found
+            .iter()
+            .find(|(own, _)| own == name)
+            .expect(name)
+            .1
+            .clone()
+    };
+    assert_eq!(
+        (said("a"), said("b")),
+        ("u32".to_string(), "u32".to_string()),
+        "{text}"
+    );
 }
 
 /// The same where several impls of one trait have the method: rustc takes the method of the trait too, and the code says
