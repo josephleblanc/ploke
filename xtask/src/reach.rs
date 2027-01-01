@@ -227,9 +227,9 @@ fn index_with(
     known: &KnownPackages,
 ) -> Result<(Database, Trees, Scripts), XtaskError> {
     let root = dir.canonicalize().map_err(|e| failed(dir.display(), e))?;
-    let parsed = parse_workspace_with_packages(&root, config, known);
-    let mut parsed =
-        info_span!("index/parse").in_scope(|| parsed.map_err(|e| failed(dir.display(), e)))?;
+    let parse = || parse_workspace_with_packages(&root, config, known);
+    let parsed = info_span!("index/parse").in_scope(parse);
+    let mut parsed = parsed.map_err(|e| failed(dir.display(), e))?;
     info_span!("index/records: add to members").in_scope(|| add_packages(&mut parsed))?;
     let scripts = Scripts::of(&parsed, known.script_problems());
     let codes = stored::without_code(&mut parsed)?;

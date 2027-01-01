@@ -465,8 +465,8 @@ impl IoManagerHandle {
 fn doubt_note(call: &CallPlace) -> String {
     match call.doubt {
         None => String::new(),
-        Some(CallDoubt::UnreadFile) => format!(
-            "// Not certain: a file that is not read can define another `{}!`.\n",
+        Some(CallDoubt::Unread) => format!(
+            "// Not certain: something that was not read, or another version of a package, can define another `{}!`.\n",
             call.path
         ),
         Some(CallDoubt::OtherVersion) => format!(
@@ -551,7 +551,7 @@ mod tests {
         });
         let mut doubtful = made.clone();
         if let ItemText::Made(item) = &mut doubtful {
-            item.call.doubt = Some(CallDoubt::UnreadFile);
+            item.call.doubt = Some(CallDoubt::Unread);
         }
         let mut derived = made.clone();
         if let ItemText::Made(item) = &mut derived {
@@ -604,7 +604,7 @@ mod tests {
         );
         let shown = io.show_items(items.clone()).await.expect("an answer");
         let note = "// Made by `lamp!` in line 3 of this file. To change it, edit that call or the macro.\n";
-        let doubt = "// Not certain: a file that is not read can define another `lamp!`.\n";
+        let doubt = "// Not certain: something that was not read, or another version of a package, can define another `lamp!`.\n";
         let derive = "// Made by `#[derive(Clone)]` in line 3 of this file. \
              To change it, write the impl by hand and take `Clone` out of the derive.\n";
         let built = "// Made by `include!` in line 3 of this file. It comes from line 7 of `/out/parts.rs`, \
