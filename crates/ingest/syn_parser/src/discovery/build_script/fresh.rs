@@ -237,7 +237,8 @@ fn default_features(manifest: &Manifest) -> BTreeSet<String> {
     }
 }
 
-/// The features that `names` turn on, and all that those turn on. `dep:` lines are dependencies, not features.
+/// The features that `names` turn on, and all that those turn on. `dep:` lines are dependencies, not features,
+/// and `other/feature` is a feature of another package: Cargo lists neither with the features of the unit.
 fn turned_on_by(manifest: &Manifest, names: &[&str]) -> BTreeSet<String> {
     let mut on = BTreeSet::new();
     let mut todo: Vec<&str> = names.to_vec();
@@ -247,12 +248,17 @@ fn turned_on_by(manifest: &Manifest, names: &[&str]) -> BTreeSet<String> {
         {
             todo.extend(
                 list.iter()
-                    .filter(|feature| !feature.starts_with("dep:"))
+                    .filter(|feature| is_feature(feature))
                     .map(String::as_str),
             );
         }
     }
     on
+}
+
+/// Whether a line of `[features]` names a feature of this package.
+fn is_feature(name: &str) -> bool {
+    !name.starts_with("dep:") && !name.contains('/')
 }
 
 /// The packages whose units are joined to a build script (`connect_run_custom_build_deps` of
@@ -306,7 +312,12 @@ fn asks(root: &Path, manifest: &Manifest, features: Option<&[&str]>, build: bool
             name: name.clone(),
             renamed,
             features: detail.map_or_else(BTreeSet::new, |detail| {
-                detail.features.iter().cloned().collect()
+                detail
+                    .features
+                    .iter()
+                    .filter(|feature| is_feature(feature))
+                    .cloned()
+                    .collect()
             }),
             defaults: detail.is_none_or(|detail| detail.default_features),
             root: detail

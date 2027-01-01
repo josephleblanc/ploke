@@ -1129,6 +1129,26 @@ fn a_build_dependency_in_another_version_makes_cargo_run_the_script_again() {
     assert_eq!(doubt(&package.parse("")), None, "after the build");
 }
 
+/// A feature of a dependency may turn on a feature of another package (`loud = ["extra/loud"]`). That is not a
+/// feature of the dependency, Cargo does not list it with the features of its unit, and it is not asked for.
+#[test]
+fn a_feature_of_another_package_that_a_feature_turns_on_is_not_one_of_the_dependency() {
+    let dep = format!(
+        "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[features]\n\
+         default = [\"loud\"]\nloud = [\"extra/loud\"]\n[dependencies]\nextra = {{ path = \"../extra\" }}\n"
+    );
+    let manifest = format!("{APP}[workspace]\n[build-dependencies]\ndep = {{ path = \"dep\" }}\n");
+    let package = with_build_dep(&manifest, &loud_under_feature("true"), BY_FEATURE);
+    package.write("dep/Cargo.toml", &dep);
+    let first = cargo_run(&package, &[]).expect("calm build");
+    assert_eq!(doubt(&package.parse("")), None);
+    assert_eq!(
+        cargo_run(&package, &[]),
+        Ok(first),
+        "cargo does not run the script again"
+    );
+}
+
 /// A `path` build dependency from another folder: the place of a package is in the hash of its unit, whatever
 /// its name and version.
 #[test]
