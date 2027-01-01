@@ -21,10 +21,7 @@ use tracing_subscriber::util::SubscriberInitExt;
 const VARIABLE: &str = "PLOKE_XTASK_TIMES";
 
 struct Started(Instant);
-struct Number(u64);
-struct Parent(Option<u64>);
 
-static NEXT: AtomicU64 = AtomicU64::new(1);
 static NEXT_THREAD: AtomicU64 = AtomicU64::new(0);
 
 thread_local! {
@@ -36,8 +33,6 @@ struct Kept {
     thread: u64,
     start: Instant,
     end: Instant,
-    parent: Option<u64>,
-    number: u64,
 }
 
 #[derive(Clone, Default)]
@@ -303,14 +298,7 @@ where
         let Some(span) = ctx.span(id) else {
             return;
         };
-        let number = NEXT.fetch_add(1, Relaxed);
-        let parent = span
-            .parent()
-            .and_then(|p| p.extensions().get::<Number>().map(|n| n.0));
-        let mut extensions = span.extensions_mut();
-        extensions.insert(Started(Instant::now()));
-        extensions.insert(Number(number));
-        extensions.insert(Parent(parent));
+        span.extensions_mut().insert(Started(Instant::now()));
     }
 
     fn on_close(&self, id: tracing::span::Id, ctx: tracing_subscriber::layer::Context<'_, S>) {
@@ -318,11 +306,7 @@ where
             return;
         };
         let extensions = span.extensions();
-        let (Some(started), Some(number), Some(parent)) = (
-            extensions.get::<Started>(),
-            extensions.get::<Number>(),
-            extensions.get::<Parent>(),
-        ) else {
+        let Some(started) = extensions.get::<Started>() else {
             return;
         };
         let kept = Kept {
@@ -330,8 +314,6 @@ where
             thread: THREAD.with(Cell::get),
             start: started.0,
             end: Instant::now(),
-            parent: parent.0,
-            number: number.0,
         };
         self.0.lock().expect("no panic").push(kept);
     }
