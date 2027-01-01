@@ -5736,6 +5736,60 @@ proc-macro = true
 --- make/src/lib.rs
 #[proc_macro] pub fn made(_: proc_macro::TokenStream) -> proc_macro::TokenStream { "pub struct Option; impl Option { pub fn from(_: u8) -> u8 { crate::door(); 1 } }".parse().unwrap() }
 
+== prelude_type_of_a_let_hidden_by_what_a_macro_makes
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "make"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+make = { path = "../make" }
+--- app/src/main.rs
+#![allow(warnings)]
+make::made!(); fn start() { let _all: Vec<_> = [1u8].into_iter().collect(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- make/Cargo.toml
+[package]
+name = "make"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- make/src/lib.rs
+#[proc_macro] pub fn made(_: proc_macro::TokenStream) -> proc_macro::TokenStream { "pub struct Vec<T>(T); impl<T> FromIterator<T> for Vec<T> { fn from_iter<I: IntoIterator<Item = T>>(all: I) -> Self { crate::door(); Vec(all.into_iter().next().unwrap()) } }".parse().unwrap() }
+
+== prelude_type_of_an_argument_hidden_by_what_a_macro_makes
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "make"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+make = { path = "../make" }
+--- app/src/main.rs
+#![allow(warnings)]
+make::made!(); fn start() { let _ = [1u8].into_iter().collect::<Vec<_>>(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- make/Cargo.toml
+[package]
+name = "make"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- make/src/lib.rs
+#[proc_macro] pub fn made(_: proc_macro::TokenStream) -> proc_macro::TokenStream { "pub struct Vec<T>(T); impl<T> FromIterator<T> for Vec<T> { fn from_iter<I: IntoIterator<Item = T>>(all: I) -> Self { crate::door(); Vec(all.into_iter().next().unwrap()) } }".parse().unwrap() }
+
 == package_hidden_by_what_a_macro_makes
 --- Cargo.toml
 [workspace]

@@ -342,6 +342,8 @@ inside_hasher	door	<L as std::hash::Hasher>::write; <L as std::hash::Hasher>::wr
 inside_allocator	door	<A as std::alloc::GlobalAlloc>::alloc; <A as std::alloc::GlobalAlloc>::alloc_zeroed; <A as std::alloc::GlobalAlloc>::dealloc; <A as std::alloc::GlobalAlloc>::realloc; _::__rust_alloc; _::__rust_alloc_zeroed; _::__rust_dealloc; _::__rust_realloc; door; main; start
 prelude_value_hidden_by_what_a_macro_makes	door	door; drop; main; start
 prelude_type_hidden_by_what_a_macro_makes	door	Option::from; door; main; start
+prelude_type_of_a_let_hidden_by_what_a_macro_makes	door	<Vec<u8> as std::iter::FromIterator<u8>>::from_iter::<std::array::IntoIter<u8, 1>>; door; main; start
+prelude_type_of_an_argument_hidden_by_what_a_macro_makes	door	<Vec<u8> as std::iter::FromIterator<u8>>::from_iter::<std::array::IntoIter<u8, 1>>; door; main; start
 package_hidden_by_what_a_macro_makes	door	door; main; start
 primitive_hidden_by_what_a_macro_makes	door	door; main; start
 prelude_hidden_behind_a_glob	door	all::drop; door; main; start

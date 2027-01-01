@@ -201,6 +201,8 @@ For a tuple rustc makes the code of `clone`, one call for each part (`build_clon
 
 The rule is asked in one place, where a lookup goes on to what is further out (`Place::lookup_once`, `resolve/unresolved.rs`), so it also holds for a block, for the path of a `use` (there only for names that are written: rustc refuses the others, E0659), and for a `#[cfg(loud)] extern crate self as core;` in the whole package. A macro of `std` such as `thread_local!` makes only the names in its brackets, and these are not looked for.
 
+In the block of a const this costs a little: `proptest` has `#[macro_use] extern crate rusty_fork`, a package with dependencies, so a derive called `Clone` can be that of a procedural macro there, and could make a second `FloatTypes` beside the impls of `bitflags!`. rustc takes the one in the block (`own_type_hidden_in_a_block_by_what_a_derive_makes` in `tests/rustc_reach/hidden.txt`). So the header of `impl FromIterator for FloatTypes` is open, and with it `Vec<_>: FromIterator<&str>` in the members that use `proptest`.
+
 Members are the same: `#[cfg(loud)] fn fill(&self)` in an impl without a trait leaves the `fill` of a trait and of `Deref` open (`Unread::members`, `resolve/impls.rs`).
 
 The last box is open on purpose: to fill it would change what 13 tests expect, and is for the owner or the orchestrator to decide.
