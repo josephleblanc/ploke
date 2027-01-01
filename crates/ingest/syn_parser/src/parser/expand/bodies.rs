@@ -652,6 +652,9 @@ impl<'a> Body<'a> {
             if let Some(found) = around {
                 return self.found(found, name.edition);
             }
+            if (self.here.iter()).any(|(here, builds)| here.scope.is_open(*builds)) {
+                return Err(NotExpanded::Unsure.into());
+            }
         }
         let found = match name.home {
             Some(_) => self.at_path(name.path, name.home)?,

@@ -95,3 +95,13 @@ hidden_derive_in_package_drop	door	main; start
 hidden_attr_in_package	door	main; start
 hidden_attr_in_package_drop	door	main; start
 hidden_derive_in_app_for_package	door	door; hi::<base::L>; hide::<impl H for base::L>::hi; main; start
+prelude_bang	door	main; start
+prelude_bang_item	door	<T as std::ops::Drop>::drop; door; main; start
+prelude_bang_item_in_code	door	door; hide::<impl std::ops::Drop for T>::drop; main; start
+prelude_derive	door	<T as std::ops::Drop>::drop; door; main; start
+prelude_derive_in_code	door	door; hide::<impl std::ops::Drop for T>::drop; main; start
+prelude_attr	door	<T as std::ops::Drop>::drop; door; main; start
+prelude_attr_in_code	door	door; hide::<impl std::ops::Drop for T>::drop; main; start
+prelude_bang_in_text	door	door; main; start
+prelude_bang_item_in_text	door	<T as std::ops::Drop>::drop; door; main; start
+prelude_bang_item_in_code_in_text	door	door; hide::<impl std::ops::Drop for T>::drop; main; start

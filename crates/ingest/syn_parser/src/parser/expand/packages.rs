@@ -803,6 +803,37 @@ impl Packages {
         }
     }
 
+    /// Why a package that is read may give others more macros than are found in it.
+    pub(super) fn can_have_more(&self, number: Number) -> Option<Elsewhere> {
+        // `std` has `#[macro_use] extern crate alloc`. Of its packages only those for tests use a procedural macro.
+        if self.std.is_some() {
+            return None;
+        }
+        let package = self.get(number);
+        let unreadable = |error: String| Elsewhere::Unreadable {
+            package: package.label(),
+            error,
+        };
+        if let Elsewhere::Unreadable { error, .. } = self.why_missing(number) {
+            return Some(unreadable(error));
+        }
+        // With other features it is read once more, see [`Reading::AllFeatures`].
+        if package.source.is_guess() {
+            return Some(unreadable("the build can have another version".to_string()));
+        }
+        if package.script.told.is_some() {
+            return Some(unreadable("its build script can write more".to_string()));
+        }
+        let mut readings = package.names.iter().filter_map(OnceLock::get);
+        let Some(names) = readings.next_back() else {
+            return Some(unreadable("its macros are not read".to_string()));
+        };
+        let other = names.can_have_more()?;
+        Some(unreadable(format!(
+            "a procedural macro of `{other}` can make more"
+        )))
+    }
+
     /// The name of its library in the text of others.
     pub(super) fn library(&self, number: Number) -> Option<String> {
         let package = self.get(number);

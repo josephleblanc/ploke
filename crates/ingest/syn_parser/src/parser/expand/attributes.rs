@@ -144,7 +144,12 @@ impl Expansion<'_> {
                     (Some(Meant::Macro { .. } | Meant::BuiltIn(_)), _) => {
                         unreachable!("no `name!` is an attribute")
                     }
-                    (None, Some(_)) if file.is_standard_attribute(call.index) => {
+                    (None, Some(_))
+                        if file.is_standard_attribute(call.index)
+                            && (self.names)
+                                .before_prelude(self.rules.packages, &question)
+                                .is_none() =>
+                    {
                         Verdict::Known(state_of_standard(&recorded.path))
                     }
                     (None, _) => {

@@ -1357,6 +1357,11 @@ impl Walk {
         }
     }
 
+    /// Whether a text above that is not read can have the name.
+    fn can_be_in_text(&self, question: &Question) -> bool {
+        question.path.len() == 1 && question.home.is_none() && self.scope.is_open(question.builds)
+    }
+
     /// What a macro path at this place means.
     fn look_up(&self, question: &Question, names: &Names, rules: &Rules) -> Answer<Meant> {
         if let Some(found) = self.in_text(question) {
@@ -1650,6 +1655,10 @@ impl Walk {
         };
         let meant = found.clone();
         let meant = match meant.or_else(|| names.fallback(rules.packages, &question)) {
+            Some(_) if !is_in_text && self.can_be_in_text(&question) => Err(CallGap::Unreadable {
+                package: names.package_of_text().to_string(),
+                error: "a file with `#[macro_use]` above the call is not found".to_string(),
+            }),
             Some(Meant::Elsewhere(elsewhere)) => Err(CallGap::from(elsewhere)),
             Some(found) => Ok(found),
             None => Err(CallGap::NotFound),
@@ -1771,7 +1780,8 @@ impl Walk {
                 home,
                 ..question.clone()
             };
-            self.in_text(&inner).is_none().then_some(inner)
+            let is_other = self.in_text(&inner).is_none() && !self.can_be_in_text(&inner);
+            is_other.then_some(inner)
         });
         let questions: Vec<_> = questions.collect::<Option<_>>()?;
         (!questions.is_empty()).then_some((call.index, questions))
@@ -1790,7 +1800,8 @@ impl Walk {
                 builds: derives.builds,
                 kind: NameKind::Bang,
             };
-            self.in_text(&question).is_none().then_some(question)
+            let is_other = self.in_text(&question).is_none() && !self.can_be_in_text(&question);
+            is_other.then_some(question)
         });
         let questions: Vec<_> = questions.collect::<Option<_>>()?;
         (!questions.is_empty()).then_some(questions)
