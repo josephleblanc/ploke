@@ -6,24 +6,32 @@
 use std::path::{Path, PathBuf};
 
 use ploke_core::file_hash::FileHash;
+use proc_macro2::{TokenStream, TokenTree};
 use syn::parse::Parser as _;
 
-use crate::discovery::CrateContext;
+use crate::discovery::{BuildScript, CrateContext};
 use crate::parser::nodes::{CallGap, IncludedFile};
 use crate::parser::visitor::{blank_cut_prefix, shebang_of};
 use crate::resolve::module_tree::PathNormalize as _;
 
-/// The file that is included. `argument`: what stands in the brackets. `from`: the file that the path starts at.
+/// The file that is included, and whether what it has is what the build has. `argument`: what stands in the brackets. `from`: the file that the path starts at.
 pub(super) fn file(
     argument: &str,
     from: &Path,
     package: &CrateContext,
-) -> Result<PathBuf, CallGap> {
+) -> Result<(PathBuf, bool), CallGap> {
     let argument: syn::Expr = with_comma
         .parse_str(argument)
         .map_err(|error| CallGap::Include(error.to_string()))?;
     let path = text_of(&argument, package)?;
-    Ok(from.parent().unwrap_or(from).join(path).normalize())
+    let path = from.parent().unwrap_or(from).join(path).normalize();
+    // The path can be by a variable of the script, and the file by the script
+    let script = package.build_script.as_ref();
+    let run = script.and_then(BuildScript::run);
+    let is_old = run.is_some_and(|run| {
+        run.doubt.is_some() && (path.starts_with(&run.out_dir) || calls_env(&argument))
+    });
+    Ok((path, !is_old))
 }
 
 /// An included file as it is now, and its text.
@@ -38,6 +46,17 @@ pub(super) fn read(path: PathBuf) -> (IncludedFile, Result<String, CallGap>) {
     let text = text.map(|text| blank_cut_prefix(&text, shebang_of(&text)).unwrap_or(text));
     let lines = Vec::new();
     (IncludedFile { path, hash, lines }, text)
+}
+
+fn calls_env(value: &syn::Expr) -> bool {
+    fn has_env(tokens: TokenStream) -> bool {
+        tokens.into_iter().any(|token| match token {
+            TokenTree::Ident(name) => name == "env",
+            TokenTree::Group(group) => has_env(group.stream()),
+            _ => false,
+        })
+    }
+    has_env(quote::ToTokens::to_token_stream(value))
 }
 
 fn with_comma(input: syn::parse::ParseStream) -> syn::Result<syn::Expr> {

@@ -252,9 +252,18 @@ impl<'e> Shelf<'e> {
             return found;
         }
         taken.extend(found.named.iter().map(|named| named.space()));
+        let more = self.more.get(&module).into_iter().flatten();
+        // What nobody has read would hide the same name of a glob import.
+        let has_unread = more
+            .into_iter()
+            .any(|more| matches!(more, MoreNames::Macro));
         for target in self.globs_of(module, open) {
             let more = self.inside(target, name, open);
             found.is_open |= more.is_open;
+            if has_unread {
+                found.is_open |= !more.named.is_empty();
+                continue;
+            }
             let more = more.named.into_iter();
             let more = more.filter(|named| !taken.contains(&named.space()));
             found.named.extend(more);

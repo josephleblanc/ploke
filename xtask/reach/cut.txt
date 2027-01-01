@@ -1,6 +1,6 @@
 # Functions that `check-reach --binary` does not enter, each with the reason. Checked by hand for Rust 1.101.0.
 # This file loosens a judge: a wrong line here hides what a piece reaches. So a new line needs a reason and a second reader.
-# In a program with an allocator of ours, [memory] and [given] do not hold: then nothing of them is left out.
+# In a program with another allocator than that of `std`, ours or of a package, [memory] and [given] do not hold: then nothing of them is left out.
 # Each line is a path, and everything below it.
 # Whole modules only where nothing in them runs a closure: `std::panicking::catch_unwind` does, so it is not here.
 

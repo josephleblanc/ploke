@@ -29,6 +29,9 @@ Two properties of the graph of pieces, which only grow along calls: the set of f
 
 `--pieces` writes the answer of each piece, and `--against` compares with such a file of an earlier run, piece by piece. Sums do not show a wrong answer: a fault that called 88 tests forbidden was seen only so.
 
+**What the answers depend on besides the code:** the results of build scripts, which ploke takes from `target/`. The report begins with the packages where there is none that holds now, and the command that helps (`cargo check --workspace --tests`).
+`count-calls` does the same. The file of `--pieces` has them in its first line, and `--against` refuses two runs that did not know the same. For a file without that line it only says so.
+
 **Protected code** changes the graph before this: for pieces outside, a step from outside to an entry point is taken out, so the way ends there. A step to any other protected piece stays, and from outside a **certain** step to it makes the piece `forbidden`, as a way to a
 door does (`design-clear.md`, section 4): the report names the way, and the line of `--pieces` ends with that piece. A step that is only one of several to such code is `can't tell`, with the reason `may-cross`. That is for the outside only: protected code may run
 protected code, and a type that is only named runs nothing. For pieces inside nothing is taken out. So it is computed twice, and

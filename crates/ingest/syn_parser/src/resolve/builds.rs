@@ -7,14 +7,19 @@
 //!
 //! This is a stopgap. rustc looks each name up once for each build, and so should ploke: then code in both builds has an answer
 //! for each, where it is open here.
+//!
+//! The same doubt is on what the graph has, but nobody knows whether any build has it: see [`Doubts`].
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::parser::{
     ParsedCodeGraph,
     expand::Builds,
     graph::{GraphAccess, GraphNode},
-    nodes::{AnyNodeId, AsAnyNodeId, Attribute, ModuleNodeId, TypeDefNode},
+    nodes::{
+        AnyNodeId, AsAnyNodeId, Attribute, CallOutcome, ItemSpan, MacroCallNodeId, ModuleNodeId,
+        TypeDefNode,
+    },
     relations::SyntacticRelation,
     visitor::ActiveCfg,
 };
@@ -25,8 +30,71 @@ use crate::{discovery::TargetKind, resolve::module_tree::ModuleTree};
 pub(super) enum Has {
     Yes,
     No,
-    /// The code that asks is in two builds, and only one of them has it.
+    /// The code that asks is in two builds, and only one of them has it. Or nobody knows whether they have it.
     OneOfTwo,
+}
+
+/// The builds that have a thing, and whether it may be missing in all of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct There {
+    pub(super) builds: Builds,
+    pub(super) is_open: bool,
+}
+
+impl From<Builds> for There {
+    fn from(builds: Builds) -> Self {
+        let is_open = false;
+        Self { builds, is_open }
+    }
+}
+
+/// What in the graph of a package may not be there, or not as it is.
+pub(super) struct Doubts<'a> {
+    cfg: Option<&'a ActiveCfg>,
+    calls: HashSet<MacroCallNodeId>,
+}
+
+impl<'a> Doubts<'a> {
+    pub(super) fn of(graph: &'a ParsedCodeGraph) -> Self {
+        let mut calls = HashSet::new();
+        // A call comes before those that it makes.
+        for call in graph.macro_calls() {
+            let is_open = is_guess(&call.outcome);
+            if is_open || call.outer.is_some_and(|outer| calls.contains(&outer)) {
+                calls.insert(call.id);
+            }
+        }
+        let cfg = graph.crate_context.as_ref();
+        let cfg = cfg.map(|context| &*context.cfg);
+        Self { cfg, calls }
+    }
+
+    /// Whether only the build script could say that an item with these conditions is there, or another macro could stand for the
+    /// one that made it.
+    pub(super) fn has(&self, conditions: &[String], span: ItemSpan) -> bool {
+        self.is_by_script(conditions) || span.call().is_some_and(|call| self.calls.contains(&call))
+    }
+
+    pub(super) fn is_by_script(&self, conditions: &[String]) -> bool {
+        !conditions.is_empty() && self.cfg.is_some_and(|cfg| cfg.is_by_script(conditions))
+    }
+}
+
+pub(super) fn span_of(node: &TypeDefNode) -> ItemSpan {
+    match node {
+        TypeDefNode::Struct(node) => node.span,
+        TypeDefNode::Enum(node) => node.span,
+        TypeDefNode::Union(node) => node.span,
+        TypeDefNode::TypeAlias(node) => node.span,
+    }
+}
+
+/// Whether what the call makes is that of a macro which the build may not use.
+pub(super) fn is_guess(outcome: &CallOutcome) -> bool {
+    match outcome {
+        CallOutcome::ExpandedUnsure | CallOutcome::ExpandedVersionGuess => true,
+        CallOutcome::Expanded | CallOutcome::Gap(_) => false,
+    }
 }
 
 /// The builds of one thing.
@@ -36,20 +104,25 @@ pub(super) struct Seen {
     own: Builds,
     /// Those of others that use the library. They get it without its unit tests, but their tests can ask for more features.
     by_others: Builds,
+    /// See [`Doubts`].
+    is_open: bool,
 }
 
 impl Seen {
-    fn by(self, others: bool) -> Builds {
-        match others {
+    fn by(self, others: bool) -> There {
+        let builds = match others {
             true => self.by_others,
             false => self.own,
-        }
+        };
+        let is_open = self.is_open;
+        There { builds, is_open }
     }
 
     fn and(self, other: Self) -> Self {
         Self {
             own: self.own.and(other.own),
             by_others: self.by_others.and(other.by_others),
+            is_open: self.is_open || other.is_open,
         }
     }
 
@@ -61,6 +134,7 @@ impl Seen {
         let seen = Self {
             own: cfg.builds(conditions),
             by_others: cfg.builds_for_others(conditions),
+            is_open: false,
         };
         match is_test {
             true => Self {
@@ -69,13 +143,15 @@ impl Seen {
                     normal: false,
                     test: false,
                 },
+                is_open: false,
             },
             false => seen,
         }
     }
 }
 
-/// The things of a package that say of themselves that not every build has them. Modules are in [`OfModules`].
+/// The things of a package that not every build has by what is said of themselves, or that are in [`Doubts`]. Modules are in
+/// [`OfModules`].
 pub(super) type Conditional = HashMap<AnyNodeId, Seen>;
 
 pub(super) fn conditional(graph: &ParsedCodeGraph) -> Conditional {
@@ -84,64 +160,74 @@ pub(super) fn conditional(graph: &ParsedCodeGraph) -> Conditional {
         return found;
     };
     let all = context.cfg.all_builds();
-    let mut add = |id: AnyNodeId, conditions: &[String], attributes: &[Attribute]| {
-        // `#[bench]` too, which only nightly Rust has.
-        let is_test = attributes
-            .iter()
-            .any(|own| own.name == "test" || own.name == "bench");
-        if !is_test && conditions.is_empty() {
-            return;
-        }
-        let seen = Seen::of(&context.cfg, conditions, is_test);
-        if seen.own != all || seen.by_others != all {
-            found.insert(id, seen);
-        }
-    };
+    let doubts = Doubts::of(graph);
+    let mut add =
+        |id: AnyNodeId, conditions: &[String], attributes: &[Attribute], span: Option<_>| {
+            // `#[bench]` too, which only nightly Rust has.
+            let is_test = attributes
+                .iter()
+                .any(|own| own.name == "test" || own.name == "bench");
+            let is_open = span.is_some_and(|span| doubts.has(conditions, span));
+            if !is_test && !is_open && conditions.is_empty() {
+                return;
+            }
+            let seen = Seen::of(&context.cfg, conditions, is_test);
+            let seen = Seen { is_open, ..seen };
+            if is_open || seen.own != all || seen.by_others != all {
+                found.insert(id, seen);
+            }
+        };
     for node in graph.functions() {
-        add(node.id.into(), &node.cfgs, &node.attributes);
+        add(
+            node.id.into(),
+            &node.cfgs,
+            &node.attributes,
+            Some(node.span),
+        );
     }
     for node in graph.consts() {
-        add(node.id.into(), &node.cfgs, &[]);
+        add(node.id.into(), &node.cfgs, &[], Some(node.span));
     }
     for node in graph.statics() {
-        add(node.id.into(), &node.cfgs, &[]);
+        add(node.id.into(), &node.cfgs, &[], Some(node.span));
     }
     for node in graph.macros() {
-        add(node.id.into(), &node.cfgs, &[]);
+        add(node.id.into(), &node.cfgs, &[], Some(node.span));
     }
     for node in graph.use_statements() {
-        add(node.id.into(), &node.cfgs, &[]);
+        add(node.id.into(), &node.cfgs, &[], Some(node.span));
     }
     for node in graph.defined_types() {
-        add(node.any_id(), node.cfgs(), &[]);
+        // The name leads to it, and `Links::by_script` has the doubt about it. So its own impls stay those of its name.
+        add(node.any_id(), node.cfgs(), &[], None);
         if let TypeDefNode::Enum(node) = node {
             for own in &node.variants {
-                add(own.id.into(), &own.cfgs, &[]);
+                add(own.id.into(), &own.cfgs, &[], Some(node.span));
             }
         }
     }
     for node in graph.traits() {
-        add(node.id.into(), &node.cfgs, &[]);
+        add(node.id.into(), &node.cfgs, &[], Some(node.span));
         for own in &node.methods {
-            add(own.id.into(), &own.cfgs, &[]);
+            add(own.id.into(), &own.cfgs, &[], Some(own.span));
         }
         for own in &node.assoc_consts {
-            add(own.id.into(), &own.cfgs, &[]);
+            add(own.id.into(), &own.cfgs, &[], Some(own.span));
         }
         for own in &node.assoc_types {
-            add(own.id.as_any(), &own.cfgs, &[]);
+            add(own.id.as_any(), &own.cfgs, &[], Some(own.span));
         }
     }
     for node in graph.impls() {
-        add(node.id.into(), &node.cfgs, &[]);
+        add(node.id.into(), &node.cfgs, &[], Some(node.span));
         for own in &node.methods {
-            add(own.id.into(), &own.cfgs, &[]);
+            add(own.id.into(), &own.cfgs, &[], Some(own.span));
         }
         for own in &node.assoc_consts {
-            add(own.id.into(), &own.cfgs, &[]);
+            add(own.id.into(), &own.cfgs, &[], Some(own.span));
         }
         for own in &node.assoc_types {
-            add(own.id.as_any(), &own.cfgs, &[]);
+            add(own.id.as_any(), &own.cfgs, &[], Some(own.span));
         }
     }
     found
@@ -215,13 +301,18 @@ impl OfModules {
         module: Option<ModuleNodeId>,
         parts: &[AnyNodeId],
         others: bool,
-    ) -> Builds {
+    ) -> There {
         self.seen(conditional, module, parts).by(others)
     }
 
     /// Those of all of the target.
     pub(super) fn of_target(&self) -> Builds {
         self.target.own
+    }
+
+    /// Whether the thing is in [`Doubts`] by itself.
+    pub(super) fn is_open(conditional: &Conditional, id: AnyNodeId) -> bool {
+        conditional.get(&id).is_some_and(|seen| seen.is_open)
     }
 }
 
@@ -238,15 +329,17 @@ impl Seen {
         Self {
             own: all,
             by_others: all,
+            is_open: false,
         }
     }
 }
 
-/// Whether code in the builds `asks` has a thing that is in the builds `there`.
-pub(super) fn has(there: Builds, asks: Builds) -> Has {
-    if there.has_all_of(asks) {
+/// Whether code in the builds `asks` has a thing that is there as `there` says.
+pub(super) fn has(there: There, asks: Builds) -> Has {
+    let There { builds, is_open } = there;
+    if builds.has_all_of(asks) && !is_open {
         Has::Yes
-    } else if there.and(asks).has_any() {
+    } else if builds.and(asks).has_any() || is_open {
         Has::OneOfTwo
     } else {
         Has::No
@@ -259,14 +352,14 @@ pub(super) fn not_in_all(
     tree: &ModuleTree,
     modules: &OfModules,
     others: bool,
-) -> Vec<(AnyNodeId, Builds)> {
+) -> Vec<(AnyNodeId, There)> {
     let conditional = conditional(graph);
     let all = modules.target.by(others);
     let mut found = Vec::new();
     let mut add = |module: ModuleNodeId, parts: &[AnyNodeId]| {
-        let builds = modules.of(&conditional, Some(module), parts, others);
-        if builds != all {
-            found.push((*parts.last().expect("a thing"), builds));
+        let there = modules.of(&conditional, Some(module), parts, others);
+        if there != all {
+            found.push((*parts.last().expect("a thing"), there));
         }
     };
     let mut homes: HashMap<AnyNodeId, ModuleNodeId> = HashMap::new();

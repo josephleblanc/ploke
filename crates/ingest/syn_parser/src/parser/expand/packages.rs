@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::SystemTime;
 
 use ploke_core::file_hash::{FileHash, InputsHash};
-use ploke_mbe::{ComparedRustc, ModelledDerive};
+use ploke_mbe::{ComparedRustc, ModelledDerive, is_same_with};
 use serde::Deserialize;
 use walkdir::WalkDir;
 
@@ -128,7 +128,30 @@ impl fmt::Debug for KnownPackages {
     }
 }
 
+/// A package with a build script, of which nobody knows what it says now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScriptProblem {
+    /// With its version: `libc 0.2.180`.
+    pub package: String,
+    /// See [`BuildScript::open_kind`].
+    pub kind: &'static str,
+}
+
+impl ScriptProblem {
+    pub fn of(context: &CrateContext) -> Option<Self> {
+        let kind = context.build_script.as_ref()?.open_kind()?;
+        let package = format!("{} {}", context.name, context.version);
+        Some(Self { package, kind })
+    }
+}
+
 impl KnownPackages {
+    /// Of the packages in the build that the last scan has seen.
+    pub fn script_problems(&self) -> Vec<ScriptProblem> {
+        let kept = self.kept.lock().expect("no thread stops in between");
+        kept.iter().flat_map(Packages::script_problems).collect()
+    }
+
     /// Those in another folder of Cargo.
     pub fn in_home(cargo_home: PathBuf) -> Self {
         Self {
@@ -706,6 +729,22 @@ impl Packages {
         package.expect("what leads to a package is dropped with it")
     }
 
+    /// Of those in the build that were read.
+    pub(crate) fn script_problems(&self) -> Vec<ScriptProblem> {
+        let known = self.known.read().expect("no thread stops in between");
+        let known = known.iter().flatten();
+        let known = known.filter(|package| {
+            let found = self.build().find(&package.source.folder, package.part);
+            found.is_some()
+        });
+        let known = known.filter_map(|package| {
+            let kind = package.script.told.as_ref()?.open_kind()?;
+            let package = package.label();
+            Some(ScriptProblem { package, kind })
+        });
+        known.collect()
+    }
+
     pub(crate) fn folder(&self, number: Number) -> PathBuf {
         self.get(number).source.folder.clone()
     }
@@ -790,7 +829,8 @@ impl Packages {
     /// Whether [`KnownMacro`] and [`ModelledDerive`] count for the macros of this package. They say what a source makes that was
     /// compared with rustc, and that source is meant by name and version. So it has to be a download from crates.io, where a
     /// version never changes, and so has each package that it needs: a `[patch]` can put another `syn` below it. A package of
-    /// a workspace changes under the same version. It counts if its text is the one in [`ModelledDerive::SOURCES`].
+    /// a workspace changes under the same version. It counts if its text is the one in [`ModelledDerive::SOURCES`]. And each
+    /// feature that one of these packages has must be known to change nothing: see [`is_same_with`](ploke_mbe::is_same_with).
     ///
     /// [`KnownMacro`]: ploke_mbe::KnownMacro
     pub(super) fn is_compared(&self, number: Number) -> bool {
@@ -803,7 +843,10 @@ impl Packages {
                 return false;
             };
             match self.is_published(number) {
-                true => self.needs_text(context, true).is_some(),
+                true => {
+                    self.needs_text(context, true).is_some()
+                        && self.has_compared_features(&package.source.folder, context)
+                }
                 false => self.own_source(&package.source.folder, context).is_some(),
             }
         })
@@ -831,7 +874,35 @@ impl Packages {
             .iter()
             .find(|own| own.package == label)?;
         let hash = self.source_hash(folder, context)?;
-        (hash.to_string() == own.hash()).then_some(own.package)
+        let is_compared =
+            hash.to_string() == own.hash() && self.has_compared_features(folder, context);
+        is_compared.then_some(own.package)
+    }
+
+    /// Whether the package, and each that it needs, has only features with which its macros make what was compared. A member that
+    /// asks for more in its tests alone changes this for all.
+    fn has_compared_features(&self, folder: &Path, context: &CrateContext) -> bool {
+        let is_compared = |name: &str, folder: &Path| {
+            self.build().for_macros(folder).all(|enabled| {
+                let mut names = enabled.names.iter();
+                enabled.is_sure && names.all(|feature| is_same_with(name, feature))
+            })
+        };
+        let own = (context.name.clone(), context.version.clone());
+        let below = self.reached(vec![own.clone()]).into_iter();
+        let mut below = below.filter(|package| *package != own);
+        self.build().for_macros(folder).next().is_some()
+            && is_compared(&context.name, folder)
+            && below.all(|(name, version)| {
+                let lock = self.lock().iter();
+                let mut same = lock
+                    .flat_map(|lock| lock.named(&name))
+                    .filter(|one| one.version == version);
+                same.all(|one| {
+                    let folder = self.in_registries(one);
+                    folder.is_some_and(|folder| is_compared(&name, &folder))
+                })
+            })
     }
 
     /// The hash of all that decides what a library of macros makes: each file in its folder, its edition, and the packages that it
@@ -2318,6 +2389,136 @@ mod tests {
         );
     }
 
+    /// What a macro makes was compared for one source with some features. Cargo builds it with all that anybody asks for.
+    #[test]
+    fn a_macro_counts_as_compared_only_with_features_that_change_nothing() {
+        let (one, two) = ("resolver = \"1\"", "resolver = \"2\"");
+        // For each: what `app` needs, what `other` needs, and whether `serde_derive` is as it was compared
+        for (resolver, app, other, expected) in [
+            (two, "[dependencies]\nserde_derive = \"1\"", "", true),
+            (
+                two,
+                "[dependencies]\nserde_derive = { version = \"1\", features = [\"deserialize_in_place\"] }",
+                "",
+                false,
+            ),
+            (
+                two,
+                "[dependencies]\nserde_derive = \"1\"",
+                "[dependencies]\nserde_derive = { version = \"1\", features = [\"deserialize_in_place\"] }",
+                false,
+            ),
+            // Only the tests of another member
+            (
+                two,
+                "[dependencies]\nserde_derive = \"1\"",
+                "[dev-dependencies]\nserde_derive = { version = \"1\", features = [\"deserialize_in_place\"] }",
+                false,
+            ),
+            // One that nobody has looked at
+            (
+                two,
+                "[dependencies]\nserde_derive = { version = \"1\", features = [\"new\"] }",
+                "",
+                false,
+            ),
+            // Of a package below
+            (
+                two,
+                "[dependencies]\nserde_derive = \"1\"\n[build-dependencies]\nsyn = { version = \"2\", features = [\"full\"] }",
+                "",
+                true,
+            ),
+            (
+                two,
+                "[dependencies]\nserde_derive = \"1\"\n[build-dependencies]\nsyn = { version = \"2\", features = [\"new\"] }",
+                "",
+                false,
+            ),
+            // The program has a `syn` of its own, but not with the first resolver.
+            (
+                two,
+                "[dependencies]\nserde_derive = \"1\"\nsyn = { version = \"2\", features = [\"new\"] }",
+                "",
+                true,
+            ),
+            (
+                one,
+                "[dependencies]\nserde_derive = \"1\"\nsyn = { version = \"2\", features = [\"new\"] }",
+                "",
+                false,
+            ),
+            // No line for the package below, and it has a feature
+            (
+                two,
+                "[dependencies]\nserde_derive = \"1\"\n[build-dependencies]\nlow = { version = \"1\", features = [\"new\"] }",
+                "",
+                false,
+            ),
+        ] {
+            let dir = tempfile::tempdir().expect("a folder");
+            let write = |path: &str, text: &str| write_in(dir.path(), path, text);
+            write(
+                "Cargo.toml",
+                &format!("[workspace]\n{resolver}\nmembers = [\"app\", \"other\"]\n"),
+            );
+            for (name, needs) in [("app", app), ("other", other)] {
+                write(&format!("{name}/Cargo.toml"), &package(name, needs));
+                write(&format!("{name}/src/lib.rs"), "");
+            }
+            let library = |name: &str, version: &str, rest: &str| {
+                let folder = format!("home/{MAIN}/{name}-{version}");
+                let text = package(name, rest).replace("0.1.0", version);
+                write(&format!("{folder}/Cargo.toml"), &text);
+                write(&format!("{folder}/src/lib.rs"), "");
+                write(&format!("{folder}/.cargo-ok"), "");
+            };
+            library(
+                "serde_derive",
+                "1.0.228",
+                "[features]\ndefault = []\ndeserialize_in_place = []\nnew = []\n[lib]\nproc-macro = true\n\
+                 [dependencies]\nsyn = \"2\"\nlow = \"1\"\n",
+            );
+            library(
+                "syn",
+                "2.0.100",
+                "[features]\ndefault = [\"derive\"]\nderive = []\nfull = []\nnew = []\n",
+            );
+            library("low", "1.0.0", "[features]\nnew = []\n");
+            let lock = [
+                "version = 4\n".to_string(),
+                locked(
+                    "serde_derive",
+                    "1.0.228",
+                    CRATES_IO,
+                    "dependencies = [\"low\", \"syn\"]\n",
+                ),
+                locked("syn", "2.0.100", CRATES_IO, ""),
+                locked("low", "1.0.0", CRATES_IO, ""),
+            ];
+            let members = ["app", "other"].map(|name| {
+                format!(
+                    "[[package]]\nname = \"{name}\"\nversion = \"0.1.0\"\ndependencies = [\"low\", \"serde_derive\", \"syn\"]\n"
+                )
+            });
+            write("Cargo.lock", &[lock.concat(), members.concat()].concat());
+            let root = Root::with_lock(&dir.path().normalize());
+            let packages = Packages::new(root, Some(dir.path().join("home")));
+            let folder = dir
+                .path()
+                .join("home")
+                .join(MAIN)
+                .join("serde_derive-1.0.228");
+            let context = packages.context_of(&folder, &AskedFeatures::default());
+            let context = context.expect("a manifest").expect("a library");
+            assert_eq!(
+                packages.has_compared_features(&folder, &context),
+                expected,
+                "{resolver}\n{app}\n{other}"
+            );
+        }
+    }
+
     /// The workspace of ploke itself.
     fn own_workspace() -> Packages {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
@@ -2396,7 +2597,7 @@ mod tests {
             .and_then(Packages::still_valid)
             .expect("nothing has changed");
         let load = kept.get(0);
-        assert!(load.names[Reading::AllFeatures as usize].get().is_some());
+        assert!(load.names.iter().any(|names| names.get().is_some()));
         assert!(load.script.told.is_some());
     }
 }

@@ -5,7 +5,7 @@
 //!
 //! A build script can set further conditions. ploke does not run it, but reads what it printed when Cargo last
 //! ran it, see [`BuildScript`]. If that is not there, those conditions count as unset, and
-//! [`ActiveCfg::undecided`] names them.
+//! [`ActiveCfg::undecided`] names them. What they decide is a doubt: [`ActiveCfg::is_by_script`].
 
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashSet};
@@ -18,7 +18,8 @@ use proc_macro2::{Group, Ident, LexError, TokenStream, TokenTree};
 use serde::{Serialize, Serializer};
 
 use crate::discovery::{
-    BuildScript, Dependencies, DependencyMap as _, Features, Setting, TargetKind, TargetSpec,
+    BuildScript, Dependencies, DependencyMap as _, Features, ScriptDoubt, Setting, TargetKind,
+    TargetSpec,
 };
 use crate::parser::BuildFeatures;
 use crate::parser::expand::Builds;
@@ -29,7 +30,9 @@ use super::rustversion::Versions;
 const BARE_ATOMIC: &str = "target_has_atomic";
 const DEFAULT_TRIPLE: &str = "x86_64-unknown-linux-gnu";
 
-/// Names that rustc, Cargo or their tools own, so a build script does not set them.
+/// Names that rustc, Cargo or their tools own, so a build script seldom sets them. But it can: Cargo passes each
+/// `cargo::rustc-cfg` on to rustc (`build_base_args` in cargo/src/cargo/core/compiler/mod.rs), and rustc only refuses names
+/// of its own (`explicit_builtin_cfgs_in_flags`), of which none is here.
 const TOOL_FLAGS: &[&str] = &["clippy", "doc", "docsrs", "doctest", "miri", "rustfmt"];
 
 #[derive(Debug, Clone, thiserror::Error)]
@@ -99,16 +102,74 @@ pub struct ActiveCfg {
 enum ScriptSettings {
     /// These, or none if there is no script.
     Known(BTreeSet<Setting>),
+    /// What it said in an earlier build. It may say something else now: about these, or `None` for anything.
+    Old {
+        settings: BTreeSet<Setting>,
+        differing: Option<BTreeSet<Setting>>,
+    },
     Unknown,
 }
 
+/// The answer for what only the build script could set, if nobody knows what it says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Unknown {
+    /// That of an earlier build, or else unset.
+    Assumed,
+    /// As [`Self::Assumed`] where there is an earlier build, and for a feature or a name of a tool, which a script seldom sets.
+    /// Otherwise none.
+    Named,
+    /// None.
+    Open,
+}
+
 impl ScriptSettings {
-    fn has(&self, name: &str, value: Option<&str>) -> Option<bool> {
-        let Self::Known(settings) = self else {
-            return None;
+    fn new(script: &BuildScript) -> Self {
+        let run = match script {
+            BuildScript::Ran(run) => run,
+            BuildScript::Gap(_) => return Self::Unknown,
         };
+        let settings = run.settings.clone();
+        match &run.doubt {
+            None => Self::Known(settings),
+            Some(ScriptDoubt::Disagrees) => Self::Old {
+                settings,
+                differing: Some(run.differing.clone()),
+            },
+            Some(ScriptDoubt::ScriptChanged(_) | ScriptDoubt::InputChanged(_)) => Self::Old {
+                settings,
+                differing: None,
+            },
+        }
+    }
+
+    /// `is_rare`: see [`Unknown::Named`].
+    fn has(
+        &self,
+        name: &str,
+        value: Option<&str>,
+        is_rare: bool,
+        unknown: Unknown,
+    ) -> Option<bool> {
         let is_it = |set: &Setting| set.name == name && set.value.as_deref() == value;
-        Some(settings.iter().any(is_it))
+        match self {
+            Self::Known(settings) => Some(settings.iter().any(is_it)),
+            Self::Old {
+                settings,
+                differing,
+            } => {
+                let is_open = match differing {
+                    Some(some) => some.iter().any(is_it),
+                    None => true,
+                };
+                let is_open = is_open && unknown == Unknown::Open;
+                (!is_open).then(|| settings.iter().any(is_it))
+            }
+            Self::Unknown => match unknown {
+                Unknown::Assumed => Some(false),
+                Unknown::Named => is_rare.then_some(false),
+                Unknown::Open => None,
+            },
+        }
     }
 }
 
@@ -211,7 +272,7 @@ impl ActiveCfg {
             return Ok(key == platform.triple());
         };
         let condition = parse_condition(condition)?;
-        Ok(platform.eval(&condition, false, Some(false)) == Some(true))
+        Ok(platform.eval(&condition, false, Unknown::Assumed) == Some(true))
     }
 
     /// Those of a package that another one depends on, on the same platform.
@@ -281,10 +342,7 @@ impl ActiveCfg {
 
     /// With what the build script of the package sets.
     pub(crate) fn with_script(mut self, script: &BuildScript) -> Self {
-        self.script = match script.run() {
-            Some(run) => ScriptSettings::Known(run.settings.clone()),
-            None => ScriptSettings::Unknown,
-        };
+        self.script = ScriptSettings::new(script);
         self
     }
 
@@ -382,8 +440,8 @@ impl ActiveCfg {
             let holds = condition.eval(|predicate| match predicate {
                 Predicate::Test if for_others => Some(false),
                 // Others get the library, also for their tests.
-                Predicate::ProcMacro if for_others => self.holds(predicate, false, None),
-                other if self.is_sure(other) => self.holds(other, in_tests, None),
+                Predicate::ProcMacro if for_others => self.holds(predicate, false, Unknown::Open),
+                other if self.is_sure(other) => self.holds(other, in_tests, Unknown::Open),
                 _ => None,
             });
             holds == Some(false)
@@ -395,7 +453,8 @@ impl ActiveCfg {
 
     /// Whether the answer for this name is the same with every profile and every `--cfg` and `-C` for rustc.
     fn is_sure(&self, predicate: &Predicate<'_>) -> bool {
-        let is_set = |name: &str, value| self.script.has(name, value) == Some(true);
+        let is_set =
+            |name: &str, value| self.script.has(name, value, false, Unknown::Open) == Some(true);
         match predicate {
             Predicate::Target(TargetPredicate::Panic(_)) => false,
             Predicate::Target(_)
@@ -445,8 +504,8 @@ impl ActiveCfg {
             let condition = parse_condition(text.as_ref()).expect("checked by `supported_syntax`");
             let holds = condition.eval(|predicate| match predicate {
                 Predicate::Test => Some(false),
-                Predicate::ProcMacro => self.holds(predicate, false, Some(false)),
-                other => self.holds(other, in_tests, Some(false)),
+                Predicate::ProcMacro => self.holds(predicate, false, Unknown::Assumed),
+                other => self.holds(other, in_tests, Unknown::Assumed),
             });
             holds == Some(true)
         };
@@ -482,30 +541,53 @@ impl ActiveCfg {
             return Ok((holds, Vec::new()));
         }
         let condition = parse_condition(condition)?;
-        let holds = self.eval(&condition, test, Some(false)) == Some(true);
+        let holds = self.eval(&condition, test, Unknown::Assumed) == Some(true);
         Ok((holds, self.undecided(&condition)))
     }
 
-    /// Whether only the build script could decide one of these conditions, and nobody knows what it said.
+    /// Whether only the build script could decide these conditions, and nobody knows what it says. What they stand on can be
+    /// there or not, also if it is in the graph. Not if they are false whatever it says.
     pub(crate) fn is_by_script<S: AsRef<str>>(&self, conditions: &[S]) -> bool {
-        self.std.is_none()
-            && conditions.iter().any(|condition| {
-                parse_condition(condition.as_ref())
-                    .is_ok_and(|condition| !self.undecided(&condition).is_empty())
-            })
+        if self.std.is_some() || self.is_settled() {
+            return false;
+        }
+        let read = |condition: &S| parse_condition(condition.as_ref()).ok();
+        let conditions: Vec<_> = conditions.iter().filter_map(read).collect();
+        [false, true].into_iter().any(|test| {
+            let holds = |condition| self.eval(condition, test, Unknown::Open);
+            let holds: Vec<_> = conditions.iter().map(holds).collect();
+            !holds.contains(&Some(false)) && holds.contains(&None)
+        })
     }
 
-    /// The names in `condition` that only the build script could decide, if the result needs them.
+    /// Whether there can be a condition that only the build script could decide.
+    pub(super) fn has_open_settings(&self) -> bool {
+        match &self.script {
+            ScriptSettings::Known(_) => false,
+            ScriptSettings::Old { differing, .. } => {
+                differing.as_ref().is_none_or(|some| !some.is_empty())
+            }
+            ScriptSettings::Unknown => true,
+        }
+    }
+
+    /// Whether every condition has an answer. Then nothing is by the script.
+    pub(crate) fn is_settled(&self) -> bool {
+        matches!(self.script, ScriptSettings::Known(_)) && self.makes_macros.is_some()
+    }
+
+    /// The names in `condition` that only the build script could decide, if the result needs them. Without those of
+    /// [`Unknown::Named`].
     pub(super) fn undecided(&self, condition: &Expression) -> Vec<String> {
         let decided = [false, true]
             .into_iter()
-            .all(|test| self.eval(condition, test, None).is_some());
+            .all(|test| self.eval(condition, test, Unknown::Named).is_some());
         if decided {
             return Vec::new();
         }
         condition
             .predicates()
-            .filter(|predicate| self.holds(predicate, false, None).is_none())
+            .filter(|predicate| self.holds(predicate, false, Unknown::Named).is_none())
             .map(|predicate| match predicate {
                 Predicate::KeyValue { key, val } => format!("{key} = \"{val}\""),
                 Predicate::Flag(name) => name.to_string(),
@@ -515,35 +597,31 @@ impl ActiveCfg {
             .collect()
     }
 
-    fn eval(&self, condition: &Expression, test: bool, unknown: Option<bool>) -> Option<bool> {
+    fn eval(&self, condition: &Expression, test: bool, unknown: Unknown) -> Option<bool> {
         condition.eval(|predicate| self.holds(predicate, test, unknown))
     }
 
-    /// Whether one name or `key = "value"` pair is set. `unknown` is the answer for a name that only
-    /// the build script could set.
-    fn holds(&self, predicate: &Predicate<'_>, test: bool, unknown: Option<bool>) -> Option<bool> {
-        let by_script = |name: &str, value: Option<&str>| self.script.has(name, value).or(unknown);
+    /// Whether one name or `key = "value"` pair is set. `unknown`: for a name that only the build script could set.
+    fn holds(&self, predicate: &Predicate<'_>, test: bool, unknown: Unknown) -> Option<bool> {
+        let by_script = |name: &str, value: Option<&str>, is_rare| {
+            self.script.has(name, value, is_rare, unknown)
+        };
         match predicate {
             Predicate::Target(target) => Some(target.matches(self.target)),
             Predicate::Test => Some(test),
             Predicate::DebugAssertions => Some(self.debug_assertions),
+            Predicate::Feature(name) if self.has_feature(name, test) => Some(true),
             // A script can turn on a feature too.
-            Predicate::Feature(name) => {
-                let is_on = self.has_feature(name, test);
-                Some(is_on || self.script.has("feature", Some(*name)) == Some(true))
-            }
+            Predicate::Feature(name) => by_script("feature", Some(*name), true),
             Predicate::TargetFeature(name) => Some(self.baseline_features().contains(name)),
             Predicate::Flag("true") => Some(true),
             Predicate::Flag("false") => Some(false),
-            Predicate::Flag(name) if TOOL_FLAGS.contains(name) => {
-                Some(self.script.has(name, None) == Some(true))
-            }
+            Predicate::Flag(name) => by_script(name, None, TOOL_FLAGS.contains(name)),
             Predicate::ProcMacro => match self.makes_macros {
                 Some(is_macro) => Some(is_macro && !test),
-                None => unknown,
+                None => (unknown == Unknown::Assumed).then_some(false),
             },
-            Predicate::Flag(name) => by_script(name, None),
-            Predicate::KeyValue { key, val } => by_script(key, Some(*val)),
+            Predicate::KeyValue { key, val } => by_script(key, Some(*val), false),
         }
     }
 

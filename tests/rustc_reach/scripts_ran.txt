@@ -1,0 +1,167 @@
+# Case, whether it runs the door, and its own functions that rustc compiles into it. Made by
+# `cargo xtask compare-rustc --record-reach`
+own_script_type	door	<Loud as std::ops::Drop>::drop; cup; door; main; start
+package_script_type	door	main; start
+own_script_struct	door	<Cup as std::ops::Drop>::drop; cup; door; main; start
+package_script_struct	door	main; start
+own_script_field	door	<Loud as std::ops::Drop>::drop; cup; door; main; start
+package_script_field	door	main; start
+own_script_variant	door	<Loud as std::ops::Drop>::drop; cup; door; main; start
+package_script_variant	door	main; start
+own_script_drop_impl	door	<Cup as std::ops::Drop>::drop; cup; door; main; start
+package_script_drop_impl	door	main; start
+own_script_drop_body	door	<Cup as std::ops::Drop>::drop; cup; door; main; start
+package_script_drop_body	door	main; start
+own_script_trait_impl	door	<Cup as Fill>::fill; door; main; start
+package_script_trait_impl	door	main; start
+own_script_own_method_wins	door	Cup::fill; door; main; start
+package_script_own_method_wins	door	main; start
+own_script_default_method	door	<Cup as Fill>::fill; door; main; start
+package_script_default_method	door	<cup::Cup as cup::Fill>::fill; main; start
+own_script_function	door	door; fill; main; start
+package_script_function	door	main; start
+own_script_module	door	door; main; mug::fill; start
+package_script_module	door	main; start
+own_script_module_or_use	door	door; fill; imp::fill; main; start
+package_script_module_or_use	door	main; start
+own_script_module_or_use_type	door	<Loud as std::ops::Drop>::drop; cup; door; imp::cup; main; start
+package_script_module_or_use_type	door	main; start
+own_script_glob	door	door; loud::fill; main; start
+package_script_glob	door	main; start
+own_script_macro_rules	door	door; main; start
+package_script_macro_rules	door	main; start
+own_script_macro_makes	door	door; fill; main; start
+package_script_macro_makes	door	main; start
+own_script_const	door	door; main; start
+package_script_const	door	main; start
+own_script_static	door	door; main; start
+package_script_static	door	main; start
+own_script_statement	door	door; fill; main; start
+package_script_statement	door	main; start
+own_script_arm	door	door; fill; main; start
+package_script_arm	door	main; start
+own_script_item_in_body	door	door; fill; main; start
+package_script_item_in_body	door	main; start
+own_script_cfg_macro	door	door; fill; main; start
+package_script_cfg_macro	door	main; start
+own_script_cfg_attr_path	door	door; fills::fill; main; start
+package_script_cfg_attr_path	door	main; start
+own_script_cfg_attr_derive	door	<Cup as std::default::Default>::default; <Loud as std::default::Default>::default; <Loud as std::ops::Drop>::drop; door; main; start
+package_script_cfg_attr_derive	door	<cup::Cup as std::default::Default>::default; main; start
+own_script_cfg_attr_cfg	door	door; fill; main; start
+package_script_cfg_attr_cfg	door	main; start
+own_script_feature	door	door; fill; main; start
+package_script_feature	door	main; start
+own_script_value	door	door; fill; main; start
+package_script_value	door	main; start
+own_script_tool_name	door	door; fill; main; start
+package_script_tool_name	door	main; start
+own_script_writes_items	door	door; fill; main; start
+package_script_writes_items	door	main; start
+own_script_writes_an_impl	door	<Cup as std::ops::Drop>::drop; cup; door; main; start
+package_script_writes_an_impl	door	main; start
+own_script_variable	door	door; fill; main; start
+package_script_variable	door	main; start
+own_script_prelude_function	door	door; drop; fill; main; start
+package_script_prelude_function	door	main; start
+own_script_primitive	door	<i8 as Fill>::fill; door; fill; main; start
+package_script_primitive	door	main; start
+own_script_name_of_a_package	door	door; fill; main; start
+package_script_name_of_a_package	door	main; start
+own_script_let	door	<Loud as std::ops::Drop>::drop; door; fill; main; start
+package_script_let	door	main; start
+own_script_inner_attribute	door	door; main; mug::fill; start
+package_script_inner_attribute	door	main; start
+own_script_file	door	door; main; mug::fill; start
+package_script_file	door	main; start
+own_script_parameter	door	<Loud as std::ops::Drop>::drop; door; fill; main; pour; start
+package_script_parameter	door	main; start
+own_script_generic	door	<Loud as std::ops::Drop>::drop; cup; door; main; start
+package_script_generic	door	main; start
+own_script_use_of_a_trait	door	<Cup as a::Near>::fill; door; fill; main; start
+package_script_use_of_a_trait	door	main; start
+own_script_const_of_an_impl	door	door; fill; main; start
+package_script_const_of_an_impl	door	main; start
+own_script_type_of_an_impl	door	<Loud as std::default::Default>::default; <Loud as std::ops::Drop>::drop; door; fill; main; start
+package_script_type_of_an_impl	door	main; start
+own_script_in_a_macro	door	door; fill; main; start
+package_script_in_a_macro	door	main; start
+own_script_macro_again	door	door; fill; main; start
+package_script_macro_again	door	main; start
+own_script_macro_of_a_module	door	door; fill; main; start
+package_script_macro_of_a_module	door	main; start
+own_script_cfg_attr_macro_use	door	door; fill; main; start
+package_script_cfg_attr_macro_use	door	main; start
+own_script_macro_of_the_prelude	door	door; fill; main; start
+package_script_macro_of_the_prelude	door	main; start
+own_script_macro_by_use	door	door; fill; main; start
+package_script_macro_by_use	door	main; start
+own_script_operator	door	<Mug as std::ops::Deref>::deref; Cup::at; door; fill; main; start
+package_script_operator	door	main; start
+own_script_any_of_two	door	door; fill; main; start
+package_script_any_of_two	door	main; start
+own_script_nested	door	door; main; mug::deep::fill; start
+package_script_nested	door	main; start
+far_script_type	door	main; start
+far_script_function	door	main; start
+far_script_macro	door	main; start
+package_script_edition_2015	door	main; start
+outside_script_type	door	main; start
+outside_script_struct	door	main; start
+outside_script_field	door	main; start
+outside_script_variant	door	main; start
+outside_script_drop_impl	door	main; start
+outside_script_drop_body	door	main; start
+outside_script_trait_impl	door	main; start
+outside_script_own_method_wins	door	main; start
+outside_script_default_method	door	<cup::Cup as cup::Fill>::fill; main; start
+outside_script_function	door	main; start
+outside_script_module	door	main; start
+outside_script_module_or_use	door	main; start
+outside_script_module_or_use_type	door	main; start
+outside_script_glob	door	main; start
+outside_script_macro_rules	door	main; start
+outside_script_macro_makes	door	main; start
+outside_script_const	door	main; start
+outside_script_static	door	main; start
+outside_script_statement	door	main; start
+outside_script_arm	door	main; start
+outside_script_item_in_body	door	main; start
+outside_script_cfg_macro	door	main; start
+outside_script_cfg_attr_path	door	main; start
+outside_script_cfg_attr_derive	door	<cup::Cup as std::default::Default>::default; main; start
+outside_script_cfg_attr_cfg	door	main; start
+outside_script_feature	door	main; start
+outside_script_value	door	main; start
+outside_script_tool_name	door	main; start
+outside_script_writes_items	door	main; start
+outside_script_writes_an_impl	door	main; start
+outside_script_variable	door	main; start
+outside_script_prelude_function	door	main; start
+outside_script_primitive	door	main; start
+outside_script_name_of_a_package	door	main; start
+outside_script_let	door	main; start
+outside_script_inner_attribute	door	main; start
+outside_script_file	door	main; start
+outside_script_parameter	door	main; start
+outside_script_generic	door	main; start
+outside_script_use_of_a_trait	door	main; start
+outside_script_const_of_an_impl	door	main; start
+outside_script_type_of_an_impl	door	main; start
+outside_script_in_a_macro	door	main; start
+outside_script_macro_again	door	main; start
+outside_script_macro_of_a_module	door	main; start
+outside_script_cfg_attr_macro_use	door	main; start
+outside_script_macro_of_the_prelude	door	main; start
+outside_script_macro_by_use	door	main; start
+outside_script_operator	door	main; start
+outside_script_any_of_two	door	main; start
+outside_script_nested	door	main; start
+outside_script_edition_2015	door	main; start
+own_script_macro_use_of_a_package	door	main; start
+quiet_own_script_beside	-	fill; main; start
+quiet_package_script_beside	-	main; start
+quiet_own_script_says_nothing	-	fill; main; start
+quiet_package_script_says_nothing	-	main; start
+quiet_own_script_says_no	-	fill; main; start
+quiet_package_script_says_no	-	main; start

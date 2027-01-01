@@ -12,6 +12,7 @@ use std::sync::{Arc, OnceLock};
 
 use ploke_mbe::{BuiltinDerive, PackageIndex};
 
+use super::Hides;
 use super::packages::{AsDependency, BUILT_IN, Dependent, Needed, Number, Packages, Trail};
 use super::scope::{Builds, Definition};
 use super::words::{declarations, words};
@@ -230,6 +231,8 @@ struct Entry<T> {
     value: T,
     builds: Builds,
     seen: Seen,
+    /// Whether nobody knows if it is there, or if something else has its name.
+    is_open: bool,
 }
 
 /// A definition that is known in a module, and whether it is sure to be there.
@@ -247,6 +250,8 @@ struct Contents {
     globs: Vec<Entry<Arc<Import>>>,
     /// Those with `#[macro_use]`, in the order of the text.
     macro_uses: Vec<Entry<Arc<Import>>>,
+    /// By what is left out of the module.
+    hidden: Vec<Hides>,
 }
 
 /// A name that becomes known.
@@ -261,12 +266,13 @@ enum NamedKind {
     Module(String, Entry<()>),
     Macro(String, Entry<Macro>),
     Import(String, Entry<Arc<Import>>),
+    Hidden(Hides),
 }
 
 impl Named {
     /// `false` for a macro that may not be there.
     pub(super) fn is_sure(&self) -> bool {
-        !matches!(&self.kind, NamedKind::Macro(_, entry) if !entry.value.is_sure)
+        !matches!(&self.kind, NamedKind::Macro(_, entry) if !entry.value.is_sure || entry.is_open)
     }
 
     pub(super) fn root(module: Module) -> Self {
@@ -275,11 +281,17 @@ impl Named {
     }
 
     /// The module of a `mod` that stands in `around`.
-    pub(super) fn module(node: &ModuleNode, around: &Module, builds: Builds) -> Self {
+    pub(super) fn module(
+        node: &ModuleNode,
+        around: &Module,
+        builds: Builds,
+        is_open: bool,
+    ) -> Self {
         let entry = Entry {
             value: (),
             builds,
             seen: Seen::new(&node.visibility, around),
+            is_open,
         };
         Self {
             module: around.clone(),
@@ -301,6 +313,7 @@ impl Named {
             },
             builds: definition.builds().and(around),
             seen: Seen::Everywhere,
+            is_open: false,
         };
         Self {
             module: Module::root(target),
@@ -323,6 +336,7 @@ impl Named {
             },
             builds: definition.builds().and(around),
             seen: Seen::new(visibility, module),
+            is_open: false,
         };
         Self {
             module: module.clone(),
@@ -336,6 +350,7 @@ impl Named {
         home: Option<Home>,
         module: &Module,
         builds: Builds,
+        is_open: bool,
     ) -> Self {
         let mut path = node.source_path.clone();
         if home.is_some() {
@@ -359,6 +374,7 @@ impl Named {
             value: Arc::new(import),
             builds,
             seen: Seen::new(visibility_of(node), module),
+            is_open,
         };
         Self {
             module: module.clone(),
@@ -372,19 +388,45 @@ impl Named {
         found: super::Found,
         module: &Module,
         builds: Builds,
+        is_open: bool,
     ) -> Self {
         let entry = Entry {
             value: Macro {
                 definition: found.definition.clone(),
-                is_sure: found.is_sure,
+                is_sure: found.is_sure && !is_open,
             },
             builds,
             seen: Seen::new(visibility_of(node), module),
+            is_open: false,
         };
         Self {
             module: module.clone(),
             kind: NamedKind::Macro(plain(&node.visible_name).to_string(), entry),
         }
+    }
+}
+
+impl Named {
+    /// Something that is left out of `module`.
+    pub(super) fn hidden(module: Module, hides: Hides) -> Self {
+        let kind = NamedKind::Hidden(hides);
+        Self { module, kind }
+    }
+}
+
+impl Contents {
+    fn hides(&self, name: &str) -> bool {
+        let is_it = |one: &Hides| matches!(one, Hides::Name(own) if plain(own) == name);
+        self.hidden.iter().any(is_it)
+    }
+}
+
+/// A macro or module that only the build script could tell apart from another one.
+fn by_script(package: &str) -> Elsewhere {
+    Elsewhere::Unreadable {
+        package: package.to_string(),
+        error: "only its build script could say what has this name, and nobody knows what it says"
+            .to_string(),
     }
 }
 
@@ -719,6 +761,12 @@ impl Names {
         let contents = self.targets[module.target].entry(module.path).or_default();
         match kind {
             NamedKind::Root => {}
+            NamedKind::Hidden(hides) => {
+                if let Hides::Name(name) = &hides {
+                    self.macro_names.insert(plain(name).to_string());
+                }
+                contents.hidden.push(hides);
+            }
             NamedKind::Module(name, entry) => {
                 contents
                     .modules
@@ -977,6 +1025,7 @@ impl Names {
         }
         let mut search = Search::new(self, packages, who, &Trail::of(question));
         let found = search.called(start, &question.path);
+        let found = search.if_sure(found);
         match search.missing.take() {
             Some(why) if found.is_none() => search.answer(Some(Meant::Elsewhere(why))),
             _ => search.answer(found),
@@ -1090,6 +1139,7 @@ impl Names {
         if trail.at_root {
             return search.sure(found);
         }
+        let found = search.if_sure(found);
         let is_open = |found: &Meant| matches!(found, Meant::Elsewhere(Elsewhere::NotAsked));
         search.answer(found.filter(|found| !is_open(found)))
     }
@@ -1104,6 +1154,10 @@ impl Names {
         let mut search = Search::new(self, packages, (0, AS_LIBRARY), trail);
         let found = search.from_outside(path);
         let found = found.filter(|_| !search.has_doubt);
+        let found = match search.is_open {
+            true => found.map(|_| Way::Closed(by_script(&self.package))),
+            false => found,
+        };
         let found = found.map(|way| match (way, self.home(0)) {
             (Way::Module(module), Home::Package(number)) => Way::Package(number, module.path),
             (way, _) => way,
@@ -1194,6 +1248,8 @@ struct Search<'a> {
     before_prelude: Option<Elsewhere>,
     /// Of a search with [`Trail::at_root`]: a place that comes first could have the name, and is not read.
     has_doubt: bool,
+    /// Whether something on the way is an [`Entry::is_open`].
+    is_open: bool,
 }
 
 #[derive(Clone)]
@@ -1226,6 +1282,24 @@ impl<'a> Search<'a> {
             not_read: None,
             before_prelude: None,
             has_doubt: false,
+            is_open: false,
+        }
+    }
+
+    /// `found`, if nothing on the way can lead elsewhere.
+    fn if_sure(&self, found: Option<Meant>) -> Option<Meant> {
+        match found {
+            Some(Meant::Macro {
+                definition, home, ..
+            }) if self.is_open => Some(Meant::Macro {
+                definition,
+                is_sure: false,
+                home,
+            }),
+            Some(Meant::BuiltIn(_) | Meant::Elsewhere(_)) if self.is_open => {
+                Some(Meant::Elsewhere(by_script(&self.names.package)))
+            }
+            found => found,
         }
     }
 
@@ -1240,7 +1314,7 @@ impl<'a> Search<'a> {
 
     /// The answer of a search with [`Trail::at_root`]: a procedural macro that no other place can hide.
     fn sure(self, found: Option<Meant>) -> Answer<Meant> {
-        let is_sure = !self.has_doubt;
+        let is_sure = !self.has_doubt && !self.is_open;
         let is_procedural =
             |found: &Meant| matches!(found, Meant::Elsewhere(Elsewhere::Procedural { .. }));
         self.answer(found.filter(|found| is_sure && is_procedural(found)))
@@ -1348,7 +1422,11 @@ impl<'a> Search<'a> {
     /// The macros of `#[macro_use] extern crate`, which is always at the root. The last one that has it counts.
     fn macro_of_extern_crate(&mut self, name: &str, viewer: &Module) -> Option<Meant> {
         let contents = self.contents(&Module::root(viewer.target))?;
-        let mut is_certain = true;
+        let mut is_certain = !contents.hidden.contains(&Hides::Prelude);
+        if !is_certain {
+            let why = by_script(&self.names.package);
+            self.before_prelude.get_or_insert(why);
+        }
         for entry in contents.macro_uses.iter().rev() {
             let import = &*entry.value;
             let macro_use = import
@@ -1357,6 +1435,11 @@ impl<'a> Search<'a> {
                 .expect("only those are in the list");
             if !self.has(entry, viewer.target) || !macro_use.has(name) {
                 continue;
+            }
+            if entry.is_open {
+                is_certain = false;
+                let why = by_script(&self.names.package);
+                self.before_prelude.get_or_insert(why);
             }
             let found = match self.extern_crate(import, viewer.target) {
                 Way::Module(root) => {
@@ -1425,6 +1508,9 @@ impl<'a> Search<'a> {
                 ));
             }
         }
+        if contents.hides(name) {
+            return Some(Meant::Elsewhere(by_script(&self.names.package)));
+        }
         // Only one of these can have a macro of this name, so a doubt about another one does not matter.
         let had_doubt = self.has_doubt;
         let mut has_other = false;
@@ -1432,6 +1518,7 @@ impl<'a> Search<'a> {
             if self.is_there(entry, viewer, home) && entry.value.kind == Leaf::Name {
                 self.has_doubt = had_doubt;
                 if let Some(Meaning::Macro(found)) = self.follow(entry, home, name, true, viewer) {
+                    self.is_open |= entry.is_open;
                     return Some(found);
                 }
                 has_other = true;
@@ -1445,6 +1532,7 @@ impl<'a> Search<'a> {
                 // Also if it has the name: what is not read can have a line that says it.
                 self.doubt();
                 if let Some(Meaning::Macro(found)) = self.follow(entry, home, name, true, viewer) {
+                    self.is_open |= entry.is_open || contents.hidden.contains(&Hides::Any);
                     return Some(found);
                 }
             }
@@ -1551,8 +1639,17 @@ impl<'a> Search<'a> {
         let imports = imports.and_then(|imports| imports.get(name));
         for entry in imports.into_iter().flatten() {
             if entry.value.kind == Leaf::ExternCrate && self.has(entry, target) {
+                if entry.is_open {
+                    return Some(Way::Closed(by_script(&self.names.package)));
+                }
                 return Some(self.extern_crate(&entry.value, target));
             }
+        }
+        if self
+            .contents(&root)
+            .is_some_and(|contents| contents.hides(name))
+        {
+            return Some(Way::Closed(by_script(&self.names.package)));
         }
         // `alloc` and `test` need an `extern crate`.
         let is_known = |way: &Way| match way {
@@ -1707,8 +1804,12 @@ impl<'a> Search<'a> {
             return None;
         };
         let mut modules = contents.modules.get(name).into_iter().flatten();
-        if modules.any(|entry| self.is_there(entry, viewer, home)) {
+        if let Some(entry) = modules.find(|entry| self.is_there(entry, viewer, home)) {
+            self.is_open |= entry.is_open;
             return Some(Way::Module(home.child(name)));
+        }
+        if contents.hides(name) {
+            return Some(Way::Closed(by_script(&self.names.package)));
         }
         let named = contents.imports.get(name).into_iter().flatten();
         for entry in named.chain(&contents.globs) {
@@ -1717,6 +1818,9 @@ impl<'a> Search<'a> {
                     self.doubt();
                 }
                 if let Some(Meaning::Way(found)) = self.follow(entry, home, name, false, viewer) {
+                    let is_glob = entry.value.kind == Leaf::Glob;
+                    let can_hide = is_glob && contents.hidden.contains(&Hides::Any);
+                    self.is_open |= entry.is_open || can_hide;
                     return Some(found);
                 }
                 self.doubt();

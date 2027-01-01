@@ -649,8 +649,15 @@ impl<'a> Lowering<'a> {
     }
 
     /// The arms of a `cfg_select!` that another build takes, each with its conditions.
-    pub(in crate::parser) fn leave_out(&mut self, call: &OpenCall, arms: Vec<Vec<String>>) {
+    /// `is_open`: nobody knows which arm it is.
+    pub(in crate::parser) fn leave_out(
+        &mut self,
+        call: &OpenCall,
+        arms: Vec<Vec<String>>,
+        is_open: bool,
+    ) {
         let place = self.code.macro_calls.places[call.number];
+        self.code.in_one.extend(is_open.then_some(place));
         let arms = arms.into_iter().map(|conditions| LeftOut {
             place,
             conditions: conditions.into_iter().map(String::into).collect(),

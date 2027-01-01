@@ -246,18 +246,24 @@ fn what_a_build_script_could_switch_on_is_a_doubt() {
     for (condition, wanted) in [
         ("#![cfg(has_door)]", "?"),
         ("#![cfg(not(has_door))]", "?"),
+        // A script can set a feature too, also one that the manifest has not: with `cargo:rustc-cfg=has_door` and
+        // `cargo:rustc-cfg=feature="absent"`, rustc 1.101.0 takes the method of the file.
+        ("#![cfg(all(has_door, feature = \"absent\"))]", "?"),
+        ("#![cfg(has_door)] #![cfg(feature = \"absent\")]", "?"),
         // Decided, whatever the script says
-        ("#![cfg(all(has_door, feature = \"absent\"))]", "on"),
-        ("#![cfg(has_door)] #![cfg(feature = \"absent\")]", "on"),
+        ("#![cfg(all(has_door, windows))]", "on"),
+        ("#![cfg(has_door)] #![cfg(windows)]", "on"),
         ("#![cfg(any(has_door, unix))]", "extra"),
         // Off in the build that is assumed. Another profile or flag has it.
         ("#![cfg(not(debug_assertions))]", "?"),
         ("#![cfg(panic = \"abort\")]", "?"),
         ("#![cfg(target_feature = \"avx2\")]", "?"),
         ("#![cfg(docsrs)]", "?"),
+        ("#![cfg(all(not(debug_assertions), windows))]", "on"),
+        // The same script, and `--release`: rustc takes the method of the file.
         (
             "#![cfg(all(not(debug_assertions), feature = \"absent\"))]",
-            "on",
+            "?",
         ),
     ] {
         let file = format!("{condition} {text}");
@@ -277,10 +283,8 @@ fn what_a_build_script_could_switch_on_is_a_doubt() {
     assert_eq!(calls(&lib, &[("extra.rs", file), script]), ["?"]);
 }
 
-// Macros are expanded as if nothing were set that the script did not say, in a file and for one item. So the call is certain,
-// and nobody knows whether it is.
+// The macro in the file would come after the other one, and hide it.
 #[test]
-#[ignore = "macros that only a build script could decide count as not there"]
 fn a_macro_that_a_build_script_could_switch_on_is_a_doubt() {
     let script = ("../build.rs", "fn main() {}");
     let lib = "macro_rules! make { () => { crate::on() } } #[macro_use] mod extra; /// on\n pub fn on() {} /// extra\n pub fn off() {} pub fn ask() { make!(); }";

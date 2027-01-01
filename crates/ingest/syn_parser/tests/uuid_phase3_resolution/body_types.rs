@@ -654,6 +654,19 @@ fn a_known_derive_needs_the_packages_that_it_was_compared_with() {
                 "#[proc_macro_derive(Parser, attributes(arg))] pub fn parser(_: T) -> T { panic!() }\n",
             ),
             (&*format!("{home}/clap_derive-4.5.49/.cargo-ok"), "{}"),
+            // Their features count too, so they have to be there.
+            (
+                &*format!("{home}/quote-1.0.40/Cargo.toml"),
+                "quote@1.0.40 2021\n[dependencies]\nsyn = \"2\"\n",
+            ),
+            (&*format!("{home}/quote-1.0.40/src/lib.rs"), ""),
+            (&*format!("{home}/quote-1.0.40/.cargo-ok"), "{}"),
+            (
+                &*format!("{home}/syn-2.0.100/Cargo.toml"),
+                "syn@2.0.100 2021\n",
+            ),
+            (&*format!("{home}/syn-2.0.100/src/lib.rs"), ""),
+            (&*format!("{home}/syn-2.0.100/.cargo-ok"), "{}"),
             (path, text),
         ];
         write_files(dir.path(), &files);

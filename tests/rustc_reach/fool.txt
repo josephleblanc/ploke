@@ -4425,3 +4425,57 @@ fn main() { start() }
 struct L; impl Clone for L { fn clone(&self) -> L { door(); L } } impl Default for L { fn default() -> L { door(); L } } fn start() { let x = Default::default(); let _: &L = &x; }
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
+
+== glob_hidden_by_what_a_macro_makes
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "make"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+make = { path = "../make" }
+--- app/src/main.rs
+mod calm { pub fn fill() {} } mod all { #[allow(unused_imports)] pub use crate::calm::*; make::made!(); }
+fn start() { all::fill() }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- make/Cargo.toml
+[package]
+name = "make"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- make/src/lib.rs
+#[proc_macro] pub fn made(_: proc_macro::TokenStream) -> proc_macro::TokenStream { "pub fn fill() { crate::door() }".parse().unwrap() }
+
+== glob_hidden_by_what_a_derive_makes
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "make"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+make = { path = "../make" }
+--- app/src/main.rs
+mod calm { pub fn fill() {} } mod all { #[allow(unused_imports)] pub use crate::calm::*; #[derive(make::Made)] struct Seed; }
+fn start() { all::fill() }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- make/Cargo.toml
+[package]
+name = "make"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- make/src/lib.rs
+#[proc_macro_derive(Made)] pub fn made(_: proc_macro::TokenStream) -> proc_macro::TokenStream { "pub fn fill() { crate::door() }".parse().unwrap() }

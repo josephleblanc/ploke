@@ -979,6 +979,17 @@ fn saved_items(package: &str) -> Result<Items, XtaskError> {
     Ok(items)
 }
 
+/// `cargo` with the release of Rust that this repository is for, also in a folder outside of it. There `rust-toolchain.toml` does not
+/// count, and `rustup` takes the default one unless `cargo` started this program.
+pub fn pinned_cargo() -> Command {
+    let text = include_str!("../../rust-toolchain.toml");
+    let pinned: toml::Table = toml::from_str(text).expect("a list of values");
+    let channel = pinned["toolchain"]["channel"].as_str();
+    let mut command = Command::new("cargo");
+    command.env("RUSTUP_TOOLCHAIN", channel.expect("the name of a release"));
+    command
+}
+
 /// A copy of a package that rustc can compile.
 struct Workplace {
     work: tempfile::TempDir,
@@ -988,7 +999,7 @@ struct Workplace {
 
 impl Workplace {
     fn rustc(&self, print: &str) -> Command {
-        let mut command = Command::new("cargo");
+        let mut command = pinned_cargo();
         command
             .args(["rustc", "--lib", "--"])
             .args(print.split(' '))

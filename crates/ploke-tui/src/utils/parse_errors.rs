@@ -32,7 +32,10 @@ pub fn format_parse_failure(target_dir: &Path, err: &SynParserError) -> String {
 /// What to tell the user about the parts of a crate that are not in the database.
 pub fn format_left_out(change: &CrateChange) -> Vec<String> {
     let targets = change.skipped_targets.iter().map(format_skipped_target);
-    let items = change.unread_items.iter().map(format_unread_item);
+    // What only the build script could bring is in the text about that
+    let items = change.unread_items.iter();
+    let items = items.filter(|item| item.cause != UnreadCause::Script);
+    let items = items.map(format_unread_item);
     let script = change.build_script_problem.clone();
     let unread = change.unread_files.iter().map(format_unread_file);
     let unused = change.unused_files.iter().map(format_unused_file);
@@ -82,7 +85,7 @@ fn format_unread_item(item: &UnreadItem) -> String {
         ItemSpan::Made { .. } => " that a macro call makes",
     };
     let lost = match item.cause {
-        UnreadCause::Syntax => "It",
+        UnreadCause::Syntax | UnreadCause::Script => "It",
         UnreadCause::NoFile(_) => "What should be in it",
     };
     format!(

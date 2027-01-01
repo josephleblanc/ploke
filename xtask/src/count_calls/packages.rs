@@ -22,6 +22,7 @@ use syn_parser::{ParseWorkspaceConfig, ParsedCrate, parse_workspace_with_package
 use super::Types;
 use crate::XtaskError;
 use crate::compare_rustc::failed;
+use crate::scripts::Scripts;
 use crate::std_record::known_packages;
 
 /// The causes that are listed.
@@ -236,6 +237,10 @@ pub fn run(dir: &str) -> Result<(), XtaskError> {
         let added = records.add_to(graph.ok_or_else(|| failed(name, "no graph"))?);
         added.map_err(|e| failed(name, e))?;
     }
+    print!(
+        "{}",
+        Scripts::of(&parsed, records.script_problems()).text(&root)
+    );
     println!("records made in {:.1} s", start.elapsed().as_secs_f64());
 
     let (mut made, mut found) = (0, 0);

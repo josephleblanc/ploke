@@ -15,7 +15,7 @@ use crate::compare_rustc::failed;
 use crate::compare_rustc::reach::{record_file, write_case};
 
 /// The cases, what rustc says of them, and where they are from.
-pub const FILES: [(&str, &str, &str); 7] = [
+pub const FILES: [(&str, &str, &str); 9] = [
     (
         "tests/rustc_reach/cases.txt",
         "tests/rustc_reach/ran.txt",
@@ -45,6 +45,16 @@ pub const FILES: [(&str, &str, &str); 7] = [
         "tests/rustc_reach/hidden.txt",
         "tests/rustc_reach/hidden_ran.txt",
         "with an impl inside of code",
+    ),
+    (
+        "tests/rustc_reach/converts.txt",
+        "tests/rustc_reach/converts_ran.txt",
+        "that make a `dyn` in a closure",
+    ),
+    (
+        "tests/rustc_reach/scripts.txt",
+        "tests/rustc_reach/scripts_ran.txt",
+        "that a build script decides about",
     ),
     (
         "tests/rustc_reach/protected.txt",

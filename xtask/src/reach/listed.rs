@@ -802,7 +802,7 @@ pub mod tests {
         );
         let forbidden = Forbidden::parse("[tasks]\nfar::door").expect("a list");
         let known = KnownPackages::in_home(folder.path().join("home"));
-        let (db, trees) = crate::reach::index_with(folder.path(), &Default::default(), &known)
+        let (db, trees, _) = crate::reach::index_with(folder.path(), &Default::default(), &known)
             .expect("the database");
         let facts = crate::reach::stored::facts(&db, &trees, &forbidden).expect("the facts");
         let spread = spread(&facts, &forbidden, &Guard::none(&facts));
@@ -831,6 +831,137 @@ pub mod tests {
             .collect();
         assert_eq!(reasons, ["derived"]);
         assert_eq!(found["app::start"], Verdict::CannotTell);
+    }
+
+    /// A member, a package that it uses, and one below that. Without the record of std only the packages are read that a macro can
+    /// come from, and no other one has a part in the answers.
+    #[test]
+    fn each_build_script_without_a_result_is_named() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let write = |file: &str, text: &str| {
+            let file = folder.path().join(file);
+            std::fs::create_dir_all(file.parent().expect("a folder")).expect("folders");
+            std::fs::write(file, text).expect("write");
+        };
+        for (name, rest, code) in [
+            (
+                "app",
+                "[dependencies]\nfar = { path = \"../far\" }",
+                "far::made! {}",
+            ),
+            (
+                "far",
+                "[dependencies]\nlow = { path = \"../low\" }",
+                "pub use low::made;",
+            ),
+            (
+                "low",
+                "",
+                "#[macro_export] macro_rules! made { () => { pub fn start() {} } }",
+            ),
+            ("quiet", "", ""),
+        ] {
+            let manifest = format!(
+                "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n{rest}\n"
+            );
+            write(&format!("{name}/Cargo.toml"), &manifest);
+            write(&format!("{name}/src/lib.rs"), code);
+            if name != "quiet" {
+                write(&format!("{name}/build.rs"), "fn main() {}");
+            }
+        }
+        write(
+            "Cargo.toml",
+            "[workspace]\nresolver = \"2\"\nmembers = [\"app\", \"quiet\"]\nexclude = [\"far\", \"low\"]\n",
+        );
+        let known = syn_parser::KnownPackages::default();
+        let found = crate::reach::index_with(folder.path(), &Default::default(), &known);
+        let (_, _, found) = found.expect("the database");
+        let expected = "# build scripts without a result:\tapp 0.1.0: NotSaved\tfar 0.1.0: NotSaved\tlow 0.1.0: NotSaved\n";
+        assert_eq!(found.line(), expected);
+    }
+
+    /// Without a lock file, Cargo takes the newest version that the registry has, and ploke the newest on the disk. Another
+    /// version can have other code behind each name, and each macro of it can make something else. Methods and drops are not here:
+    /// without the record of std nothing is certain about them anyway.
+    #[test]
+    fn what_comes_from_a_guessed_version_is_not_certain() {
+        let maker = "#[macro_export] macro_rules! function { () => { pub fn fill() {} } }
+            #[macro_export] macro_rules! nothing { () => {} }
+            #[macro_export] macro_rules! in_code { () => { () } }
+            #[macro_export] macro_rules! makes_macro { () => { macro_rules! made { () => { () } } } }
+            #[macro_export] macro_rules! module { () => { pub mod made { pub fn fill() {} } } }";
+        let cases = [
+            ("a made function", "maker::function!{} pub fn start() { fill() }"),
+            (
+                "a made module",
+                "maker::module!{} pub fn start() { made::fill() }",
+            ),
+            (
+                "a made macro",
+                "maker::makes_macro!{} pub fn start() { made!() }",
+            ),
+            ("a macro in code", "pub fn start() { maker::in_code!() }"),
+            (
+                "an item that hides a glob",
+                "mod calm { pub fn fill() {} } mod all { #[allow(unused_imports)] pub use crate::calm::*; maker::nothing!{} }
+                pub fn start() { all::fill() }",
+            ),
+        ];
+        let source = "source = \"registry+https://github.com/rust-lang/crates.io-index\"\n";
+        let lock = |version: &str| {
+            format!(
+                "version = 4\n\
+                 [[package]]\nname = \"app\"\nversion = \"0.1.0\"\ndependencies = [\"maker\"]\n\
+                 [[package]]\nname = \"maker\"\nversion = \"{version}\"\n{source}"
+            )
+        };
+        let mut wrong = Vec::new();
+        for (what, app) in cases {
+            for (known, lock, wanted) in [
+                ("listed", Some(lock("1.0.0")), Verdict::Clear),
+                ("no lock file", None, Verdict::CannotTell),
+                ("not on the disk", Some(lock("1.0.1")), Verdict::CannotTell),
+            ] {
+                let folder = tempfile::tempdir().expect("a folder");
+                let write = |file: &str, text: &str| {
+                    let file = folder.path().join(file);
+                    std::fs::create_dir_all(file.parent().expect("a folder")).expect("folders");
+                    std::fs::write(file, text).expect("write");
+                };
+                let far = "home/registry/src/index.crates.io-1/maker-1.0.0";
+                write(
+                    &format!("{far}/Cargo.toml"),
+                    "[package]\nname = \"maker\"\nversion = \"1.0.0\"\nedition = \"2021\"\n",
+                );
+                write(&format!("{far}/.cargo-ok"), "{\"v\":1}");
+                write(&format!("{far}/src/lib.rs"), maker);
+                write(
+                    "Cargo.toml",
+                    "[workspace]\nresolver = \"2\"\nmembers = [\"app\"]\n",
+                );
+                write(
+                    "app/Cargo.toml",
+                    "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[dependencies]\nmaker = \"1\"\n",
+                );
+                write("app/src/lib.rs", app);
+                if let Some(lock) = lock {
+                    write("Cargo.lock", &lock);
+                }
+                let forbidden = Forbidden::parse("[tasks]\nmaker::door").expect("a list");
+                let known_packages = KnownPackages::in_home(folder.path().join("home"));
+                let (db, trees, _) =
+                    crate::reach::index_with(folder.path(), &Default::default(), &known_packages)
+                        .expect("the database");
+                let facts =
+                    crate::reach::stored::facts(&db, &trees, &forbidden).expect("the facts");
+                let found = judge(&facts, &forbidden)["app::start"];
+                if found != wanted {
+                    wrong.push(format!("{what}, {known}: {found:?}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     /// Each function of `app` that is called `door..` is forbidden, and the others are clear.

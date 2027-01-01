@@ -526,7 +526,7 @@ impl<'a> Body<'a> {
                 let selected = select::select(&argument, builds, self.active_cfg, &path);
                 let selected = selected.map_err(|_| NotExpanded::Call)?;
                 state.undecided.extend(selected.undecided);
-                lowering.leave_out(call, selected.left_out);
+                lowering.leave_out(call, selected.left_out, selected.is_open);
                 Ok(selected.tokens)
             }
         };
@@ -654,7 +654,7 @@ impl<'a> Body<'a> {
             if let Some(found) = around {
                 return self.found(found, name.edition);
             }
-            if (self.here.iter()).any(|(here, builds)| here.scope.is_open(*builds)) {
+            if (self.here.iter()).any(|(here, builds)| here.scope.is_open(last, *builds)) {
                 return Err(NotExpanded::Unsure.into());
             }
         }

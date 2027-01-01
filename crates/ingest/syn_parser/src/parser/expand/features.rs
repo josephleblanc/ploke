@@ -336,6 +336,13 @@ impl Build {
         self.macros.iter().map(|folder| &**folder)
     }
 
+    /// The features of a package in the parts of the build that run while others are compiled.
+    pub(super) fn for_macros(&self, folder: &Path) -> impl Iterator<Item = &Enabled> {
+        let parts = [part(false, true), part(true, true)].into_iter();
+        let found = parts.filter_map(|part| self.find(folder, part));
+        found.map(|(enabled, _)| enabled)
+    }
+
     pub(super) fn is_macro(&self, folder: &Path) -> bool {
         self.macros.contains(folder)
     }

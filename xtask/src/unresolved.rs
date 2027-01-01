@@ -123,6 +123,7 @@ fn gaps(dir: &Path) -> Result<(Vec<Gap>, [(&'static str, usize); 6]), XtaskError
         cause: match item.cause {
             UnreadCause::Syntax => "syntax not known",
             UnreadCause::NoFile(_) => "module without a file",
+            UnreadCause::Script => "only the build script can say",
         },
         text: item.text.clone(),
     }));
