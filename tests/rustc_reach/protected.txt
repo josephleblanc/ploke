@@ -1,0 +1,101 @@
+Programs with protected code that is no entry point. Each has a `protect.txt`, of the form of `xtask/reach/protected.txt`. From
+outside, a certain step to that code is forbidden, as a way to a door is. rustc says of each whether it compiles a function of
+the protected code into the program: then `start` runs it (`protected_ran.txt`). The form is that of `cases.txt`.
+
+== call
+--- src/main.rs
+mod p { pub fn internal() {} }
+fn start() { p::internal(); }
+fn main() { start() }
+--- protect.txt
+protect app::p
+
+== method
+--- src/main.rs
+mod p { pub struct Lamp(pub u8); impl Lamp { pub fn light(&self) -> u8 { self.0 } } }
+fn start() -> u8 { p::Lamp(1).light() }
+fn main() { let _ = start(); }
+--- protect.txt
+protect app::p
+
+== function_value
+--- src/main.rs
+mod p { pub fn internal() {} }
+fn start() { let f: fn() = p::internal; f(); }
+fn main() { start() }
+--- protect.txt
+protect app::p
+
+== closure
+--- src/main.rs
+mod p { pub fn internal() {} }
+fn start() { let f = || p::internal(); f(); }
+fn main() { start() }
+--- protect.txt
+protect app::p
+
+== chain
+--- src/main.rs
+mod p { pub fn internal() {} }
+fn middle() { p::internal(); }
+fn start() { middle(); }
+fn main() { start() }
+--- protect.txt
+protect app::p
+
+== drop
+--- src/main.rs
+mod p { pub struct Bell; impl Drop for Bell { fn drop(&mut self) {} } }
+fn start() { let _bell = p::Bell; }
+fn main() { start() }
+--- protect.txt
+protect app::p
+
+== operator
+--- src/main.rs
+mod p { pub struct Sum(pub u8); impl std::ops::Add for Sum { type Output = u8; fn add(self, _: Sum) -> u8 { self.0 } } }
+fn start() -> u8 { p::Sum(1) + p::Sum(2) }
+fn main() { let _ = start(); }
+--- protect.txt
+protect app::p
+
+== deref
+--- src/main.rs
+mod p { pub struct Ref(pub u8); impl std::ops::Deref for Ref { type Target = u8; fn deref(&self) -> &u8 { &self.0 } } }
+fn start() -> u8 { *p::Ref(1) }
+fn main() { let _ = start(); }
+--- protect.txt
+protect app::p
+
+== handed_over
+--- src/main.rs
+mod p { pub fn take(_: fn()) {} }
+fn start() { p::take(|| ()); }
+fn main() { start() }
+--- protect.txt
+protect app::p
+
+== entry_point
+--- src/main.rs
+mod p { pub fn open() {} pub fn shut() {} }
+fn start() { p::open(); }
+fn main() { start() }
+--- protect.txt
+protect app::p
+enter app::p::open
+
+== type_only
+--- src/main.rs
+mod p { pub struct Kind; pub fn quiet() {} }
+fn start(_: p::Kind) {}
+fn main() { let _ = start(p::Kind); }
+--- protect.txt
+protect app::p
+
+== protected_runs_protected
+--- src/main.rs
+mod p { pub fn outer() { inner(); } pub fn inner() {} }
+fn start() { p::outer(); }
+fn main() { start() }
+--- protect.txt
+protect app::p

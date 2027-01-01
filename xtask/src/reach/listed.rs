@@ -303,7 +303,7 @@ fn parts<'i>(
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use crate::reach::facts::Facts;
+    use crate::reach::facts::{Facts, PieceId, Reason};
     use crate::reach::lists::{Forbidden, Guard};
     use crate::reach::spread::{Verdict, spread};
 
@@ -364,6 +364,10 @@ pub mod tests {
 
     fn judge(facts: &Facts, forbidden: &Forbidden) -> BTreeMap<String, Verdict> {
         let spread = spread(facts, forbidden, &Guard::none(facts));
+        all_of(facts, &spread)
+    }
+
+    fn all_of(facts: &Facts, spread: &crate::reach::spread::Spread) -> BTreeMap<String, Verdict> {
         let all = facts.pieces.iter().zip(&spread.reach);
         all.map(|(piece, reach)| (piece.path.clone(), reach.verdict))
             .collect()
@@ -453,6 +457,97 @@ pub mod tests {
             *verdict != wanted
         });
         assert_eq!(wrong.collect::<Vec<_>>(), []);
+    }
+
+    /// From outside, a certain step to protected code that is no entry point is forbidden, whatever kind of step it is: a
+    /// call, a method, a function value, an operator, a `*`, a const or static, from a closure, and through another function.
+    #[test]
+    fn protected_code_that_is_no_entry_point_is_forbidden_from_outside() {
+        let app = "mod p {
+                pub fn internal() {} pub fn entry() {}
+                pub struct Lamp(pub u8); impl Lamp { pub fn light(&self) -> u8 { self.0 } }
+                pub struct Bell; impl Drop for Bell { fn drop(&mut self) {} }
+                pub struct Sum(pub u8); impl std::ops::Add for Sum { type Output = u8; fn add(self, _: Sum) -> u8 { self.0 } }
+                pub struct Ref<'a>(pub &'a u8); impl std::ops::Deref for Ref<'_> { type Target = u8; fn deref(&self) -> &u8 { self.0 } }
+                pub const ONE: u8 = 1; pub static TWO: u8 = 2; pub struct Kind;
+                pub fn take(_: fn()) {} pub fn outer() { internal(); }
+            }
+            fn call() { p::internal(); } fn method(x: &p::Lamp) -> u8 { x.light() }
+            fn value() { let f: fn() = p::internal; f(); } fn named_value() { let _f: fn() = p::internal; }
+            fn drop(x: p::Bell) { let _ = x; } fn operator(a: p::Sum, b: p::Sum) -> u8 { a + b }
+            fn deref(x: p::Ref) -> u8 { *x } fn constant() -> u8 { p::ONE } fn statics() -> u8 { p::TWO }
+            fn named(_: p::Kind) {} fn entry() { p::entry(); } fn closure() { let f = || p::internal(); f(); }
+            fn chain() { call(); } fn hand_over() { p::take(|| ()); }";
+        let (facts, forbidden) = facts("[tasks]\nelsewhere::go", &[], app).expect("the facts");
+        let list = "protect app::p\nenter app::p::entry";
+        let guard = Guard::parse(list, &facts).expect("the list of protected code");
+        let judged = spread(&facts, &forbidden, &guard);
+        let found = all_of(&facts, &judged);
+        let is = |name: &str| found[&format!("app::{name}")];
+        for name in [
+            "call",
+            "method",
+            "value",
+            "named_value",
+            "operator",
+            "deref",
+            "constant",
+            "statics",
+            "closure",
+            "chain",
+            "hand_over",
+        ] {
+            assert_eq!(is(name), Verdict::Forbidden, "{name}");
+        }
+        // A drop is never certain: whether the value was moved away is not looked at.
+        assert_eq!(is("drop"), Verdict::CannotTell);
+        // An entry point ends the way, a type runs nothing, and protected code may run protected code.
+        for name in ["named", "entry"] {
+            assert_eq!(is(name), Verdict::Clear, "{name}");
+        }
+        assert_ne!(found["app::p::outer"], Verdict::Forbidden);
+        assert_ne!(found["app::p::internal"], Verdict::Forbidden);
+        // The way is named, as to a door, and the reason of the drop names it too.
+        let of = |name: &str| {
+            let number = facts
+                .pieces
+                .iter()
+                .position(|piece| piece.path == format!("app::{name}"))
+                .expect("a piece");
+            (number, PieceId(number as u32))
+        };
+        let (number, id) = of("chain");
+        let way = judged.way(&facts, &guard, id);
+        assert_eq!(way.len(), 3, "{way:?}");
+        assert!(way[0].starts_with("app::chain ("), "{way:?}");
+        assert!(way[1].starts_with("app::call ("), "{way:?}");
+        assert!(
+            way[2].starts_with("app::p::internal (")
+                && way[2].ends_with("protected code that is no entry point"),
+            "{way:?}"
+        );
+        assert!(judged.reach[number].crossed);
+        let (number, _) = of("drop");
+        let reasons: Vec<_> = judged.gaps[number]
+            .iter()
+            .filter(|gap| gap.reason == Reason::MayCross)
+            .map(|gap| gap.name.as_str())
+            .collect();
+        assert_eq!(reasons, ["<app::p::Bell as Drop>::drop"]);
+        // Without the protection none of it is forbidden.
+        let open = all_of(&facts, &spread(&facts, &forbidden, &Guard::none(&facts)));
+        assert!(
+            [
+                "call",
+                "method",
+                "closure",
+                "chain",
+                "hand_over",
+                "constant"
+            ]
+            .iter()
+            .all(|name| open[&format!("app::{name}")] != Verdict::Forbidden)
+        );
     }
 
     /// Each function of `app` that is called `door..` is forbidden, and the others are clear.

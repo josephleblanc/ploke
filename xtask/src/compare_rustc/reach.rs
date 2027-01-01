@@ -1,7 +1,8 @@
 //! `--record-reach`: what each small package in `tests/rustc_reach/cases.txt` runs, for the test `what_start_reaches` in
 //! `ploke-db`.
 //!
-//! rustc is asked twice: the program is run, and `-Zprint-mono-items` lists the functions that it needs.
+//! rustc is asked twice: the program is run, and `-Zprint-mono-items` lists the functions that it needs. A case with a
+//! `protect.txt` has no door: there it is a door that rustc compiles a function of the protected code into the program.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -10,6 +11,7 @@ use std::process::Command;
 
 use super::failed;
 use crate::error::XtaskError;
+use crate::reach::is_below;
 
 const CASES: &str = "tests/rustc_reach/cases.txt";
 const RAN: &str = "tests/rustc_reach/ran.txt";
@@ -46,7 +48,6 @@ pub fn record_file(cases: &str, ran_file: &str) -> Result<(), XtaskError> {
                 false => Err(failed(name, String::from_utf8_lossy(&output.stderr))),
             }
         };
-        let ran = cargo(&["run", "--offline", "--quiet", "-p", "app"])?.contains("DOOR");
         let print = ["-Zprint-mono-items=yes", "-Zmir-opt-level=0"];
         let asked = [
             &[
@@ -64,6 +65,31 @@ pub fn record_file(cases: &str, ran_file: &str) -> Result<(), XtaskError> {
         let listed = cargo(&asked.concat())?;
         let functions: BTreeSet<_> = listed.lines().filter_map(own_function).collect();
         let functions: Vec<_> = functions.into_iter().collect();
+        // The paths of the `protect` and `enter` lines, as the check reads them: rustc prints a name of the package without
+        // `app::` in front.
+        let lines: Vec<String> = std::fs::read_to_string(folder.join("protect.txt"))
+            .map(|text| text.lines().map(str::trim).map(str::to_string).collect())
+            .unwrap_or_default();
+        let path_of = |word: &str| {
+            lines
+                .iter()
+                .filter_map(|line| line.strip_prefix(word).map(str::trim))
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        };
+        let (protected, entries) = (path_of("protect "), path_of("enter "));
+        let as_check = |function: &str| match function.strip_prefix('<') {
+            Some(rest) => format!("<app::{rest}"),
+            None => format!("app::{function}"),
+        };
+        let ran = match protected.is_empty() {
+            true => cargo(&["run", "--offline", "--quiet", "-p", "app"])?.contains("DOOR"),
+            false => functions.iter().any(|function| {
+                let function = as_check(function);
+                protected.iter().any(|path| is_below(&function, path))
+                    && !entries.iter().any(|path| is_below(&function, path))
+            }),
+        };
         let ran = if ran { "door" } else { "-" };
         writeln!(text, "{name}\t{ran}\t{}", functions.join("; ")).expect("write to a string");
     }
