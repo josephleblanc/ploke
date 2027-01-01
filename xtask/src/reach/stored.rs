@@ -349,7 +349,7 @@ pub fn trees(
     let mut read = Vec::with_capacity(each.len());
     for group in each.into_iter().chunks(AT_ONCE).into_iter() {
         let group: Vec<_> = group.collect();
-        read.extend(in_parallel(group, &read_one).map_err(|e| failed("the packages", e))?);
+        read.extend(in_parallel(group, read_one).map_err(|e| failed("the packages", e))?);
     }
     let read = read.into_iter().collect::<Result<Vec<_>, _>>()?;
     let mut trees = Trees::new();

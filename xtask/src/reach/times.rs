@@ -160,7 +160,7 @@ impl Times {
             }
             thread.push((at, span.start));
         }
-        for (_, thread) in open.iter_mut() {
+        for thread in open.values_mut() {
             close(thread, &kept, &path_of, &mut own, Instant::now(), true);
         }
         drop(order);

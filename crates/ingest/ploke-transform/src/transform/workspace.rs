@@ -71,9 +71,9 @@ pub fn store_typed_workspace(
 }
 
 /// The packages without the code that is not stored, and that code.
-fn without_code(
-    parsed: Vec<ParsedCrate>,
-) -> Result<(Vec<(ParsedCodeGraph, Vec<ModuleTree>)>, Vec<Vec<Arc<Code>>>), TransformError> {
+type WithoutCode = (Vec<(ParsedCodeGraph, Vec<ModuleTree>)>, Vec<Vec<Arc<Code>>>);
+
+fn without_code(parsed: Vec<ParsedCrate>) -> Result<WithoutCode, TransformError> {
     let (mut crates, mut codes) = (Vec::new(), Vec::new());
     for parsed_crate in parsed {
         let mut parser_output = parsed_crate.parser_output;
