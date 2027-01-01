@@ -157,9 +157,9 @@ Names > signatures > **types** (here) > calls > check.
 - Never say "no" because of a lifetime.
 - Never decide by the order or the name of packages. That was so once, and is case 12 in the same record.
 
-**Two faults, found by reading.** Both can give a wrong "no":
+**Two faults, found by reading.** Both could give a wrong "no":
 - **`Box<Lamp>`.** `without_wrappers` in `impls.rs` looked into a `Box` only if it had one argument. Both records of `std` give it two, `Box<Lamp, Global>`. Then an unread macro call in the package of `Lamp` did not leave `Box<Lamp>: Add<u8>` open. **Repaired** (`6658fada8`): the first argument is taken, as rustc does; `*x` on a `Box` already did. The tests are `a_box_with_its_allocator_counts_as_what_is_in_it` and `what_a_box_and_a_pin_box_give_by_a_star`.
-- **`Send` for a type of another package.** `by_parts` looks for unread code in our own packages, and not in that of the type (`unread_on` is not asked). `noisy::Loud(*const u8)` with an unread macro call beside it is "not `Send`", although the macro can write `unsafe impl Send for Loud`.
+- **`Send` for a type of another package.** `by_parts` looked for unread code in our own packages, and not in that of the type (`unread_on` was not asked). `noisy::Loud(*const u8)` with an unread macro call beside it was "not `Send`", although the macro can write `unsafe impl Send for Loud`. **Repaired** (`94604c9b2`): after the impls that nobody can read, a type of another package asks `unread_on`. The test is `unread_code_beside_a_type_of_another_package_leaves_auto_traits_open`.
 
 **Open on purpose:**
 - `Of<noisy::Loud>: base::Glow`, with `Of` in `base`: unread code in `noisy` leaves it open, although `noisy` cannot have this impl. Too careful, not wrong.
@@ -172,7 +172,7 @@ Names > signatures > **types** (here) > calls > check.
 | | Step | Test that fails first | Judge |
 |---|---|---|---|
 | 1 | `Box` with its allocator counts as what is in it | `Box<Lamp>: Add<u8>` with the full record and an unread macro call in our package is open. Before, as read: "no" | **Built** (`6658fada8`). `compare-rustc --whole-std <library> --impls`. With the list of `std` written by hand the fault was there too: it has the allocator since `Box<T, A: Allocator = Global>` |
-| 2 | Unread code in the package of a type, for auto traits | In `known/tests/packages.rs`: `noisy::Loud: Send` with a `*const u8` in `Loud` is open; `still::Calm: Send` stays "yes" | `--impls` cannot use records of other packages today (`--methods` and `--types` can, with `--records`), so it has to learn that, or small programs run by rustc |
+| 2 | Unread code in the package of a type, for auto traits | In `known/tests/packages.rs`: `noisy::Loud: Send` with a `*const u8` in `Loud` is open; `still::Calm: Send` stays "yes" | **Built** (`94604c9b2`), judged with the real rustc and small programs: `still::Calm: Send` is open, not "yes", since `mod lost;` of `still` can hold the impl. `Send`, `Sync`, `Unpin`, `UnwindSafe`, `RefUnwindSafe` |
 | 3 | One method for several bounds (C4) | `a_method_of_several_bounds_waits_for_its_argument` in `body_types.rs`. It is written and switched off: `a` is `u16`, `out` is `String` | `--types` and `--calls` |
 | 4 | The same without a result | `let a = Default::default(); x.plain(a); let b: u16 = a;` gives `a: u16`. When it was last reported it was "types that contradict each other" | `--types` |
 | 5 | Closures as a type, with captures (after D13) | `spawn(move \|\| rc.len())` with an `Rc` is not `Send`; with an `Arc` it is | `--impls` asks no closures today, so first a list of small programs, run by rustc |
