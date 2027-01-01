@@ -75,7 +75,7 @@ pub enum ScriptDoubt {
     ManifestChanged(PathBuf),
     #[error("Cargo runs the build script of `{0}` again first, and this one reads what it gives")]
     DependencyChanged(String),
-    #[error("the record of Cargo that says whether the build script runs again cannot be read (`{}`)", .0.display())]
+    #[error("what says whether the build script runs again cannot be read (`{}`)", .0.display())]
     Unread(PathBuf),
     #[error("what Cargo builds the build script with has changed since it ran ({0})")]
     BuiltWith(String),
@@ -338,10 +338,27 @@ impl Wanted<'_> {
             fresh::Question::new(workspace, folders, self.triple, settings, features);
         let manifest = self.root.join("Cargo.toml");
         let features: Vec<&str> = self.features.iter().copied().collect();
+        // After a change of rustc, Cargo keeps the outputs of the last one. A result whose script was built
+        // with another rustc than the newest result is of a unit that Cargo would not build now.
+        let rustc_of = |unit: &Unit| -> Option<u64> {
+            let compile = unit
+                .built_by()
+                .ok()?
+                .into_iter()
+                .find_map(|number| compiles.get(&number))?;
+            let (record, _) = compile.record("build-script-").ok().flatten()?;
+            Some(record.rustc)
+        };
+        let newest_rustc = read.last().and_then(|(unit, _)| rustc_of(unit));
         let doubt_of = |question: &mut fresh::Question, unit: &Unit| {
-            fresh::Package::load(self.root, workspace, Some(&features))
+            fresh::Package::load(self.root, Some(&features))
                 .map_or(Some(ScriptDoubt::Unread(manifest.clone())), |package| {
                     question.doubt(unit, &package)
+                })
+                .or_else(|| {
+                    (newest_rustc.is_some() && rustc_of(unit) != newest_rustc).then(|| {
+                        ScriptDoubt::BuiltWith("another rustc than the newest result".to_string())
+                    })
                 })
         };
         // The newest result of the units that Cargo would build now, or of all when it would build none.
@@ -410,71 +427,144 @@ mod fresh;
 /// that Cargo builds the package as another one, with its build script again (`compute_metadata` of
 /// `src/compiler/build_runner/mod.rs` has the version in it).
 fn lock_doubt(workspace: &Path, name: &str, version: &str) -> Option<ScriptDoubt> {
-    let lock = workspace.join("Cargo.lock");
-    let text = std::fs::read_to_string(&lock).ok()?;
-    let parsed: toml::Value = toml::from_str(&text).ok()?;
-    let versions: Vec<&str> = parsed
-        .get("package")?
-        .as_array()?
-        .iter()
-        .filter_map(|package| {
-            (package.get("name")?.as_str()? == name)
-                .then(|| package.get("version")?.as_str())
-                .flatten()
-        })
-        .collect();
-    // A package that the lock does not name is not of this workspace: nothing to compare with.
-    (!versions.is_empty() && !versions.contains(&version))
-        .then_some(ScriptDoubt::ManifestChanged(lock))
+    let lock = fresh::workspace_root(workspace).join("Cargo.lock");
+    let unread = || Some(ScriptDoubt::Unread(lock.clone()));
+    let Ok(text) = std::fs::read_to_string(&lock) else {
+        return unread();
+    };
+    let Ok(parsed) = toml::from_str::<toml::Value>(&text) else {
+        return unread();
+    };
+    let Some(packages) = parsed.get("package").and_then(toml::Value::as_array) else {
+        return unread();
+    };
+    let mut versions = Vec::new();
+    for package in packages {
+        let Some((package_name, package_version)) = package
+            .get("name")
+            .and_then(toml::Value::as_str)
+            .zip(package.get("version").and_then(toml::Value::as_str))
+        else {
+            return unread();
+        };
+        if package_name == name {
+            versions.push(package_version);
+        }
+    }
+    // A package with a result and no line in `Cargo.lock` was built from a lock that is not this one.
+    Some(if versions.is_empty() {
+        ScriptDoubt::ManifestChanged(lock)
+    } else if versions.contains(&version) {
+        return None;
+    } else {
+        ScriptDoubt::ManifestChanged(lock)
+    })
 }
 
-/// `rust-toolchain` names the compiler of the next build in a folder and all below it. When that is not the one
-/// of the last build (`rustc -vV` in `.rustc_info.json`), every unit is another one (`hash_rustc_version` of
-/// `src/compiler/build_runner/compilation_files.rs`), and the script runs again.
+/// The toolchain of the next build in `root` is not that of the last build (`rustc -vV` in `.rustc_info.json`):
+/// then every unit is another one (`hash_rustc_version` of `src/compiler/build_runner/compilation_files.rs`), and
+/// the script runs again. Rustup chooses the toolchain in this order (`rustup` docs, "Toolchain overrides"):
+/// `RUSTUP_TOOLCHAIN`, a directory override of rustup (`[overrides]` in `settings.toml` of its home), the nearest
+/// `rust-toolchain.toml` or `rust-toolchain` in `root` or above it, and its default toolchain. What cannot be
+/// read, or has a form that is not read here, is a doubt.
 fn toolchain_doubt(root: &Path, target: &Path) -> Option<ScriptDoubt> {
-    let file = root.ancestors().find_map(|folder| {
-        ["rust-toolchain.toml", "rust-toolchain"]
-            .map(|name| folder.join(name))
-            .into_iter()
-            .find(|file| file.is_file())
-    })?;
-    let text = std::fs::read_to_string(&file).ok()?;
-    let channel = match file.file_name().and_then(|name| name.to_str()) {
-        Some("rust-toolchain.toml") => {
-            #[derive(Deserialize)]
-            struct Toolchain {
-                channel: Option<String>,
-            }
-            #[derive(Deserialize)]
-            struct File {
-                toolchain: Option<Toolchain>,
-            }
-            let file: File = toml::from_str(&text).ok()?;
-            file.toolchain?.channel?
-        }
-        _ => text.trim().to_string(),
-    };
-    let compiler = Folders {
-        build: target.to_path_buf(),
+    let info = target.join(RUSTC_INFO);
+    let unread = |file: &Path| Some(ScriptDoubt::Unread(file.to_path_buf()));
+    let Some(said) = Folders {
+        build: target.join(PROFILE),
         target: target.to_path_buf(),
     }
-    .compiler()?;
-    let built = line_of(&compiler, "release: ")?;
-    let host = line_of(&compiler, "host: ")?;
-    let version = toolchain_version(&channel, &host);
+    .compiler() else {
+        return unread(&info);
+    };
+    let Some(built) = line_of(&said, "release: ") else {
+        return unread(&info);
+    };
+    let Some(host) = line_of(&said, "host: ") else {
+        return unread(&info);
+    };
+    let rustup = Rustup::of_process(&host);
+    let chosen = || -> Result<Option<(String, String)>, ScriptDoubt> {
+        if let Some(channel) = rustup.variable() {
+            return Ok(Some((
+                channel,
+                "`RUSTUP_TOOLCHAIN` names {channel}".to_string(),
+            )));
+        }
+        if let Some(channel) = rustup.override_for(root)? {
+            return Ok(Some((
+                channel,
+                "a directory override of rustup names {channel}".to_string(),
+            )));
+        }
+        if let Some((channel, file)) = toolchain_file(root)? {
+            return Ok(Some((
+                channel,
+                format!("`{}` names {{channel}}", file.display()),
+            )));
+        }
+        Ok(rustup.default_toolchain()?.map(|channel| {
+            (
+                channel,
+                "the default toolchain of rustup names {channel}".to_string(),
+            )
+        }))
+    };
+    let (channel, said_by) = match chosen() {
+        Ok(Some(chosen)) => chosen,
+        Ok(None) => return None,
+        Err(doubt) => return Some(doubt),
+    };
+    let version = rustup.version(&channel);
     let same = version
         .as_deref()
         .is_some_and(|version| is_version(&built, version));
     (!same).then(|| {
-        let now = match version {
-            Some(version) if version == channel => String::new(),
+        let now = match &version {
+            Some(version) if version == &channel => String::new(),
             Some(version) => format!(" (now {version})"),
             None => " (a compiler that ploke cannot name)".to_string(),
         };
         ScriptDoubt::BuiltWith(format!(
-            "`rust-toolchain` names {channel}{now}, and the last build was with {built}"
+            "{said_by}, and the last build was with {built}{now}",
+            said_by = said_by.replace("{channel}", &channel)
         ))
     })
+}
+
+/// What `rust-toolchain.toml` or `rust-toolchain` names for `folder` and all below it: the nearest, and in it the
+/// new name before the old one. `Err` when a file cannot be read or has another form.
+fn toolchain_file(folder: &Path) -> Result<Option<(String, PathBuf)>, ScriptDoubt> {
+    for place in folder.ancestors() {
+        for name in ["rust-toolchain.toml", "rust-toolchain"] {
+            let file = place.join(name);
+            if !file.is_file() {
+                continue;
+            }
+            let unread = || ScriptDoubt::Unread(file.clone());
+            let text = std::fs::read_to_string(&file).map_err(|_| unread())?;
+            let channel = match name {
+                "rust-toolchain.toml" => {
+                    #[derive(Deserialize)]
+                    struct Toolchain {
+                        channel: Option<String>,
+                    }
+                    #[derive(Deserialize)]
+                    struct File {
+                        toolchain: Option<Toolchain>,
+                    }
+                    let parsed: File = toml::from_str(&text).map_err(|_| unread())?;
+                    parsed.toolchain.and_then(|toolchain| toolchain.channel)
+                }
+                _ => Some(text.trim().to_string()),
+            };
+            let Some(channel) = channel.filter(|channel| !channel.is_empty()) else {
+                return Err(ScriptDoubt::Unread(file));
+            };
+            return Ok(Some((channel, file)));
+        }
+    }
+    Ok(None)
 }
 
 /// Whether `built` is the version that `channel` names: `1.101` names every `1.101.x`.
@@ -496,23 +586,94 @@ fn is_version(built: &str, channel: &str) -> bool {
             .all(|(a, b)| a.is_ok() && a == b)
 }
 
-/// The version of the toolchain that `rust-toolchain` names: a number, or what rustup installed under that name
-/// (`multirust-channel-manifest.toml` in the folder of the toolchain).
-fn toolchain_version(channel: &str, host: &str) -> Option<String> {
-    if !channel.is_empty() && channel.chars().all(|c| c.is_ascii_digit() || c == '.') {
-        return Some(channel.to_string());
+/// What rustup has: the toolchain that the variables of the process name, its directory overrides, its default
+/// toolchain, and the versions of the toolchains it installed. Nothing of it when rustup is not there.
+struct Rustup {
+    home: Option<PathBuf>,
+    host: String,
+}
+
+impl Rustup {
+    fn of_process(host: &str) -> Self {
+        let home = std::env::var_os("RUSTUP_HOME")
+            .map(PathBuf::from)
+            .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".rustup")));
+        Self {
+            home,
+            host: host.to_string(),
+        }
     }
-    let home = std::env::var_os("RUSTUP_HOME")
-        .map(PathBuf::from)
-        .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".rustup")))?;
-    let manifest = home
-        .join("toolchains")
-        .join(format!("{channel}-{host}"))
-        .join("lib/rustlib/multirust-channel-manifest.toml");
-    let text = std::fs::read_to_string(manifest).ok()?;
-    let parsed: toml::Value = toml::from_str(&text).ok()?;
-    let version = parsed.get("pkg")?.get("rust")?.get("version")?.as_str()?;
-    version.split(' ').next().map(ToString::to_string)
+
+    /// The channel that `RUSTUP_TOOLCHAIN` names, without the host: `1.101.0` in `1.101.0-x86_64-unknown-linux-gnu`.
+    fn variable(&self) -> Option<String> {
+        let value = std::env::var_os("RUSTUP_TOOLCHAIN")?;
+        let value = value.to_string_lossy();
+        let value = value
+            .strip_suffix(&format!("-{}", self.host))
+            .unwrap_or(&value);
+        (!value.is_empty()).then(|| value.to_string())
+    }
+
+    /// What `[overrides]` in `settings.toml` names for `folder` or the nearest folder above it.
+    fn override_for(&self, folder: &Path) -> Result<Option<String>, ScriptDoubt> {
+        let settings = self.home.as_ref().map(|home| home.join("settings.toml"));
+        let Some(settings) = settings.filter(|settings| settings.is_file()) else {
+            return Ok(None);
+        };
+        let text = std::fs::read_to_string(&settings)
+            .map_err(|_| ScriptDoubt::Unread(settings.clone()))?;
+        let parsed: toml::Value =
+            toml::from_str(&text).map_err(|_| ScriptDoubt::Unread(settings.clone()))?;
+        let Some(overrides) = parsed.get("overrides").and_then(toml::Value::as_table) else {
+            return Ok(None);
+        };
+        let folder = real_path(folder);
+        let found = overrides
+            .iter()
+            .filter_map(|(path, channel)| Some((real_path(Path::new(path)), channel.as_str()?)))
+            .filter(|(path, _)| folder.starts_with(path))
+            .max_by_key(|(path, _)| path.components().count());
+        Ok(found.map(|(_, channel)| channel.to_string()))
+    }
+
+    /// The toolchain that rustup uses when nothing else names one.
+    fn default_toolchain(&self) -> Result<Option<String>, ScriptDoubt> {
+        let settings = self.home.as_ref().map(|home| home.join("settings.toml"));
+        let Some(settings) = settings.filter(|settings| settings.is_file()) else {
+            return Ok(None);
+        };
+        let text = std::fs::read_to_string(&settings)
+            .map_err(|_| ScriptDoubt::Unread(settings.clone()))?;
+        let parsed: toml::Value =
+            toml::from_str(&text).map_err(|_| ScriptDoubt::Unread(settings.clone()))?;
+        let channel = parsed
+            .get("default_toolchain")
+            .and_then(toml::Value::as_str)
+            .map(|channel| {
+                channel
+                    .strip_suffix(&format!("-{}", self.host))
+                    .unwrap_or(channel)
+            });
+        Ok(channel.map(ToString::to_string))
+    }
+
+    /// The version of a channel: a number, or what rustup installed under that name (`multirust-channel-manifest.toml`
+    /// in the folder of the toolchain). `None` when it cannot be named.
+    fn version(&self, channel: &str) -> Option<String> {
+        if !channel.is_empty() && channel.chars().all(|c| c.is_ascii_digit() || c == '.') {
+            return Some(channel.to_string());
+        }
+        let manifest = self
+            .home
+            .as_ref()?
+            .join("toolchains")
+            .join(format!("{channel}-{}", self.host))
+            .join("lib/rustlib/multirust-channel-manifest.toml");
+        let text = std::fs::read_to_string(manifest).ok()?;
+        let parsed: toml::Value = toml::from_str(&text).ok()?;
+        let version = parsed.get("pkg")?.get("rust")?.get("version")?.as_str()?;
+        version.split(' ').next().map(ToString::to_string)
+    }
 }
 
 pub(crate) fn absolute(path: &Path) -> PathBuf {
@@ -680,6 +841,9 @@ fn units_in(profile: &Path, name: &str) -> Vec<Unit> {
 /// A record of Cargo, as far as it is needed here.
 #[derive(Deserialize)]
 struct Record {
+    /// The hash of the rustc that built it (`hash_rustc_version`).
+    #[serde(default)]
+    rustc: u64,
     /// A list in the form of `{:?}`, which is one of JSON too.
     features: String,
     /// What this was built with: the package, the name, whether it is public, and the number.
@@ -927,8 +1091,8 @@ struct CargoSettings {
     target: Option<OsString>,
     /// `CARGO_BUILD_BUILD_DIR`
     build: Option<OsString>,
-    /// The `[env]` table of the settings: a variable and its value, when it is a string.
-    env: BTreeMap<String, Option<String>>,
+    /// The `[env]` table of the settings: a variable and its value.
+    env: BTreeMap<String, String>,
     /// `[build] rustflags`, from the file nearest to the workspace that has it.
     rustflags: Option<Vec<String>>,
 }
@@ -1015,13 +1179,24 @@ impl CargoSettings {
             build = build.or_else(|| path(config.build.build_dir));
             rustflags = rustflags.or(config.build.rustflags);
             for (key, value) in config.env {
-                // `{ value = "...", force = true, relative = true }` or the value alone.
+                // `{ value = "...", force = true, relative = true }` or the value alone. As in Cargo, which
+                // stops at a value that is not a string: a build is not possible then.
                 let is_set = |name| value.get(name).and_then(toml::Value::as_bool) == Some(true);
-                let text = value.as_str().or_else(|| value.get("value")?.as_str());
-                let text = text.map(|text| match is_set("relative") {
+                let text = match &value {
+                    toml::Value::String(text) => Some(text.as_str()),
+                    toml::Value::Table(_) => value.get("value").and_then(toml::Value::as_str),
+                    _ => None,
+                };
+                let Some(text) = text else {
+                    return Err(GapCause::Records(format!(
+                        "`{}`: `[env] {key}` is not a string",
+                        file.display()
+                    )));
+                };
+                let text = match is_set("relative") {
                     true => base.join(text).to_string_lossy().into_owned(),
                     false => text.to_string(),
-                });
+                };
                 // A file nearer to the workspace comes first, and counts.
                 env.entry(key).or_insert((text, is_set("force")));
             }

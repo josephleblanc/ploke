@@ -1018,14 +1018,15 @@ fn texts(files: &[(String, String)]) -> Vec<(&str, &str)> {
 }
 
 /// What `cargo run -q` printed, when it could build.
-/// What `cargo run -q` printed, with `env` added to the variables of the process, when it could build.
-fn cargo_output(package: &Package, extra: &[&str], env: &[(&str, &str)]) -> Result<String, String> {
+/// What `cargo run -q` printed in `folder`, with `env` added to the variables of the process, when it could
+/// build.
+fn cargo_output(folder: &Path, extra: &[&str], env: &[(&str, &str)]) -> Result<String, String> {
     let mut arguments = vec!["run", "-q"];
     arguments.extend(extra);
     let mut command = Command::new("cargo");
     command
         .args(&arguments)
-        .current_dir(package.path())
+        .current_dir(folder)
         .env_remove("RUSTFLAGS")
         .envs(env.iter().copied());
     let done = command.output().expect("cargo runs");
@@ -1045,7 +1046,7 @@ fn run_line(output: &str) -> String {
 }
 
 fn cargo_run(package: &Package, extra: &[&str]) -> Result<String, String> {
-    cargo_output(package, extra, &[]).map(|output| run_line(&output))
+    cargo_output(package.path(), extra, &[]).map(|output| run_line(&output))
 }
 
 fn ran_again(first: &str, second: &Result<String, String>) -> bool {
@@ -1188,7 +1189,7 @@ fn an_older_unit_is_not_taken_for_a_newer_one_that_is_only_out_of_date() {
             ),
         ])),
     );
-    let calm = cargo_output(&package, &[], &[]).expect("calm build");
+    let calm = cargo_output(package.path(), &[], &[]).expect("calm build");
     assert!(!calm.contains("DOOR"));
     assert_eq!(doubt(&package.parse("")), None);
 
@@ -1199,7 +1200,7 @@ fn an_older_unit_is_not_taken_for_a_newer_one_that_is_only_out_of_date() {
         "Cargo.toml",
         &app("[profile.dev.build-override]\nopt-level = 1\n"),
     );
-    let loud = || cargo_output(&package, &[], &[("KIND", "loud")]);
+    let loud = || cargo_output(package.path(), &[], &[("KIND", "loud")]);
     let second = loud().expect("second build");
     assert!(second.contains("DOOR"));
     let outputs = package.path().join("target/debug/build/app");
@@ -1453,29 +1454,190 @@ fn rustflags_in_the_settings_make_cargo_run_the_script_again() {
     assert_eq!(doubt(&package.parse("")), None, "after the build");
 }
 
-/// `rust-toolchain` names the compiler of the next build. Another one than that of the last build makes every
-/// unit another one. Nothing is built here: the toolchain is not installed.
+/// This test binary, run again as a child with the variables that rustup reads as the case needs (`PLOKE_CASE`).
+/// It fails like any test; the parent shows what it printed when it does.
 #[test]
-fn a_toolchain_file_that_names_another_compiler() {
-    let package = with_build_dep(&format!("{APP}[workspace]\n"), "", "fn main() { RUN_HEAD }");
-    cargo_run(&package, &[]).expect("calm build");
-    assert_eq!(doubt(&package.parse("")), None);
-    package.write(
-        "rust-toolchain.toml",
-        "[toolchain]\nchannel = \"1.100.0\"\n",
+#[ignore]
+fn toolchain_child() {
+    let case = std::env::var("PLOKE_CASE").expect("the case");
+    let package = || {
+        let folder = tempfile::tempdir().expect("a folder");
+        let script = "fn main() { RUN_HEAD }".replace("RUN_HEAD", RUN_HEAD);
+        for (path, text) in texts(&files(&[
+            ("Cargo.toml", &format!("{APP}[workspace]\n")),
+            ("build.rs", &script),
+            ("src/main.rs", RUN_DOOR),
+        ])) {
+            let file = folder.path().join(path);
+            fs::create_dir_all(file.parent().expect("a folder")).expect("a folder");
+            fs::write(file, text).expect("a file");
+        }
+        folder
+    };
+    let given = |name: &str| PathBuf::from(std::env::var(name).expect("a folder"));
+    let doubt_in = |folder: &Path| {
+        doubt(
+            &try_run_phases_and_merge(folder)
+                .expect("parses")
+                .merged_graph
+                .expect("a graph"),
+        )
+    };
+    let built_with = |said: &str, built: &str| {
+        Some(ScriptDoubt::BuiltWith(format!(
+            "{said}, and the last build was with {built}"
+        )))
+    };
+    match case.as_str() {
+        // Built with the default toolchain of rustup; then a file names another one.
+        "file" => {
+            let package = package();
+            let first = cargo_output(package.path(), &[], &[]).expect("calm build");
+            assert_eq!(doubt_in(package.path()), None, "the default toolchain");
+            let file = package.path().join("rust-toolchain.toml");
+            fs::write(&file, "[toolchain]\nchannel = \"1.101.0\"\n").expect("a file");
+            assert_eq!(
+                doubt_in(package.path()),
+                built_with(&format!("`{}` names 1.101.0", file.display()), "1.100.1")
+            );
+            let second = cargo_output(package.path(), &[], &[]).expect("a build with 1.101.0");
+            assert_ne!(
+                run_line(&second),
+                run_line(&first),
+                "cargo built everything again"
+            );
+            assert_eq!(doubt_in(package.path()), None, "after the build");
+        }
+        // Built with the default toolchain; the folder is kept for the cases that follow.
+        "calm" => {
+            let package = package();
+            cargo_output(package.path(), &[], &[]).expect("calm build");
+            assert_eq!(doubt_in(package.path()), None, "the default toolchain");
+            println!("PACKAGE={}", package.path().display());
+            std::mem::forget(package);
+        }
+        // The variable of rustup names another toolchain than the file: cargo builds with that one.
+        "variable" => {
+            let folder = given("PLOKE_PACKAGE");
+            fs::write(
+                folder.join("rust-toolchain.toml"),
+                "[toolchain]\nchannel = \"stable\"\n",
+            )
+            .expect("a file");
+            assert_eq!(
+                doubt_in(&folder),
+                built_with("`RUSTUP_TOOLCHAIN` names 1.101.0", "1.100.1")
+            );
+            // The moment the script ran at the last build is saved; cargo builds everything again.
+            let saved = walkdir::WalkDir::new(folder.join("target/debug/build/app"))
+                .into_iter()
+                .flatten()
+                .map(|entry| entry.into_path())
+                .filter(|file| file.ends_with("run/stdout"))
+                .map(|file| std::fs::read_to_string(file).expect("a file"))
+                .collect::<Vec<_>>();
+            assert_eq!(saved.len(), 1);
+            let second = cargo_output(&folder, &[], &[]).expect("a build with 1.101.0");
+            assert_ne!(run_line(&second), run_line(&saved[0]));
+            assert_eq!(doubt_in(&folder), None, "after the build");
+        }
+        // Only ploke here: the home of rustup is a fake one, which cargo would not build with.
+        "override" => {
+            let folder = given("PLOKE_PACKAGE");
+            assert_eq!(
+                doubt_in(&folder),
+                built_with("a directory override of rustup names 1.101.0", "1.100.1")
+            );
+        }
+        _ => panic!("no such case: {case}"),
+    }
+}
+
+/// The child, with `RUSTUP_TOOLCHAIN` of this process taken away, as a build from an editor would not have it.
+fn in_toolchain_child(case: &str, env: &[(&str, &str)]) -> String {
+    let done = Command::new(std::env::current_exe().expect("this binary"))
+        .args(
+            [
+                "--ignored",
+                "--exact",
+                "processing::build_script::toolchain_child",
+                "--nocapture",
+            ]
+            .as_slice(),
+        )
+        .env_remove("RUSTUP_TOOLCHAIN")
+        .env("PLOKE_CASE", case)
+        .envs(env.iter().copied())
+        .output()
+        .expect("the child runs");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&done.stdout),
+        String::from_utf8_lossy(&done.stderr)
     );
-    assert_eq!(
-        doubt(&package.parse("")),
-        Some(ScriptDoubt::BuiltWith(
-            "`rust-toolchain` names 1.100.0, and the last build was with 1.101.0".into()
-        ))
+    assert!(done.status.success(), "{case}:\n{text}");
+    String::from_utf8_lossy(&done.stdout).to_string()
+}
+
+/// A package built with the default toolchain of rustup. The folder stays until the test ends.
+struct BuiltFolder(PathBuf);
+
+impl BuiltFolder {
+    fn new() -> Self {
+        let said = in_toolchain_child("calm", &[]);
+        let path = said
+            .lines()
+            .find_map(|line| line.strip_prefix("PACKAGE="))
+            .expect("the folder of the package");
+        Self(PathBuf::from(path))
+    }
+}
+
+impl Drop for BuiltFolder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// `rust-toolchain` names the compiler of the next build. Another one than that of the last build makes every
+/// unit another one: cargo builds everything again.
+#[test]
+fn a_toolchain_file_that_names_another_compiler_makes_cargo_build_again() {
+    in_toolchain_child("file", &[]);
+}
+
+/// `RUSTUP_TOOLCHAIN` comes before `rust-toolchain`: the file names the toolchain of the last build, and cargo
+/// still builds everything again with the one of the variable.
+#[test]
+fn the_variable_of_rustup_counts_before_the_toolchain_file() {
+    let folder = BuiltFolder::new();
+    in_toolchain_child(
+        "variable",
+        &[
+            ("PLOKE_PACKAGE", folder.0.to_str().expect("a path")),
+            ("RUSTUP_TOOLCHAIN", "1.101.0-x86_64-unknown-linux-gnu"),
+        ],
     );
-    fs::remove_file(package.path().join("rust-toolchain.toml")).expect("a file");
-    package.write("rust-toolchain", "1.101\n");
-    assert_eq!(
-        doubt(&package.parse("")),
-        None,
-        "the version of the last build"
+}
+
+/// A directory override of rustup comes before `rust-toolchain` too. Only ploke is asked here: the home of rustup
+/// is not ours to change.
+#[test]
+fn a_directory_override_of_rustup_counts_before_the_toolchain_file() {
+    let folder = BuiltFolder::new();
+    let home = tempfile::tempdir().expect("a folder");
+    let settings = home.path().join("settings.toml");
+    fs::write(
+        &settings,
+        format!("[overrides]\n\"{}\" = \"1.101.0\"\n", folder.0.display()),
+    )
+    .expect("a file");
+    in_toolchain_child(
+        "override",
+        &[
+            ("PLOKE_PACKAGE", folder.0.to_str().expect("a path")),
+            ("RUSTUP_HOME", home.path().to_str().expect("a path")),
+        ],
     );
 }
 

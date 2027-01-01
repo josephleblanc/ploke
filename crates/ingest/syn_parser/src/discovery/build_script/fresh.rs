@@ -85,77 +85,41 @@ pub(super) struct Package {
 }
 
 impl Package {
-    /// `workspace`: the folder with the `Cargo.toml` that has the `[workspace.package]` the package takes from.
     /// `features`: the features that the package is built with, when they are known; they say whether an
-    /// optional dependency is on.
-    pub(super) fn load(root: &Path, workspace: &Path, features: Option<&[&str]>) -> Option<Self> {
+    /// optional dependency is on. `None` when the manifest cannot be read.
+    pub(super) fn load(root: &Path, features: Option<&[&str]>) -> Option<Self> {
+        // `Manifest::from_path` fills in what the package takes from `[workspace.package]`. What is inherited
+        // after that could not be filled in, and says nothing: the package cannot be read.
         let manifest = Manifest::from_path(root.join("Cargo.toml")).ok()?;
         let package = manifest.package.as_ref()?;
-        let shared = Manifest::from_path(workspace.join("Cargo.toml"))
-            .ok()
-            .and_then(|manifest| manifest.workspace)
-            .and_then(|workspace| workspace.package);
-        let shared = shared.as_ref();
-        let text = |own: &Option<Inheritable<String>>, shared: Option<&Option<String>>| match own {
-            Some(Inheritable::Set(value)) => value.clone(),
-            _ => shared
-                .and_then(Option::as_deref)
-                .unwrap_or_default()
-                .to_string(),
+        let text = |own: &Option<Inheritable<String>>| match own {
+            None => Some(String::new()),
+            Some(Inheritable::Set(value)) => Some(value.clone()),
+            Some(Inheritable::Inherited) => None,
         };
-        let readme = |own: &Inheritable<OptionalFile>, shared: Option<&OptionalFile>| {
-            let file = match own {
-                Inheritable::Set(file) => Some(file),
-                Inheritable::Inherited => shared,
-            };
-            match file {
-                Some(OptionalFile::Path(path)) => path.to_string_lossy().into_owned(),
-                _ => String::new(),
-            }
+        let path = |own: &Option<Inheritable<PathBuf>>| match own {
+            None => Some(String::new()),
+            Some(Inheritable::Set(path)) => Some(path.to_string_lossy().into_owned()),
+            Some(Inheritable::Inherited) => None,
+        };
+        let readme = |own: &Inheritable<OptionalFile>| match own {
+            Inheritable::Set(OptionalFile::Path(path)) => Some(path.to_string_lossy().into_owned()),
+            Inheritable::Set(_) => Some(String::new()),
+            Inheritable::Inherited => None,
         };
         let authors = match &package.authors {
-            Inheritable::Set(authors) => authors.clone(),
-            Inheritable::Inherited => shared
-                .and_then(|shared| shared.authors.clone())
-                .unwrap_or_default(),
+            Inheritable::Set(authors) => Some(authors.join(":")),
+            Inheritable::Inherited => None,
         };
         let mut tracked = BTreeMap::new();
-        tracked.insert(
-            "CARGO_PKG_DESCRIPTION",
-            text(&package.description, shared.map(|s| &s.description)),
-        );
-        tracked.insert(
-            "CARGO_PKG_HOMEPAGE",
-            text(&package.homepage, shared.map(|s| &s.homepage)),
-        );
-        tracked.insert(
-            "CARGO_PKG_REPOSITORY",
-            text(&package.repository, shared.map(|s| &s.repository)),
-        );
-        tracked.insert(
-            "CARGO_PKG_LICENSE",
-            text(&package.license, shared.map(|s| &s.license)),
-        );
-        let file = |own: &Option<Inheritable<PathBuf>>, shared: Option<&Option<PathBuf>>| match own
-        {
-            Some(Inheritable::Set(path)) => path.to_string_lossy().into_owned(),
-            _ => shared
-                .and_then(Option::as_deref)
-                .map_or_else(String::new, |path| path.to_string_lossy().into_owned()),
-        };
-        tracked.insert(
-            "CARGO_PKG_LICENSE_FILE",
-            file(&package.license_file, shared.map(|s| &s.license_file)),
-        );
-        tracked.insert("CARGO_PKG_AUTHORS", authors.join(":"));
-        tracked.insert(
-            "CARGO_PKG_RUST_VERSION",
-            text(&package.rust_version, shared.map(|s| &s.rust_version)),
-        );
-        tracked.insert(
-            "CARGO_PKG_README",
-            readme(&package.readme, shared.map(|s| &s.readme)),
-        );
+        tracked.insert("CARGO_PKG_DESCRIPTION", text(&package.description)?);
+        tracked.insert("CARGO_PKG_HOMEPAGE", text(&package.homepage)?);
+        tracked.insert("CARGO_PKG_REPOSITORY", text(&package.repository)?);
+        tracked.insert("CARGO_PKG_LICENSE", text(&package.license)?);
+        tracked.insert("CARGO_PKG_LICENSE_FILE", path(&package.license_file)?);
+        tracked.insert("CARGO_PKG_AUTHORS", authors?);
+        tracked.insert("CARGO_PKG_RUST_VERSION", text(&package.rust_version)?);
+        tracked.insert("CARGO_PKG_README", readme(&package.readme)?);
         let lib = manifest
             .lib
             .as_ref()
@@ -387,10 +351,10 @@ pub(super) struct Question<'a> {
     skipped: Vec<PathBuf>,
     /// The flags of rustc for a unit of the host, as they are now.
     rustflags: Vec<String>,
-    /// The packages named under `[patch.*]` in the manifest of the workspace.
-    patched: BTreeSet<String>,
-    /// The packages of `Cargo.lock` in the workspace.
-    lock: Vec<Locked>,
+    /// The packages named under `[patch.*]` in the manifest of the workspace, or the file that could not be read.
+    patched: Result<BTreeSet<String>, PathBuf>,
+    /// The packages of `Cargo.lock`, or the file that is not there or could not be read.
+    lock: Result<Vec<Locked>, PathBuf>,
     /// By the name of the package.
     units: HashMap<String, Vec<Unit>>,
     packages: HashMap<PathBuf, Option<Package>>,
@@ -411,12 +375,15 @@ impl<'a> Question<'a> {
         let skipped = cargo_home()
             .map(|home| ["git", "registry"].map(|part| home.join(part)).to_vec())
             .unwrap_or_default();
-        let lock = std::fs::read_to_string(workspace.join("Cargo.lock"))
+        let root = workspace_root(workspace);
+        let lock_file = root.join("Cargo.lock");
+        let lock = std::fs::read_to_string(&lock_file)
             .ok()
             .and_then(|text| toml::from_str::<toml::Value>(&text).ok())
-            .map(|lock| locked_packages(&lock))
-            .unwrap_or_default();
-        let patched = Manifest::from_path(workspace.join("Cargo.toml"))
+            .and_then(|lock| locked_packages(&lock))
+            .ok_or(lock_file);
+        let manifest = root.join("Cargo.toml");
+        let patched = Manifest::from_path(&manifest)
             .ok()
             .map(|manifest| {
                 manifest
@@ -426,7 +393,7 @@ impl<'a> Question<'a> {
                     .cloned()
                     .collect()
             })
-            .unwrap_or_default();
+            .ok_or(manifest);
         Self {
             workspace,
             target: &folders.target,
@@ -456,17 +423,19 @@ impl<'a> Question<'a> {
             return Some(ScriptDoubt::InputChanged(unit.output.clone()));
         };
         let asked = self.features.clone();
-        self.stale(&record, unit, package, when, &asked)
+        self.stale(&record, unit, Kind::Run, package, when, &asked)
     }
 
     /// `Fingerprint::compare` and `check_filesystem` of Cargo, for one unit and the units it needs, and the
     /// question whether the folder of the unit is the one that Cargo would make now. The units it needs come
     /// first: a doubt about the build of the script itself says more than one about its inputs. `asked` is the
     /// features that the dependent turns on in the package of this unit.
+    #[allow(clippy::too_many_arguments)]
     fn stale(
         &mut self,
         record: &Record,
         unit: &Unit,
+        kind: Kind,
         package: &Package,
         when: SystemTime,
         asked: &BTreeSet<String>,
@@ -474,7 +443,7 @@ impl<'a> Question<'a> {
         if self.fresh.contains(&unit.records) {
             return None;
         }
-        if let Some(doubt) = self.built_with_changed(record, package, asked) {
+        if let Some(doubt) = self.built_with_changed(record, unit, kind, package, asked) {
             return Some(doubt);
         }
         for (_, name, _, number) in &record.deps {
@@ -487,20 +456,18 @@ impl<'a> Question<'a> {
             let Some(made) = made_at(&other) else {
                 return Some(ScriptDoubt::DependencyChanged(other_package.name.clone()));
             };
+            let kind = Kind::of(&other_file);
             let next = if other_package.name == package.name {
                 asked.clone()
             } else {
                 self.asked_of(package, &other_package)
             };
-            if let Some(doubt) = self.needs_changed(
-                &other_record,
-                &other_package,
-                package,
-                Kind::of(&other_file),
-            ) {
+            if let Some(doubt) = self.needs_changed(&other_record, &other_package, package, kind) {
                 return Some(doubt);
             }
-            if let Some(doubt) = self.stale(&other_record, &other, &other_package, made, &next) {
+            if let Some(doubt) =
+                self.stale(&other_record, &other, kind, &other_package, made, &next)
+            {
                 // What is wrong with a unit of another package is said with its name: its script is what this
                 // one needs. That Cargo would build it as another unit stays what it is: the unit of this
                 // script is another one too, and its result is not one of two answers.
@@ -518,7 +485,7 @@ impl<'a> Question<'a> {
         for local in &record.local {
             match local {
                 Local::Precalculated(text) => {
-                    if let Some(doubt) = self.package_changed(text, package, when) {
+                    if let Some(doubt) = self.package_changed(unit, text, package, when) {
                         return Some(doubt);
                     }
                 }
@@ -550,6 +517,8 @@ impl<'a> Question<'a> {
     fn built_with_changed(
         &self,
         record: &Record,
+        unit: &Unit,
+        kind: Kind,
         package: &Package,
         asked: &BTreeSet<String>,
     ) -> Option<ScriptDoubt> {
@@ -561,7 +530,13 @@ impl<'a> Question<'a> {
             )));
         }
         // A run of a script does not write its features down; the build of the script does.
-        let built = features_of(record)?;
+        if kind == Kind::Run {
+            return None;
+        }
+        let built = match features_of(record) {
+            Some(built) => built,
+            None => return Some(ScriptDoubt::Unread(unit.records.clone())),
+        };
         let missing: Vec<_> = asked.difference(&built).cloned().collect();
         (!missing.is_empty()).then(|| {
             ScriptDoubt::BuiltWith(format!(
@@ -588,7 +563,7 @@ impl<'a> Question<'a> {
             Kind::Script if package.name == within.name => {}
             Kind::Run if package.name != within.name => {
                 let ask = within.ask(&package.name)?;
-                return self.ask_changed(ask, package);
+                return self.ask_changed(ask, package, &within.root);
             }
             _ => return None,
         }
@@ -618,7 +593,10 @@ impl<'a> Question<'a> {
                 return Some(ScriptDoubt::DependencyChanged(dep_package.name.clone()));
             };
             let wanted = ask.asked_features(&dep_package);
-            let built = features_of(&dep_record).unwrap_or_default();
+            let built = match features_of(&dep_record) {
+                Some(built) => built,
+                None => return Some(ScriptDoubt::Unread(dep_unit.records.clone())),
+            };
             let missing: Vec<_> = wanted.difference(&built).cloned().collect();
             if !missing.is_empty() {
                 return Some(ScriptDoubt::BuiltWith(format!(
@@ -667,7 +645,7 @@ impl<'a> Question<'a> {
                     )));
                 }
             }
-            if let Some(doubt) = self.ask_changed(ask, &dep_package) {
+            if let Some(doubt) = self.ask_changed(ask, &dep_package, &within.root) {
                 return Some(doubt);
             }
             asked.insert(extern_name);
@@ -703,10 +681,17 @@ impl<'a> Question<'a> {
     /// Whether `Cargo.lock` has the dependency that the manifest asks for now: a `path` dependency in the version
     /// of its manifest, a requirement met, and a package of a registry from the patch that `[patch]` names, or
     /// from the registry when nothing does.
-    fn ask_changed(&self, ask: &Ask, package: &Package) -> Option<ScriptDoubt> {
-        let locked: Vec<&Locked> = self.lock.iter().filter(|l| l.name == ask.name).collect();
+    fn ask_changed(&self, ask: &Ask, package: &Package, within: &Path) -> Option<ScriptDoubt> {
+        let lock = match &self.lock {
+            Ok(lock) => lock,
+            Err(file) => return Some(ScriptDoubt::Unread(file.clone())),
+        };
+        let locked: Vec<&Locked> = lock.iter().filter(|l| l.name == ask.name).collect();
         if locked.is_empty() {
-            return None;
+            return Some(ScriptDoubt::BuiltWith(format!(
+                "`{}` is asked for now, and `Cargo.lock` does not name it",
+                ask.name
+            )));
         }
         let versions = |locked: &[&Locked]| {
             list(
@@ -741,7 +726,10 @@ impl<'a> Question<'a> {
             }
         }
         if met.is_empty() {
-            return (!untold).then(|| {
+            // A requirement in a form that is not read here says nothing.
+            return Some(if untold {
+                ScriptDoubt::Unread(within.join("Cargo.toml"))
+            } else {
                 ScriptDoubt::BuiltWith(format!(
                     "`{}` is asked for in a version {} now, and `Cargo.lock` has {}",
                     ask.name,
@@ -750,7 +738,10 @@ impl<'a> Question<'a> {
                 ))
             });
         }
-        let patched = self.patched.contains(&ask.name);
+        let patched = match &self.patched {
+            Ok(patched) => patched.contains(&ask.name),
+            Err(file) => return Some(ScriptDoubt::Unread(file.clone())),
+        };
         let from_patch = |l: &Locked| {
             l.source
                 .as_deref()
@@ -792,6 +783,13 @@ impl<'a> Question<'a> {
             Some((time, newest)) if time > when => Some(newest),
             _ => None,
         }
+    }
+
+    /// Whether Cargo has the package in its own folder, from the registry or from Git.
+    fn from_cargo_home(&self, package: &Package) -> bool {
+        self.skipped
+            .iter()
+            .any(|folder| package.root.starts_with(folder))
     }
 
     /// `find_stale_item` for `CheckDepInfo`: the sources of the unit against the time of its dep-info, and the
@@ -840,15 +838,21 @@ impl<'a> Question<'a> {
     /// a change, and otherwise the file that was the newest then has to be there still.
     fn package_changed(
         &self,
+        unit: &Unit,
         text: &str,
         package: &Package,
         when: SystemTime,
     ) -> Option<ScriptDoubt> {
         // The form is `<seconds>.<nanoseconds>s (<path from the folder of the package>)`. A package from the
-        // registry or from Git has its version there instead.
-        let (_, path) = text
+        // registry or from Git has its version or its commit there instead, and Cargo compares nothing else of
+        // it (`check_filesystem` of `src/compiler/fingerprint/mod.rs`).
+        let Some((_, path)) = text
             .strip_suffix(')')
-            .and_then(|text| text.split_once("s ("))?;
+            .and_then(|text| text.split_once("s ("))
+        else {
+            return (!self.from_cargo_home(package))
+                .then(|| ScriptDoubt::Unread(unit.records.clone()));
+        };
         let Some((newest, file)) = newest_in_package(&package.root) else {
             return Some(ScriptDoubt::InputChanged(package.root.clone()));
         };
@@ -868,7 +872,7 @@ impl<'a> Question<'a> {
     fn value_of(&self, key: &str, package: &Package) -> Option<String> {
         package
             .tracked(key)
-            .or_else(|| self.settings.env.get(key).cloned().flatten())
+            .or_else(|| self.settings.env.get(key).cloned())
             .or_else(|| std::env::var(key).ok())
     }
 
@@ -904,10 +908,9 @@ impl<'a> Question<'a> {
     }
 
     fn package(&mut self, root: &Path) -> Option<Package> {
-        let workspace = self.workspace;
         self.packages
             .entry(root.to_path_buf())
-            .or_insert_with(|| Package::load(root, workspace, None))
+            .or_insert_with(|| Package::load(root, None))
             .clone()
     }
 
@@ -958,26 +961,37 @@ fn features_of(record: &Record) -> Option<BTreeSet<String>> {
     serde_json::from_str(&record.features).ok()
 }
 
-/// The packages in `Cargo.lock`.
-fn locked_packages(lock: &toml::Value) -> Vec<Locked> {
-    lock.get("package")
-        .and_then(|packages| packages.as_array())
-        .map(|packages| {
-            packages
-                .iter()
-                .filter_map(|package| {
-                    Some(Locked {
-                        name: package.get("name")?.as_str()?.to_string(),
-                        version: package.get("version")?.as_str()?.to_string(),
-                        source: package
-                            .get("source")
-                            .and_then(|source| source.as_str())
-                            .map(ToString::to_string),
-                    })
-                })
-                .collect()
+/// The packages in `Cargo.lock`. `None` when one of them says neither name nor version.
+fn locked_packages(lock: &toml::Value) -> Option<Vec<Locked>> {
+    let packages = lock.get("package")?.as_array()?;
+    packages
+        .iter()
+        .map(|package| {
+            Some(Locked {
+                name: package.get("name")?.as_str()?.to_string(),
+                version: package.get("version")?.as_str()?.to_string(),
+                source: package
+                    .get("source")
+                    .and_then(|source| source.as_str())
+                    .map(ToString::to_string),
+            })
         })
-        .unwrap_or_default()
+        .collect()
+}
+
+/// The folder of the workspace that `folder` is in: the nearest one, `folder` included, whose `Cargo.toml` has a
+/// `[workspace]` table (`find_path` of `src/cargo/util/workspace.rs`). A `Cargo.toml` that cannot be read ends
+/// the search, so that nothing below it is taken for the root.
+pub(super) fn workspace_root(folder: &Path) -> PathBuf {
+    folder
+        .ancestors()
+        .find(|folder| {
+            Manifest::from_path(folder.join("Cargo.toml"))
+                .map(|manifest| manifest.workspace.is_some())
+                .unwrap_or(false)
+        })
+        .unwrap_or(folder)
+        .to_path_buf()
 }
 
 /// Whether `version` is among the versions that a requirement of a manifest names, for the forms that are read
