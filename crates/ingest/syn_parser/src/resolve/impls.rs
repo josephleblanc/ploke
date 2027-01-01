@@ -25,9 +25,9 @@ use crate::{
         nodes::{
             AnyNodeId, AnyTypeId, AsAnyNodeId, AttributeInputId, CallGap, CallOutcome, CallPlace,
             FnHeader, FunctionNode, FunctionNodeId, GenericParamNodeId, GenericParamOwnerId,
-            GraphNode, ImplNodeId, ImportNodeId, MacroCallNodeId, MacroCallOwner, ModuleNodeId,
-            OrdinaryTypeDefId, OrdinaryTypeTargetId, OrdinaryTypeUseId, PrimaryNodeId, TraitNodeId,
-            TypeDefNode,
+            GraphNode, ImplNodeId, ImportNodeId, MacroCall, MacroCallNodeId, MacroCallOwner,
+            ModuleNodeId, OrdinaryTypeDefId, OrdinaryTypeTargetId, OrdinaryTypeUseId,
+            PrimaryNodeId, TraitNodeId, TypeDefNode,
         },
         relations::{SyntacticRelation, TypeRelation},
         types::{GenericParamKind, TypeNode},
@@ -354,6 +354,16 @@ pub fn known_types() -> Vec<(String, Vec<bool>)> {
     types
         .map(|of| (of.std_path().to_string(), of.params_are_const()))
         .collect()
+}
+
+/// What owns the items that a derive or attribute can put beside its own, if these can be any. One of `std` makes no impl for
+/// another type: see `rustc_builtin_macros/src/deriving`.
+fn makes_anything(call: &MacroCall) -> Option<MacroCallOwner> {
+    let (CallPlace::Derive { owner, .. } | CallPlace::Attribute { owner, .. }) = call.place else {
+        return None;
+    };
+    let is_of_std = matches!(call.outcome, CallOutcome::Gap(CallGap::OtherPackage(_)));
+    (!is_of_std && call.can_implement(None, false)).then_some(owner)
 }
 
 fn def_id(node: &TypeDefNode) -> OrdinaryTypeDefId {
@@ -1236,8 +1246,12 @@ impl<'a> Impls<'a> {
             if !matches!(call.outcome, CallOutcome::Gap(_)) || without.contains(&call.id.into()) {
                 continue;
             }
-            // A derive or an attribute can put any item beside its own, just as `name!` can. That is not counted yet: the programs
-            // in `KNOWN_HOLES` of `check-reach`.
+            // A derive or an attribute can put any item beside its own, just as `name!` can, if nobody knows what it makes.
+            if let Some(owner) = makes_anything(call)
+                && items.contains(&owner.into())
+            {
+                impls.unread.calls.push((package, call.id));
+            }
             let owner = match call.place {
                 CallPlace::Items(owner) => owner,
                 CallPlace::Type { .. } => continue,

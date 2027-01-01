@@ -228,17 +228,7 @@ mod tests {
         "asks_a_name_server",
     ];
 
-    /// They open the door and are cleared, which is wrong. A derive or attribute of a package can make an impl for any type,
-    /// and that is not counted until ploke knows what the common ones make (R28 in `protection-gaps.md`). None may be added.
-    const KNOWN_HOLES: [&str; 5] = [
-        "attribute_on_a_method_that_hides_a_trait",
-        "attribute_on_an_impl_that_hides_a_trait",
-        "attribute_on_an_impl_for_another_type",
-        "attribute_on_a_function_that_hides_a_trait",
-        "derive_that_hides_a_trait_elsewhere",
-    ];
-
-    /// It opens the door and is cleared, which is wrong as well. ploke reads each member with the features of
+    /// It opens the door and is cleared, which is wrong. ploke reads each member with the features of
     /// `cargo build --workspace`, and `cargo run` turns on only what the program itself needs. The check has to know the
     /// command that makes the build.
     const OTHER_COMMAND: &str = "feature_that_only_another_member_asks_for";
@@ -258,8 +248,7 @@ mod tests {
                 }
             }
         }
-        let holes = KNOWN_HOLES.iter().chain([&OTHER_COMMAND]);
-        let holes: Vec<_> = holes.map(|name| format!("{name}: MISSED")).collect();
+        let holes = [format!("{OTHER_COMMAND}: MISSED")];
         let careful = TOO_CAREFUL.map(|name| format!("{name}: WRONGLY FORBIDDEN"));
         let mut known = [&holes[..], &careful[..]].concat();
         wrong.sort();
