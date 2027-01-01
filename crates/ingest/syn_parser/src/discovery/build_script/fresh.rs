@@ -349,8 +349,11 @@ pub(super) struct Question<'a> {
     features: BTreeSet<String>,
     /// Under these folders Cargo does not look at the times of files (`find_stale_file`).
     skipped: Vec<PathBuf>,
-    /// The flags of rustc for a unit of the host, as they are now.
-    rustflags: Vec<String>,
+    /// The flags of rustc for a unit of the host, as they are now, or why they cannot be named.
+    host_rustflags: Result<Vec<String>, String>,
+    /// The flags of rustc for a unit of the target, as they are now. A run of a script has the flags of the unit
+    /// it runs for.
+    target_rustflags: Vec<String>,
     /// The packages named under `[patch.*]` in the manifest of the workspace, or the file that could not be read.
     patched: Result<BTreeSet<String>, PathBuf>,
     /// The packages of `Cargo.lock`, or the file that is not there or could not be read.
@@ -369,6 +372,7 @@ impl<'a> Question<'a> {
         workspace: &'a Path,
         folders: &'a Folders,
         triple: &'a str,
+        host: Option<&str>,
         settings: &'a CargoSettings,
         features: BTreeSet<String>,
     ) -> Self {
@@ -401,7 +405,9 @@ impl<'a> Question<'a> {
             settings,
             features,
             skipped,
-            rustflags: settings.rustflags(),
+            host_rustflags: settings
+                .host_rustflags(host.unwrap_or(triple), cross_built(&folders.target)),
+            target_rustflags: settings.target_rustflags(triple),
             patched,
             lock,
             units: HashMap::new(),
@@ -522,12 +528,25 @@ impl<'a> Question<'a> {
         package: &Package,
         asked: &BTreeSet<String>,
     ) -> Option<ScriptDoubt> {
-        if record.rustflags != self.rustflags {
-            return Some(ScriptDoubt::BuiltWith(format!(
-                "rustc was given {}, and {} now",
-                list(&record.rustflags),
-                list(&self.rustflags)
-            )));
+        let host = (kind != Kind::Run).then(|| self.host_rustflags.as_ref());
+        match host {
+            Some(Err(why)) => return Some(ScriptDoubt::BuiltWith(why.clone())),
+            Some(Ok(wanted)) if wanted != &record.rustflags => {
+                return Some(ScriptDoubt::BuiltWith(format!(
+                    "rustc was given {}, and {} now",
+                    list(&record.rustflags),
+                    list(wanted)
+                )));
+            }
+            Some(Ok(_)) => {}
+            None if self.target_rustflags != record.rustflags => {
+                return Some(ScriptDoubt::BuiltWith(format!(
+                    "rustc was given {}, and {} now",
+                    list(&record.rustflags),
+                    list(&self.target_rustflags)
+                )));
+            }
+            None => {}
         }
         // A run of a script does not write its features down; the build of the script does.
         if kind == Kind::Run {
@@ -955,6 +974,20 @@ fn source_of_unit(unit: &Unit, workspace: &Path, target: &Path) -> Option<PathBu
         .map(Path::to_path_buf)
 }
 
+/// Whether a build with `--target` is in the folder of the target: a folder of a target in it, with a profile.
+fn cross_built(target: &Path) -> bool {
+    std::fs::read_dir(target)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|entry| {
+            entry.path().is_dir()
+                && ["debug", "release"]
+                    .iter()
+                    .any(|profile| entry.path().join(profile).is_dir())
+        })
+}
+
 /// The features that a record says the unit was built with, as Cargo writes them (`{:?}` of a sorted list). `None`
 /// for a run of a script, which does not write them down.
 fn features_of(record: &Record) -> Option<BTreeSet<String>> {
@@ -1048,7 +1081,7 @@ fn accepts(requirement: &str, version: &str) -> Option<bool> {
 }
 
 /// The items in words: `nothing`, `` `a` `` or `` `a`, `b` ``.
-fn list<'a, T: AsRef<str> + 'a>(items: impl IntoIterator<Item = &'a T>) -> String {
+pub(super) fn list<'a, T: AsRef<str> + 'a>(items: impl IntoIterator<Item = &'a T>) -> String {
     let items: Vec<&str> = items.into_iter().map(AsRef::as_ref).collect();
     if items.is_empty() {
         return "nothing".to_string();

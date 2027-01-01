@@ -25,6 +25,7 @@ use serde::{Deserialize, Serialize};
 use walkdir::WalkDir;
 
 use crate::parser::std_source::StdVersion;
+use crate::parser::visitor::ActiveCfg;
 use crate::parser::{Lost, UnreadFile};
 use crate::resolve::module_tree::PathNormalize as _;
 
@@ -335,7 +336,7 @@ impl Wanted<'_> {
             .map(|feature| feature.to_string())
             .collect();
         let mut question =
-            fresh::Question::new(workspace, folders, self.triple, settings, features);
+            fresh::Question::new(workspace, folders, self.triple, host, settings, features);
         let manifest = self.root.join("Cargo.toml");
         let features: Vec<&str> = self.features.iter().copied().collect();
         // After a change of rustc, Cargo keeps the outputs of the last one. A result whose script was built
@@ -1084,17 +1085,61 @@ pub(crate) fn cargo_home() -> Option<PathBuf> {
     home.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".cargo")))
 }
 
-/// The settings that say where Cargo builds.
+/// The settings that say where Cargo builds, and which flags rustc gets.
 struct CargoSettings {
     home: Option<PathBuf>,
     /// `CARGO_TARGET_DIR`
     target: Option<OsString>,
     /// `CARGO_BUILD_BUILD_DIR`
     build: Option<OsString>,
-    /// The `[env]` table of the settings: a variable and its value.
+    /// The `[env]` table of the settings, after the rule of `GlobalContext::env_config`: a variable of the
+    /// process counts before one of a file that does not say `force`. A variable of Cargo comes from here
+    /// before the process (`GlobalContext::getenv`).
     env: BTreeMap<String, String>,
-    /// `[build] rustflags`, from the file nearest to the workspace that has it.
-    rustflags: Option<Vec<String>>,
+    flags: FlagSettings,
+}
+
+/// What the files of the settings say about the flags of rustc, of every file, the nearest first. Cargo joins the
+/// arrays of the files in that order.
+#[derive(Default)]
+struct FlagSettings {
+    /// `[build] rustflags`
+    build: Vec<String>,
+    /// `[target.<key>.rustflags]`, `key` a triple or `cfg(..)`, in the order of the file.
+    target: Vec<(String, Vec<String>)>,
+    /// `[host.<key>.rustflags]`, which needs `-Zhost-config`.
+    host: Vec<(String, Vec<String>)>,
+    /// Whether a file has a `[host]` table: then units of the host take flags from there and from nowhere else
+    /// (`host_artifact_uses_only_host_config`).
+    host_table: bool,
+    /// `[build] target`: `--target` is given.
+    target_setting: Option<String>,
+}
+
+/// A list of flags in the settings: one string, split at spaces, or an array (`StringList` of Cargo).
+struct StringList(Vec<String>);
+
+impl<'de> Deserialize<'de> for StringList {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        use serde::de::Error as _;
+        match toml::Value::deserialize(deserializer)? {
+            toml::Value::String(text) => Ok(Self(
+                text.split_whitespace().map(ToString::to_string).collect(),
+            )),
+            toml::Value::Array(items) => items
+                .into_iter()
+                .map(|item| {
+                    item.as_str()
+                        .map(ToString::to_string)
+                        .ok_or_else(|| D::Error::custom("a flag is not a string"))
+                })
+                .collect::<Result<Vec<_>, _>>()
+                .map(Self),
+            _ => Err(D::Error::custom(
+                "rustflags is neither a string nor an array",
+            )),
+        }
+    }
 }
 
 /// `.cargo/config.toml`
@@ -1104,6 +1149,16 @@ struct ConfigFile {
     build: ConfigOfBuild,
     #[serde(default)]
     env: BTreeMap<String, toml::Value>,
+    #[serde(default)]
+    target: BTreeMap<String, ConfigOfTarget>,
+    #[serde(default)]
+    host: Option<BTreeMap<String, ConfigOfTarget>>,
+}
+
+#[derive(Default, Deserialize)]
+struct ConfigOfTarget {
+    #[serde(default)]
+    rustflags: Option<StringList>,
 }
 
 #[derive(Default, Deserialize)]
@@ -1111,7 +1166,8 @@ struct ConfigFile {
 struct ConfigOfBuild {
     target_dir: Option<String>,
     build_dir: Option<String>,
-    rustflags: Option<Vec<String>>,
+    target: Option<String>,
+    rustflags: Option<StringList>,
 }
 
 /// Where Cargo looks for its settings, the nearest place first. The first file of a place counts if both are there.
@@ -1132,15 +1188,36 @@ impl CargoSettings {
             target: variable("CARGO_TARGET_DIR").or_else(|| variable("CARGO_BUILD_TARGET_DIR")),
             build: variable("CARGO_BUILD_BUILD_DIR"),
             env: BTreeMap::new(),
-            rustflags: None,
+            flags: FlagSettings::default(),
         }
     }
 
-    /// The flags that Cargo gives rustc for a unit of the host, as they are now: the variable of the process comes
-    /// before a file of the settings (`RUSTFLAGS` and `CARGO_ENCODED_RUSTFLAGS`, else `[build] rustflags`). The
-    /// `[target.*.rustflags]` tables are not read.
-    fn rustflags(&self) -> Vec<String> {
-        if let Some(encoded) = std::env::var_os("CARGO_ENCODED_RUSTFLAGS") {
+    /// A variable of Cargo: `[env]` of the settings first, then the process (`GlobalContext::getenv`).
+    fn getenv(&self, name: &str) -> Option<OsString> {
+        self.env
+            .get(name)
+            .map(|value| OsString::from(value.as_str()))
+            .or_else(|| std::env::var_os(name))
+            .filter(|value| !value.is_empty())
+    }
+
+    /// The flags that Cargo gives rustc for a unit of the host, as they are now (`extra_args` of
+    /// `src/core/compiler/build_context/target_info.rs`): a script and what it is built with are units of the
+    /// host. Without `--target`, the host is the target, and the flags come from `CARGO_ENCODED_RUSTFLAGS` or
+    /// `RUSTFLAGS`, else from `[target.<triple>]` and `[target.'cfg(..)']` with `CARGO_TARGET_<TRIPLE>_RUSTFLAGS`,
+    /// else from `[build] rustflags` with `CARGO_BUILD_RUSTFLAGS`. With `--target`, or with a `[host]` table,
+    /// units of the host get `[host.*]` only. `Err` says why the flags cannot be named.
+    fn target_rustflags(&self, triple: &str) -> Vec<String> {
+        let spaces = |value: OsString| {
+            value
+                .to_string_lossy()
+                .split(' ')
+                .map(str::trim)
+                .filter(|flag| !flag.is_empty())
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+        };
+        if let Some(encoded) = self.getenv("CARGO_ENCODED_RUSTFLAGS") {
             return encoded
                 .to_string_lossy()
                 .split('\x1f')
@@ -1148,14 +1225,58 @@ impl CargoSettings {
                 .map(ToString::to_string)
                 .collect();
         }
-        if let Some(flags) = std::env::var_os("RUSTFLAGS") {
-            return flags
-                .to_string_lossy()
-                .split_whitespace()
-                .map(ToString::to_string)
-                .collect();
+        if let Some(flags) = self.getenv("RUSTFLAGS") {
+            return spaces(flags);
         }
-        self.rustflags.clone().unwrap_or_default()
+        let name = format!("CARGO_TARGET_{triple}_RUSTFLAGS")
+            .to_uppercase()
+            .replace('-', "_");
+        if let Some(flags) = self.getenv(&name) {
+            return spaces(flags);
+        }
+        let target = self.flags_for(&self.flags.target, triple);
+        if !target.is_empty() {
+            return target;
+        }
+        if let Some(flags) = self.getenv("CARGO_BUILD_RUSTFLAGS") {
+            return spaces(flags);
+        }
+        self.flags.build.clone()
+    }
+
+    fn host_rustflags(&self, triple: &str, cross_built: bool) -> Result<Vec<String>, String> {
+        let host = self.flags_for(&self.flags.host, triple);
+        let with_target = self.flags.target_setting.clone().or_else(|| {
+            self.getenv("CARGO_BUILD_TARGET")
+                .map(|value| value.to_string_lossy().into_owned())
+        });
+        if self.flags.host_table || with_target.is_some() {
+            return Ok(host);
+        }
+        // Whether the last builds gave `--target` is not written down: a folder of a target says that some did.
+        // When both ways give the same flags, the question is moot.
+        let full = self.target_rustflags(triple);
+        if cross_built && full != host {
+            return Err(format!(
+                "rustc gets {} for a unit of the host without `--target` and {} with it, and a build with `--target` is in `target/`",
+                fresh::list(&full),
+                fresh::list(&host)
+            ));
+        }
+        Ok(full)
+    }
+
+    /// The flags of `[target.<triple>]` first, then those of the `[target.'cfg(..)']` tables that count for the
+    /// triple (`rustflags_from_target`), in the order of the files.
+    fn flags_for(&self, tables: &[(String, Vec<String>)], triple: &str) -> Vec<String> {
+        let of_triple = tables.iter().filter(|(key, _)| key == triple);
+        let of_cfg = tables.iter().filter(|(key, _)| {
+            key.starts_with("cfg(") && ActiveCfg::has_table(key).unwrap_or(true)
+        });
+        of_triple
+            .chain(of_cfg)
+            .flat_map(|(_, flags)| flags.iter().cloned())
+            .collect()
     }
 
     /// Variables come before files, and a file nearer to the workspace before one further up.
@@ -1163,7 +1284,7 @@ impl CargoSettings {
         let mut target = self.target.as_ref().map(|path| workspace.join(path));
         let mut build = self.build.as_ref().map(|path| workspace.join(path));
         let mut env = BTreeMap::new();
-        let mut rustflags = None;
+        let mut per_file = Vec::new();
         for files in config_files(workspace, self.home.as_deref()) {
             let Some(file) = files.into_iter().find(|file| file.is_file()) else {
                 continue;
@@ -1177,7 +1298,27 @@ impl CargoSettings {
             let path = |path: Option<String>| path.map(|path| base.join(path));
             target = target.or_else(|| path(config.build.target_dir));
             build = build.or_else(|| path(config.build.build_dir));
-            rustflags = rustflags.or(config.build.rustflags);
+            let mut flags = FlagSettings {
+                target_setting: config.build.target,
+                ..FlagSettings::default()
+            };
+            flags
+                .build
+                .extend(config.build.rustflags.into_iter().flat_map(|list| list.0));
+            flags.target.extend(
+                config
+                    .target
+                    .into_iter()
+                    .filter_map(|(key, table)| table.rustflags.map(|flags| (key, flags.0))),
+            );
+            if let Some(host) = config.host {
+                flags.host_table = true;
+                flags.host.extend(
+                    host.into_iter()
+                        .filter_map(|(key, table)| table.rustflags.map(|flags| (key, flags.0))),
+                );
+            }
+            per_file.push(flags);
             for (key, value) in config.env {
                 // `{ value = "...", force = true, relative = true }` or the value alone. As in Cargo, which
                 // stops at a value that is not a string: a build is not possible then.
@@ -1207,7 +1348,17 @@ impl CargoSettings {
             .into_iter()
             .map(|(key, (text, _))| (key, text))
             .collect();
-        self.rustflags = rustflags;
+        // Cargo joins the arrays of the files, the one furthest away first; a value that is not an array is
+        // that of the file nearest to the workspace.
+        let flags = &mut self.flags;
+        *flags = FlagSettings::default();
+        flags.target_setting = per_file.iter().find_map(|file| file.target_setting.clone());
+        for file in per_file.iter().rev() {
+            flags.build.extend(file.build.iter().cloned());
+            flags.target.extend(file.target.iter().cloned());
+            flags.host.extend(file.host.iter().cloned());
+            flags.host_table |= file.host_table;
+        }
         let target = target.unwrap_or_else(|| workspace.join("target"));
         let build = match build {
             Some(build) => self.filled_in(&build, workspace)?,

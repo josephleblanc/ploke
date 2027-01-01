@@ -54,12 +54,16 @@ pub mod inner { include!(env!("GENERATED")); }
 
 struct Package {
     folder: tempfile::TempDir,
+    /// The folder of the package: that of the temporary folder, or `pkg` in it.
+    root: PathBuf,
 }
 
 impl Package {
     fn new(edition: &str, files: &[(&str, &str)]) -> Self {
+        let folder = tempfile::tempdir().expect("a folder");
         let package = Self {
-            folder: tempfile::tempdir().expect("a folder"),
+            root: folder.path().to_path_buf(),
+            folder,
         };
         let usual = [
             ("Cargo.toml", MANIFEST),
@@ -73,8 +77,31 @@ impl Package {
         package
     }
 
+    /// A package in `pkg` of a temporary folder, with `above` in that folder: settings of Cargo that count
+    /// for every package below, as for the members of a workspace.
+    fn under(edition: &str, files: &[(&str, &str)], above: &[(&str, &str)]) -> Self {
+        let folder = tempfile::tempdir().expect("a folder");
+        let root = folder.path().join("pkg");
+        let package = Self { folder, root };
+        for (path, text) in above {
+            let file = package.folder.path().join(path);
+            fs::create_dir_all(file.parent().expect("a folder")).expect("folders");
+            fs::write(file, text).expect("a file");
+        }
+        let usual = [
+            ("Cargo.toml", MANIFEST),
+            ("build.rs", SCRIPT),
+            ("words.txt", "one"),
+            ("src/lib.rs", LIBRARY),
+        ];
+        for (path, text) in usual.iter().chain(files) {
+            package.write(path, &text.replace("EDITION", edition));
+        }
+        package
+    }
+
     fn path(&self) -> &Path {
-        self.folder.path()
+        &self.root
     }
 
     fn write(&self, path: &str, text: &str) {
@@ -1454,11 +1481,11 @@ fn rustflags_in_the_settings_make_cargo_run_the_script_again() {
     assert_eq!(doubt(&package.parse("")), None, "after the build");
 }
 
-/// This test binary, run again as a child with the variables that rustup reads as the case needs (`PLOKE_CASE`).
+/// This test binary, run again as a child with the variables that rustup and Cargo read as the case needs (`PLOKE_CASE`).
 /// It fails like any test; the parent shows what it printed when it does.
 #[test]
 #[ignore]
-fn toolchain_child() {
+fn env_child() {
     let case = std::env::var("PLOKE_CASE").expect("the case");
     let package = || {
         let folder = tempfile::tempdir().expect("a folder");
@@ -1487,6 +1514,25 @@ fn toolchain_child() {
         Some(ScriptDoubt::BuiltWith(format!(
             "{said}, and the last build was with {built}"
         )))
+    };
+    // The moment the script ran at the last build, from the one result that is saved.
+    let saved_run = |folder: &Path| -> String {
+        let saved: Vec<String> = walkdir::WalkDir::new(folder.join("target/debug/build/app"))
+            .into_iter()
+            .flatten()
+            .map(|entry| entry.into_path())
+            .filter(|file| file.ends_with("run/stdout"))
+            .map(|file| std::fs::read_to_string(file).expect("a file"))
+            .collect();
+        let files: Vec<_> = walkdir::WalkDir::new(folder.join("target"))
+            .into_iter()
+            .flatten()
+            .map(|entry| entry.into_path())
+            .filter(|file| file.ends_with("run/stdout"))
+            .map(|file| file.display().to_string())
+            .collect();
+        assert_eq!(saved.len(), 1, "one result saved: {files:?}");
+        run_line(&saved[0])
     };
     match case.as_str() {
         // Built with the default toolchain of rustup; then a file names another one.
@@ -1529,16 +1575,9 @@ fn toolchain_child() {
                 built_with("`RUSTUP_TOOLCHAIN` names 1.101.0", "1.100.1")
             );
             // The moment the script ran at the last build is saved; cargo builds everything again.
-            let saved = walkdir::WalkDir::new(folder.join("target/debug/build/app"))
-                .into_iter()
-                .flatten()
-                .map(|entry| entry.into_path())
-                .filter(|file| file.ends_with("run/stdout"))
-                .map(|file| std::fs::read_to_string(file).expect("a file"))
-                .collect::<Vec<_>>();
-            assert_eq!(saved.len(), 1);
+            let before = saved_run(&folder);
             let second = cargo_output(&folder, &[], &[]).expect("a build with 1.101.0");
-            assert_ne!(run_line(&second), run_line(&saved[0]));
+            assert_ne!(run_line(&second), before);
             assert_eq!(doubt_in(&folder), None, "after the build");
         }
         // Only ploke here: the home of rustup is a fake one, which cargo would not build with.
@@ -1549,18 +1588,32 @@ fn toolchain_child() {
                 built_with("a directory override of rustup names 1.101.0", "1.100.1")
             );
         }
+        // Built with no flags; a variable of Cargo names flags for the build of the script: cargo builds it again.
+        "flags-env" => {
+            let folder = given("PLOKE_PACKAGE");
+            assert_eq!(
+                doubt_in(&folder),
+                Some(ScriptDoubt::BuiltWith(
+                    "rustc was given nothing, and `--cfg`, `by_env` now".into()
+                ))
+            );
+            let before = saved_run(&folder);
+            let second = cargo_output(&folder, &[], &[]).expect("a build with the flags");
+            assert_ne!(run_line(&second), before);
+            assert_eq!(doubt_in(&folder), None, "after the build");
+        }
         _ => panic!("no such case: {case}"),
     }
 }
 
 /// The child, with `RUSTUP_TOOLCHAIN` of this process taken away, as a build from an editor would not have it.
-fn in_toolchain_child(case: &str, env: &[(&str, &str)]) -> String {
+fn in_env_child(case: &str, env: &[(&str, &str)]) -> String {
     let done = Command::new(std::env::current_exe().expect("this binary"))
         .args(
             [
                 "--ignored",
                 "--exact",
-                "processing::build_script::toolchain_child",
+                "processing::build_script::env_child",
                 "--nocapture",
             ]
             .as_slice(),
@@ -1579,12 +1632,12 @@ fn in_toolchain_child(case: &str, env: &[(&str, &str)]) -> String {
     String::from_utf8_lossy(&done.stdout).to_string()
 }
 
-/// A package built with the default toolchain of rustup. The folder stays until the test ends.
+/// A package built with the default toolchain of rustup and with no flags. The folder stays until the test ends.
 struct BuiltFolder(PathBuf);
 
 impl BuiltFolder {
     fn new() -> Self {
-        let said = in_toolchain_child("calm", &[]);
+        let said = in_env_child("calm", &[]);
         let path = said
             .lines()
             .find_map(|line| line.strip_prefix("PACKAGE="))
@@ -1603,7 +1656,7 @@ impl Drop for BuiltFolder {
 /// unit another one: cargo builds everything again.
 #[test]
 fn a_toolchain_file_that_names_another_compiler_makes_cargo_build_again() {
-    in_toolchain_child("file", &[]);
+    in_env_child("file", &[]);
 }
 
 /// `RUSTUP_TOOLCHAIN` comes before `rust-toolchain`: the file names the toolchain of the last build, and cargo
@@ -1611,7 +1664,7 @@ fn a_toolchain_file_that_names_another_compiler_makes_cargo_build_again() {
 #[test]
 fn the_variable_of_rustup_counts_before_the_toolchain_file() {
     let folder = BuiltFolder::new();
-    in_toolchain_child(
+    in_env_child(
         "variable",
         &[
             ("PLOKE_PACKAGE", folder.0.to_str().expect("a path")),
@@ -1632,11 +1685,199 @@ fn a_directory_override_of_rustup_counts_before_the_toolchain_file() {
         format!("[overrides]\n\"{}\" = \"1.101.0\"\n", folder.0.display()),
     )
     .expect("a file");
-    in_toolchain_child(
+    in_env_child(
         "override",
         &[
             ("PLOKE_PACKAGE", folder.0.to_str().expect("a path")),
             ("RUSTUP_HOME", home.path().to_str().expect("a path")),
+        ],
+    );
+}
+
+/// The host triple of the last build in `folder`, from what `rustc -vV` said.
+fn host_triple(folder: &Path) -> String {
+    #[derive(serde::Deserialize)]
+    struct Info {
+        outputs: std::collections::BTreeMap<String, Output>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Output {
+        stdout: String,
+    }
+    let text = fs::read_to_string(folder.join("target/.rustc_info.json")).expect("the file");
+    let info: Info = serde_json::from_str(&text).expect("what rustc said");
+    let said: Vec<String> = info
+        .outputs
+        .into_values()
+        .map(|output| output.stdout)
+        .collect();
+    said.join("\n")
+        .lines()
+        .find_map(|line| line.strip_prefix("host: "))
+        .expect("the host")
+        .to_string()
+}
+
+/// What the records say rustc was given for the build of the script, of every unit.
+fn recorded_rustflags(folder: &Path) -> Vec<Vec<String>> {
+    let mut said: Vec<(SystemTime, Vec<String>)> =
+        walkdir::WalkDir::new(folder.join("target/debug/build/app"))
+            .into_iter()
+            .flatten()
+            .map(|entry| entry.into_path())
+            .filter(|file| {
+                let name = file
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or_default();
+                name.starts_with("build-script-") && name.ends_with(".json")
+            })
+            .filter_map(|file| {
+                let text = fs::read_to_string(&file).ok()?;
+                let flags: Vec<String> = serde_json::from_str::<serde_json::Value>(&text)
+                    .ok()?
+                    .get("rustflags")?
+                    .as_array()?
+                    .into_iter()
+                    .map(|flag| flag.as_str().map(ToString::to_string))
+                    .collect::<Option<_>>()?;
+                let when = fs::metadata(&file).ok()?.modified().ok()?;
+                Some((when, flags))
+            })
+            .collect();
+    said.sort_by_key(|(when, _)| *when);
+    said.into_iter().map(|(_, flags)| flags).collect()
+}
+
+/// `[target.<triple>] rustflags` as one string and `[target.'cfg(..)'] rustflags` as an array. Without `--target`
+/// the host is the target, and the build of the script gets them too, in the order of Cargo: a doubt before the
+/// build in which cargo builds the script again.
+#[test]
+fn the_rustflags_of_a_target_table_are_the_flags_of_the_build_of_the_script_too() {
+    let package = with_build_dep(&format!("{APP}[workspace]\n"), "", "fn main() { RUN_HEAD }");
+    let config = |triple_table: &str| {
+        format!(
+            "[target.'cfg(target_os = \"linux\")']\nrustflags = [\"--cfg\", \"by_cfg\"]\n{triple_table}"
+        )
+    };
+    package.write(".cargo/config.toml", &config(""));
+    let calm = cargo_run(&package, &[]).expect("calm build");
+    assert_eq!(doubt(&package.parse("")), None);
+    let triple = host_triple(package.path());
+    package.write(
+        ".cargo/config.toml",
+        &config(&format!(
+            "[target.{triple}]\nrustflags = \"--cfg by_triple\"\n"
+        )),
+    );
+    assert_eq!(
+        doubt(&package.parse("")),
+        Some(ScriptDoubt::BuiltWith(
+            "rustc was given `--cfg`, `by_cfg`, and `--cfg`, `by_triple`, `--cfg`, `by_cfg` now"
+                .into()
+        ))
+    );
+    let second = cargo_run(&package, &[]);
+    assert!(ran_again(&calm, &second), "{}", second.unwrap_or_default());
+    assert_eq!(doubt(&package.parse("")), None, "after the build");
+}
+
+/// `[build] rustflags` in two files of the settings: Cargo joins the arrays, the file furthest from the package
+/// first, as the record of the build says.
+#[test]
+fn the_rustflags_of_several_files_are_joined_as_cargo_joins_them() {
+    let script = "fn main() { RUN_HEAD }".replace("RUN_HEAD", RUN_HEAD);
+    let files = files(&[
+        ("Cargo.toml", &format!("{APP}[workspace]\n")),
+        ("build.rs", &script),
+        ("src/main.rs", RUN_DOOR),
+    ]);
+    let package = Package::under(
+        "2021",
+        &texts(&files),
+        &[(
+            ".cargo/config.toml",
+            "[build]\nrustflags = [\"--cfg\", \"from_above\"]\n",
+        )],
+    );
+    package.write(
+        ".cargo/config.toml",
+        "[build]\nrustflags = [\"--cfg\", \"from_package\"]\n",
+    );
+    cargo_run(&package, &[]).expect("calm build");
+    assert_eq!(doubt(&package.parse("")), None);
+    assert_eq!(
+        recorded_rustflags(package.path()),
+        vec![vec![
+            "--cfg".to_string(),
+            "from_above".into(),
+            "--cfg".into(),
+            "from_package".into()
+        ]]
+    );
+}
+
+/// `[build] target` is `--target`: units of the host, the build of a script among them, get neither `RUSTFLAGS`
+/// nor `[build] rustflags` nor `[target.*] rustflags` (`host_artifact_uses_only_host_config`).
+#[test]
+fn with_a_target_in_the_settings_the_build_of_a_script_gets_no_rustflags() {
+    let package = with_build_dep(&format!("{APP}[workspace]\n"), "", "fn main() { RUN_HEAD }");
+    let first = cargo_run(&package, &[]).expect("calm build");
+    let triple = host_triple(package.path());
+    package.write(
+        ".cargo/config.toml",
+        &format!("[build]\ntarget = \"{triple}\"\nrustflags = [\"--cfg\", \"loud\"]\n"),
+    );
+    let second = cargo_run(&package, &[]);
+    assert!(ran_again(&first, &second), "{}", second.unwrap_or_default());
+    assert!(
+        recorded_rustflags(package.path()).iter().all(Vec::is_empty),
+        "the build of the script got no flags"
+    );
+    assert_eq!(doubt(&package.parse("")), None);
+}
+
+/// A build with `--target` on the command line is in `target/`, and nothing says whether the next build gives
+/// `--target`: the build of the script gets the flags without it and none with it, so that is a doubt. Cargo shows
+/// both ways: the records of the two builds of the script name other flags, and the script runs again in both,
+/// as the run of a script has the flags of the unit it runs for.
+#[test]
+fn a_build_with_a_target_on_the_command_line_leaves_the_flags_of_the_host_open() {
+    let package = with_build_dep(&format!("{APP}[workspace]\n"), "", "fn main() { RUN_HEAD }");
+    let triple = host_triple(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.."));
+    let targeted = || cargo_run(&package, &["--target", &triple]);
+    let first = targeted().expect("a build with --target");
+    assert_eq!(doubt(&package.parse("")), None, "no flags anywhere");
+    package.write(
+        ".cargo/config.toml",
+        "[build]\nrustflags = [\"--cfg\", \"x\"]\n",
+    );
+    assert!(
+        matches!(doubt(&package.parse("")), Some(ScriptDoubt::BuiltWith(_))),
+        "the flags of the build of the script depend on `--target`"
+    );
+    let plain = cargo_run(&package, &[]);
+    assert!(ran_again(&first, &plain), "without `--target`");
+    let third = targeted();
+    assert!(ran_again(&first, &third), "with `--target`");
+    let mut flags = recorded_rustflags(package.path());
+    flags.sort();
+    assert_eq!(
+        flags,
+        vec![vec![], vec!["--cfg".to_string(), "x".into()]],
+        "the build of the script got the flags without `--target` only"
+    );
+}
+
+/// `CARGO_BUILD_RUSTFLAGS` is `[build] rustflags`: a variable of the process that ploke has too, in the child.
+#[test]
+fn the_variable_of_cargo_that_names_rustflags_counts() {
+    let folder = BuiltFolder::new();
+    in_env_child(
+        "flags-env",
+        &[
+            ("PLOKE_PACKAGE", folder.0.to_str().expect("a path")),
+            ("CARGO_BUILD_RUSTFLAGS", "--cfg by_env"),
         ],
     );
 }
