@@ -12,7 +12,7 @@ use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
 use serde_json::Value;
-use syn_parser::parser::std_source::{Compiler, StdSource, StdVersion};
+use syn_parser::parser::std_source::{Compiler, StdSource, StdVersion, compiled_library};
 use syn_parser::resolve::impls::StdRecord;
 
 use super::{XtaskError, failed};
@@ -161,19 +161,6 @@ fn built_with(name: &str) -> (&str, &[&str], &[&str]) {
     }
 }
 
-/// `lib<name>-<hash>.rmeta`.
-fn compiled(libraries: &Path, name: &str) -> Result<std::path::PathBuf, XtaskError> {
-    let entries = std::fs::read_dir(libraries).map_err(|e| failed(libraries.display(), e))?;
-    let start = format!("lib{name}-");
-    let mut files = entries.flatten().map(|entry| entry.path()).filter(|path| {
-        let file = path.file_name().unwrap_or_default().to_string_lossy();
-        file.starts_with(&start) && file.ends_with(".rmeta")
-    });
-    files
-        .next()
-        .ok_or_else(|| failed(libraries.display(), format!("it has no `{name}`")))
-}
-
 fn json_of(
     name: &str,
     folder: &Path,
@@ -204,7 +191,8 @@ fn json_of(
         // Without a file it is looked for in the toolchain.
         rustdoc.arg(match used.split_once('=') {
             Some((as_name, package)) => {
-                let file = compiled(libraries, package)?;
+                let file = compiled_library(libraries, package)
+                    .map_err(|text| failed(libraries.display(), text))?;
                 format!("--extern={as_name}={}", file.display())
             }
             None => format!("--extern={used}"),

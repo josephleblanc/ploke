@@ -231,6 +231,31 @@ pub struct StdSource {
     pub compiler: Compiler,
 }
 
+/// `lib<name>-<hash>.rmeta` of the package that `std` is built with, in `lib/rustlib/<target>/lib` of a toolchain.
+///
+/// With the component `rustc-dev` the compiler's own copies of `libc`, `hashbrown` and others are there too, in other versions.
+/// Programs are linked with what `std` uses, so that has an `.rlib` beside it. The compiler's copies have none.
+pub fn compiled_library(libraries: &Path, name: &str) -> Result<PathBuf, String> {
+    let entries = std::fs::read_dir(libraries).map_err(|error| error.to_string())?;
+    let start = format!("lib{name}-");
+    let mut found = Vec::new();
+    for entry in entries {
+        let path = entry.map_err(|error| error.to_string())?.path();
+        let file = path.file_name().and_then(|file| file.to_str());
+        if file.is_some_and(|file| file.starts_with(&start) && file.ends_with(".rmeta"))
+            && path.with_extension("rlib").is_file()
+        {
+            found.push(path);
+        }
+    }
+    match found.len() {
+        1 => Ok(found.remove(0)),
+        count => Err(format!(
+            "it has {count} of `{start}*.rmeta` with an `.rlib`, and not one"
+        )),
+    }
+}
+
 impl StdSource {
     /// That of the toolchain of `rustc`, which is of `version`. `folder` is its source if the toolchain has none. An error
     /// if it is nowhere: nothing is downloaded.
@@ -388,17 +413,8 @@ impl StdSource {
             path: path.to_path_buf(),
             error,
         };
-        let entries = std::fs::read_dir(&self.libraries);
-        let entries = entries.map_err(|e| error(&self.libraries, e.to_string()))?;
-        let start = format!("lib{name}-");
-        let mut libraries = entries.flatten().map(|entry| entry.path()).filter(|path| {
-            let name = path.file_name().and_then(|name| name.to_str());
-            name.is_some_and(|name| name.starts_with(&start) && name.ends_with(".rmeta"))
-        });
-        let (Some(library), None) = (libraries.next(), libraries.next()) else {
-            let text = format!("it does not have one `{start}*.rmeta`");
-            return Err(error(&self.libraries, text));
-        };
+        let library =
+            compiled_library(&self.libraries, name).map_err(|text| error(&self.libraries, text))?;
         let bytes = std::fs::read(&library).map_err(|e| error(&library, e.to_string()))?;
         let LibraryFiles {
             commit,
@@ -600,6 +616,12 @@ pub(crate) mod tests {
             ));
         }
         write("libx-0f.rmeta", &library);
+        assert!(compiled_library(folder.path(), "x").is_err(), "no `.rlib`");
+        write("libx-0f.rlib", b"");
+        // A copy of the compiler, from `rustc-dev`, and a package whose name only starts like it.
+        write("libx-aa.rmeta", b"another version");
+        write("libx_y-0f.rmeta", b"");
+        write("libx_y-0f.rlib", b"");
         let source = StdSource {
             folder: folder.path().join("library"),
             libraries: folder.path().to_path_buf(),
@@ -636,6 +658,9 @@ pub(crate) mod tests {
                 .check_files("y", &BTreeSet::new(), Origin::Rust)
                 .is_err()
         );
+        write("libx-aa.rlib", b"");
+        let error = compiled_library(folder.path(), "x").expect_err("two that programs can use");
+        assert!(error.contains("it has 2 of"), "{error}");
     }
 
     /// The source of the installed rustc. `PLOKE_RUST_LIBRARY` is its `library`, if that is not in the toolchain.
