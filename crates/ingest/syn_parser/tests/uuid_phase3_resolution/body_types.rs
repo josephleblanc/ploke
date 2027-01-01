@@ -1093,30 +1093,142 @@ let out = call(&x, &a); // out: u8";
     }
 }
 
-/// The same where the unknown is what a method is called with.
+/// A method that several bounds of one trait have is one method, with new unknowns for the arguments of the trait, and the
+/// code says what they are (`collapse_candidates_to_trait_pick` in `rustc_hir_typeck/src/method/probe.rs`). rustc takes
+/// each of these programs, whichever form the bounds have.
 #[test]
-#[ignore = "a method that several bounds have says nothing of its arguments: `a` and `out` are open, not wrong"]
 fn a_method_of_several_bounds_waits_for_its_argument() {
-    let lib = "pub trait Give<A> { type Out; fn give(&self, a: A) -> Self::Out; }";
-    let x = "go<T: Give<u8, Out = u8> + Give<u16, Out = String>>(x: T)";
+    let lib = "\
+pub trait Give<A> { type Out; fn give(&self, a: A) -> Self::Out; }
+pub trait Both: Give<u8, Out = u8> + Give<u16, Out = String> {}";
     let body = "\
 let a = Default::default(); // a: u16
 let out = x.give(a); // out: String
 let b: u16 = a; // b: u16";
-    check_in(&format!("{lib}\npub fn {x}"), body);
+    for x in [
+        "go<T: Give<u8, Out = u8> + Give<u16, Out = String>>(x: T)",
+        "go<T: Give<u8, Out = u8>>(x: T) where T: Give<u16, Out = String>",
+        "go<T>(x: T) where T: Give<u8, Out = u8> + Give<u16, Out = String>",
+        "go(x: impl Give<u8, Out = u8> + Give<u16, Out = String>)",
+        "go<T: Both>(x: T)",
+        "go(x: &dyn Both)",
+    ] {
+        check_in(&format!("{lib}\npub fn {x}"), body);
+    }
+    // On an associated type.
+    let lib = format!("{lib}\npub trait Has {{ type Item; }}");
+    let x = "go<T: Has<Item: Give<u8, Out = u8> + Give<u16, Out = String>>>(item: T::Item)";
+    let on_item = "\
+let a = Default::default(); // a: u16
+let out = item.give(a); // out: String
+let b: u16 = a; // b: u16";
+    check_in(&format!("{lib}\npub fn {x}"), on_item);
+    // As a path.
+    let x = "go<T: Give<u8, Out = u8> + Give<u16, Out = String>>(x: T)";
+    for call in ["T::give(&x, a)", "<T as Give<_>>::give(&x, a)"] {
+        let body = format!(
+            "let a = Default::default(); // a: u16\nlet out = {call}; // out: String\nlet b: u16 = a; // b: u16"
+        );
+        check_in(&format!("{lib}\npub fn {x}"), &body);
+    }
+    // What the call gives says what `a` is.
+    let by_out = "let a = Default::default(); // a: u16\nlet out: String = x.give(a); // out: String\nlet b: u16 = a; // b: u16";
+    check_in(&format!("{lib}\npub fn {x}"), by_out);
+    // Nothing says what `a` is (E0790), or the code says `u32`, which no bound has (E0277): rustc refuses both, so no
+    // bound is taken.
+    for body in [
+        "let out = x.give(a);",
+        "let out = x.give(a);\nlet b: u32 = a;",
+    ] {
+        let body = format!("let a = Default::default();\n{body}");
+        let text = format!("{lib}\npub fn {x} {{\n{body}\n}}");
+        let found = locals(&parse_in("2021", &text));
+        assert!(
+            found.iter().any(|(name, _)| name == "out"),
+            "{text}: {found:?}"
+        );
+        for (name, ty) in &found {
+            if ["a", "out", "b"].contains(&name.as_str()) {
+                assert!(ty.starts_with("? "), "{name}: {ty} in {text}");
+            }
+        }
+    }
 }
 
-/// The same where the method gives nothing, so only the code after the call says what `a` is.
+/// The same where the method gives nothing, so only the code after the call says what `a` is. Before, the first bound was
+/// taken as certain, and `a` was `u8`: a wrong type that counted as certain.
 #[test]
-#[ignore = "a method that several bounds have takes the first bound as certain: `a` is `u8`, not `u16`"]
+#[ignore = "step 4 of the design: several bounds of one trait with the same output are still taken as the first one"]
 fn a_method_of_several_bounds_lets_its_argument_be_decided_later() {
-    let lib = "pub trait Give<A> { fn plain(&self, a: A); }";
-    let x = "go<T: Give<u8> + Give<u16>>(x: T)";
+    let lib = "\
+pub trait Give<A> { fn plain(&self, a: A); }
+pub trait Both: Give<u8> + Give<u16> {}";
     let body = "\
 let a = Default::default(); // a: u16
 x.plain(a);
 let b: u16 = a; // b: u16";
-    check_in(&format!("{lib}\npub fn {x}"), body);
+    for x in [
+        "go<T: Give<u8> + Give<u16>>(x: T)",
+        "go<T: Give<u8>>(x: T) where T: Give<u16>",
+        "go<T>(x: T) where T: Give<u8> + Give<u16>",
+        "go(x: impl Give<u8> + Give<u16>)",
+        "go<T: Both>(x: T)",
+        "go(x: &dyn Both)",
+    ] {
+        check_in(&format!("{lib}\npub fn {x}"), body);
+    }
+    let lib = format!("{lib}\npub trait Has {{ type Item; }}");
+    let x = "go<T: Has<Item: Give<u8> + Give<u16>>>(item: T::Item)";
+    let on_item = "\
+let a = Default::default(); // a: u16
+item.plain(a);
+let b: u16 = a; // b: u16";
+    check_in(&format!("{lib}\npub fn {x}"), on_item);
+    for call in ["T::plain(&x, a)", "<T as Give<_>>::plain(&x, a)"] {
+        let x = "go<T: Give<u8> + Give<u16>>(x: T)";
+        let body =
+            format!("let a = Default::default(); // a: u16\n{call};\nlet b: u16 = a; // b: u16");
+        check_in(&format!("{lib}\npub fn {x}"), &body);
+    }
+}
+
+/// The same where several impls of one trait have the method: rustc takes the method of the trait too, and the code says
+/// which impl.
+#[test]
+fn a_method_of_several_impls_lets_its_argument_be_decided_later() {
+    let lib = "\
+pub trait Give<A> { type Out; fn give(&self, a: A) -> Self::Out; fn plain(&self, a: A); }
+pub struct Cup;
+impl Give<u8> for Cup { type Out = bool; fn give(&self, a: u8) -> bool { true } fn plain(&self, _: u8) {} }
+impl Give<u16> for Cup { type Out = char; fn give(&self, _: u16) -> char { 'a' } fn plain(&self, _: u16) {} }";
+    let x = "go(x: Cup)";
+    let given = "\
+let a = Default::default(); // a: u16
+let out = x.give(a); // out: char
+let b: u16 = a; // b: u16";
+    check_in(&format!("{lib}\npub fn {x}"), given);
+    let plain = "\
+let a = Default::default(); // a: u16
+x.plain(a);
+let b: u16 = a; // b: u16";
+    check_in(&format!("{lib}\npub fn {x}"), plain);
+}
+
+/// The same name in two traits is two methods, and rustc refuses the call (E0034, see the programs of the commit). So the
+/// first bound is not taken either.
+#[test]
+fn the_same_name_in_two_traits_stays_ambiguous() {
+    let lib = "\
+pub trait Give<A> { fn give(&self, a: A) -> u8; fn plain(&self, a: A); }
+pub trait Lend<A> { fn give(&self, a: A) -> u8; fn plain(&self, a: A); }";
+    for body in ["x.give(a);", "x.plain(a);"] {
+        let text = format!(
+            "{lib}\npub fn go<T: Give<u8> + Lend<u16>>(x: T) {{\nlet a = Default::default();\n{body}\nlet b: u16 = a;\n}}"
+        );
+        let found = locals(&parse_in("2021", &text));
+        let a = found.iter().find(|(name, _)| name == "a").expect("`a`");
+        assert!(a.1.starts_with("? "), "{body}: {found:?}");
+    }
 }
 
 /// The build script never ran, so nobody knows which of the two types is there.
