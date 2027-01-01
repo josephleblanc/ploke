@@ -60,7 +60,7 @@ So: the present form does not carry it. About 1,000 of the 1,420 lines of `bodie
 
 ## 3. What is certain, and when
 
-A variable is **open** (rustc does not know it yet either) or **withheld** (rustc may know it, ploke does not), with the cause. *Withheld* is a mark on the variable, and passes to every variable that is made equal to it.
+A variable is **open** (rustc does not know it yet either) or **withheld** (rustc may know it, ploke does not), with the cause. *Withheld* means that something that can have decided it is still open (section 7), and holds for every variable that is made equal to it.
 It is **not a type of its own**: in rustc's new solver the error type counts as `Copy` and `Sized` (`rustc_next_trait_solver/src/solve/assembly/structural_traits.rs:144`, `203`), so ploke would prove things about a type
 that it does not know.
 
