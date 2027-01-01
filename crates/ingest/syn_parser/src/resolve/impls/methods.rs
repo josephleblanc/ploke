@@ -2013,9 +2013,11 @@ impl<'a> Impls<'a> {
         let Some(id) = self.links.known.private_node(item) else {
             return Ok(true);
         };
-        match self.methods.owners[&id] {
-            Home::Impl(of) => self.can_use(site, of, self.methods.nodes[&id]),
-            Home::Trait(_) => unreachable!("it is in an impl"),
+        match self.methods.owners.get(&id) {
+            Some(Home::Impl(of)) => self.can_use(site, *of, self.methods.nodes[&id]),
+            Some(Home::Trait(_)) => unreachable!("it is in an impl"),
+            // `core` is read without `alloc`, and no crate can name what is not public in another.
+            None => Ok(false),
         }
     }
 
@@ -2788,8 +2790,7 @@ impl<'a> Impls<'a> {
                     let path = self.links.known.type_of(*id).shown();
                     return Ok(FieldLookup::Unknown(vec![Doubt::Partial(path)]));
                 }
-                Ty::Item(key @ TypeKey::Std(id), args) => match self.links.known.node_of_type(*key)
-                {
+                Ty::Item(TypeKey::Std(id), args) => match self.def_of_std(*id) {
                     Some(own) => match self.visible_field(site, own, name)? {
                         Some(at) => self.links.known.field_at(*id, args, at),
                         None => None,

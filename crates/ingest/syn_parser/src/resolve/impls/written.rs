@@ -33,9 +33,16 @@ impl<'a> Impls<'a> {
     /// The item of the graph that the type is.
     pub fn def_of(&self, ty: &Ty) -> Option<OrdinaryTypeDefId> {
         match ty {
-            Ty::Item(key, _) => self.links.known.node_of_type(*key),
+            Ty::Item(TypeKey::Own(id), _) => Some(*id),
+            Ty::Item(TypeKey::Std(id), _) => self.def_of_std(*id),
             _ => None,
         }
+    }
+
+    /// That of a type of `std`, if its own code is read. `alloc` is read without `core`, and has none for the types there.
+    pub(super) fn def_of_std(&self, id: StdId) -> Option<OrdinaryTypeDefId> {
+        let id = self.links.known.node_of_type(TypeKey::Std(id));
+        id.filter(|id| self.links.defs.contains_key(id))
     }
 
     /// `id` with `args`. An alias gives the type behind it.
