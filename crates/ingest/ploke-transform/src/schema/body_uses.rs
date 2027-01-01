@@ -19,7 +19,7 @@ define_schema!(BodySchema {
     // The same for what is in other packages, by its full path as in `outside_name`. `body_outside` says where it is.
     outside: "[(String, String, [String], [[Int; 2]])]",
     // As `links`, for items of other members of the workspace that were found by types: `glow` in `make().glow()`, where
-    // `make` is of the other member. A path never leads here. See `typed_with`.
+    // `make` is of the other member. A path leads here only by a type: `Error::from` with the argument known. See `typed_with`.
     in_members: "[(String, String, Uuid, [[Int; 2]])]",
     // Where more can be meant than that: the kind of use, the cause (`GapCause`), more about it, the path as it is written,
     // and the places.

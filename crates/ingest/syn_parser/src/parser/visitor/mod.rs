@@ -990,7 +990,12 @@ impl OpenFile {
         self.state.code_graph.macro_calls[call].outcome = outcome;
     }
 
-    /// All calls in the brackets are of macros of `std`.
+    /// See [`MacroCall::is_published`](crate::parser::nodes::MacroCall::is_published).
+    pub(in crate::parser) fn set_published(&mut self, call: usize) {
+        self.state.code_graph.macro_calls[call].is_published = true;
+    }
+
+    /// All calls in the brackets, or in the item of a derive, are of macros of `std`.
     pub(in crate::parser) fn set_without_impl(&mut self, call: usize) {
         self.state.code_graph.macro_calls[call].has_impl = false;
     }

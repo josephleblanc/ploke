@@ -18,7 +18,7 @@ Steps 1 to 4 are built, all in the one walk of `bodies/types/unwritten.rs`, whic
   (`Typing::can_be_alias`, test `a_name_of_another_package_can_be_a_reference`). A literal never has a `Deref` or something to drop, whatever its type is.
 - **Ploke itself, code without tests (39,846):** about 2,340 clear with the rules for the text, 7,151 by the types. Taking the old rules out changed no verdict: the 72,950 pieces of code, tests included, have the same answer with the program from before and after. The note "can panic" went away for functions in which only `^`, `&` or `|` had caused it.
 - **Small programs:** both ways missed the same six, all known. Found by running both: a `break 'a` in the argument of a macro was taken for the `'a` of the macro, and a derive or attribute on one item can write a `Drop` for another type. Code compiles
-  without a `Drop`, so nothing shows that one is there. Each derive or attribute that nobody has read is therefore a gap for the drop of every type of its package that has no `Drop` in sight and is not `Copy`.
+  without a `Drop`, so nothing shows that one is there. Each derive or attribute of which nobody knows what it makes (`KnownMacro` in `ploke-mbe` has no line for it) is therefore a gap for the drop of every type of its package that has no `Drop` in sight and is not `Copy`.
 - **rustc as the judge (`--mir`)** on `ploke-core`, `ploke-records`, `ploke-tree`, `syn_parser`, `ploke-transform`, `ploke-db`, `ploke-tui` and `ploke-eval`: 1,279 clear functions compared, no forbidden call in any. The calls that it
   named as perhaps not clear were mix-ups of impls with one method name; the judge now looks at the type too. 2,247 more clear functions had no partner in the MIR, so nobody has checked these.
 

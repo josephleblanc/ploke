@@ -1,5 +1,6 @@
 // TODO: Go through the #needslinking tags in comments to make real links to other doc comments.
 
+use crate::parser::code::lower::{argument_can_have_impl, can_have_impl};
 use crate::parser::expand::{
     AttributeCall, Call, CallKind, Definition, Derives, Entered, Entry, Home, Marks, Reserved,
     RestatedItems, Site, Source, Step, TypesOfCalls, Use,
@@ -317,6 +318,7 @@ impl VisitorState {
             cfgs,
             outer,
             has_impl,
+            is_published: false,
             definition: None,
             package: None,
             included: None,
@@ -365,7 +367,11 @@ impl VisitorState {
                 on: Some(on),
                 index: path.index,
             };
+            let (attribute, first) = (&attributes[path.index], self.code_graph.macro_calls.len());
             self.record_macro_call(path.names, cfgs.clone(), path.bytes, kind);
+            for call in &mut self.code_graph.macro_calls[first..] {
+                call.has_impl = argument_can_have_impl(attribute.to_token_stream());
+            }
         }
     }
 
@@ -428,6 +434,11 @@ impl VisitorState {
                 let Some((calls, site)) = self.push_derives(on, own_cfgs, calls, outcome) else {
                     return;
                 };
+                let tokens = text.as_ref().and_then(|text| text.parse().ok());
+                let has_impl = tokens.is_none_or(can_have_impl);
+                for call in &mut self.code_graph.macro_calls[calls.clone()] {
+                    call.has_impl = has_impl;
+                }
                 let builds = &self.code_graph.macro_calls[calls.clone()];
                 let builds = builds.first().map_or(&[][..], |call| &call.cfgs);
                 let failed = self.failed_calls().into();
@@ -523,6 +534,7 @@ impl VisitorState {
                 cfgs: cfgs.clone(),
                 outer,
                 has_impl: false,
+                is_published: false,
                 definition: None,
                 package: None,
                 included: None,

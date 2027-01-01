@@ -75,7 +75,8 @@ impl Helpers {
 enum Verdict {
     /// It is no macro of a package.
     Known(AttributeState),
-    Macro(CallGap),
+    /// With [`MacroCall::is_published`](crate::parser::nodes::MacroCall::is_published).
+    Macro(CallGap, bool),
     /// `Some`: a package that is not read may have it.
     Nothing(Option<CallGap>),
 }
@@ -137,7 +138,9 @@ impl Expansion<'_> {
                     (Some(Meant::Elsewhere(Elsewhere::Standard(_))), Some(_)) => {
                         Verdict::Known(state_of_standard(&recorded.path))
                     }
-                    (Some(Meant::Elsewhere(found)), _) => Verdict::Macro(found.clone().into()),
+                    (Some(Meant::Elsewhere(found)), _) => {
+                        Verdict::Macro(found.clone().into(), found.is_published())
+                    }
                     (Some(Meant::Macro { .. } | Meant::BuiltIn(_)), _) => {
                         unreachable!("no `name!` is an attribute")
                     }
@@ -160,7 +163,7 @@ impl Expansion<'_> {
             // The first macro on each item
             let mut macros: HashMap<AnyNodeId, usize> = HashMap::new();
             for (call, verdict) in &verdicts {
-                if let (Verdict::Macro(_), Some(on)) =
+                if let (Verdict::Macro(..), Some(on)) =
                     (verdict, calls[call.index].place.attribute_on())
                 {
                     let first = macros.entry(on.into()).or_insert(call.index);
@@ -181,18 +184,24 @@ impl Expansion<'_> {
                     Verdict::Known(state) => {
                         no_macros.insert(call.index, state);
                     }
-                    Verdict::Macro(gap) | Verdict::Nothing(Some(gap)) => {
-                        gaps.push((call.index, gap));
+                    Verdict::Macro(gap, is_published) => {
+                        gaps.push((call.index, gap, is_published));
+                    }
+                    Verdict::Nothing(Some(gap)) => {
+                        gaps.push((call.index, gap, false));
                     }
                     Verdict::Nothing(None) if has_owner() => {
                         no_macros.insert(call.index, AttributeState::Unknown);
                     }
-                    Verdict::Nothing(None) => gaps.push((call.index, CallGap::NotFound)),
+                    Verdict::Nothing(None) => gaps.push((call.index, CallGap::NotFound, false)),
                 }
             }
             helpers.mark_parts(&mut file.state.code_graph);
-            for (index, gap) in gaps {
+            for (index, gap, is_published) in gaps {
                 file.set_outcome(index, CallOutcome::Gap(gap));
+                if is_published {
+                    file.set_published(index);
+                }
             }
             no_macros
         });

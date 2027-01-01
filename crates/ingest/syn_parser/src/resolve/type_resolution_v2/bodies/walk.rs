@@ -10,6 +10,9 @@ use crate::parser::code::{
     MacroCallId, MethodCallId, Param, Pat, PatId, PathId, PathStart, Root, Statement, TypeRef,
     TypeRefId,
 };
+use crate::resolve::impls::CodeSite;
+
+use std::rc::Rc;
 
 use ploke_mbe::BuiltinDerive;
 
@@ -25,6 +28,17 @@ pub(super) struct Walk<'w, 'r, 'a, 'g> {
     methods: HashMap<MethodCallId, usize>,
     /// The same for each operator and `for`.
     operators: HashMap<ExprId, usize>,
+    /// Their leads come with the types too, if these say which impl it is.
+    of_traits: Vec<OfTrait<'a>>,
+}
+
+/// A function of a trait that is used as a value. Which impl has it, the types say.
+struct OfTrait<'a> {
+    /// The number of its use.
+    at: usize,
+    id: ExprId,
+    path: PathId,
+    site: Rc<CodeSite<'a>>,
 }
 
 /// See [`BodyReport`].
@@ -70,6 +84,16 @@ pub(super) fn uses_in<'g, 'a>(
             leads,
         });
     }
+    for OfTrait { at, id, path, site } in &walk.of_traits {
+        if let Some(Ok(types::Named::Item(own))) = walk.meant.values.get(path)
+            && let Some(name) = code[*path].names.last()
+            && let args = typed.types.args(code, *id)
+            && let Some(lead) =
+                (walk.scope).lead_of_impl(site, &own.scheme, args, code.text(*name))?
+        {
+            found.uses[*at].leads = Answer::All(vec![lead]);
+        }
+    }
     for one in &mut found.uses {
         let leads = match &mut one.leads {
             Answer::All(leads) => leads,
@@ -111,6 +135,7 @@ fn walk_of<'w, 'r, 'a, 'g>(
         meant: Meant::default(),
         methods: HashMap::new(),
         operators: HashMap::new(),
+        of_traits: Vec::new(),
     };
     if let Root::Code(id) | Root::ItemsInGraph(id) = code.root {
         let start = walk.scope.owner(id)?;
@@ -417,7 +442,29 @@ impl<'a, 'g> Walk<'_, '_, 'a, 'g> {
     fn expr(&mut self, id: ExprId) -> Done {
         let code = self.code;
         match &code[id] {
-            Expr::Path(path) => self.path(*path, UseKind::Value, Namespace::Value),
+            Expr::Path(path) => {
+                let at = self.found.uses.len();
+                self.path(*path, UseKind::Value, Namespace::Value)?;
+                if let Some(CodeUse {
+                    kind: UseKind::Value,
+                    leads: Answer::All(leads),
+                    ..
+                }) = self.found.uses.get(at)
+                    && let [
+                        Lead {
+                            how: How::AnyImpl, ..
+                        },
+                    ] = leads[..]
+                {
+                    self.of_traits.push(OfTrait {
+                        at,
+                        id,
+                        path: *path,
+                        site: self.scope.site()?,
+                    });
+                }
+                Ok(())
+            }
             Expr::Block(_, block) => self.block(*block),
             // The names of a condition hold in the rest of it and in the block, but not after `else`.
             Expr::If {

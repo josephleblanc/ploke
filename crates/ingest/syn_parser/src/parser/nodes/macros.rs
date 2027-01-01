@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use derive_test_helpers::ExpectedData;
 use ploke_core::TrackingHash;
 use ploke_core::file_hash::FileHash;
+use ploke_mbe::KnownMacro;
 use serde::{Deserialize, Serialize};
 // removed GenerateNodeInfo
 
@@ -47,8 +48,12 @@ pub struct MacroCall {
     /// The call that made this one.
     pub outer: Option<MacroCallNodeId>,
     /// Of a `name!(..)` among items: whether `impl` stands in the brackets, or a call of a macro that is not one of `std`. That
-    /// is so too if ploke has the rules of that macro, as it does not expand it there.
+    /// is so too if ploke has the rules of that macro, as it does not expand it there. Of a derive or an attribute: whether
+    /// there can be one in what the macro is given beside the code that ploke reads.
     pub has_impl: bool,
+    /// Of a derive or an attribute: whether the macro is sure to be that of a download from crates.io, so that name and version
+    /// of its package say what it does.
+    pub is_published: bool,
     /// What the name means at this place, if ploke has read it.
     pub definition: Option<UsedMacro>,
     /// The package that has the definition, if it is another one, with the version that was read:
@@ -145,6 +150,26 @@ impl From<TypeOwner> for AnyNodeId {
 }
 
 impl MacroCall {
+    /// What the macro makes, if ploke knows it. `None`: it can be anything, as also the user can write an impl into the
+    /// attribute.
+    pub fn known_macro(&self) -> Option<&'static KnownMacro> {
+        let CallOutcome::Gap(CallGap::Procedural { package, name }) = &self.outcome else {
+            return None;
+        };
+        self.place
+            .on()
+            .filter(|_| self.is_published && !self.has_impl)?;
+        KnownMacro::find(package, name)
+    }
+
+    /// Whether this derive or attribute, which is not expanded, can make an impl of a trait with this name, or one without a
+    /// trait. `is_own`: for the item that it is on, and not for another type.
+    pub fn can_implement(&self, of_trait: Option<&str>, is_own: bool) -> bool {
+        self.known_macro().is_none_or(|known| {
+            is_own && of_trait.is_some_and(|of_trait| known.traits.contains(&of_trait))
+        })
+    }
+
     /// What the made items belong to, or the item that has the type.
     pub fn owner(&self) -> AnyNodeId {
         match self.place {

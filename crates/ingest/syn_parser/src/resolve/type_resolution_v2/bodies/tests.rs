@@ -33,19 +33,25 @@ fn asked(x: Option<Tea>) -> Option<Cup<Tea>> { let tea = x?; tea.glow(); Some(Cu
 fn boxed(x: Box<Cup<Tea>>) { x.clone().go(); let y = *x; y.go(); }
 ";
 
-/// Bodies are done in parallel and share answers. So what one of them gets may not depend on which others have asked
-/// before.
-#[test]
-fn a_body_gets_the_same_in_any_order() {
+/// A package with this library, and with what is known of the whole `std`.
+fn parsed(text: &str) -> (ParsedCodeGraph, Vec<ModuleTree>) {
     let folder = tempfile::tempdir().expect("a folder");
     std::fs::create_dir(folder.path().join("src")).expect("a folder");
     let manifest = "[package]\nname = \"asks\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[dependencies]\nother = \"1\"";
     std::fs::write(folder.path().join("Cargo.toml"), manifest).expect("a file");
-    std::fs::write(folder.path().join("src/lib.rs"), ASKS).expect("a file");
+    std::fs::write(folder.path().join("src/lib.rs"), text).expect("a file");
     let mut output = try_run_phases_and_merge(folder.path()).expect("a package");
     let mut graph = output.extract_merged_graph().expect("a graph");
     let trees = output.extract_module_trees();
     read_with(&mut graph, &WHOLE);
+    (graph, trees)
+}
+
+/// Bodies are done in parallel and share answers. So what one of them gets may not depend on which others have asked
+/// before.
+#[test]
+fn a_body_gets_the_same_in_any_order() {
+    let (graph, trees) = parsed(ASKS);
     let index = GraphIndex::new(&graph);
     let package = Package::read(&graph, &trees, OutsideLinks::default()).expect("a package");
     let resolver = TypeRelationResolver::new(&index, &trees[0], None);
@@ -75,4 +81,52 @@ fn a_body_gets_the_same_in_any_order() {
         let wrong: Vec<_> = wrong.map(|(code, _)| code.owner).collect();
         assert_eq!(wrong, [], "not the same as alone");
     }
+}
+
+/// `From::from` is declared in `std`, and our impl has the function. Where `std` has the impl too, what it runs can be ours
+/// in turn, so that stays the function of any impl.
+#[test]
+fn a_function_of_a_trait_of_std_is_that_of_our_impl() {
+    let text = "
+pub struct Lamp;
+pub struct Cup;
+impl From<Lamp> for Cup { fn from(_: Lamp) -> Cup { Cup } }
+impl From<u8> for Cup { fn from(_: u8) -> Cup { Cup } }
+impl std::fmt::Display for Cup { fn fmt(&self, _: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { Ok(()) } }
+fn go(lamps: Vec<Lamp>, cups: Vec<Cup>) {
+    lamps.into_iter().map(Cup::from).count();
+    Some(1).map(Cup::from);
+    cups.iter().map(ToString::to_string).count();
+    cups.into_iter().map(Cup::from).count();
+}
+";
+    let (graph, trees) = parsed(text);
+    let (_, code) = resolve_types_and_bodies(&graph, &trees).expect("the code");
+    let impls = graph
+        .impls()
+        .iter()
+        .filter(|node| node.methods[0].name == "from");
+    let from = impls.map(|node| LeadTo::Item(BodyTargetId::Method(node.methods[0].id)));
+    let [of_lamp, of_number] = &from.collect::<Vec<_>>()[..] else {
+        panic!("there are two")
+    };
+    let any = |path: [&str; 4]| {
+        (
+            How::AnyImpl,
+            LeadTo::Outside(path.map(str::to_string).to_vec()),
+        )
+    };
+    let wanted = [
+        (How::One, of_lamp.clone()),
+        (How::One, of_number.clone()),
+        any(["std", "string", "ToString", "to_string"]),
+        any(["std", "convert", "From", "from"]),
+    ];
+    let uses = code.bodies.iter().flat_map(|body| &body.uses);
+    let values = uses.filter(|one| one.kind == UseKind::Value && one.path.len() > 1);
+    let leads = values.map(|one| match &one.leads {
+        Answer::All(leads) => leads.iter().map(|own| (own.how, own.to.clone())).collect(),
+        open => panic!("{open:?}"),
+    });
+    assert_eq!(leads.collect::<Vec<Vec<_>>>().concat(), wanted);
 }

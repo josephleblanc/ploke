@@ -6,6 +6,12 @@ use std::{
 };
 
 use ploke_common::workspace_root;
+// One copy of the shared rules lives in `ploke-common`; this crate and its
+// consumers reach them through these re-exports.
+pub use ploke_common::{
+    GITHUB_FIXTURE_SERDE_REV, PLOKE_DB_SNAPSHOT_FIXTURE_DIR_ENV, backup_db_snapshot_fixture_dir,
+    github_corpus_checkout,
+};
 use ploke_core::embeddings::{
     EmbeddingDType, EmbeddingModelId, EmbeddingProviderSlug, EmbeddingSet, EmbeddingShape,
 };
@@ -17,8 +23,6 @@ use once_cell::sync::Lazy;
 
 static SHARED_FIXTURE_DBS: Lazy<Mutex<HashMap<&'static str, Arc<Database>>>> =
     Lazy::new(|| Mutex::new(HashMap::new()));
-
-pub const PLOKE_DB_SNAPSHOT_FIXTURE_DIR_ENV: &str = "PLOKE_DB_SNAPSHOT_FIXTURE_DIR";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FixtureAccess {
@@ -355,27 +359,37 @@ impl FixtureDb {
             }
         }
     }
-}
 
-pub fn backup_db_snapshot_fixture_dir() -> PathBuf {
-    if let Some(path) = env::var_os(PLOKE_DB_SNAPSHOT_FIXTURE_DIR_ENV) {
-        return PathBuf::from(path);
+    /// The `<owner>__<repo>` slug under which the GitHub corpus checkout that
+    /// backs this fixture is kept, when its creation clones one.
+    pub fn corpus_checkout_slug(&self) -> Option<&'static str> {
+        match self.creation {
+            FixtureCreationStrategy::Automated(
+                FixtureAutomation::GithubCorpusCrate { checkout_slug, .. }
+                | FixtureAutomation::GithubCorpusCrateOpenRouterEmbeddings { checkout_slug, .. }
+                | FixtureAutomation::GithubCorpusWorkspaceTargets { checkout_slug, .. }
+                | FixtureAutomation::GithubCorpusWorkspaceTargetsOpenRouterEmbeddings {
+                    checkout_slug,
+                    ..
+                },
+            ) => Some(checkout_slug),
+            _ => None,
+        }
     }
-    user_config_local_dir()
-        .join("ploke")
-        .join("db_snapshot_fixtures")
-}
 
-fn user_config_local_dir() -> PathBuf {
-    if let Some(path) = env::var_os("XDG_CONFIG_HOME") {
-        return PathBuf::from(path);
+    /// The commit that the GitHub corpus checkout backing this fixture is
+    /// pinned to, when its creation clones one.
+    pub fn corpus_rev(&self) -> Option<&'static str> {
+        match self.creation {
+            FixtureCreationStrategy::Automated(
+                FixtureAutomation::GithubCorpusCrate { rev, .. }
+                | FixtureAutomation::GithubCorpusCrateOpenRouterEmbeddings { rev, .. }
+                | FixtureAutomation::GithubCorpusWorkspaceTargets { rev, .. }
+                | FixtureAutomation::GithubCorpusWorkspaceTargetsOpenRouterEmbeddings { rev, .. },
+            ) => Some(rev),
+            _ => None,
+        }
     }
-    if let Some(home) = env::var_os("HOME") {
-        return PathBuf::from(home).join(".config");
-    }
-    panic!(
-        "could not determine config dir; set {PLOKE_DB_SNAPSHOT_FIXTURE_DIR_ENV}, XDG_CONFIG_HOME, or HOME"
-    )
 }
 
 fn workspace_root_key() -> String {

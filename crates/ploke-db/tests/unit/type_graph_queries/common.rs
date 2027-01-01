@@ -15,8 +15,14 @@ pub(super) fn setup_typed_fixture_db(fixture: &'static str) -> Result<Database, 
     )
 }
 
-pub(super) fn setup_typed_corpus_db(corpus_dir: &'static str) -> Result<Database, DbError> {
-    let root = ploke_common::fixture_github_clones_dir().join(corpus_dir);
+pub(super) fn setup_typed_corpus_db(
+    fixture: &'static ploke_test_utils::FixtureDb,
+) -> Result<Database, DbError> {
+    let slug = fixture
+        .corpus_checkout_slug()
+        .expect("corpus fixture pins a GitHub checkout");
+    let rev = fixture.corpus_rev().expect("corpus fixture pins a commit");
+    let root = ploke_common::github_corpus_checkout(slug, slug, rev);
     let output = syn_parser::try_run_phases_and_merge(&root)
         .map_err(|err| DbError::QueryExecution(err.to_string()))?;
     setup_typed_db_from_parser_output(output)
@@ -29,7 +35,7 @@ pub(super) fn setup_typed_backup_db(
         .map_err(|err| DbError::QueryExecution(err.to_string()))
 }
 
-fn setup_typed_db_from_parser_output(
+pub(super) fn setup_typed_db_from_parser_output(
     mut output: syn_parser::ParserOutput,
 ) -> Result<Database, DbError> {
     let db = Db::new(MemStorage::default()).expect("in-memory cozo db");

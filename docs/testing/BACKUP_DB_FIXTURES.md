@@ -47,8 +47,8 @@ and validated before it is copied or staged.
   parser and schema (0.5 to 3 s each, no key) and stored in the shared directory under their registered names. The registry is
   unchanged. Of the 35 `ploke-db` tests that failed without them, 33 pass. Left:
   - `semver_backup_version_req_matches_method_param_reaches_version` finds two `VersionReq::matches`, because `tests/` is now
-    indexed and `tests/node/mod.rs` has a helper of that name. That file starts with `#![cfg(test_node_semver)]`, which ploke
-    does not apply (question 5 in the survey's test-targets.md).
+    indexed and `tests/node/mod.rs` has a helper of that name. That file starts with `#![cfg(test_node_semver)]`: calls leave
+    it out, a search by name finds it, as decided (question 5 in the survey's test-targets.md).
   - `memchr_iter_return_reaches_iterator_struct` parses `tests/fixture_github_clones/corpus/BurntSushi__memchr`, but `xtask`
     puts its checkouts in the shared source cache.
 - 2026-12-29, later: task 3 of the unattended run changed the tables of types (`type_argument`, `trait_ref_type` in place of `trait_bound_type`,

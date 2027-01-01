@@ -1,0 +1,4 @@
+async-trait 0.1.88
+clap_derive 4.5.49
+tokio-macros 2.7.0
+tracing-attributes 0.1.31

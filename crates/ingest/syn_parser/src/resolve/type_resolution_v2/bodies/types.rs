@@ -17,9 +17,9 @@ use ploke_core::Answer;
 use ploke_mbe::BuiltValue;
 
 use super::super::super::impls::{
-    self, Arg, AssocOf, CallAsked, CallKind, Called, Candidates, CodeId, CodeSite, Const, ConstAt,
-    Declared, Doubt, Erased, FieldLookup, Head, Impls, Kind, MethodName, OpenId, Operation,
-    Outcome, Part, Scheme, SchemeOf, Table, Ty, TyAt, TypeKey, Types, VarKind,
+    self, Arg, AssocOf, CallAsked, CallKind, Called, Candidates, CodeId, CodeOf, CodeSite, Const,
+    ConstAt, Declared, Doubt, Erased, FieldLookup, Head, Impls, Kind, MethodName, OpenId,
+    Operation, Outcome, Part, Scheme, SchemeOf, Table, Ty, TyAt, TypeKey, Types, VarKind,
 };
 use super::names::Constructor;
 use super::*;
@@ -183,6 +183,32 @@ impl CodeTypes {
 
     pub fn local(&self, code: &Code, id: LocalId) -> Answer<Ty, &TypeGap> {
         self.answer(self.locals[code.number_of(id)])
+    }
+
+    /// What a function that is used as a value is used with, as its [`Scheme`] has the parameters. Empty for all else.
+    pub fn args(&self, code: &Code, id: ExprId) -> Vec<Answer<Arg, &TypeGap>> {
+        let at = self.exprs[code.number_of(id)];
+        let count = match self.table.kind(at) {
+            Kind::Code(own) if matches!(own.of, CodeOf::Function { .. }) => own.first_type(),
+            _ => return Vec::new(),
+        };
+        let args = self.table.parts(at)[..count].iter();
+        let args = args.map(|part| match part {
+            Part::Type(ty) => match self.answer(*ty) {
+                Answer::All(ty) => Answer::All(Arg::Type(ty)),
+                Answer::AtLeast(more) => {
+                    let gaps = more.gaps().to_vec();
+                    Answer::new(Arg::Type(more.found), gaps)
+                }
+            },
+            Part::Const(at) => {
+                let value = self.table.length(*at).clone();
+                let is_open = matches!(&value, Const::Written(text) if text == "_");
+                let gaps = is_open.then_some(&TypeGap::Written);
+                Answer::new(Arg::Const(value), gaps.into_iter().collect())
+            }
+        });
+        args.collect()
     }
 
     /// The rules that gave the expression its type.

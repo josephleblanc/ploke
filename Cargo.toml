@@ -75,27 +75,14 @@ rust-version = "1.89"
 
 [workspace.dependencies]
 syn_parser = { path = "crates/ingest/syn_parser" }
-ploke-mbe = { path = "crates/ingest/ploke-mbe" }
-ploke-transform = { path = "crates/ingest/ploke-transform" }
 ploke-embed = { path = "crates/ingest/ploke-embed" }
 ploke-db = { path = "crates/ploke-db" }
-common = { path = "crates/common" }
 ploke-test-utils = { path = "crates/test-utils" }
 ploke-core = { path = "crates/ploke-core" }
 ploke-protocol = { path = "crates/ploke-protocol" }
 ploke-records = { path = "crates/ploke-records" }
-ploke-egui = { path = "crates/ploke-egui" }
 ploke-tree = { path = "crates/ploke-tree" }
-ploke-tree-browser = { path = "crates/ploke-tree-browser", default-features = false }
-ploke-tree-egui = { path = "crates/ploke-tree-egui" }
-syn-parser-macros = { path = "proc_macros/syn_parser/syn_parser_macros" }
-ploke-test-macros = { path = "proc_macros/syn_parser/ploke-test-macros" }
-derive-test-helpers = { path = "proc_macros/syn_parser/derive_test_helpers" }
 ploke-error = { path = "crates/ploke-error" }
-ploke-tui = { path = "crates/ploke-tui" }
-ploke-rag = { path = "crates/ploke-rag" }
-ploke-io = { path = "crates/ploke-io" }
-ploke-ty-mcp = { path = "crates/ploke-ty-mcp" }
 # Parsing and code generation
 syn = { version = "2.0.100", features = ["full", "visit", "visit-mut"] }
 quote = "1"
@@ -105,7 +92,6 @@ proc-macro-error = "1.0"                                       # For better erro
 # Serialization
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-ron = "0.11"
 toml = "0.9"
 cargo_toml = "0.22"
 clap = { version = "4.5", features = ["derive"] }

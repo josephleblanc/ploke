@@ -1253,6 +1253,9 @@ impl<'a> Expansion<'a> {
                             Ok(BuiltinDerive::Default) => helpers.add(on, &["default".to_string()]),
                             _ => {}
                         }
+                        if derive.as_ref().is_err_and(Elsewhere::is_published) {
+                            file.set_published(index);
+                        }
                         let made =
                             KnownDerive::new(derive, &derives).and_then(|derive| {
                                 match before.insert(derive.implements()) {
@@ -1471,6 +1474,11 @@ impl Walk {
                 }
                 Entry::Derives(mut derives) => {
                     derives.builds = self.builds.and(derives.builds);
+                    if let Some(questions) = self.calls_beside(&derives) {
+                        let calls = derives.calls.clone();
+                        self.inner
+                            .extend(calls.map(|call| (call, questions.clone())));
+                    }
                     self.derives.push((self.module.clone(), derives));
                     None
                 }
@@ -1767,6 +1775,25 @@ impl Walk {
         });
         let questions: Vec<_> = questions.collect::<Option<_>>()?;
         (!questions.is_empty()).then_some((call.index, questions))
+    }
+
+    /// The same for the item that a derive gets, with its attributes. `None` also if a macro has made the item: its text does not
+    /// say what `$crate` is.
+    fn calls_beside(&self, derives: &Derives) -> Option<Vec<Question>> {
+        let text = derives.text.as_ref().filter(|_| derives.level == 0)?;
+        let calls = calls_without_impl(text.parse().ok()?)?;
+        let questions = calls.into_iter().map(|(path, _)| {
+            let question = Question {
+                module: self.module.clone(),
+                path,
+                home: None,
+                builds: derives.builds,
+                kind: NameKind::Bang,
+            };
+            self.in_text(&question).is_none().then_some(question)
+        });
+        let questions: Vec<_> = questions.collect::<Option<_>>()?;
+        (!questions.is_empty()).then_some(questions)
     }
 
     /// The file that a call includes. `None` if a package that is only read for its macros has none in there.
