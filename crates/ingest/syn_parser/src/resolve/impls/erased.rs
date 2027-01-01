@@ -9,7 +9,7 @@ use super::{
     CodeSite, ImplKey, Impls,
     ask::VarKind,
     handed::Running,
-    methods::{AssocNode, Declared, Home, Method, Runs},
+    methods::{AssocNode, Declared, Method, Runs},
     operation::{opened, without_vars},
     solve::{By, Choice, Eval, Solver, is_same_everywhere},
     ty::{Arg, Doubt, Goal, ParamKey, TraitKey, TraitRef, Ty, TypeKey},
