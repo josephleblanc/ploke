@@ -550,9 +550,6 @@ pub mod tests {
         );
     }
 
-    /// The code that a derive of `std` makes is read as written code is: what it runs decides. `Debug` hands its fields over as
-    /// `&dyn Debug`, which is not followed, so it stays a gap. A method of a type parameter is as the caller says, as in written
-    /// code, and one of `std` is not read.
     /// The code that a derive of `std` makes is read as written code is, and what it runs decides by the same rules. rustc
     /// writes `Clone::clone(&self.g)`, `Ord::cmp(..)` and `Default::default()` as calls of a trait by its path: ploke answers
     /// "any impl of the trait" to those, in written code too (`leads_outside` in `bodies/names.rs`), so they are `can't tell`.
