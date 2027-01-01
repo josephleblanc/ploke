@@ -380,6 +380,8 @@ struct TypeCounts {
     wrong: usize,
     /// Bodies with types that contradict each other.
     faults: usize,
+    /// Those in files that no build has.
+    faults_off: usize,
     holes: BTreeMap<(&'static str, &'static str), [usize; 3]>,
     kinds: BTreeMap<&'static str, (usize, usize)>,
     steps: BTreeMap<types::Step, (usize, usize)>,
@@ -392,6 +394,10 @@ impl TypeCounts {
             println!("{package}\tfault\t{fault}");
         }
         self.faults += ploke.faults.len();
+        for fault in &ploke.faults_off {
+            println!("{package}\tfault in a file of no build\t{fault}");
+        }
+        self.faults_off += ploke.faults_off.len();
         let mut of_package: HashMap<typed::HoleId, typed::Hole> = HashMap::new();
         for (what, own, said) in [
             ("expression", &rustc.exprs, &ploke.exprs),
@@ -471,6 +477,7 @@ impl TypeCounts {
             lines,
             wrong,
             faults,
+            faults_off,
             holes,
             kinds,
             steps,
@@ -518,7 +525,7 @@ impl TypeCounts {
             .filter(|((cause, _), _)| *cause == TypeGap::Later.label());
         let later: usize = later.map(|(_, [count, ..])| count).sum();
         eprintln!(
-            "\n{faults} bodies with types that contradict each other, {later} types that no code says"
+            "\n{faults} bodies with types that contradict each other ({faults_off} more in files that no build has), {later} types that no code says"
         );
         match wrong + faults {
             0 => Ok(()),

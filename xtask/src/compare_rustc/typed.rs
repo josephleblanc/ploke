@@ -14,7 +14,8 @@ use syn_parser::parser::nodes::{
 };
 use syn_parser::parser::types::GenericParamNode;
 use syn_parser::resolve::impls::{Arg, Const, Impls, ParamKey, Ty, TypeKey};
-use syn_parser::resolve::type_resolution_v2::bodies::{BodyReport, TypeGap};
+use syn_parser::resolve::type_resolution_v2::bodies::{BodyCause, BodyReport, TypeGap};
+use syn_parser::resolve::unresolved::Cause;
 
 use super::bodies::Place;
 use super::shape::{Fit, Hidden, Shape};
@@ -50,6 +51,8 @@ pub struct AllSaid {
     bodies: usize,
     /// The bodies in which types contradict each other, and these types.
     pub faults: Vec<String>,
+    /// The same in files that no build has. They don't have to compile, so nothing is wrong with ploke there.
+    pub faults_off: Vec<String>,
     pub exprs: BTreeMap<Place, Said>,
     pub names: BTreeMap<Place, Said>,
 }
@@ -259,6 +262,17 @@ fn sources(code: &Code, id: ExprId) -> Vec<ExprId> {
     }
 }
 
+/// Whether the code is in a file that no build of the package has.
+fn is_off(report: &BodyReport<'_>) -> bool {
+    report.uses.iter().any(|own| match &own.leads {
+        Answer::All(_) => false,
+        Answer::AtLeast(some) => some
+            .gaps()
+            .iter()
+            .any(|gap| matches!(gap, BodyCause::Name(Cause::SwitchedOff { .. }))),
+    })
+}
+
 /// `calls` are the places of macro calls. What a macro makes stands there, and is not compared.
 pub fn add(
     all: &mut AllSaid,
@@ -274,7 +288,11 @@ pub fn add(
         let first = code.exprs.iter().next();
         let place = first.and_then(|(id, _)| place_of(code.whole(id)));
         let (file, place) = place.unwrap_or_default();
-        all.faults.push(format!("{file}:{place}\t{fault}"));
+        let faults = match is_off(report) {
+            true => &mut all.faults_off,
+            false => &mut all.faults,
+        };
+        faults.push(format!("{file}:{place}\t{fault}"));
     }
     let said = |kind, answer: Answer<Ty, &TypeGap>, is_first| {
         let (ty, gaps) = match &answer {
