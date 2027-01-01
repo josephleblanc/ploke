@@ -185,6 +185,17 @@ before. Whether a target's named packages should be found in all of its code is 
 `store_workspace` has the same stripped view. The comment on `take_codes` says the graph "can then still be asked for its impls",
 which holds for `InCode` (it filters by `counts`) but not for `first_words`.
 
+**Corrected on 1 Jan (lane `night-named`).** The two views of the code were real, and `take_codes` now keeps the words of each code
+with the graph ([design-outside-signatures](2026-12-27_project-survey/design-outside-signatures.md), "Named in the code of a
+function"). But the 968 pieces did not come from it. With `cargo check --workspace --tests` run before each measurement, so that the
+records have the output of the build scripts, `check-reach` on the same copy of the source gives the same 73,929 verdicts with
+the code taken out, with all the code in the graphs, and with the words kept: 2 pieces lose a reason and stay open. The reasons
+`package` and `name` are those of records that are missing or poorer: with the output of the build scripts gone from `target/`
+(an empty folder with only `.rustc_info.json`), the same binary changes 5,541 pieces (197 clear -> can't tell, 38 forbidden ->
+can't tell, 23 allowed -> can't tell, 13 can't tell -> clear) and adds `package` (461) and `name` (118). The log of the night
+found `target/` in that state after a `cargo clean` in another worktree; whether it was so at the time of the measurement above,
+I did not check.
+
 ## Larger changes, by gain (not built)
 
 1. **Keep something between runs** (an edit costs a full run, 195 s of CPU): the rows and trees of the members that did not change,
