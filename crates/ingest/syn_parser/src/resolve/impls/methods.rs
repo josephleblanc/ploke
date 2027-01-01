@@ -1480,9 +1480,17 @@ impl<'a> Impls<'a> {
             // says. They count before `is_same`, which does not look at the arguments of the trait: with the same output
             // the first bound would be taken as certain.
             if fitted.len() > 1
-                && let Some(method) = self.one_method(solver, &fitted, &sure, (own, by), search)?
+                && let Some(fit) = self.one_method(solver, &fitted, &sure, (own, by), search)?
             {
-                sure = vec![method];
+                let Fit { method, doubts } = fit;
+                if doubts.is_empty() {
+                    sure = vec![method];
+                } else {
+                    sure.clear();
+                    has_maybe = true;
+                    doubts.into_iter().for_each(|doubt| search.add(doubt));
+                    search.maybe.push(method);
+                }
             }
             if !is_first {
                 for doubt in &site.unread {
@@ -1602,7 +1610,7 @@ impl<'a> Impls<'a> {
         sure: &[Method],
         (own, by): (&Ty, &[Adjust]),
         search: &Search<'_, 'a>,
-    ) -> Found<Option<Method>> {
+    ) -> Found<Option<Fit>> {
         let Some(first) = sure.first() else {
             return Ok(None);
         };
@@ -1633,17 +1641,8 @@ impl<'a> Impls<'a> {
             .map(|param| solver.new_var_for(param))
             .collect();
         let fresh = of_first.with_args(args);
-        let fit = self.fits_trait(
-            solver,
-            (subject.clone(), fresh),
-            *method,
-            (own, by),
-            search,
-            true,
-        )?;
-        Ok(fit
-            .filter(|fit| fit.doubts.is_empty())
-            .map(|fit| fit.method))
+        let of = (subject.clone(), fresh);
+        self.fits_trait(solver, of, *method, (own, by), search, true)
     }
 
     /// Whether our impls say enough of the trait that `doubt` names: it cannot have a method at this place, or it is one
