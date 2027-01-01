@@ -286,3 +286,26 @@ glob_hidden_by_what_a_macro_makes	door	all::fill; door; main; start
 glob_hidden_by_what_a_derive_makes	door	all::fill; door; main; start
 derive_beside_an_attribute_macro_on_the_type	door	<G as std::clone::Clone>::clone; <L as std::clone::Clone>::clone; door; main; start
 debug_beside_an_attribute_macro_on_the_type	door	<G as std::fmt::Debug>::fmt; <L as std::fmt::Debug>::fmt; door; main; start
+package_named_in_code_path	door	main; start
+package_named_in_code_use	door	main; start
+package_named_in_code_use_as	door	main; start
+package_named_in_code_macro	door	main; start
+package_named_in_code_extern_crate	door	main; start
+package_named_in_code_let	door	main; start
+package_named_in_code_closure	door	main; start
+package_named_in_code_const	door	main; start
+package_named_in_code_macro_rules	door	main; start
+package_named_in_code_pattern	door	main; start
+package_named_in_code_door_bound	door	generic::<base::Lamp>; main; start
+package_named_in_code_door_assoc_type	door	main; start
+package_named_in_code_door_drop	door	main; start
+package_named_in_code_door_deref	door	main; start
+package_named_in_code_door_eq	door	main; start
+package_named_in_code_cfg_off	-	main; start
+package_named_in_code_cfg_test	-	main; start
+package_named_in_code_library	door	main; start
+package_named_in_code_cfg_test_library	-	main; start
+package_named_in_code_library_unused	-	main; start
+package_named_in_code_by_the_binary_alone	-	main; names
+package_named_in_code_member	door	main; start
+package_named_in_code_member_unused	-	main; start

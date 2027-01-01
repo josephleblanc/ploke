@@ -70,6 +70,8 @@ pub fn printed(graph: &CodeGraph) -> Vec<String> {
         foreign_types,
         unread_items,
         codes,
+        // Empty in a graph that was just read: the words are made when the code is taken out of it.
+        code_words: _,
     } = graph;
     let mut all = Vec::new();
     list(&mut all, "function", functions);
