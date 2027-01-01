@@ -17,14 +17,13 @@ use ploke_transform::schema::body_uses::{GapCause, Meant, TARGET_TABLES};
 use ploke_transform::transform::{Parsed, Together};
 use syn_parser::ParsedWorkspace;
 use syn_parser::parser::bodies::UseKind;
-use syn_parser::parser::nodes::AnyNodeId;
 
 use super::closures::{self, Number};
 use super::facts::{Facts, Gap, Piece, PieceId, PieceKind, Reason, Step, Target};
 use super::listed::{Ends, Listed};
 use super::lists::Forbidden;
 use super::source::{self, Code, Header, Seen, Written};
-use super::tree::{self, Tree};
+use super::tree::{self, Handed, Tree, id_of};
 use super::unread_features;
 use crate::XtaskError;
 use crate::compare_rustc::failed;
@@ -288,12 +287,25 @@ pub fn crates_of(parsed: &ParsedWorkspace) -> Result<Vec<Parsed<'_>>, XtaskError
     crates.collect()
 }
 
-/// The code of each owner by its ID.
-pub type Trees = HashMap<Id, Tree>;
+/// What is asked of the packages before they are stored.
+#[derive(Default)]
+pub struct Trees {
+    /// The code of each owner.
+    by_owner: HashMap<Id, Tree>,
+    /// For each item of a trait that is declared here, what a call of it can run where only the trait is known.
+    of_traits: HashMap<Id, OfTrait>,
+}
+
+/// The items with code in all impls and the default. In `open` stands why there can be more.
+#[derive(Default)]
+struct OfTrait {
+    items: Vec<Id>,
+    open: Option<String>,
+}
 
 /// Reads the code of all packages again, before they are stored: then it is gone.
 pub fn trees(parsed: &ParsedWorkspace) -> Result<Trees, XtaskError> {
-    let mut trees = HashMap::new();
+    let mut trees = Trees::default();
     let crates = crates_of(parsed)?;
     let together = Together::read(&crates).map_err(|e| failed("the packages", e))?;
     for (at, (one, (graph, _))) in parsed.crates.iter().zip(&crates).enumerate() {
@@ -307,9 +319,20 @@ pub fn trees(parsed: &ParsedWorkspace) -> Result<Trees, XtaskError> {
                 ));
             }
             let tree = Tree::new(code.clone(), body).map_err(|e| failed(name, e))?;
-            trees.insert(*AnyNodeId::from(body.owner).uuid().as_bytes(), tree);
+            trees.by_owner.insert(id_of(body.owner.into()), tree);
         }
     }
+    let of_traits = together.runs_of_traits();
+    let of_traits = of_traits.map_err(|e| failed("the impls", e))?.into_iter();
+    trees.of_traits = of_traits
+        .map(|(item, (runs, gaps))| {
+            let own = OfTrait {
+                items: runs.into_iter().map(|own| id_of(own.into())).collect(),
+                open: gaps.first().map(|gap| format!("{gap:?}")),
+            };
+            (id_of(item.into()), own)
+        })
+        .collect();
     Ok(trees)
 }
 
@@ -328,7 +351,7 @@ pub fn facts(db: &Database, trees: &Trees, forbidden: &Forbidden) -> Result<Fact
             scope.spawn(move || {
                 owners
                     .iter()
-                    .map(|owner| graph.draft(owner, known, trees.get(&owner.id), list))
+                    .map(|owner| graph.draft(owner, known, trees, list))
                     .collect::<Vec<_>>()
             })
         });
@@ -555,9 +578,13 @@ impl Graph {
         })
     }
 
-    /// Whether its code is looked at: not that of a derive, nor of a foreign function or a method of a trait without a default.
-    fn is_read(&self, owner: &Owner) -> bool {
-        owner.has_code && !self.is_derived(owner)
+    /// Whether its code is looked at: not that of a foreign function or a method of a trait without a default. ploke writes
+    /// the code of a derive of `std` itself, and has none of the others.
+    fn is_read(&self, owner: &Owner, tree: Option<&Tree>) -> bool {
+        match self.is_derived(owner) {
+            true => tree.is_some(),
+            false => owner.has_code,
+        }
     }
 
     fn is_derived(&self, owner: &Owner) -> bool {
@@ -618,12 +645,13 @@ impl Graph {
     }
 
     /// The owner, then its closures.
-    fn draft(&self, owner: &Owner, known: &Items, tree: Option<&Tree>, list: &List) -> Vec<Draft> {
+    fn draft(&self, owner: &Owner, known: &Items, trees: &Trees, list: &List) -> Vec<Draft> {
+        let tree = trees.by_owner.get(&owner.id);
         let mut draft = Draft::default();
         if let Some(line) = list.listed.line_of(&owner.id) {
             draft.steps.push((To::Outside(line.to_string()), 0, true));
         }
-        if !self.is_read(owner) {
+        if !self.is_read(owner, tree) {
             let reason = if self.is_derived(owner) {
                 Reason::Derived
             } else {
@@ -686,6 +714,8 @@ impl Graph {
             written: &written,
             numbers,
             list,
+            tree,
+            of_traits: &trees.of_traits,
             drafts: vec![draft],
         }
         .join()
@@ -1254,6 +1284,8 @@ struct Joining<'g> {
     /// Of its closures, or empty.
     numbers: Vec<Number>,
     list: &'g List<'g>,
+    tree: Option<&'g Tree>,
+    of_traits: &'g HashMap<Id, OfTrait>,
     /// The owner, then its closures.
     drafts: Vec<Draft>,
 }
@@ -1421,9 +1453,7 @@ impl Joining<'_> {
                 let step = (To::Outside(line.to_string()), at, is_sure);
                 self.drafts[draft].steps.push(step);
             }
-            self.drafts[draft]
-                .gaps
-                .push((Reason::TraitItem, name.to_string(), at));
+            self.of_trait(&link.target, name, at, draft);
             return;
         }
         let Some(target) = self
@@ -1469,6 +1499,23 @@ impl Joining<'_> {
         {
             own.gaps.push((Reason::FunctionValue, name, at));
         }
+    }
+
+    /// Each impl can be the one that runs. Without any there is a fault here, or the call never runs.
+    fn of_trait(&mut self, item: &Id, name: &str, at: usize, draft: usize) {
+        let open = match self.of_traits.get(item) {
+            Some(of) if !of.items.is_empty() => {
+                for id in &of.items {
+                    self.maybe(id, name, at, draft);
+                }
+                let Some(open) = &of.open else {
+                    return;
+                };
+                format!("{name} ({open})")
+            }
+            _ => name.to_string(),
+        };
+        self.drafts[draft].gaps.push((Reason::TraitItem, open, at));
     }
 
     /// Whether something else can be meant there. `f()` for a constant `f` is certain: it says only that the value is not known.
@@ -1535,17 +1582,67 @@ impl Joining<'_> {
             }
         }
         let is_sure = unsure.is_empty() && !has_gap;
+        let handed = match one.kind {
+            UseKind::Call | UseKind::MethodCall | UseKind::Value => {
+                self.tree.and_then(|tree| tree.handed_at(&one.bytes))
+            }
+            _ => None,
+        };
+        if let Some(handed) = handed {
+            self.handed(handed, one, draft);
+        }
+        // Of code that nobody wrote, what the impl runs has links of its own.
+        let is_found = is_by_type(one.kind) && one.kind != UseKind::MethodCall;
         for end in sure {
-            self.end(end, is_sure, at, draft);
+            let is_told = handed.is_some() || is_found && !end.is_any_impl;
+            self.end(end, is_sure, is_told, at, draft);
         }
         if is_by_type(one.kind) && !has_gap {
             for end in unsure {
-                self.end(end, false, at, draft);
+                // One of several does not say whether any impl can be it. For a `Drop` there is a gap then.
+                let is_drop =
+                    one.kind == UseKind::Drop && end.path.last().is_some_and(|name| name == "drop");
+                self.end(end, false, handed.is_some() || is_drop, at, draft);
             }
         }
     }
 
-    fn end(&mut self, end: &End, is_sure: bool, at: usize, draft: usize) {
+    /// Code of others runs what it is given, perhaps.
+    fn handed(&mut self, handed: &Handed, one: &Outside, draft: usize) {
+        let at = one.bytes.start;
+        let name = one
+            .ends
+            .first()
+            .map_or(String::new(), |end| end.path.join("::"));
+        for id in &handed.items {
+            self.maybe(id, &name, at, draft);
+        }
+        let own = &mut self.drafts[draft];
+        for path in &handed.outside {
+            own.steps.push((To::Outside(path.clone()), at, false));
+        }
+        for package in &handed.packages {
+            own.gaps.push((Reason::PackageNotRead, package.clone(), at));
+        }
+        for open in &handed.open {
+            let gap = (Reason::TraitItem, format!("{name} ({open})"), at);
+            own.gaps.push(gap);
+        }
+    }
+
+    /// One of several that can run there.
+    fn maybe(&mut self, id: &Id, name: &str, at: usize, draft: usize) {
+        let own = &mut self.drafts[draft];
+        if !self.known.owners.contains_key(id) {
+            own.gaps.push((Reason::Unread, name.to_string(), at));
+        } else if let Entry::Vacant(free) = own.items.entry(*id) {
+            free.insert(own.steps.len());
+            own.steps.push((To::Item(*id), at, false));
+        }
+    }
+
+    /// `is_told`: what it runs because of its types is known, and stands beside it.
+    fn end(&mut self, end: &End, is_sure: bool, is_told: bool, at: usize, draft: usize) {
         let gaps = &mut self.drafts[draft].gaps;
         let path = &end.path;
         let full = path.join("::");
@@ -1557,7 +1654,7 @@ impl Joining<'_> {
             }
             let of = path.len().checked_sub(2).map_or("", |of| &path[of][..]);
             let of_type = of.starts_with(char::is_uppercase) && STD_ITEMS.contains(&last);
-            if end.is_any_impl || STD_TRAITS.contains(&of) || of_type {
+            if !is_told && (end.is_any_impl || STD_TRAITS.contains(&of) || of_type) {
                 gaps.push((Reason::TraitItem, full.clone(), at));
                 if self.list.forbidden.kind_of(&full).is_some() {
                     self.drafts[draft]
@@ -1568,6 +1665,10 @@ impl Joining<'_> {
             }
         }
         match &end.cause {
+            Some(Cause::OfTrait) if is_told => {
+                let step = (To::Outside(full), at, is_sure);
+                self.drafts[draft].steps.push(step);
+            }
             None | Some(Cause::Outside(LinkGap::NotLoaded(_))) => {
                 let step = (To::Outside(full), at, is_sure);
                 self.drafts[draft].steps.push(step);
@@ -1633,7 +1734,7 @@ fn is_by_type(kind: UseKind) -> bool {
 #[cfg(test)]
 mod tests {
     use super::super::listed::tests::{facts as facts_of, verdicts};
-    use super::super::spread::Verdict;
+    use super::super::spread::{Verdict, parts};
     use super::*;
 
     /// Without protection the function with the attribute has this gap itself, and who calls it too. If it is protected, only
@@ -1809,11 +1910,131 @@ mod tests {
         assert_eq!(count, 9);
     }
 
+    /// A function of `std` runs what the types of the call say, and nothing else of the traits that it knows.
+    #[test]
+    #[ignore = "needs the folder that `with-std` makes, in PLOKE_XTASK_STD"]
+    fn a_call_of_std_leads_to_what_it_is_given() {
+        let app = "use std::cmp::Ordering;
+            #[derive(PartialEq, Eq)] struct Key(u8); impl Ord for Key { fn cmp(&self, x: &Self) -> Ordering { Ordering::Equal } }
+            impl PartialOrd for Key { fn partial_cmp(&self, x: &Self) -> Option<Ordering> { None } }
+            impl std::fmt::Display for Key { fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { Ok(()) } }
+            struct Held; impl Drop for Held { fn drop(&mut self) {} } fn double(x: u8) -> u8 { x }
+            fn sorted(mut x: Vec<Key>) -> Vec<Key> { x.sort(); x } fn text(x: &Key) -> String { x.to_string() }
+            fn cleared(x: &mut Vec<Held>) { x.clear() } fn numbers(x: &mut Vec<u8>) { x.sort() }
+            fn closure(x: Option<u8>) -> Option<u8> { x.map(|x| x) } fn named(x: Option<u8>) -> Option<u8> { x.map(double) }
+            fn named_of_std(x: Option<&Key>) -> Option<String> { x.map(ToString::to_string) }
+            fn pointer(x: Option<u8>, f: fn(u8) -> u8) -> Option<u8> { x.map(f) } fn dropped<T>(_x: T) {}
+            fn dropped_object(_x: Box<dyn Send>) {} fn indexed<T: std::ops::Index<u8, Output = u8>>(x: &T) -> u8 { x[1] }
+            fn param<T: Ord>(x: &mut Vec<T>) { x.sort() } fn object(x: &dyn std::fmt::Display) -> String { x.to_string() }";
+        let (facts, _) = facts_of("[tasks]\nfar::spawn", &[], app).expect("the facts");
+        let found = facts.pieces.iter().filter_map(|piece| {
+            let name = piece.path.strip_prefix("app::")?;
+            let (steps, gaps) = parts(&piece.runs);
+            let to = steps.iter().filter_map(|step| match &step.to {
+                Target::Piece(id) => Some(facts.pieces[id.0 as usize].path.clone()),
+                Target::Outside(_) => None,
+            });
+            let to: Vec<_> = to.sorted().collect();
+            Some((name, (to.join(" "), !gaps.is_empty())))
+        });
+        let found: HashMap<_, _> = found.collect();
+        for (name, to, open) in [
+            (
+                "sorted",
+                "<app::Key as Ord>::cmp <app::Key as PartialEq>::eq <app::Key as PartialOrd>::partial_cmp",
+                false,
+            ),
+            ("text", "<app::Key as Display>::fmt", false),
+            ("cleared", "<app::Held as Drop>::drop", false),
+            ("numbers", "", false),
+            ("closure", "app::closure::{closure}", false),
+            ("named", "app::double", false),
+            ("named_of_std", "<app::Key as Display>::fmt", false),
+            ("pointer", "", true),
+            ("param", "", true),
+            ("object", "", true),
+            ("dropped", "", true),
+            ("dropped_object", "", true),
+            ("indexed", "", true),
+        ] {
+            let found = found.get(name).map(|(to, open)| (to.as_str(), *open));
+            assert_eq!(found, Some((to, open)), "{name}");
+        }
+    }
+
+    /// What `std` runs of another package of the workspace, also where that is only the drop of a value.
+    #[test]
+    #[ignore = "needs the folder that `with-std` makes, in PLOKE_XTASK_STD"]
+    fn a_call_of_std_can_run_code_of_a_package() {
+        let far = "use std::cmp::Ordering; use std::fmt; #[derive(PartialEq, Eq)] pub struct Key(pub u8); pub struct Plain(pub u8);
+            impl Ord for Key { fn cmp(&self, x: &Self) -> Ordering { Ordering::Equal } }
+            impl PartialOrd for Key { fn partial_cmp(&self, x: &Self) -> Option<Ordering> { None } }
+            impl fmt::Display for Key { fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { Ok(()) } }
+            pub struct Held(pub u8); impl Drop for Held { fn drop(&mut self) {} }";
+        let app = "fn sorted(x: &mut Vec<far::Key>) { x.sort() } fn in_pairs(x: &mut Vec<(u8, far::Key)>) { x.sort() }
+            fn text(x: &far::Key) -> String { x.to_string() } fn cleared(x: &mut Vec<far::Held>) { x.clear() }
+            fn quiet(x: &mut Vec<far::Plain>) { x.clear() } fn quiet_len(x: &Vec<far::Key>) -> usize { x.len() }";
+        let needs = [("far", "", far)];
+        let (facts, _) = facts_of("[tasks]\nother::spawn", &needs, app).expect("the facts");
+        let mut count = 0;
+        for piece in &facts.pieces {
+            let Some(name) = piece.path.strip_prefix("app::") else {
+                continue;
+            };
+            let (steps, gaps) = parts(&piece.runs);
+            let to_far = steps.iter().any(|step| match &step.to {
+                Target::Piece(id) => facts.pieces[id.0 as usize].path.contains("far::"),
+                Target::Outside(_) => false,
+            });
+            assert_eq!(to_far, !name.starts_with("quiet"), "{name}: {steps:?}");
+            assert!(gaps.is_empty(), "{name}: {gaps:?}");
+            count += 1;
+        }
+        assert_eq!(count, 6);
+    }
+
+    /// Where only the trait is known, each impl of all packages can run: `quiet..` is clear, and nothing else is.
+    #[test]
+    fn a_call_through_a_trait_leads_to_each_impl() {
+        let doors = ("doors", "", "pub fn spawn() {}");
+        let needs = "[dependencies]\ndoors = { path = \"../doors\" }\n";
+        let base = "pub trait Above { fn go(&self); } pub trait Blanket { fn go(&self); } impl<X> Blanket for X { fn go(&self) { doors::spawn() } }
+            pub trait ByDefault { fn go(&self) { self.more() } fn more(&self); } impl ByDefault for u8 { fn more(&self) { doors::spawn() } }
+            pub trait Made { fn go(&self); } macro_rules! make { ($t:ty) => { impl Made for $t { fn go(&self) { doors::spawn() } } } } make!(u8);
+            pub trait Inside { fn go(&self); } pub fn other() { impl Inside for u8 { fn go(&self) { doors::spawn() } } }
+            pub trait Super { fn go(&self); } pub trait Sub: Super {} impl Super for u8 { fn go(&self) { doors::spawn() } } impl Sub for u8 {}
+            pub trait Own { fn make() -> u8; const SIZE: fn(); } impl Own for u8 { fn make() -> u8 { doors::spawn(); 1 } const SIZE: fn() = doors::spawn; }
+            pub trait Without { fn go(&self); }
+            pub trait Quiet { fn go(&self) -> u8 { 1 } fn more(&self) -> u8; } impl Quiet for u8 { fn more(&self) -> u8 { 1 } }
+            impl<X: Quiet> Quiet for [X; 2] { fn go(&self) -> u8 { 2 } fn more(&self) -> u8 { self[0].more() } }
+            pub fn above(x: &dyn Above) { x.go() } pub fn above_param<T: Above>(x: &T) { x.go() } pub fn above_path<T: Above>(x: &T) { Above::go(x) }
+            pub fn blanket(x: &dyn Blanket) { x.go() } pub fn by_default(x: &dyn ByDefault) { x.go() } pub fn made(x: &dyn Made) { x.go() }
+            pub fn inside(x: &dyn Inside) { x.go() } pub fn sub(x: &dyn Sub) { x.go() } pub fn own<T: Own>() -> u8 { T::make() }
+            pub fn value<T: Own>() -> fn() { T::SIZE } pub fn without(x: &dyn Without) { x.go() }
+            pub fn quiet(x: &dyn Quiet) -> u8 { x.go() } pub fn quiet_param<T: Quiet>(x: &T) -> u8 { x.more() }";
+        let app = "struct L; impl base::Above for L { fn go(&self) { doors::spawn() } }";
+        let packages = [doors, ("base", needs, base)];
+        let found = verdicts("[tasks]\ndoors::spawn", &packages, app).expect("the facts");
+        let mut count = 0;
+        for (path, verdict) in &found {
+            let Some(name) = path.strip_prefix("base::") else {
+                continue;
+            };
+            if name.contains(':') || name == "other" {
+                continue;
+            }
+            count += 1;
+            let is_clear = *verdict == Verdict::Clear;
+            assert_eq!(is_clear, name.starts_with("quiet"), "{name}: {verdict:?}");
+        }
+        assert_eq!(count, 13);
+    }
+
     /// Each script of this file runs, also without a row, so this fails when a table or a column that it asks for is gone.
     #[test]
     fn all_tables_are_there() {
         let db = Database::init_with_schema().expect("the schema");
-        let found = facts(&db, &Trees::new(), &Forbidden::default());
+        let found = facts(&db, &Trees::default(), &Forbidden::default());
         let found = found.expect("each script fits the schema");
         assert!(found.pieces.is_empty());
     }

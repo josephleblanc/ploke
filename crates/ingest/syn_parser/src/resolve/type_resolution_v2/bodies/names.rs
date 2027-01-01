@@ -1756,6 +1756,10 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             Answer::AtLeast(some) => (&some.found, some.gaps()),
         };
         let mut found = Vec::new();
+        // The code of a closure is part of this body, and a function is linked where it is named.
+        let methods = methods
+            .iter()
+            .filter(|method| !matches!(method.runs, Runs::Code(_)));
         for method in methods {
             let lead = self.lead_of(method, how);
             if !found.contains(&lead) {
@@ -1791,7 +1795,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
 
         let (how, to) = match method.runs {
             Runs::One(id) => (how, target_of(id)),
-            Runs::Outside => (how, outside(&method.declared)),
+            Runs::Outside | Runs::Package(_) | Runs::Code(_) => (how, outside(&method.declared)),
             Runs::Open(_) => (how_open, outside(&method.declared)),
         };
         Lead { how, to }

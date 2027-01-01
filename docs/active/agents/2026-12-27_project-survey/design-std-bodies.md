@@ -141,6 +141,18 @@ What rustc and rust-analyzer do, read in their source (rustc at the commit of 1.
 - All counts are for one program, one target, and a debug build with its extra checks.
 - What this settles of ploke's own functions is not known. The limit today is 686 of 3,734 in eight packages.
 
+## Whose names the bodies use (2027-01-01)
+
+In the code of `core`, `Option` is an item of the package itself (`TypeKey::Own`), while a literal, an operator and each trait that the language knows lead into the record (`TypeKey::Std`). One type must not have two keys. Two ways:
+
+| | Means |
+|---|---|
+| The record gives its items the nodes of the package (`Ours` in `known/stored.rs`, as for a package that its own tests meet again) | `Drop`, `Fn`, `Deref` and others become `TraitKey::Own`, and each place that asks for a trait of the language has to know both |
+| **The package's items get the keys of the record** | Bodies of `std` are read as code that stands outside of it and may see all that is private. Fields, methods and impls come from the record, as at our calls |
+
+**Taken: the second.** What a call means is then a `StdItem` with type arguments, and that is the step that is to be stored. It needs one table, from each node of `core`, `alloc` and `std` to its key, which the maker of the record has (`Numbers` in `known/make.rs`).
+
+
 ## Steps
 
 1. **Measure before the format is fixed.** The best case is measured, see above; it does not need our types. What is left needs the types of expressions (lane `calls`). Read the macros above, work out the types in the bodies of the 5,897 functions, count known, asked at our call, and open. Each is reported by how many of the 1,457 functions it concerns, not only by steps. The numbers are discussed before step 2, whatever they are. Step 2 also waits for the independent design (rule 12).

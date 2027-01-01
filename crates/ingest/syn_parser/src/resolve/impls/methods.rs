@@ -20,8 +20,8 @@ use super::{
     lower::{Place, internal, own_args},
     solve::{AssocValue, Eval, Solver, is_const_var},
     ty::{
-        self, Arg, AssocOf, Const, Doubt, Goal, Leaf, OpaqueId, OpenId, ParamKey, StdId, TraitKey,
-        TraitRef, Ty, TypeKey,
+        self, Arg, AssocOf, CodeId, Const, Doubt, Goal, Leaf, OpaqueId, OpenId, ParamKey, StdId,
+        TraitKey, TraitRef, Ty, TypeKey,
     },
 };
 use crate::{
@@ -112,6 +112,15 @@ pub enum AssocId {
     Method(MethodNodeId),
     /// Only a path can mean one, such as `Lamp::SIZE`.
     Const(AssocConstNodeId),
+}
+
+impl From<AssocId> for AnyNodeId {
+    fn from(id: AssocId) -> Self {
+        match id {
+            AssocId::Method(id) => id.into(),
+            AssocId::Const(id) => id.into(),
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -216,8 +225,13 @@ pub enum Runs {
     One(AssocId),
     /// One of `std` or of another package. It can call ours in turn: `vec.sort()` calls `Lamp::cmp`.
     Outside,
+    /// That of an impl in this package, which code of `std` runs: `opener.sort()` the `cmp` of `ext::Opener`.
+    Package(String),
     /// That of some impl of this trait, as for `T: Shape` and `dyn Shape`. `Impls::reach` lists them.
     Open(TraitKey),
+    /// No method but the code of this closure or function, whose value stands in the code that the question is about: what
+    /// `lamps.iter().map(|lamp| lamp.area())` runs.
+    Code(CodeId),
 }
 
 /// A method that the package does not have: one of one of these.
@@ -2189,17 +2203,46 @@ impl<'a> Impls<'a> {
 
     /// The methods with code that a call of this one can run. An empty [`Answer::All`] is right for a trait without impls:
     /// then no value has it, and the call never runs. If the method is [`Runs::One`], it is that one with each release of Rust;
-    /// whether the call means this method is a question for [`Self::method`].
+    /// whether the call means this method is a question for [`Self::method`]. [`Runs::Code`] runs none.
     pub fn reach(&self, method: &Method) -> Answer<Vec<AssocId>, Unlisted> {
-        let key = match &method.runs {
-            Runs::One(id) => return Answer::All(vec![*id]),
-            Runs::Outside => return Answer::new(Vec::new(), vec![Unlisted::Outside]),
-            Runs::Open(key) => key,
-        };
+        match &method.runs {
+            Runs::One(id) => Answer::All(vec![*id]),
+            Runs::Outside | Runs::Package(_) => Answer::new(Vec::new(), vec![Unlisted::Outside]),
+            Runs::Open(key) => self.reach_of(key, &method.declared),
+            Runs::Code(_) => Answer::All(Vec::new()),
+        }
+    }
+
+    /// For each item of each trait that is declared in a package of the workspace: what a call can run that knows only the
+    /// trait, as for `T: Shape` and `dyn Shape`. Code compiles without an impl that a derive or an attribute has put beside
+    /// its own item, so each of these is a gap here.
+    pub fn runs_of_traits(
+        &self,
+    ) -> impl Iterator<Item = (AssocId, Answer<Vec<AssocId>, Unlisted>)> + '_ {
+        let beside = self.unread.beside.values().min().copied();
+        let beside = beside.map(|call| Unlisted::Doubt(Doubt::Macro(call)));
+        self.links.trait_nodes.iter().flat_map(move |(id, node)| {
+            let key = TraitKey::Own(*id);
+            let methods = node.methods.iter().map(AssocNode::Method);
+            let items = methods.chain(node.assoc_consts.iter().map(AssocNode::Const));
+            let beside = beside.clone();
+            items.map(move |own| {
+                let id = own.id();
+                let (runs, mut gaps) = match self.reach_of(&key, &Declared::Here(id)) {
+                    Answer::All(runs) => (runs, Vec::new()),
+                    Answer::AtLeast(part) => (part.found.clone(), part.gaps().to_vec()),
+                };
+                gaps.extend(beside.clone());
+                (id, Answer::new(runs, gaps))
+            })
+        })
+    }
+
+    fn reach_of(&self, key: &TraitKey, declared: &Declared) -> Answer<Vec<AssocId>, Unlisted> {
         let mut methods = Vec::new();
         let mut gaps = Vec::new();
 
-        let (name, default) = match &method.declared {
+        let (name, default) = match declared {
             Declared::Here(id) => {
                 let node = self.methods.nodes[id];
                 (node.name(), node.has_default().then_some(*id))

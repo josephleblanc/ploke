@@ -480,6 +480,13 @@ impl<'s, 'a> Solver<'s, 'a> {
         Ok(is_same.then_some(doubts))
     }
 
+    pub(super) fn equate_arg(&mut self, a: &Arg, b: &Arg) -> Solved<Option<Vec<Doubt>>> {
+        let before = self.doubts.len();
+        let is_same = self.unify_args(std::slice::from_ref(a), std::slice::from_ref(b))?;
+        let doubts = self.doubts.split_off(before);
+        Ok(is_same.then_some(doubts))
+    }
+
     /// Whether `ty` or what is behind this reference is a number of which only `1` or `1.0` is known.
     pub(super) fn is_open_number(&self, ty: &Ty) -> bool {
         match ty {
@@ -1380,7 +1387,7 @@ impl<'s, 'a> Solver<'s, 'a> {
         let asked = self.values.len() as u32;
         // If each header fits only with a doubt, and other places can have the impl too, nothing that these impls ask can
         // decide it. rustc does not look at it either (`SelectionCandidateSet::ambiguous`).
-        let mut candidates: Vec<&ImplDef> = Vec::new();
+        let mut candidates: Vec<(bool, &ImplDef)> = Vec::new();
         let mut is_sure = false;
         let mut is_denied = false;
         let mut of_headers = Vec::new();
@@ -1398,8 +1405,9 @@ impl<'s, 'a> Solver<'s, 'a> {
                     is_denied |= is_certain && self.prove(more)? == Eval::Yes;
                 }
             } else if fits.is_some() {
-                candidates.push(def);
-                is_sure |= self.doubts.len() == mark.doubts;
+                let has_doubt = self.doubts.len() != mark.doubts;
+                candidates.push((has_doubt, def));
+                is_sure |= !has_doubt;
                 add_doubts(&mut of_headers, self.doubts[mark.doubts..].iter().cloned());
             }
             self.undo(mark);
@@ -1416,8 +1424,12 @@ impl<'s, 'a> Solver<'s, 'a> {
             add_doubts(&mut doubts, of_headers);
             return Ok(Choice::Maybe(doubts));
         }
+        let is_open = ty.clone().has(of_trait.clone()).has_vars();
+        // Those with a header that fits for certain come first: one of them can be chosen, whatever the others ask. If none is,
+        // the first other one that can hold leaves it open. `_: Debug` fits the header of each `impl Debug`, and is asked often.
+        candidates.sort_by_key(|(has_doubt, _)| *has_doubt);
         let mut fitting: Vec<Fitting<'_>> = Vec::new();
-        for def in candidates {
+        for (_, def) in candidates {
             let mark = self.mark();
             // More can be known by now than when the headers were compared.
             let Some((values, more)) = self.fit(def, ty, of_trait)? else {
@@ -1428,6 +1440,10 @@ impl<'s, 'a> Solver<'s, 'a> {
             let eval = self.prove(more.clone())?;
             let changes = self.take_back(mark);
             if eval != Eval::No {
+                let is_settled = match own.is_empty() {
+                    true => eval == Eval::Yes && !is_open,
+                    false => !own.iter().all(Doubt::is_early),
+                };
                 fitting.push(Fitting {
                     def,
                     values,
@@ -1436,9 +1452,11 @@ impl<'s, 'a> Solver<'s, 'a> {
                     eval,
                     changes,
                 });
+                if is_settled {
+                    break;
+                }
             }
         }
-        let is_open = ty.clone().has(of_trait.clone()).has_vars();
         // Without unknowns, two impls never fit both: rustc refuses such a crate.
         let sure = fitting
             .iter()

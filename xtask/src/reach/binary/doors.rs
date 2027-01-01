@@ -1,6 +1,7 @@
 //! The entries of the list, by the paths where they are defined. rustc says these: see `xtask/reach/doors.rs`.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::fs::File;
 use std::path::Path;
 use std::process::Command;
 
@@ -208,6 +209,9 @@ fn answer(
         std::fs::copy(root.join(from), folder.join(to)).map_err(|e| failed(from, e))
     };
     std::fs::create_dir_all(&folder).map_err(|e| failed(FOLDER, e))?;
+    // Tests ask at the same time, and would read a file that another one has half written.
+    let only_one = File::create(folder.join("lock")).map_err(|e| failed(FOLDER, e))?;
+    only_one.lock().map_err(|e| failed(FOLDER, e))?;
     std::fs::write(folder.join("Cargo.toml"), manifest).map_err(|e| failed(FOLDER, e))?;
     put(NAMED, "main.rs")?;
     put("Cargo.lock", "Cargo.lock")?;

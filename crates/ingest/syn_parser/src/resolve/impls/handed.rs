@@ -8,12 +8,27 @@ use super::{
     known::StdItem,
     methods::{Declared, Method, Runs},
     solve::{By, Choice, Eval, Solver},
-    ty::{AssocOf, Doubt, Goal, ParamKey, StdId, TraitKey, TraitRef, Ty},
+    ty::{AssocOf, Doubt, Goal, PackageId, ParamKey, StdId, TraitKey, TraitRef, Ty, TypeKey},
 };
 use crate::{error::SynParserError, parser::nodes::ImplNodeId};
 
 /// The most questions that one can lead to.
 const MOST: usize = 500;
+
+/// Whether a type is one of the workspace, or can be, or can have code of it behind it.
+fn can_have_ours(ty: &Ty) -> bool {
+    match ty {
+        Ty::Builtin(_) | Ty::Never | Ty::Item(TypeKey::Std(_), _) => false,
+        Ty::Reference(..) | Ty::Pointer(..) | Ty::Slice(_) | Ty::Array(..) | Ty::Tuple(_) => false,
+        Ty::Item(TypeKey::Own(_), _) | Ty::Outside { .. } | Ty::Open(_) => true,
+        Ty::Param(_) | Ty::Assoc(_) | Ty::Var(_) | Ty::Opaque(..) => true,
+        Ty::Object(_) | Ty::Function { .. } | Ty::Code(_) => true,
+    }
+}
+
+fn is_of_package(ty: &Ty) -> bool {
+    matches!(ty, Ty::Item(TypeKey::Std(id), _) if id.package != PackageId::STD)
+}
 
 /// What can run, and why there can be more.
 #[derive(Default, Clone)]
@@ -82,12 +97,19 @@ impl<'a> Impls<'a> {
                     continue;
                 }
             };
+            // Any impl of all fits a type of which nothing is known. None is tried, as in `assemble_candidates`
+            // (`rustc_trait_selection/src/traits/select/candidate_assembly.rs`).
+            if let Ty::Open(id) = ty {
+                running.doubt([Doubt::Type(id)]);
+                continue;
+            }
             let goal = ty.clone().has(of_trait.clone());
             if seen.contains(&goal) {
                 continue;
             }
             seen.push(goal);
-            if seen.len() > MOST {
+            // Without work left, no type gets a value any more, and each goal leads to longer ones.
+            if seen.len() > MOST || solver.spent.work >= self.limits.work {
                 running.doubt([Doubt::TooDeep]);
                 return Ok(());
             }
@@ -99,9 +121,32 @@ impl<'a> Impls<'a> {
             if of.is_auto || of.std_path() == "marker::Sized" {
                 continue;
             }
-            // `T: Copy` promises `Clone` too, and `I: IntoIterator` that `I::IntoIter` has `next`.
             running.made.extend(self.made_by(id, &ty, &of_trait));
+            // Only the package of the trait or of one of these types can have the impl (`orphan_check_trait_ref` in
+            // `rustc_next_trait_solver/src/coherence.rs`). A trait of a package is asked for by code of packages, and whoever
+            // runs that has a gap for it.
+            let has = |is: fn(&Ty) -> bool| ty.any(&mut { is }) || of_trait.any(&mut { is });
+            let can_be_ours = has(can_have_ours);
+            if !can_be_ours && !(has(is_of_package) && id.package == PackageId::STD) {
+                continue;
+            }
+            // `T: Copy` promises `Clone` too.
             next.extend(self.links.supertraits(&of_trait, &ty)?);
+            let choice = solver.choose(&ty, &of_trait)?;
+            if let Choice::Found {
+                by: By::Impl(ImplKey::Std(key)),
+                ..
+            } = choice
+                && let runs @ Runs::Package(_) = self.runs_outside(key)
+            {
+                let names = of.method_names();
+                running.add(names.map(|name| method_outside(of.full_path(), name, runs.clone())));
+                // What it runs in turn is code of packages too.
+                if !can_be_ours {
+                    continue;
+                }
+            }
+            // `I: IntoIterator` promises that `I::IntoIter` has `next`.
             for name in of.assoc_names() {
                 let value = AssocOf {
                     subject: ty.clone(),
@@ -110,14 +155,18 @@ impl<'a> Impls<'a> {
                 };
                 next.extend(known.assoc_bounds(id, &value));
             }
-            match solver.choose(&ty, &of_trait)? {
+            match choice {
                 Choice::Found { by, more, .. } => match by {
                     By::Impl(ImplKey::Own(id)) => self.all_of(id, &of.full_path(), running),
                     By::Bound => self.all_open(id, running),
-                    // A function or a pointer to one: which, only the value says.
-                    By::Language if known.is_function_trait(&of_trait.key) => {
-                        self.all_open(id, running);
-                    }
+                    By::Language if known.is_function_trait(&of_trait.key) => match ty {
+                        Ty::Code(code) => running.add([Method {
+                            on: Ty::Code(code.clone()),
+                            ..method_of_std("ops::FnOnce", "call_once", Runs::Code(code.id))
+                        }]),
+                        // A pointer: to which function, only the value says.
+                        _ => self.all_open(id, running),
+                    },
                     By::Impl(ImplKey::Std(_)) | By::Language => next.extend(more),
                 },
                 Choice::No => running.doubt([Doubt::NothingFits]),
@@ -173,7 +222,7 @@ impl<'a> Impls<'a> {
         of_trait: &TraitRef,
     ) -> Result<Vec<ImplNodeId>, SynParserError> {
         let mut found = Vec::new();
-        for def in self.own_of_trait(&of_trait.key) {
+        for def in self.own_about(&of_trait.key, ty) {
             let ImplKey::Own(id) = def.key else {
                 continue;
             };
@@ -210,6 +259,14 @@ impl<'a> Impls<'a> {
                 .into_iter()
                 .map(|name| method_outside(of.full_path(), name, Runs::Open(key.clone()))),
         );
+    }
+
+    /// What a method of an impl runs that has no node.
+    pub(super) fn runs_outside(&self, id: StdId) -> Runs {
+        match id.package {
+            PackageId::STD => Runs::Outside,
+            package => Runs::Package(self.links.known.library_of(package).to_string()),
+        }
     }
 
     /// Adds all methods of this impl of the trait at `path`, which is in another package.

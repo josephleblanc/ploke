@@ -96,8 +96,9 @@ use super::builds::{Has, OfModules, has, not_in_all};
 use super::switched_off::{switched_off, undecided};
 use crate::parser::expand::Builds;
 pub use ask::{Holds, Reply, VarKind};
+pub use drops::Drops;
 pub use erased::Erased;
-pub use given::StdCall;
+pub use given::{Given, GivenArgs, StdCall};
 use in_code::InCode;
 pub use in_code::{Within, take_codes};
 #[cfg(test)]
@@ -265,6 +266,7 @@ pub struct Impls<'a> {
     scopes: scopes::Scopes<'a>,
     shared: solve::Shared,
     drops: drops::Shared,
+    given: given::Shared,
     schemes: scheme::Schemes,
     limits: Limits,
 }
@@ -1129,6 +1131,7 @@ impl<'a> Impls<'a> {
             scopes,
             shared: solve::Shared::default(),
             drops: drops::Shared::default(),
+            given: given::Shared::default(),
             schemes: scheme::Schemes::default(),
             limits: Limits::default(),
         };
@@ -1445,16 +1448,21 @@ impl<'a> Impls<'a> {
         own.chain(outside).map(|key| self.def(key))
     }
 
+    /// Those of them that can be about `ty`.
+    fn own_about(&self, key: &TraitKey, ty: &Ty) -> impl Iterator<Item = &ImplDef> {
+        let own = self.by_trait.get(key).into_iter();
+        let own = own.flat_map(|own| own.about(ty));
+        let outside = self.outside_for(key, |all| all.about(ty).collect());
+        own.chain(outside).map(|key| self.def(key))
+    }
+
     /// The impls that can be the one of `key` for `ty`.
     fn of_trait(&self, key: &TraitKey, ty: &Ty) -> impl Iterator<Item = &ImplDef> {
         let of_std = match key {
             TraitKey::Std(id) => Some(self.links.known.impls_of(*id, Some(ty))),
             _ => None,
         };
-        let own = self.by_trait.get(key).into_iter();
-        let own = own.flat_map(|own| own.about(ty));
-        let outside = self.outside_for(key, |all| all.about(ty).collect());
-        let own = own.chain(outside).map(|key| self.def(key));
+        let own = self.own_about(key, ty);
         let of_own = match key {
             TraitKey::Own(id) => Some(self.links.known.impls_of_own(*id, Some(ty))),
             _ => None,

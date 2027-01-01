@@ -1739,10 +1739,14 @@ impl Known {
     }
 
     pub(super) fn unnamed(&self, package: PackageId) -> String {
+        let library = self.library_of(package);
+        format!("impl in {library}, which the code does not name for certain")
+    }
+
+    pub(super) fn library_of(&self, package: PackageId) -> &str {
         let record = self.record_of(package);
         let library = record.and_then(|record| record.tree.roots.keys().next());
-        let library = library.map_or("a package", |library| library);
-        format!("impl in {library}, which the code does not name for certain")
+        library.map_or("a package", |library| library)
     }
 
     /// Those of all packages that can be of this trait, each with its package.

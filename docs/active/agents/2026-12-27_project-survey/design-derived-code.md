@@ -1,6 +1,6 @@
 # Design: what the code of built-in derives runs
 
-2026-12-30, lane `derived`, branch `wren/m-derived`. Steps 1 to 3 are built: the code is in the graph. `check-reach` does not read it yet. Numbers of the comparison of ways are from a prototype (branch `wren/m-derived-probe`, not to be merged); what step 3 costs is measured below.
+2026-12-30, lane `derived`, branch `wren/m-derived`. Steps 1 to 4 are built: the code is in the graph, and since 1 January `check-reach` reads it, except `fmt` and the code of other derives than those of `std`. Numbers of the comparison of ways are from a prototype (branch `wren/m-derived-probe`, not to be merged); what step 3 costs is measured below.
 
 ploke has the impls and methods of `#[derive(Clone, ..)]`, and each method says "gap: made by a derive". So `lamp.clone()` ends there, and nobody sees that `Glass::clone`, written by
 hand, opens a file. ploke's workspace has 12,634 such methods.
@@ -104,4 +104,4 @@ Whether the last build was with it is one yes or no, and that is in `inputs_hash
 - **Open, with a cause:** derives of packages; `fmt` until `calls`; which impl is meant, until `calls`; derives in functions, until `bodymacros`; `#[derive_const]`; default values of fields (nightly).
 - **Missed:** none known.
 
-**In steps** (1 to 3 are done): (1) the gap for derives in functions, and the test for package derives; (2) bodies in `ploke-mbe` with the comparison; (3) let them through, `FORMATS` gets a line; (4) `check-reach` reads them; (5) `fmt` and local types, after `calls` and `bodymacros`.
+**In steps** (1 to 4 are done): (1) the gap for derives in functions, and the test for package derives; (2) bodies in `ploke-mbe` with the comparison; (3) let them through, `FORMATS` gets a line; (4) `check-reach` reads them; (5) `fmt` and local types, after `calls` and `bodymacros`.

@@ -5,7 +5,7 @@
 
 use std::{
     collections::{HashMap, HashSet},
-    sync::RwLock,
+    sync::{Arc, RwLock},
 };
 
 use ploke_core::Answer;
@@ -14,7 +14,7 @@ use super::{
     CodeSite, ImplKey, Impls,
     handed::{Running, method_of_std},
     lives::Lives,
-    methods::{Method, Runs},
+    methods::Method,
     operation::{opened, without_vars},
     solve::{AssocValue, Eval, MAX_SIZE, Numbers, Solver, has_end, is_same_everywhere},
     ty::{Arg, Const, Doubt, Goal, OpaqueId, StdId, TraitKey, TraitRef, Ty, TypeKey},
@@ -26,8 +26,11 @@ use crate::{
 
 type Found<T> = Result<T, SynParserError>;
 
-/// What runs when a value of a type is dropped, where that is the same in all code, as in `solve::Shared`.
-pub(super) type Shared = RwLock<HashMap<Ty, Answer<Vec<Method>, Doubt>>>;
+/// What runs when a value of a type is dropped. That of a large type is long, and much code has such a value.
+pub type Drops = Arc<Answer<Vec<Method>, Doubt>>;
+
+/// Those that are the same in all code, as in `solve::Shared`.
+pub(super) type Shared = RwLock<HashMap<Ty, Drops>>;
 
 /// The most types that one can hold.
 const MOST: usize = 2000;
@@ -43,11 +46,16 @@ const HOLD_NOTHING: [&str; 3] = [
 const HIDE: [&str; 1] = ["task::Waker"];
 
 impl<'a> Impls<'a> {
-    /// What runs if a value of type `ty` is dropped. `All` with nothing in it says that nothing runs. The `Drop` of a type of
-    /// another package, such as `tempfile::TempDir`, which removes a folder, stands for itself: it is not known here which
-    /// type it was.
+    /// What runs if a value of type `ty` is dropped. `All` with nothing in it says that nothing runs. Of the `Drop` of a type
+    /// of another package, such as `tempfile::TempDir`, which removes a folder, only the package is known here.
     pub fn drops(&self, site: &CodeSite<'a>, ty: &Ty) -> Found<Answer<Vec<Method>, Doubt>> {
         let mut solver = Solver::new(self, site.known());
+        Ok(Answer::clone(&*self.drops_of(&mut solver, ty)?))
+    }
+
+    /// The same among the unknowns of `solver`.
+    pub(super) fn drops_of(&self, solver: &mut Solver<'_, 'a>, ty: &Ty) -> Found<Drops> {
+        let ty = &solver.resolve(ty);
         let is_shared = solver.is_general && is_same_everywhere(ty);
         if is_shared {
             let drops = self.drops.read().expect("no panic");
@@ -55,10 +63,10 @@ impl<'a> Impls<'a> {
                 return Ok(known.clone());
             }
         }
-        let (methods, gaps) = opened(self.drops_in(&mut solver, ty)?);
+        let (methods, gaps) = opened(self.drops_in(solver, ty)?);
         let is_whole = has_end(&gaps);
         let methods = methods.into_iter().map(without_vars).collect();
-        let found = self.as_far_as_known(Answer::new(methods, gaps));
+        let found = Arc::new(self.as_far_as_known(Answer::new(methods, gaps)));
         if is_shared && is_whole {
             let mut drops = self.drops.write().expect("no panic");
             drops.insert(ty.clone(), found.clone());
@@ -219,11 +227,11 @@ impl<'a> Impls<'a> {
             lives: Lives::NONE,
         };
         for def in self.of_trait(&of_trait.key, &ty) {
-            if !matches!(def.key, ImplKey::Std(_)) {
+            let ImplKey::Std(key) = def.key else {
                 continue;
-            }
+            };
             if let Some((_, asks)) = solver.fit(def, &ty, &of_trait)? {
-                running.add([method_of_std("ops::Drop", "drop", Runs::Outside)]);
+                running.add([method_of_std("ops::Drop", "drop", self.runs_outside(key))]);
                 // `io::Error` and `Waker` hold their value behind a pointer that does not say what it is.
                 let mut is_pointer = |part: &Ty| match part {
                     Ty::Pointer(..) => true,
@@ -249,7 +257,7 @@ impl<'a> Impls<'a> {
         Ok(())
     }
 
-    fn trait_of_std(&self, module: &str, name: &str) -> TraitKey {
+    pub(super) fn trait_of_std(&self, module: &str, name: &str) -> TraitKey {
         let path = ["std", module, name].map(str::to_string);
         let id = self.links.known.trait_at(&path);
         TraitKey::Std(id.unwrap_or_else(|| panic!("`std_items.rs` has no `{module}::{name}`")))

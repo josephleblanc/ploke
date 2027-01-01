@@ -5,9 +5,9 @@
 | Box | | State |
 |---|---|---|
 | **G1** | Know each function whose name is used as a value | **Built**, but for type arguments. Its rule is in section 4 |
-| **G2** | A call of a function pointer or closure leads to all that it can be | Not built. The check says "can't tell" at the call, and charges whoever wrote the closure or named the function |
-| **G3** | A call through `dyn` leads to all types that it can be | Not built. "Can't tell" at the call |
-| **G4** | What we hand to outside code counts as called, such as `cmp` for `sort()` | In part: what the *bounds* of `std` let it run is known (`Impls::run_by_std`). Closures, results and packages are missing |
+| **G2** | A call of a function pointer or closure leads to all that it can be | In part: a call of a closure or function of the same code leads to it (`CodeTypes::value_calls`). Of a pointer, a `dyn Fn` or an own parameter the check says "can't tell" at the call, and charges whoever wrote the closure or named the function |
+| **G3** | A call through `dyn` leads to all types that it can be | In part: for a trait of ours the call leads to each impl (the first list, `Impls::runs_of_traits`), and stays open where code that is not read could have one more. For a trait of `std` or a package "can't tell" at the call |
+| **G4** | What we hand to outside code counts as called, such as `cmp` for `sort()` | For `std`: known at each call, with the types of that call (`Impls::run_with`, `CodeTypes::handed`), and used by `check-reach`. Also for a function of `std` that is itself handed over (`map(ToString::to_string)`). Closures and functions of the same body are named, pointers and own parameters stay open. Packages are missing |
 
 Words: a **door** is a forbidden function. **Protected** code may use doors, others enter it by **entry points**. **Editable** is all other code of ours. **Outside** is packages and `std`. A type is **erased** where the compiler forgets it: `Lamp` becomes `dyn Shape`, the function `go` becomes a `fn()`. The **maker** is the function in which that happens.
 

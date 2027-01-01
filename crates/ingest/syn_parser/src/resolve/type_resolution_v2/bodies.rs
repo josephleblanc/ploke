@@ -36,7 +36,7 @@ pub use dropped::{Captured, CodeValue, CodeValues};
 pub use elsewhere::Around;
 use elsewhere::Elsewhere;
 use names::{Names, Site, Values};
-pub use types::{CodeTypes, Rule, Rules, TypeGap, ValueCall};
+pub use types::{CodeTypes, HandedOver, Rule, Rules, TypeGap, ValueCall};
 
 /// What the code of one owner names.
 #[derive(Debug, Clone)]

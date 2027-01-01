@@ -257,7 +257,8 @@ fn in_tables(head: &str, body: &str) -> Vec<String> {
             Declared::Here(id) => format!("any {}", names[id]),
             other => format!("any {other:?}"),
         },
-        Runs::Outside => format!("outside {:?}", method.declared),
+        Runs::Outside | Runs::Package(_) => format!("outside {:?}", method.declared),
+        Runs::Code(code) => format!("{code:?}"),
     };
     let mut functions = graph.functions().iter();
     let own = functions.find(|node| node.name() == "asked");

@@ -8,22 +8,42 @@
 //! What the function does by itself, such as writing a file, is no part of the answer. Nor is code that was registered before,
 //! such as the hook of `panic::set_hook`.
 
-use std::collections::HashSet;
+use std::{
+    collections::{HashMap, HashSet},
+    sync::{Arc, RwLock},
+};
 
 use ploke_core::Answer;
 
 use super::{
     CodeSite, ImplKey, Impls,
+    drops::Drops,
     handed::Running,
     known::StdItem,
     methods::Method,
     operation::{opened, without_vars},
-    solve::{By, Choice, Solver},
-    ty::{self, Arg, Doubt, Goal, Leaf, ParamKey, TraitKey, TraitRef, Ty, TypeKey},
+    signature::Signature,
+    solve::{By, Choice, Solver, has_end, is_same_everywhere},
+    ty::{self, Arg, Const, Doubt, Goal, Leaf, ParamKey, TraitKey, TraitRef, Ty, TypeKey},
 };
 use crate::error::SynParserError;
 
 type Found<T> = Result<T, SynParserError>;
+
+/// What a call can run. Many calls have the same.
+#[derive(Debug, Clone)]
+pub struct Given {
+    /// By what the function asks for, and through pointers that it is given.
+    pub runs: Arc<Answer<Vec<Method>, Doubt>>,
+    /// Of each type of which it can drop a value.
+    pub drops: Arc<[Drops]>,
+}
+
+/// The type arguments of a call, in the order of `Scheme::params`. `None` for a constant that is not known.
+pub type GivenArgs = Vec<Option<Arg>>;
+
+/// What is the same in all code, as in `solve::Shared`.
+pub(super) type Shared = RwLock<HashMap<(StdItem, GivenArgs), Given>>;
 
 /// The most types that are looked at in what a function takes.
 const MOST: usize = 2000;
@@ -61,9 +81,67 @@ impl<'a> Impls<'a> {
     ) -> Found<Answer<Vec<Method>, Doubt>> {
         let mut solver = Solver::new(self, site.known());
         let mut running = Running::default();
-        self.run_in(&mut solver, call, &mut running)?;
+        for drops in self.run_in(&mut solver, call, &mut running)? {
+            let (methods, gaps) = opened(Answer::clone(&*drops));
+            running.add(methods);
+            running.doubt(gaps);
+        }
         let methods = running.methods.into_iter().map(without_vars).collect();
         Ok(self.as_far_as_known(Answer::new(methods, running.gaps)))
+    }
+
+    /// The same where the type arguments are known.
+    pub fn run_with(&self, site: &CodeSite<'a>, item: StdItem, args: GivenArgs) -> Found<Given> {
+        let mut solver = Solver::new(self, site.known());
+        let is_same = |arg: &Option<Arg>| match arg {
+            Some(Arg::Type(ty)) => is_same_everywhere(ty),
+            Some(Arg::Const(length)) => matches!(length, Const::Written(_)),
+            None => false,
+        };
+        let is_shared = solver.is_general && args.iter().all(is_same);
+        let key = (item, args);
+        if is_shared {
+            let given = self.given.read().expect("no panic");
+            if let Some(known) = given.get(&key) {
+                return Ok(known.clone());
+            }
+        }
+        let args = &key.1;
+        let mut running = Running::default();
+        let mut drops = Vec::new();
+        let of = self.signature_of_std(&mut solver, item, &[], None);
+        if of.inputs.is_none() || of.values.len() != args.len() {
+            // `x: impl Shape` is a parameter that the signature does not name.
+            running.doubt([Doubt::Signature(item)]);
+        } else {
+            for (own, arg) in of.values.iter().zip(args) {
+                let Some(arg) = arg else {
+                    continue;
+                };
+                match solver.equate_arg(own, arg)? {
+                    Some(doubts) => running.doubt(doubts),
+                    None => running.doubt([Doubt::NothingFits]),
+                }
+            }
+            let goals = of.around.iter().chain(&of.asks).cloned().collect();
+            drops = self.run_as(&mut solver, (item, &of), goals, &mut running)?;
+        }
+        let is_whole = has_end(&running.gaps)
+            && drops.iter().all(|one| match &**one {
+                Answer::All(_) => true,
+                Answer::AtLeast(some) => has_end(some.gaps()),
+            });
+        let methods = running.methods.into_iter().map(without_vars).collect();
+        let runs = self.as_far_as_known(Answer::new(methods, running.gaps));
+        let found = Given {
+            runs: Arc::new(runs),
+            drops: drops.into(),
+        };
+        if is_shared && is_whole {
+            let mut given = self.given.write().expect("no panic");
+            given.insert(key, found.clone());
+        }
+        Ok(found)
     }
 
     fn run_in(
@@ -71,18 +149,16 @@ impl<'a> Impls<'a> {
         solver: &mut Solver<'_, 'a>,
         call: &StdCall,
         running: &mut Running,
-    ) -> Found<()> {
-        let known = self.links.known;
+    ) -> Found<Vec<Drops>> {
         let around = call.of_trait.as_ref().map(|(ty, of)| (ty, of));
         let of = self.signature_of_std(solver, call.item, &call.args, around);
-        let declared = known.signature_of(call.item);
-        let (Some(inputs), Some(written)) = (&of.inputs, declared.inputs) else {
+        let Some(inputs) = &of.inputs else {
             running.doubt([Doubt::Signature(call.item)]);
-            return Ok(());
+            return Ok(Vec::new());
         };
         if inputs.len() != call.inputs.len() || of.receiver.is_some() != call.receiver.is_some() {
             running.doubt([Doubt::NothingFits]);
-            return Ok(());
+            return Ok(Vec::new());
         }
         let own = of.receiver.iter().chain(inputs).chain([&of.output]);
         let values = call.receiver.iter().chain(&call.inputs);
@@ -99,11 +175,23 @@ impl<'a> Impls<'a> {
                 None => running.doubt([Doubt::NothingFits]),
             }
         }
+        self.run_as(solver, (call.item, &of), goals, running)
+    }
 
+    /// `of` is the signature with the types of the call in it, and `goals` is what it asks for.
+    fn run_as(
+        &self,
+        solver: &mut Solver<'_, 'a>,
+        (item, of): (StdItem, &Signature),
+        goals: Vec<Goal>,
+        running: &mut Running,
+    ) -> Found<Vec<Drops>> {
+        let known = self.links.known;
+        let declared = known.signature_of(item);
         // An impl of `std` knows more of its type than the trait does.
         let mut header = Vec::new();
         let mut values = Default::default();
-        if let StdItem::OfTrait(id, _) | StdItem::ConstOfTrait(id, _) = call.item
+        if let StdItem::OfTrait(id, _) | StdItem::ConstOfTrait(id, _) = item
             && let Some(Goal::Has(subject, of_trait)) = of.around.first()
             && let Choice::Found {
                 by: By::Impl(key @ ImplKey::Std(_)),
@@ -132,6 +220,7 @@ impl<'a> Impls<'a> {
         };
 
         let mut dropped = Vec::new();
+        let written = declared.inputs.into_iter().flatten();
         for ty in declared.receiver.into_iter().chain(written) {
             let ty = ty.replace(&as_seen);
             self.owned(&ty, &mut dropped);
@@ -139,12 +228,15 @@ impl<'a> Impls<'a> {
         }
         self.through(solver, goals, running)?;
         let dropped = dropped.iter().map(|ty| ty.replace(&put));
+        let mut drops: Vec<Drops> = Vec::new();
         for ty in dropped.chain(std::mem::take(&mut running.made)) {
-            let (methods, gaps) = opened(self.drops_in(solver, &ty)?);
-            running.add(methods);
-            running.doubt(gaps);
+            let own = self.drops_of(solver, &ty)?;
+            let is_nothing = matches!(&*own, Answer::All(methods) if methods.is_empty());
+            if !is_nothing && !drops.contains(&own) {
+                drops.push(own);
+            }
         }
-        Ok(())
+        Ok(drops)
     }
 
     /// Adds what code of `std` can drop if it has a value of type `ty`, as the code has it written: `T` is one type.

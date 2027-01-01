@@ -2,8 +2,11 @@
 
 use std::{collections::BTreeSet, path::Path};
 
+use itertools::Itertools;
+
 use super::{super::PackageRecords, *};
 use crate::parser::{KnownPackages, Unrecorded};
+use crate::resolve::impls::{Method, TraitRef, handed::Running};
 
 const BASE: &str = "
     pub struct Lamp;
@@ -12,6 +15,8 @@ const BASE: &str = "
     impl Glow for Lamp {}
     impl Glow for u16 {}
     impl Lamp { pub fn wire(&self) -> Wire { Wire } }
+    impl Clone for Wire { fn clone(&self) -> Self { Wire } }
+    impl Copy for Wire {}
     pub mod parts {
         pub struct Bulb;
         pub enum Colour { Red, Blue(u8) }
@@ -559,6 +564,59 @@ fn a_method_of_another_package_is_found() {
             assert_eq!(given(impls, types, &names), expected);
         },
     );
+}
+
+/// Whoever calls `std` is told of which package it runs code: of an impl that it asks for, and of a value that it drops.
+#[test]
+fn code_of_a_package_that_std_runs_has_its_name() {
+    let types = [
+        "Mine",
+        "middle::Own",
+        "base::Wire",
+        "aside::Pier",
+        "[aside::Pier; 2]",
+        "Option<(u8, beyond::Far)>",
+        "Vec<base::Lamp>",
+        "Vec<u8>",
+    ];
+    let library = "struct Mine; impl middle::Glow for Mine { fn glow(&self) -> u8 { 2 } }";
+    let packages = |methods: &[Method]| {
+        let names = methods.iter().filter_map(|method| match &method.runs {
+            Runs::Package(name) => Some(name.clone()),
+            Runs::One(_) => Some("ours".to_string()),
+            _ => None,
+        });
+        names.collect::<BTreeSet<_>>().into_iter().join(" ")
+    };
+    with_packages(library, &types, |impls, types| {
+        let glow = impls.by_trait.keys().next().expect("the trait").clone();
+        // `Copy` has no method of its own.
+        let copy = impls.trait_of_std("marker", "Copy");
+        let traits = [&glow, &glow, &copy];
+        let asked = types.iter().zip(traits).map(|(ty, of_trait)| {
+            let mut solver = Solver::new(impls, &[]);
+            let mut running = Running::default();
+            let goal = ty.clone().has(TraitRef::plain(of_trait.clone()));
+            let found = impls.through(&mut solver, vec![goal], &mut running);
+            found.expect("an answer");
+            packages(&running.methods)
+        });
+        let asked: Vec<_> = asked.collect();
+        // Code of `std` asks for no trait of a package.
+        assert_eq!(asked, ["ours", "", "base"]);
+        let dropped = types[3..].iter().map(|ty| {
+            let mut solver = Solver::new(impls, &[]);
+            let found = impls.drops_of(&mut solver, ty).expect("an answer");
+            match &*found {
+                Answer::All(methods) => packages(methods),
+                Answer::AtLeast(some) => panic!("{:?}", some.gaps()),
+            }
+        });
+        assert_eq!(
+            dropped.collect::<Vec<_>>(),
+            ["aside", "aside", "aside", "", ""]
+        );
+    });
 }
 
 /// What an item says that an attribute macro gets is open in the record of its package too.
