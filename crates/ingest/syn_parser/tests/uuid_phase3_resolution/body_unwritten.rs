@@ -374,7 +374,6 @@ let b = Steps; // ? doubt";
 
 /// An impl in a function counts for the whole package, and rustc runs the `Drop` that such a macro makes there.
 #[test]
-#[ignore = "a macro on an item in a function counts for nothing outside of it (R28 in protection-gaps.md)"]
 fn a_macro_on_an_item_in_a_function_can_make_a_drop() {
     let body = "\
 let a = Bell(1); // Bell::drop

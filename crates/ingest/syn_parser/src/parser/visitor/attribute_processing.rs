@@ -290,6 +290,12 @@ pub(crate) fn is_standard_macro(path: &[String]) -> bool {
     matches!(path, [name] if STANDARD_MACROS.contains(&name.as_str()))
 }
 
+/// Whether `core` has an attribute macro of this name that makes no impl but for what it stands on. `derive` is another one:
+/// `use core::prelude::v1::derive as other;`.
+pub(crate) fn is_harmless_in_core(name: &str) -> bool {
+    STANDARD_MACROS.contains(&name)
+}
+
 /// The path of an attribute.
 #[derive(Debug, Clone)]
 pub(crate) struct AttributePath {
@@ -302,13 +308,17 @@ pub(crate) struct AttributePath {
 }
 
 impl AttributePath {
+    pub(crate) fn names_of(path: &syn::Path) -> Vec<String> {
+        let start = path.leading_colon.map(|_| String::new()).into_iter();
+        let names = path.segments.iter().map(|name| name.ident.to_string());
+        start.chain(names).collect()
+    }
+
     fn of(attribute: &syn::Attribute) -> Self {
         use syn::spanned::Spanned;
         let path = attribute.path();
-        let start = path.leading_colon.map(|_| String::new()).into_iter();
-        let names = path.segments.iter().map(|name| name.ident.to_string());
         Self {
-            names: start.chain(names).collect(),
+            names: Self::names_of(path),
             index: 0,
             bytes: attribute.meta.span().byte_range(),
         }
@@ -342,6 +352,20 @@ fn can_change(attribute: &syn::Meta) -> bool {
     let parser = syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated;
     let all = list.parse_args_with(parser);
     all.map_or(true, |all| all.iter().skip(1).any(adds))
+}
+
+/// Whether an attribute can call a macro, as far as its name says: also each derive, and what a `cfg_attr` adds.
+pub(crate) fn can_be_macro(attribute: &syn::Meta) -> bool {
+    let names = AttributePath::names_of(attribute.path());
+    if names != ["cfg_attr"] {
+        return DerivePath::is_list(&names) || !is_reserved(&names);
+    }
+    let syn::Meta::List(list) = attribute else {
+        return true;
+    };
+    let parser = syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated;
+    let all = list.parse_args_with(parser);
+    all.map_or(true, |all| all.iter().skip(1).any(can_be_macro))
 }
 
 /// The attributes that a node keeps, each with its place among them.

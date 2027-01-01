@@ -19,6 +19,7 @@ use crate::discovery::{CrateContext, DependencyMap as _, DependencySpec, TargetK
 use crate::parser::nodes::{ImportKind, ImportNode, ModuleNode};
 use crate::parser::types::VisibilityKind;
 use crate::parser::visitor::AskedFeatures;
+use crate::parser::visitor::attribute_processing::is_harmless_in_core;
 
 /// The number of a target of the package. Each target is a crate of its own.
 pub(crate) type Target = usize;
@@ -1278,6 +1279,10 @@ impl<'a> Search<'a> {
                             name: name.to_string(),
                         }),
                     })
+                }
+                // Under another name `derive` itself would pass for one that makes nothing
+                Way::Closed(Elsewhere::Standard(_)) if !is_harmless_in_core(name) => {
+                    Some(Meant::Elsewhere(Elsewhere::NotAsked))
                 }
                 Way::Closed(elsewhere) => Some(Meant::Elsewhere(elsewhere)),
             };

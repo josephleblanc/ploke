@@ -25,7 +25,30 @@ pub(in crate::parser) struct OpenCode {
     pub(in crate::parser) links: Vec<(LinkKind, Link)>,
     /// Where the rules of each `macro_rules!` stand in the text that was read.
     pub(in crate::parser) rules: Vec<(MacroRulesId, Range<usize>)>,
+    /// For each item with some.
+    pub(in crate::parser) makers: Vec<OpenMakers>,
     pub(in crate::parser) item: Option<MadeItem>,
+}
+
+/// The attributes on one item that can make any impl as long as nobody looks up what they are.
+#[derive(Debug, Clone)]
+pub(in crate::parser) struct OpenMakers {
+    pub(in crate::parser) all: Vec<OpenMaker>,
+    /// Whether the user can have written an impl into what a derive gets, beside the code that is read.
+    pub(in crate::parser) has_impl: bool,
+    pub(in crate::parser) here: Link,
+}
+
+#[derive(Debug, Clone)]
+pub(in crate::parser) struct OpenMaker {
+    /// Its number in [`Code::attributes`].
+    pub(in crate::parser) attribute: usize,
+    /// The path of each derive, and where it starts in the text that was read. `None` for another attribute.
+    pub(in crate::parser) derives: Option<Vec<(Vec<String>, usize)>>,
+    /// The same for the attribute itself.
+    pub(in crate::parser) path: (Vec<String>, usize),
+    /// Whether an impl can stand in the brackets of the attribute.
+    pub(in crate::parser) has_impl: bool,
 }
 
 /// The text of an item that a macro call around it has made.
@@ -305,6 +328,60 @@ impl<'a> Lowering<'a> {
         });
     }
 
+    /// Notes the attributes of an item that can be macros. One that is not noted stays a call of a macro that nobody knows.
+    pub(super) fn note_makers(
+        &mut self,
+        item: &(impl ToTokens + syn::spanned::Spanned),
+        attributes: &[syn::Attribute],
+    ) {
+        if !self.active_cfg.includes(&extract_cfg_strings(attributes)) {
+            // rustc looks at each `cfg` before it calls a macro. In this build nothing in the item is there
+            let item = self.at(item.span());
+            for one in &mut self.code.attributes[self.first_attribute..] {
+                one.can_make_impl &= one.place.start < item.start || item.end < one.place.end;
+            }
+            return;
+        }
+        let mut all = Vec::new();
+        for own in attributes {
+            let place = self.at_some(span_of(own));
+            let known = &self.code.attributes[self.first_attribute..];
+            let Some(at) = known.iter().position(|one| one.place == place) else {
+                continue;
+            };
+            // What a `cfg_attr` adds is not looked up
+            if !known[at].can_make_impl || own.path().is_ident("cfg_attr") {
+                continue;
+            }
+            let derives = match DerivePath::has_some(std::slice::from_ref(own)) {
+                true => match DerivePath::all(std::slice::from_ref(own)) {
+                    Ok(all) => Some(all.into_iter().map(|one| (one.names, one.bytes.start))),
+                    Err(_) => continue,
+                },
+                false => None,
+            };
+            let path = own.path();
+            all.push(OpenMaker {
+                attribute: self.first_attribute + at,
+                derives: derives.map(Iterator::collect),
+                path: (AttributePath::names_of(path), self.path_start(path)),
+                has_impl: argument_can_have_impl(own.meta.to_token_stream()),
+            });
+        }
+        if !all.is_empty() {
+            self.open.makers.push(OpenMakers {
+                all,
+                has_impl: derived_can_have_impl(item.to_token_stream()),
+                here: self.here,
+            });
+        }
+    }
+
+    /// What the attribute calls is known to make no impl for another type.
+    pub(in crate::parser) fn is_harmless(&mut self, attribute: usize) {
+        self.code.attributes[attribute].can_make_impl = false;
+    }
+
     fn path_start(&self, path: &syn::Path) -> usize {
         let start = match path.leading_colon {
             Some(colons) => colons.spans[0],
@@ -426,6 +503,7 @@ impl<'a> Lowering<'a> {
             calls: std::mem::take(&mut self.open.calls),
             links: Vec::new(),
             rules: std::mem::take(&mut self.open.rules),
+            makers: std::mem::take(&mut self.open.makers),
             item: None,
         }
     }
@@ -659,7 +737,7 @@ impl Read {
     /// `None` if it is not what can stand there.
     fn new(stands: Stands, text: &str) -> Option<Self> {
         let mut tokens: TokenStream = text.parse().ok()?;
-        let mut attributes = Attributes(Vec::new());
+        let mut attributes = Attributes::default();
         let code = match stands {
             Stands::Expr => {
                 // rustc allows a `;` there

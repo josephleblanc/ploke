@@ -143,6 +143,9 @@ pub struct Attribute {
     pub path: Box<str>,
     /// It can change the code in a way that is not in the tree: a macro, one of nightly Rust, or one that nothing here knows.
     pub is_open: bool,
+    /// It calls a macro, a derive too, that can make an impl beside what it stands on, for any type: for rustc the impl counts in
+    /// the whole crate. What is known of the macro is no such call.
+    pub can_make_impl: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
