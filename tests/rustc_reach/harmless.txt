@@ -260,3 +260,15 @@ proc-macro = true
 use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
 fn text(code: &str) -> TokenStream { let (_, code) = code.split_once('"').unwrap(); code.rsplit_once('"').unwrap().0.parse().unwrap() }
 #[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(&code.to_string()); all.extend(item); all }
+
+== quiet_path_to_a_reference
+--- src/main.rs
+struct L; impl Clone for L { fn clone(&self) -> L { door(); L } } fn start() { let _ = Clone::clone(&&L); } #[allow(dead_code)] fn more() { let _ = L.clone(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_path_other_argument
+--- src/main.rs
+trait Give<T> { fn give(&self, _: T) {} } struct L; impl Give<u8> for L {} impl Give<u16> for L { fn give(&self, _: u16) { door() } } fn start() { Give::give(&L, 1u8) } #[allow(dead_code)] fn more() { Give::give(&L, 1u16) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }

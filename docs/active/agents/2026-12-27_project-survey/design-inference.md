@@ -181,6 +181,20 @@ known. **Still wrong:** `&T` to the same `&T` adds no `&*` if both have the same
 then a closure takes `&&T`. ploke has no lifetimes here and always says `&T`, so `|e| Fault { phase, e }` is wrong for
 `phase: &'static str`.
 
+**A trait's item by its path (2027-01-01).** rustc gives each parameter of the trait in `Clone::clone(&self.g)` a new unknown, `Self`
+first, and asks for `Self: Clone` (`instantiate_value_path`, `rustc_hir_typeck/src/fn_ctxt/_impl.rs:1079` and `:1480`). So the type comes
+from the arguments, what is expected, or later code, and never from a `*` that is added to `self`, as in `x.clone()`. Which impl it is
+is asked with the known types when code is made. ploke does the same: `Meant::of_traits` has each path whose lead is "any impl", as
+a call, a value or a const (`let g: G = Top::TOP`), and `lead_of_impl` asks with the types at the end. Arguments of the trait that
+are written count (`Give::<u16>::give`). The answer is certain only if all types that choose the impl are known and one function with
+code here is meant. It stays any impl for a type parameter, a `dyn`, an unknown, and where `std` or a package has the function, since
+that can call ours in turn. **Still open:** `<_ as Clone>::clone(&g)`, where nothing but the trait is written, and such a const in a
+pattern.
+
+A doubt went that Rust rules out: a macro call that nobody has read was taken to make a second impl where one fits for
+sure (E0119, and for `String` also E0117). So `<Lamp as Shine>::glow` and `Clone::clone(&name)` were open in each package with such a
+call (`at_place` in `impls/methods.rs`; `Solver` had the rule already).
+
 **What "0 wrong" does not cover.** `compare-rustc --types` does not compare code that a macro made. A fault there shows only as a contradiction, which is counted over whole bodies.
 
 ## 8. The parts that several rules share
