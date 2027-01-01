@@ -2,6 +2,10 @@
 //!
 //! What the code of a package means depends on the signatures of the packages that it uses. So these are read with it, and the
 //! packages that use it are stored again if what they can see of it has changed. If only code changed, they are not read.
+//!
+//! What all members share can change without any of them, above all the lock file: another version of a package from
+//! crates.io has other types and macros. So each stored package whose files are others now is stored too, whatever it has to
+//! do with the asked one. The whole lock file counts, also for who uses nothing of what changed there.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -87,6 +91,7 @@ impl Run<'_> {
         let mut wanted = BTreeSet::from([asked]);
         // For a macro or a feature a package is read once: that need not take it off the list.
         let mut again = BTreeSet::new();
+        let mut asked_all = false;
         while !wanted.is_empty() {
             let changed = self.store_all(&wanted)?;
             wanted = self.with_old_types()?;
@@ -94,6 +99,11 @@ impl Run<'_> {
                 let mut users = users_to_read_again(self.db, &changed)?;
                 users.extend(self.db.crates_with_other_features(self.known)?);
                 users.extend(self.db.crates_with_other_macros(self.known)?);
+                // Files do not change in between. What was read already is stored by now, if it had to be.
+                if !std::mem::replace(&mut asked_all, true) {
+                    let is_read = |root: &Path| self.parsed.contains_key(root);
+                    users.extend(self.db.crates_with_other_inputs(self.known, is_read)?);
+                }
                 let users = users.into_iter().filter(|root| again.insert(root.clone()));
                 wanted.extend(users);
             }

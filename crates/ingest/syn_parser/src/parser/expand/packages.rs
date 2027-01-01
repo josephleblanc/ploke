@@ -1566,6 +1566,12 @@ impl Packages {
         self.build().compiled_with(&folder.normalize())
     }
 
+    /// The features that the build gives to the packages which are no members. Their macros, types and impls depend on them,
+    /// and the manifest of each member decides them for all.
+    pub(crate) fn features_outside(&self) -> &str {
+        &self.build().outside
+    }
+
     /// The files that say which packages there are and could not be read. Without them, versions and features are guesses.
     pub(crate) fn unread_files(&self) -> Vec<UnreadFile> {
         let lock = self.lock().as_ref().err().into_iter();
