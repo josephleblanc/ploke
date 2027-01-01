@@ -379,12 +379,15 @@ pub(super) struct Question<'a> {
     target_rustflags: Vec<String>,
     /// The packages named under `[patch.*]` in the manifest of the workspace, or the file that could not be read.
     patched: Result<BTreeSet<String>, PathBuf>,
+    /// The name of the package whose script is asked about.
+    own: String,
     /// The packages of `Cargo.lock`, or the file that is not there or could not be read.
     lock: Result<Vec<Locked>, PathBuf>,
     /// By the name of the package.
     units: HashMap<String, Vec<Unit>>,
-    /// By folder and features of the unit.
-    packages: HashMap<(PathBuf, BTreeSet<String>), Option<Package>>,
+    /// By folder, and by the features of the unit when they are known (`None` when they are not, which is
+    /// another question: an optional dependency counts as asked for then).
+    packages: HashMap<(PathBuf, Option<BTreeSet<String>>), Option<Package>>,
     /// By the name of the package: where a package that is not a `path` dependency has its source.
     sources: HashMap<String, Option<PathBuf>>,
     /// The units that were found fresh, so that one that many need is read once.
@@ -433,6 +436,7 @@ impl<'a> Question<'a> {
                 .host_rustflags(host.unwrap_or(triple), cross_built(&folders.target)),
             target_rustflags: settings.target_rustflags(triple),
             patched,
+            own: String::new(),
             lock,
             units: HashMap::new(),
             packages: HashMap::new(),
@@ -444,6 +448,7 @@ impl<'a> Question<'a> {
     /// Why Cargo runs the script again whose output is in `unit`. When the records do not say, that is a reason
     /// too: the result counts as missing, not as fresh.
     pub(super) fn doubt(&mut self, unit: &Unit, package: &Package) -> Option<ScriptDoubt> {
+        self.own = package.name.clone();
         let unread = || ScriptDoubt::Unread(unit.records.clone());
         let record = unit.record("run-build-script-").ok().flatten();
         let Some((record, _)) = record.filter(|(record, _)| !record.local.is_empty()) else {
@@ -624,7 +629,13 @@ impl<'a> Question<'a> {
                 )));
             };
             let on = features_of(record).unwrap_or_default();
-            if let Some(doubt) = self.built_with(unit, kind, record, ask, package, within, &on) {
+            // The build dependencies of this script are compared both ways. For what they ask for, only
+            // what is missing is another unit for sure: Cargo builds one unit for all that ask for a
+            // package, so its features may be more than this one line asks for.
+            let both = from_build && within.name == self.own;
+            if let Some(doubt) =
+                self.built_with(unit, kind, record, ask, package, within, &on, both)
+            {
                 return Some(doubt);
             }
         }
@@ -634,6 +645,7 @@ impl<'a> Question<'a> {
         };
         let mut asked: BTreeSet<String> = BTreeSet::new();
         let on = features_of(record).unwrap_or_default();
+        let both = kind == Kind::Script && package.name == self.own;
         for ask in asks {
             // The package of a dependency that cannot be found says nothing about what Cargo would build.
             let Some(dep) = self.package_of(package, &ask.name) else {
@@ -675,6 +687,7 @@ impl<'a> Question<'a> {
                 &dep_package,
                 package,
                 &on,
+                both,
             ) {
                 return Some(doubt);
             }
@@ -705,9 +718,9 @@ impl<'a> Question<'a> {
         None
     }
 
-    /// Whether the unit that `within` asks for by `ask` is the one Cargo would build now: the features, both ways
-    /// (the build of a script writes them; a run does not), what a `path` dependency declares, the folder of a
-    /// `path` dependency, and what `Cargo.lock` says.
+    /// Whether the unit that `within` asks for by `ask` is the one Cargo would build now: the features (both
+    /// ways for `both`, else what is missing; a run does not write them), what a `path` dependency declares, the
+    /// folder of a `path` dependency, and what `Cargo.lock` says.
     #[allow(clippy::too_many_arguments)]
     fn built_with(
         &self,
@@ -718,6 +731,7 @@ impl<'a> Question<'a> {
         package: &Package,
         within: &Package,
         on: &BTreeSet<String>,
+        both: bool,
     ) -> Option<ScriptDoubt> {
         let when = if kind == Kind::Script {
             "script"
@@ -750,9 +764,10 @@ impl<'a> Question<'a> {
                     list(&built)
                 )));
             }
-            // The other way: a feature that the last build had and nothing asks for now is another unit.
+            // The other way, for the build dependencies of the script: a feature that the last build had
+            // and nothing asks for now is another unit.
             let extra: Vec<_> = built.difference(&wanted).cloned().collect();
-            if !extra.is_empty() {
+            if both && !extra.is_empty() {
                 return Some(ScriptDoubt::BuiltWith(format!(
                     "`{}` with the features {} when the {when} was built, and {} asked for now",
                     ask.name,
@@ -1045,14 +1060,14 @@ impl<'a> Question<'a> {
 
     fn package(&mut self, root: &Path) -> Option<Package> {
         self.packages
-            .entry((root.to_path_buf(), BTreeSet::new()))
+            .entry((root.to_path_buf(), None))
             .or_insert_with(|| Package::load(root, None))
             .clone()
     }
 
     fn package_with(&mut self, root: &Path, features: &BTreeSet<String>) -> Option<Package> {
         self.packages
-            .entry((root.to_path_buf(), features.clone()))
+            .entry((root.to_path_buf(), Some(features.clone())))
             .or_insert_with(|| {
                 let names = features.iter().map(String::as_str).collect::<Vec<_>>();
                 Package::load(root, Some(&names))
