@@ -36,7 +36,13 @@ pub fn format_left_out(change: &CrateChange) -> Vec<String> {
     let items = change.unread_items.iter();
     let items = items.filter(|item| item.cause != UnreadCause::Script);
     let items = items.map(format_unread_item);
+    // That a file cannot be read is told once, with the file and not again with each script that it says something about
+    let is_told = |problem: &String| {
+        let mut files = change.unread_files.iter();
+        files.any(|file| problem.contains(&format!("cannot be read (`{}`)", file.path.display())))
+    };
     let script = change.build_script_problem.clone();
+    let script = script.filter(|problem| !is_told(problem));
     let unread = change.unread_files.iter().map(format_unread_file);
     let unused = change.unused_files.iter().map(format_unused_file);
     let others = script.into_iter().chain(unread).chain(unused);
