@@ -8,6 +8,14 @@
 use super::*;
 use crate::resolve::impls::{Adjust, Erased, Method};
 
+/// A call whose code a value holds.
+#[derive(Debug, Clone)]
+pub(super) struct ValueCallAt {
+    pub(super) place: BodyPlace,
+    /// Or why it is not known what the value is.
+    pub(super) call: Result<ValueCall<TyAt>, TypeGap>,
+}
+
 /// Something that runs at an expression.
 pub(in super::super) struct Unwritten {
     pub(in super::super) place: BodyPlace,
@@ -706,6 +714,18 @@ impl<'a> Walk<'_, '_, 'a, '_> {
     /// `x` in `x.name()`. If it is not known which method is called, neither is what is done to `x`.
     fn receiver(&mut self, id: MethodCallId) -> Found<()> {
         let of = self.typing.code[id].of;
+        let found = &self.typing.calls[self.calls[&id]].found;
+        if let Answer::All(found) = found
+            && let Some(method) = found.meant()
+            && let Some(by) = method.object().cloned()
+        {
+            let method = Some(method.declared.clone());
+            let by = self.typing.keyed(&by);
+            self.typing.value_calls.push(ValueCallAt {
+                place: self.typing.code.sign(of),
+                call: Ok(ValueCall { by, method }),
+            });
+        }
         let (found, doubts) = match &self.typing.calls[self.calls[&id]].found {
             Answer::All(found) => (found, &found.undecided),
             Answer::AtLeast(more) => (&more.found, &more.gaps().to_vec()),
@@ -736,8 +756,54 @@ impl<'a> Walk<'_, '_, 'a, '_> {
         self.inside(of, changed)
     }
 
+    /// `f` in `f()`, if that is a value and not the name of a function.
+    fn value_call(&mut self, id: ExprId, count: usize) -> Found<()> {
+        let mut ty = self.type_of(id);
+        let mut refs = 0;
+        while let Kind::Reference(_) = self.typing.kind(ty) {
+            ty = self.typing.inner(ty);
+            refs += 1;
+        }
+        let call = match (self.typing.kind(ty), self.typing.turned.get(&id)) {
+            (Kind::Unknown(_), _) => match self.typing.gap_of(ty) {
+                TypeGap::Callee => return Ok(()),
+                gap => Err(gap),
+            },
+            (_, Some(Turned::Steps(gap))) => Err(gap.clone()),
+            (_, turned) => {
+                let at = match turned {
+                    Some(Turned::By(by)) => by.len() - refs,
+                    _ => 0,
+                };
+                let of = self.typing.tree(ty);
+                let site = &self.typing.site;
+                let of = match at {
+                    0 => of,
+                    at => {
+                        let mut steps = match self.typing.impls.steps(site, &of)? {
+                            Answer::All(steps) => steps,
+                            Answer::AtLeast(some) => some.found,
+                        };
+                        steps.swap_remove(at)
+                    }
+                };
+                match self.typing.impls.code_called(site, &of, count)? {
+                    Ok(by) => Ok(ValueCall {
+                        by: self.typing.keyed(&by),
+                        method: None,
+                    }),
+                    Err(doubts) => Err(self.typing.gap_from(&doubts)),
+                }
+            }
+        };
+        let place = self.typing.code.sign(id);
+        self.typing.value_calls.push(ValueCallAt { place, call });
+        Ok(())
+    }
+
     /// `f` in `f()`. If it is called as a `FnMut`, a place such as `self.f` is changed by that.
     fn callee(&mut self, id: ExprId, count: usize) -> Found<()> {
+        self.value_call(id, count)?;
         let mut changed = Changed::No;
         if self.typing.is_place(id) && !matches!(self.typing.code[id], Expr::Path(_)) {
             let mut ty = self.type_of(id);

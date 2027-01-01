@@ -7,11 +7,12 @@ use ploke_core::Answer;
 
 use super::{
     CodeSite, ImplKey, Impls,
+    ask::VarKind,
     handed::Running,
     methods::{AssocNode, Declared, Home, Method, Runs},
     operation::{opened, without_vars},
     solve::{By, Choice, Eval, Solver, is_same_everywhere},
-    ty::{Arg, Doubt, Goal, ParamKey, TraitKey, TraitRef, Ty},
+    ty::{Arg, Doubt, Goal, ParamKey, TraitKey, TraitRef, Ty, TypeKey},
 };
 use crate::{error::SynParserError, parser::nodes::TraitNodeId};
 
@@ -41,7 +42,76 @@ enum Change {
     Unfit,
 }
 
+impl Method {
+    /// The `dyn Shape` whose value decides which code runs, if one does. Only `&`, `Box`, `Rc`, `Arc` and `Pin` can be
+    /// around it there: `self: Box<Self>`.
+    pub fn object(&self) -> Option<&Ty> {
+        let Runs::Open(_) = self.runs else {
+            return None;
+        };
+        let mut ty = &self.on;
+        loop {
+            ty = match ty {
+                Ty::Object(_) => return Some(ty),
+                Ty::Reference(_, inner) | Ty::Pointer(_, inner) => inner,
+                Ty::Item(TypeKey::Std(_), args) => match args.first() {
+                    Some(Arg::Type(inner)) => inner,
+                    _ => return None,
+                },
+                _ => return None,
+            };
+        }
+    }
+}
+
 impl<'a> Impls<'a> {
+    /// Whose code `f()` runs for an `f` of this type and so many arguments. A `Box` with a closure calls that one. It is
+    /// a closure or function, a `dyn` or a pointer to a function, or something that only the caller knows.
+    pub fn code_called(
+        &self,
+        site: &CodeSite<'a>,
+        ty: &Ty,
+        count: usize,
+    ) -> Found<Result<Ty, Vec<Doubt>>> {
+        let mut solver = Solver::new(self, site.known());
+        solver.add_vars(&vec![VarKind::Any; count]);
+        let args = (0..count as u32).map(Ty::Var).collect();
+        let of_trait = self.known_trait("ops::FnOnce", vec![Arg::Type(Ty::Tuple(args))]);
+        let mut ty = solver.normal(ty)?;
+        for _ in 0..MOST {
+            ty = match ty {
+                Ty::Reference(_, inner) => solver.normal(&inner)?,
+                Ty::Open(id) => return Ok(Err(vec![Doubt::Type(id)])),
+                own @ (Ty::Code(_) | Ty::Function { .. } | Ty::Object(_)) => {
+                    return Ok(Ok(own.without_vars()));
+                }
+                _ => {
+                    let more = match solver.choose(&ty, &of_trait)? {
+                        Choice::Found {
+                            by: By::Impl(ImplKey::Std(_)),
+                            more,
+                            ..
+                        } => more,
+                        Choice::Found { .. } => return Ok(Ok(ty)),
+                        Choice::No => return Ok(Err(vec![Doubt::NothingFits])),
+                        Choice::Maybe(doubts) => return Ok(Err(doubts)),
+                    };
+                    let mut inner = more.iter().filter_map(|goal| match goal {
+                        Goal::Has(ty, of) if self.links.known.is_function_trait(&of.key) => {
+                            Some(ty)
+                        }
+                        _ => None,
+                    });
+                    let Some(inner) = inner.next() else {
+                        return Ok(Err(vec![Doubt::Several]));
+                    };
+                    solver.normal(inner)?
+                }
+            };
+        }
+        Ok(Err(vec![Doubt::TooDeep]))
+    }
+
     /// What is forgotten where a value of the type `from` is converted to `to`.
     pub fn erased(
         &self,

@@ -370,3 +370,105 @@ fn an_object_of_a_parameter_has_what_the_caller_says() {
     ];
     assert_eq!(found, wanted);
 }
+
+const WITH_CALLS: &str = "\
+#![allow(warnings)]
+use std::{cell::RefCell, pin::Pin, rc::Rc, sync::Arc};
+pub trait Shape { fn area(&self) -> u8 { 1 } fn eat(self: Box<Self>) {} fn turn(self: Pin<&mut Self>) {} }
+pub struct Lamp; impl Shape for Lamp {} impl dyn Shape { pub fn own(&self) {} }
+pub struct Hook<F> { pub run: fn(u8) -> u8, pub by: Box<dyn Fn(u8) -> u8>, pub any: F }
+pub struct Held<T>(pub T);
+impl<T> std::ops::Deref for Held<T> { type Target = T; fn deref(&self) -> &T { &self.0 } }
+pub static HOOK: fn(u8) -> u8 = go; pub const TURN: fn(u8) -> u8 = go;
+pub fn go(x: u8) -> u8 { x } pub fn make() -> fn(u8) -> u8 { go } pub fn hidden() -> impl Fn(u8) -> u8 { go }
+";
+
+/// Each line of `body` says behind a `//` whose code it runs by a value that it has.
+#[track_caller]
+fn check_calls(head: &str, body: &str) {
+    let code: Vec<_> = body
+        .lines()
+        .map(|line| line.split(" // ").next().unwrap_or(""))
+        .collect();
+    let text = format!("{WITH_CALLS}{head} {{\n{}\n}}\n", code.join("\n"));
+    let output = parse_in("2021", &text);
+    let graph = output.merged_graph.as_ref().expect("a graph");
+    let impls = impls_of_trees(graph, &output.module_trees).expect("impls");
+    let starts = starts_of(&output);
+    let mut functions = graph.functions().iter();
+    let own = functions.find(|node| node.name() == "asked");
+    let own = own.expect("`fn asked`").id.into();
+    let all = reports(&output);
+    let report = all.iter().find(|report| report.owner == own);
+    let report = report.expect("the code of `asked`");
+    let start = starts[&AnyNodeId::from(report.owner)];
+    let first = WITH_CALLS.lines().count() + 1;
+    let mut found = vec![Vec::new(); code.len()];
+    for (place, held) in report.types.value_calls() {
+        let line = text[..start + place.start as usize].matches('\n').count();
+        found[line - first].push(match held {
+            Ok(held) => {
+                let by = match held.by {
+                    Ty::Param(_) => "the caller".to_string(),
+                    by => short(&impls[0].text(&by)),
+                };
+                match held.method {
+                    None => by,
+                    Some(Declared::Here(AssocId::Method(id))) => {
+                        let node = graph.find_node_unique(id.into()).expect("the method");
+                        format!("{} of {by}", node.name())
+                    }
+                    Some(other) => format!("{other:?} of {by}"),
+                }
+            }
+            Err(gap) => format!("? {}", gap.label()),
+        });
+    }
+    let lines = code.iter().zip(&found);
+    let lines = lines.map(|(code, held)| match &held[..] {
+        [] => code.to_string(),
+        held => format!("{code} // {}", held.join(", ")),
+    });
+    assert_eq!(lines.collect::<Vec<_>>().join("\n"), body);
+}
+
+#[test]
+fn a_call_of_a_value_says_whose_code_it_is() {
+    let body = "\
+go(1);
+make()(1); // fn(u8) -> u8
+run(1); // fn(u8) -> u8
+(&&run)(1); // fn(u8) -> u8
+HOOK(1); // fn(u8) -> u8
+TURN(1); // fn(u8) -> u8
+(hook.run)(1); // fn(u8) -> u8
+(hook.by)(1); // dyn Fn<(u8,)>
+(hook.any)(1); // the caller
+any(1); // the caller
+by(1); // dyn Fn<(u8,)>
+boxed(1); // dyn Fn<(u8,)>
+twice(1); // dyn Fn<(u8,)>
+shared(1); // dyn Fn<(u8,)>
+Held(run)(1); // fn(u8) -> u8
+let own = |x: u8| go(x); own(1); // {closure(u8) -> u8}
+let own = go; own(1); // {fn(u8) -> u8}";
+    let head = "pub fn asked<F: Fn(u8) -> u8>(run: fn(u8) -> u8, hook: Hook<F>, any: F, by: &dyn Fn(u8) -> u8, \
+         boxed: Box<dyn Fn(u8) -> u8>, twice: Box<Box<dyn Fn(u8) -> u8>>, shared: Arc<dyn Fn(u8) -> u8>)";
+    check_calls(head, body);
+}
+
+#[test]
+fn a_method_of_an_object_is_that_of_some_type() {
+    let body = "\
+one.area(); // area of dyn Shape
+boxed.area(); // area of dyn Shape
+Lamp.area();
+any.area();
+one.own();
+shared.area(); // area of dyn Shape
+pinned.turn(); // turn of dyn Shape
+boxed.eat(); // eat of dyn Shape";
+    let head = "pub fn asked<T: Shape>(one: &dyn Shape, boxed: Box<dyn Shape>, any: T, \
+         shared: Held<Rc<dyn Shape>>, pinned: Pin<&mut dyn Shape>)";
+    check_calls(head, body);
+}

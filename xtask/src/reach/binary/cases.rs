@@ -248,8 +248,11 @@ mod tests {
             fn main() { before(); after(); nested(); }";
         let [right, wrong] = holes(&(GONE.to_string() + code));
         assert_eq!(right, [""; 0]);
-        // In `nested` it is the inner one, and the outer one with it.
-        assert_eq!(wrong, ["after", "before", "nested", "nested"]);
+        // The closure, and who calls it. In `nested` it is the inner one, and the outer one with it.
+        let all = [
+            "after", "after", "before", "before", "main", "nested", "nested", "nested",
+        ];
+        assert_eq!(wrong, all);
     }
 
     /// An `async fn` is a closure of its own, `async` blocks have numbers too, and what macros make comes after all else.
@@ -268,9 +271,10 @@ mod tests {
             fn main() { run(code()); block(); asks(); first(); last(); deep(); }";
         let [right, wrong] = holes(&(GONE.to_string() + code));
         assert_eq!(right, [""; 0]);
-        // One for each closure, or for all that a macro makes together.
+        // One for each closure, or for all that a macro makes together, and the function that calls it.
         let all = [
-            "asks", "asks", "block", "block", "code", "deep", "first", "last",
+            "asks", "asks", "block", "block", "code", "code", "deep", "deep", "first", "first",
+            "last", "last",
         ];
         assert_eq!(wrong, all);
     }
@@ -284,6 +288,6 @@ mod tests {
             fn main() { with_cfg(); with_item(); }";
         let [right, wrong] = holes(&(GONE.to_string() + code));
         assert_eq!(right, ["with_cfg", "with_item"]);
-        assert_eq!(wrong, right);
+        assert_eq!(wrong, ["with_cfg", "with_cfg", "with_item"]);
     }
 }

@@ -18,8 +18,8 @@ use ploke_mbe::BuiltValue;
 
 use super::super::super::impls::{
     self, Arg, AssocOf, CallAsked, CallKind, Called, Candidates, CodeId, CodeSite, Const, ConstAt,
-    Doubt, Erased, FieldLookup, Head, Impls, Kind, MethodName, OpenId, Operation, Outcome, Part,
-    Scheme, SchemeOf, Table, Ty, TyAt, TypeKey, Types, VarKind,
+    Declared, Doubt, Erased, FieldLookup, Head, Impls, Kind, MethodName, OpenId, Operation,
+    Outcome, Part, Scheme, SchemeOf, Table, Ty, TyAt, TypeKey, Types, VarKind,
 };
 use super::names::Constructor;
 use super::*;
@@ -31,7 +31,7 @@ use crate::parser::code::{
 use captures::{Parts, Taking, Turned};
 use infer::{Closing, Joined, Unknowns};
 pub use infer::{Rule, Rules};
-use unwritten::ErasedAt;
+use unwritten::{ErasedAt, ValueCallAt};
 pub(super) use unwritten::{Unwritten, What};
 
 type Found<T> = Result<T, SynParserError>;
@@ -160,10 +160,20 @@ pub struct CodeTypes {
     rules: Box<[Rules]>,
     locals: Box<[TyAt]>,
     erased: Box<[ErasedAt]>,
+    value_calls: Box<[ValueCallAt]>,
     /// The cause of each unknown.
     gaps: Vec<TypeGap>,
     /// Two types that have to be equal and are not. Then ploke has a fault, and no type here is known (R13).
     fault: Option<String>,
+}
+
+/// A call whose code a value holds, and no name says: `f()` for a parameter `f`, `x.area()` for a `dyn Shape`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValueCall<T = Ty> {
+    /// A closure or function: that runs. A `dyn` or a pointer to a function: any that became one. Else what the caller says.
+    pub by: T,
+    /// The method of the trait. `None` for `f()`.
+    pub method: Option<Declared>,
 }
 
 impl CodeTypes {
@@ -200,6 +210,17 @@ impl CodeTypes {
         })
     }
 
+    /// Each call whose code a value holds, in the order of `erased`. Of a method only those of a `dyn`.
+    pub fn value_calls(&self) -> impl Iterator<Item = (BodyPlace, Result<ValueCall, &TypeGap>)> {
+        self.value_calls.iter().map(|own| {
+            let call = own.call.as_ref().map(|call| ValueCall {
+                by: self.table.tree(call.by),
+                method: call.method.clone(),
+            });
+            (own.place, call)
+        })
+    }
+
     /// The causes of the unknowns, by their numbers.
     pub(super) fn gaps(&self) -> &[TypeGap] {
         &self.gaps
@@ -228,7 +249,11 @@ pub(super) fn share<'t>(bodies: impl Iterator<Item = &'t mut CodeTypes>) {
         let erased = own.erased.iter_mut();
         let erased = erased.filter_map(|own| own.types.as_mut().ok());
         let erased = erased.flat_map(|types| [&mut types.from, &mut types.to]);
-        for ty in own.exprs.iter_mut().chain(&mut own.locals).chain(erased) {
+        let calls = own.value_calls.iter_mut();
+        let calls = calls.filter_map(|own| own.call.as_mut().ok());
+        let calls = calls.map(|call| &mut call.by);
+        let of_code = own.exprs.iter_mut().chain(&mut own.locals);
+        for ty in of_code.chain(erased).chain(calls) {
             *ty = table.take(&own.table, *ty, &mut known);
         }
         own.table = Arc::default();
@@ -462,6 +487,7 @@ struct Typing<'w, 'a, 'g> {
     parts: FxHashMap<ExprId, TyAt>,
     unwritten: Vec<Unwritten>,
     erased: Vec<ErasedAt>,
+    value_calls: Vec<ValueCallAt>,
     /// The drops of values that go to the caller.
     given_away: Vec<Unwritten>,
     /// The expressions that [`Typing::note_runs`] has looked at.
@@ -521,6 +547,7 @@ pub(super) fn types_in<'a>(impls: &Impls<'a>, code: &Code, meant: &Meant<'a>) ->
         parts: FxHashMap::default(),
         unwritten: Vec::new(),
         erased: Vec::new(),
+        value_calls: Vec::new(),
         given_away: Vec::new(),
         walked: vec![false; code.exprs.len()],
     };
@@ -579,12 +606,19 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 types.to = closing.ty(&mut self, types.to).0;
             }
         }
+        let mut value_calls = std::mem::take(&mut self.value_calls);
+        for own in &mut value_calls {
+            if let Ok(call) = &mut own.call {
+                call.by = closing.ty(&mut self, call.by).0;
+            }
+        }
         Ok(Typed {
             types: CodeTypes {
                 exprs: exprs.into(),
                 rules: rules.into(),
                 locals,
                 erased: erased.into(),
+                value_calls: value_calls.into(),
                 table: Arc::new(self.table.closed()),
                 gaps: closing.gaps,
                 fault: None,
@@ -657,6 +691,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 rules: Box::default(),
                 locals: vec![unknown; self.locals.len()].into(),
                 erased: Box::default(),
+                value_calls: Box::default(),
                 table: Arc::new(self.table.closed()),
                 gaps: vec![TypeGap::Fault],
                 fault: Some(fault),
@@ -1563,7 +1598,11 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 self.exprs[self.code.number_of(call.callee)] = Some(ty);
                 match self.value(*path)? {
                     Ok(Value::Called(called, ..)) => called,
-                    Ok(Value::Is(ty)) => self.called(call.callee, ty, call.args.len())?,
+                    // `HOOK()`
+                    Ok(Value::Is(ty)) => {
+                        self.exprs[self.code.number_of(call.callee)] = Some(ty);
+                        self.called(call.callee, ty, call.args.len())?
+                    }
                     Err(gap) => Callee::unknown(self.hole(gap)),
                 }
             }

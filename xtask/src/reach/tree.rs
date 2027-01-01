@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use syn_parser::parser::bodies::BodyPlace;
 use syn_parser::parser::code::{Code, Expr, ExprId, MathOp, OperatorKind, PathId, PathStart};
+use syn_parser::resolve::impls::{CodeOf, Ty};
 use syn_parser::resolve::type_resolution_v2::bodies::BodyReport;
 use syn_parser::resolve::type_resolution_v2::bodies::sites::{Around as Inside, SiteKind, Sites};
 
@@ -20,6 +21,8 @@ pub struct Tree {
     pub(super) sites: Sites,
     /// The names of the uses of the sites, by path.
     written: HashMap<PathId, String>,
+    /// For each call of a closure of the same code the number of its expression, by the place of `f` in `f()`.
+    called: HashMap<BodyPlace, usize>,
 }
 
 impl Tree {
@@ -36,8 +39,14 @@ impl Tree {
             } => Some((path, report.uses[number].path.join("::"))),
             _ => None,
         });
+        let called = report.types.value_calls();
+        let called = called.filter_map(|(place, call)| match call.ok()?.by {
+            Ty::Code(own) if own.id.of == CodeOf::Closure => Some((place, own.id.number as usize)),
+            _ => None,
+        });
         Ok(Self {
             written: names.collect(),
+            called: called.collect(),
             code,
             sites,
         })
@@ -146,7 +155,15 @@ impl Reader<'_> {
                         }
                         _ => String::new(),
                     };
-                    self.gap(Reason::FunctionValue, name, place, inside);
+                    let called = tree.called.get(&code.sign(code[call].callee));
+                    let called = called.and_then(|called| {
+                        let mut closures = tree.sites.closures.iter();
+                        closures.position(|id| code.number_of(*id) == *called)
+                    });
+                    match called {
+                        Some(number) => self.push(Seen::Closure { name, number }, place, inside),
+                        None => self.gap(Reason::FunctionValue, name, place, inside),
+                    }
                 }
                 SiteKind::Operator(id) if can_panic(code[id].kind) => {
                     self.push(Seen::Panic, place, inside);

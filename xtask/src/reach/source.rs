@@ -18,6 +18,11 @@ pub enum Seen {
         is_call: bool,
     },
     Gap(Reason, String),
+    /// `f()` for a closure of the same owner, by its number.
+    Closure {
+        name: String,
+        number: usize,
+    },
     /// `use other::*` in a block.
     GlobImport(String),
     /// `a + b`: if it is that of the language, it can panic, without a call that is written.

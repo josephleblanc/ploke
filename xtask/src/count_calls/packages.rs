@@ -39,6 +39,8 @@ struct Calls {
     erased: BTreeMap<&'static str, usize>,
     /// Why it is not known of others whether they do.
     unclear: BTreeMap<String, usize>,
+    /// The calls whose code a value holds, by what the value is.
+    by_value: BTreeMap<String, usize>,
     /// The doubts, with the names that they are about.
     causes: BTreeMap<String, usize>,
     /// Code with types that contradict each other. Code that compiles has none of these, so each is a fault of ours.
@@ -72,6 +74,23 @@ impl Calls {
                     }
                     Err(gap) => *self.unclear.entry(gap.label().to_string()).or_default() += 1,
                 }
+            }
+            for (_, call) in body.types.value_calls() {
+                let by = match call {
+                    Ok(call) => {
+                        let by = match call.by {
+                            Ty::Code(_) => "a closure or function of the same code",
+                            Ty::Object(_) => "a dyn",
+                            Ty::Function { .. } => "a fn pointer",
+                            _ => "what the caller says",
+                        };
+                        let what = call.method.map_or("f()", |_| "x.name()");
+                        format!("{what}: {by}")
+                    }
+                    Err(TypeGap::Doubt(text)) => format!("f(): not known: {text}"),
+                    Err(gap) => format!("f(): not known: {}", gap.label()),
+                };
+                *self.by_value.entry(by).or_default() += 1;
             }
             if let Some(fault) = body.types.fault() {
                 let node = graph.find_node_unique(body.owner.into());
@@ -114,6 +133,7 @@ impl Calls {
             types,
             erased,
             unclear,
+            by_value,
             causes,
             faults,
         } = self;
@@ -129,6 +149,8 @@ impl Calls {
             unclear.values().sum::<usize>()
         );
         print(unclear);
+        println!("calls whose code a value holds:");
+        print(by_value);
         // What its macros make has the same names everywhere, so it shows whether names are followed.
         let of_tracing = causes.iter().filter(|(text, _)| text.contains("tracing"));
         let of_tracing: usize = of_tracing.map(|(_, count)| count).sum();

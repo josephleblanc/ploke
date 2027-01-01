@@ -196,6 +196,16 @@ struct Body {
     missing: Vec<Missing>,
 }
 
+impl Body {
+    /// The gaps of the calls of a value that is written as `name`, by their numbers.
+    fn of_value<'s>(&'s self, name: &'s str) -> impl Iterator<Item = usize> + 's {
+        let missing = self.missing.iter().enumerate();
+        let same =
+            missing.filter(move |(_, one)| one.cause == GapCause::OfValue && one.path == name);
+        same.map(|(number, _)| number)
+    }
+}
+
 struct Graph {
     packages: HashMap<Id, Package>,
     modules: HashMap<Id, Module>,
@@ -1277,15 +1287,19 @@ impl Joining<'_> {
                         seen_macros.insert(&name[..]);
                     }
                     if *reason == Reason::FunctionValue {
-                        let missing = self.body.missing.iter().enumerate();
-                        let same = missing
-                            .filter(|(_, one)| one.cause == GapCause::OfValue && one.path == *name);
-                        used_missing.extend(same.map(|(number, _)| number));
+                        used_missing.extend(self.body.of_value(name));
                     }
                     // The compiler runs it, and cannot reach anything outside. What a value of it can run later is asked
                     // where it is called.
                     if !found.is_const || *reason != Reason::FunctionValue {
                         self.drafts[draft].gaps.push((*reason, name.clone(), at));
+                    }
+                }
+                Seen::Closure { name, number } => {
+                    used_missing.extend(self.body.of_value(name));
+                    if !found.is_const {
+                        let step = (To::Closure(*number), at, true);
+                        self.drafts[draft].steps.push(step);
                     }
                 }
                 Seen::Panic => self.drafts[draft].can_panic |= !found.is_const,
@@ -1764,6 +1778,35 @@ mod tests {
             let verdict = &found[&format!("app::{name}")];
             assert_eq!(*verdict == Verdict::Clear, is_clear, "{name}: {verdict:?}");
         }
+    }
+
+    /// A call of a closure leads to that closure, and not to another one or to what a caller gives under the same name.
+    #[test]
+    fn a_call_of_a_closure_leads_to_it() {
+        let far = ("far", "", "pub fn spawn() {}");
+        let app = "fn clear_call() -> u8 { let f = || 1; f() } fn clear_later() -> u8 { let f; f = |a: u8| a; f(1) }
+            fn clear_both() -> u8 { let f = || 1; let g = || f(); g() }
+            fn door_call() { let f = || far::spawn(); f() } fn door_deep() { let f = || far::spawn(); let g = || f(); g() }
+            fn open_given(f: impl Fn() -> u8) -> u8 { f() }
+            fn open_first(f: impl Fn() -> u8) -> u8 { f(); let f = || 1; f() }
+            fn open_second(g: impl Fn() -> u8) -> u8 { let f = || 1; f(); let f = g; f() }
+            fn open_pointer() -> u8 { let f: fn() -> u8 = || 1; f() }";
+        let found = verdicts("[tasks]\nfar::spawn", &[far], app).expect("the facts");
+        let mut count = 0;
+        for (path, verdict) in &found {
+            let Some(name) = path.strip_prefix("app::") else {
+                continue;
+            };
+            let wanted = match name.split('_').next() {
+                _ if name.contains("::") => continue,
+                Some("clear") => Verdict::Clear,
+                Some("door") => Verdict::Forbidden,
+                _ => Verdict::CannotTell,
+            };
+            count += 1;
+            assert_eq!(*verdict, wanted, "{name}");
+        }
+        assert_eq!(count, 9);
     }
 
     /// Each script of this file runs, also without a row, so this fails when a table or a column that it asks for is gone.

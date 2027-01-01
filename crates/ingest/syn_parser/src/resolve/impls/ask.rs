@@ -326,7 +326,7 @@ impl<'a> Impls<'a> {
         Goal::Equal(of, value)
     }
 
-    fn known_trait(&self, name: &str, args: Vec<Arg>) -> TraitRef {
+    pub(super) fn known_trait(&self, name: &str, args: Vec<Arg>) -> TraitRef {
         TraitRef {
             key: TraitKey::Std(self.links.known.trait_named(name)),
             args,
