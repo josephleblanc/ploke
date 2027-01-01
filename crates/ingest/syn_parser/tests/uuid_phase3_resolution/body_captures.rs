@@ -45,6 +45,7 @@ impl<T> std::ops::Deref for Case<T> { type Target = T; fn deref(&self) -> &T { &
 impl<T> std::ops::DerefMut for Case<T> { fn deref_mut(&mut self) -> &mut T { &mut self.0 } }
 pub trait Long { fn long(&self) -> u8; fn cut(&mut self) {} }
 impl Long for [Text] { fn long(&self) -> u8 { 1 } }
+pub struct Room { pub shelf: Shelf, pub lent: &'static Shelf, pub few: [Text; 2], pub smart: Smart }
 pub fn eat<T>(x: T) {}
 pub struct List<T>(T);
 pub fn listed<T>(x: &Vec<T>) -> List<T> { loop {} } pub fn empty<T>() -> List<T> { loop {} }
@@ -295,6 +296,140 @@ let t12 = || deep[1].push('x'); // FnMut(&mut Case<Shelf>,)
 let t13 = |at: &&usize| *at <= near; // Fn(&usize,)
 let t14 = |at: &&usize| *at == near; // Fn(&&usize,)
 let t15 = |at: &usize| *at == *near; // Fn(&usize,)",
+    );
+}
+
+/// `x[i]` through references: a call takes what has the `Index`, as `&*x`, and an array or slice is a place.
+#[test]
+fn an_index_takes_what_has_it() {
+    let head = "(shelf: Shelf, by: &Shelf, to: &mut Shelf, last: &mut Shelf, deep: &&Shelf, both: &&mut Shelf, boxed: Box<Shelf>, \
+         near: &Case<Shelf>, room: &Room, hall: &mut Room, own: Room, few: &[Text; 2], many: &mut [Text], parts: &&[Text], id: &u8)";
+    check(
+        "2021",
+        head,
+        "\
+let t01 = || &shelf[1]; // Fn(&Shelf,)
+let t02 = || &by[1]; // Fn(&Shelf,)
+let t03 = |at: u8| &by[at]; // Fn(&Shelf,)
+let t04 = || { by[*id].len() }; // Fn(&Shelf, &u8)
+let t05 = || to[1].len(); // Fn(&Shelf,)
+let t06 = || to[1].push('x'); // FnMut(&mut Shelf,)
+let t07 = || { to[1] = Text::new(); }; // FnMut(&mut Shelf,)
+let t08 = || { let x = &mut to[1]; x.push('x') }; // FnMut(&mut Shelf,)
+let t09 = || &deep[1]; // Fn(&Shelf,)
+let t10 = || both[1].len(); // Fn(&Shelf,)
+let t11 = || boxed[1].len(); // Fn(&Shelf,)
+let t12 = || &near[1]; // Fn(&Case<Shelf>,)
+let t13 = || &room.shelf[1]; // Fn(&Room,)
+let t14 = || hall.shelf[1].len(); // Fn(&Shelf,)
+let t15 = || hall.shelf[1].push('x'); // FnMut(&mut Shelf,)
+let t16 = || own.shelf[1].len(); // Fn(&Shelf,)
+let t17 = || room.lent[1].len(); // Fn(&Shelf,)
+let t18 = || few[0].len(); // Fn(&[Text; 2],)
+let t19 = || many[0].len(); // Fn(&[Text],)
+let t20 = || many[0].push('x'); // FnMut(&mut [Text],)
+let t21 = || parts[0].len(); // Fn(&[Text],)
+let t22 = || room.few[0].len(); // Fn(&Room,)
+let t23 = || matches!(by[*id], Text(1)); // Fn(&Shelf, &u8)
+let t24 = || { let x = || &by[1]; x().len() }; // Fn(&Shelf,)
+let t25 = || { let mut x = || to[1].push('x'); x() }; // FnMut(&mut Shelf,)
+let t26 = || { let x = move || &by[1]; x().len() }; // Fn(&&Shelf,)
+let t27 = move || by[1].len(); // Fn(&Shelf,)
+let t28 = move || deep[1].len(); // Fn(&&Shelf,)
+let t29 = move || room.shelf[1].len(); // Fn(&Room,)
+let t30 = move || last[1].push('x'); // FnMut(&mut Shelf,)",
+    );
+    check(
+        "2018",
+        head,
+        "\
+let t01 = || &by[1]; // Fn(&&Shelf,)
+let t02 = || to[1].len(); // Fn(&&mut Shelf,)
+let t03 = || to[1].push('x'); // FnMut(&mut &mut Shelf,)
+let t04 = || few[0].len(); // Fn(&&[Text; 2],)
+let t05 = || &room.shelf[1]; // Fn(&&Room,)
+let t06 = || { let x = || &by[1]; x().len() }; // Fn(&&Shelf,)
+let t07 = move || by[1].len(); // Fn(&Shelf,)
+let t08 = move || last[1].push('x'); // FnMut(&mut Shelf,)",
+    );
+}
+
+/// The same for `*x`, fields and methods.
+#[test]
+fn a_step_through_a_reference_takes_what_is_behind_it() {
+    let head = "(by: &Smart, to: &mut Smart, last: &mut Smart, deep: &&Text, near: &Case<Lamp>, lent: &mut Case<Lamp>, room: &Room, \
+         hall: &mut Room, own: Room, cases: &Case<Case<Lamp>>, boxed: &Box<Lamp>)";
+    check(
+        "2021",
+        head,
+        "\
+let t01 = || by.len(); // Fn(&Smart,)
+let t02 = || (*by).len(); // Fn(&Smart,)
+let t03 = || (**by).len(); // Fn(&Smart,)
+let t04 = || to.len(); // Fn(&Smart,)
+let t05 = || to.push('x'); // FnMut(&mut Smart,)
+let t06 = || { **to = Text::new(); }; // FnMut(&mut Smart,)
+let t07 = || deep.len(); // Fn(&Text,)
+let t08 = || near.level; // Fn(&Case<Lamp>,)
+let t09 = || near.name.len(); // Fn(&Case<Lamp>,)
+let t10 = || lent.name.push('x'); // FnMut(&mut Case<Lamp>,)
+let t11 = || room.smart.len(); // Fn(&Room,)
+let t12 = || hall.smart.len(); // Fn(&Smart,)
+let t13 = || hall.smart.push('x'); // FnMut(&mut Smart,)
+let t14 = || own.smart.len(); // Fn(&Smart,)
+let t15 = || cases.name.len(); // Fn(&Case<Case<Lamp>>,)
+let t16 = || boxed.name.len(); // Fn(&Text,)
+let t17 = || view(by); // Fn(&Smart,)
+let t18 = || edit(to); // FnMut(&mut Smart,)
+let t19 = || { let x = || by.len(); x() }; // Fn(&Smart,)
+let t20 = move || by.len(); // Fn(&Smart,)
+let t21 = move || deep.len(); // Fn(&&Text,)
+let t22 = move || last.push('x'); // FnMut(&mut Smart,)
+let t23 = move || near.name.len(); // Fn(&Case<Lamp>,)",
+    );
+}
+
+/// Code that nobody has read can have an `Index` for `&Shelf`, and then that one is taken. What is certain without it stays.
+#[test]
+fn an_index_that_nobody_has_read_can_take_the_reference() {
+    let none = "macro_rules! items { () => {} }";
+    let index = "macro_rules! items { () => {
+        impl std::ops::Index<u8> for &Shelf { type Output = Text; fn index(&self, _: u8) -> &Text { loop {} } }
+        impl std::ops::Index<u8> for &mut Shelf { type Output = Text; fn index(&self, _: u8) -> &Text { loop {} } }
+    } }";
+    for (made, taken, other) in [(none, "Shelf", "Shelf"), (index, "&Shelf", "&mut Shelf")] {
+        let other_mod = format!("pub mod other {{ {made} pub(crate) use items; }}");
+        check_beside(
+            "2021",
+            &other_mod,
+            "(own: Shelf, by: &Shelf, to: &mut Shelf, few: &[Text; 2], many: &[Text], id: &u8)",
+            &format!(
+                "other::items! {{}}
+let t01 = || {{ &by[1u8]; }}; // ? doubt about a type = Fn(&{taken},)
+let t02 = || {{ &by[*id]; }}; // ? doubt about a type = Fn(&{taken}, &u8)
+let t03 = || {{ &to[1u8]; }}; // ? doubt about a type = Fn(&{other},)
+let t04 = move || {{ &by[1u8]; }}; // ? doubt about a type = Fn(&Shelf,)
+let t05 = || {{ &few[0usize]; }}; // Fn(&[Text; 2],)
+let t06 = || {{ &many[0usize]; }}; // Fn(&[Text],)
+let t07 = || {{ &own[1u8]; }}; // Fn(&Shelf,)"
+            ),
+        );
+    }
+}
+
+/// How often `*` is added to become a `&Text`, a type that nobody has read does not say.
+#[test]
+fn a_conversion_through_a_type_that_nobody_has_read_is_open() {
+    check_beside(
+        "2021",
+        "pub mod other { pub type Thing = super::Text; }",
+        "<H: std::ops::Deref<Target = other::Thing>>(a: &&H, b: &&Smart, c: &&mut Case<Text>, d: &[Text; 2], e: &&Box<Text>)",
+        "\
+let t01 = || view(a); // ? doubt about a type = Fn(&H,)
+let t02 = || view(b); // Fn(&Smart,)
+let t03 = || view(c); // Fn(&Case<Text>,)
+let t04 = || { let x: &[Text] = d; }; // Fn(&[Text; 2],)
+let t05 = || view(e); // Fn(&Text,)",
     );
 }
 
