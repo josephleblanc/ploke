@@ -180,6 +180,26 @@ For a tuple rustc makes the code of `clone`, one call for each part (`build_clon
 
 **What is still coarse.** That a value was moved away is not looked at, as in our own code, so `Some(x.clone())` "can drop" an `Own`. `?` counts as part of the language, apart from its `From::from`.
 
+**Programs.** 31 programs `inside_*` in `tests/rustc_reach/fool.txt` open a door from a `clone`, `eq`, `cmp`, `hash`, `default`, `drop`, `from` or closure of ours that `std` runs inside of an `Option`, `Result`, tuple, reference or `Ordering`. None is called clear: 22 are found and nine are "can't tell". Each has a twin without the door, `quiet_inside_*` in `harmless.txt`: 21 are cleared, ten are not. What is open, and why:
+
+| | Reason |
+|---|---|
+| `Result: PartialEq`, `partial_cmp` of a tuple, `max` and `<` by `cmp`, `Hash` of an `Option`, a `Hasher`, the allocator | H3: an intrinsic or `unsafe` |
+| The drop inside of an `Option` or `Result` | In the programs with a door only: it counts as possible, not as certain |
+| A `T` of our function, a `fn` pointer | Only the caller knows it |
+| `hash` of a reference with `DefaultHasher` | Its code is `unsafe` |
+
+**A name that is not the one of `std`.** As long as `drop(1u8)` was "not read", it did no harm that ploke took `drop` for that of the prelude beside an item that it had not read. Now it would say "clear". An item of the module comes before packages, the prelude and the built-in types (`resolve_ident_in_lexical_scope`, `rustc_resolve/src/ident.rs`), so such a name is open if something unread can have it, here or behind a `*` import:
+
+| Unread | In code | In a signature, field or header |
+|---|---|---|
+| An item that a build script decides, `#[cfg(loud)] fn drop(..)` | Open for its name | Open for its name |
+| `#[cfg(loud)] use all::*` | Open for the names in `all`; for each name if `all` is not of this package | The same |
+| A file that is missing | Open for each name | Open for each name |
+| A macro call that is not expanded | Open for each name | **Still taken as that of `std`.** A wrong "clear" needs a macro that makes a type called `Option` or `u16` |
+
+The last box is open on purpose: to fill it would change what 13 tests expect, and is for the owner or the orchestrator to decide.
+
 ## What more of `std` is worth, and what box H3 is worth (2027-01-01)
 
 Measured with `check-reach` on ploke itself, at 36e29c019. For each piece of code, all doubts on all its ways were written down, each with the type: `String: Clone`. The clone of an `Option<String>` counts as two, `Option: Clone` and `String: Clone`. 55,898 pieces are "can't tell". **17,095 of them have no other reason than `trait-item` and `std`**; the rest of this section is about these. 2,485 of them are tests.

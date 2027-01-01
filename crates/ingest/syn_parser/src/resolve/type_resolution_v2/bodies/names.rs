@@ -23,6 +23,7 @@ use crate::parser::code::{
     BlockId, Expr, Import, LocalId, MacroRulesId, PathId, PathStart, TypeRef, TypeRefId,
 };
 use crate::parser::nodes::OrdinaryTypeDefId;
+use crate::resolve::unresolved::AskedBy;
 use crate::resolve::unresolved::outside::OutsideGlob;
 
 /// What is written and not read.
@@ -639,6 +640,14 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         let Some(root) = names.crate_root(name) else {
             return Ok(None);
         };
+        if self
+            .site
+            .user
+            .hidden_at_start(path, AskedBy::Code)?
+            .is_some()
+        {
+            return Ok(None);
+        }
         let globs = names.brought_from_outside(user, user)?;
         let is_absent = |mut path: OutsidePath| {
             path.push(name.clone());
@@ -665,6 +674,9 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 .lookup(&path[0], Namespace::Type, user, None)?
                 .is_empty()
         {
+            if let Some(cause) = self.site.user.hidden_at_start(path, AskedBy::Code)? {
+                return Ok(End::Gap(BodyCause::Name(cause)));
+            }
             // What `use other::*` brings in comes before the built-in type.
             let names = &self.names.names.names;
             let paths = names.all_outside(user, path, &[namespace])?;
@@ -772,6 +784,9 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             Cause::OtherCrate(_) | Cause::ThroughImport(_) | Cause::MaybeFromGlob { .. }
         );
         if may_be_outside {
+            if let Some(cause) = self.site.user.hidden_at_start(path, AskedBy::Code)? {
+                return Ok(End::Gap(BodyCause::Name(cause)));
+            }
             let names = &self.names.names.names;
             let paths = names.all_outside(self.site.user, path, &[namespace])?;
             if paths.len() > 1

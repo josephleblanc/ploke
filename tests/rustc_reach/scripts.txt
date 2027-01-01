@@ -3498,3 +3498,67 @@ pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 #![allow(warnings)]
 fn start() { cup::fill(); }
 fn main() { start(); }
+
+== own_script_prelude_type_of_a_let
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+#[cfg(loud)] pub struct Option<T>(T); #[cfg(loud)] impl<T: Default> Default for Option<T> { fn default() -> Self { door(); Option(T::default()) } } fn start() { let _cup: Option<u8> = Default::default(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== own_script_primitive_of_a_let
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+#[cfg(loud)] pub struct u16; #[cfg(loud)] impl Default for u16 { fn default() -> Self { door(); u16 } } fn start() { let _cup: u16 = Default::default(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== own_script_prelude_type_in_a_signature
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+#[cfg(loud)] pub struct Option<T>(T); #[cfg(loud)] impl<T: Default> Default for Option<T> { fn default() -> Self { Option(T::default()) } } #[cfg(loud)] impl<T> Option<T> { pub fn is_some(&self) -> bool { door(); true } } pub fn look(it: &Option<u8>) { it.is_some(); } pub mod other { pub fn go() { crate::look(&Default::default()); } } fn start() { crate::other::go(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== own_script_prelude_type_of_a_field
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+#[cfg(loud)] pub struct Option<T>(T); #[cfg(loud)] impl<T: Default> Default for Option<T> { fn default() -> Self { Option(T::default()) } } #[cfg(loud)] impl<T> Option<T> { pub fn is_some(&self) -> bool { door(); true } } #[derive(Default)] pub struct Cup { of: Option<u8> } pub fn look(it: &Cup) { it.of.is_some(); } pub mod other { pub fn go() { crate::look(&Default::default()); } } fn start() { crate::other::go(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== own_script_primitive_in_a_signature
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+#[cfg(loud)] pub struct u16(u8); #[cfg(loud)] impl Default for u16 { fn default() -> Self { u16(1) } } #[cfg(loud)] impl Clone for u16 { fn clone(&self) -> Self { door(); u16(1) } } pub fn look(it: &u16) { it.clone(); } pub mod other { pub fn go() { crate::look(&Default::default()); } } fn start() { crate::other::go(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== own_script_package_in_a_signature
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+#[cfg(loud)] mod core { pub mod option { pub struct Option<T>(T); impl<T: Default> Default for Option<T> { fn default() -> Self { Option(T::default()) } } impl<T> Option<T> { pub fn is_some(&self) -> bool { crate::door(); true } } } } pub fn look(it: &core::option::Option<u8>) { it.is_some(); } pub mod other { pub fn go() { crate::look(&Default::default()); } } fn start() { crate::other::go(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== quiet_own_script_another_name
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+#[cfg(loud)] pub struct Cup; #[cfg(loud)] pub use crate::calm::*; pub mod calm { pub fn fill() {} } pub fn look(it: &Option<u8>) { it.is_some(); }
+fn start() { drop(1u8); crate::look(&None) }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }

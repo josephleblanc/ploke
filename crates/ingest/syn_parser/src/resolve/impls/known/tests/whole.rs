@@ -20,19 +20,23 @@ pub(in crate::resolve) static WHOLE: LazyLock<Arc<StdRecord>> =
 ///
 /// - `Code`, `VTable`: `extern { type Code; }`, a type that has no node.
 /// - `pattern_type!`: a type that only the compiler can write.
-/// - `Thin`: `trait Thin = Pointee<Metadata = ()>`, another name for a bound.
+/// - `Thin`: `trait Thin = Pointee<Metadata = ()>`, another name for a bound. "macro?" beside it: an item that is not read.
 /// - "cannot be read": `Self::Cast<U>`, an associated type with parameters of its own.
 /// - `object`, `addr2line`, `rustc_demangle`, `unwind`: packages that print a backtrace or unwind. They are not read, and no
 ///   public signature names them.
-const MAY_STAY_OPEN: [(&str, usize); 28] = [
+const MAY_STAY_OPEN: [(&str, usize); 29] = [
     ("name Code (not found)", 2),
     ("name VTable (not found)", 2),
     ("name pattern_type! (macro)", 9),
     ("trait object::read::elf::FileHeader", 1),
     ("trait without one path: Some((\"Thin\", \"glob?\", []))", 2),
     (
+        "trait without one path: Some((\"Thin\", \"macro?\", []))",
+        2,
+    ),
+    (
         "trait without one path: Some((\"Thin\", \"not found\", []))",
-        4,
+        2,
     ),
     (
         "trait without one path: Some((\"ptr::Thin\", \"through import\", []))",

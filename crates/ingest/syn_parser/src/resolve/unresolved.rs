@@ -20,7 +20,7 @@ use crate::parser::{
         ImplNode, ImplNodeId, ImportKind, ImportNode, ImportNodeId, InitializerId, ItemSpan,
         MacroCallNodeId, MacroCallOwner, MacroKind, MacroNode, MacroNodeId, MacroTypeId,
         ModuleKind, ModuleNodeId, OrdinaryTypeSourceId, PrimaryNodeId, StructNode, TraitNode,
-        TraitNodeId, TraitRefId, TypeDefNode, UnreadCause, VariantNode, VariantNodeId,
+        TraitNodeId, TraitRefId, TypeDefNode, UnreadCause, UnreadItem, VariantNode, VariantNodeId,
     },
     relations::SyntacticRelation,
     types::{GenericParamNode, TypeNode, VisibilityKind, WherePredicate},
@@ -337,6 +337,8 @@ pub(crate) struct GraphIndex<'a> {
     /// Those among them where what is not read can define a name that is known by a glob import. Not for a macro that makes only
     /// impls: [`KnownMacro`](ploke_mbe::KnownMacro).
     hides_globs: FxHashSet<ModuleNodeId>,
+    /// What can hide a name that comes from outside of the package, for each of them.
+    hides: FxHashMap<ModuleNodeId, Vec<Hides>>,
     /// What [`UnreadItem::perhaps_used`](crate::parser::nodes::UnreadItem::perhaps_used) says for each module.
     perhaps_used: FxHashMap<ModuleNodeId, Vec<Vec<String>>>,
     /// The names of primitive types that an item or import of the package has too.
@@ -344,6 +346,25 @@ pub(crate) struct GraphIndex<'a> {
     /// The name of the library in this package, by which its programs and tests import it.
     own_library: Option<String>,
     conditional: Conditional,
+}
+
+/// The names that something unread can have. They come before the names of packages, the prelude and the built-in types, also if
+/// a macro makes them: `resolve_ident_in_lexical_scope` in rustc_resolve/src/ident.rs. Only in the path of an import rustc refuses
+/// what a macro makes (E0659).
+enum Hides {
+    Names(Vec<String>),
+    /// A file that is missing, or an item that cannot be read.
+    Any,
+    /// A macro call that is not expanded. It can make any name too.
+    ByMacro,
+}
+
+/// Who asks for a name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum AskedBy {
+    Code,
+    /// The type of a field or signature, or a trait in a header. Stays open: what an unread macro can make does not count here.
+    Type,
 }
 
 impl<'a> GraphIndex<'a> {
@@ -414,18 +435,27 @@ impl<'a> GraphIndex<'a> {
         let variants = variants.collect();
         let macro_rules = graph.macros().iter();
         let macro_rules = macro_rules.filter(|node| node.kind == MacroKind::DeclarativeMacro);
-        let items_unread = graph
-            .unread_items()
-            .iter()
+        let home_of = |item: &UnreadItem| match (item.cause, item.owner) {
+            // The name of the module itself is known.
+            (UnreadCause::NoFile(module), _) => Some(module),
+            (UnreadCause::Syntax | UnreadCause::Script, MacroCallOwner::Module(module)) => {
+                Some(module)
+            }
+            (UnreadCause::Syntax | UnreadCause::Script, _) => None,
+        };
+        let mut hides = FxHashMap::<_, Vec<_>>::default();
+        for item in graph.unread_items() {
+            if let Some(module) = home_of(item) {
+                hides.entry(module).or_default().push(match item.names() {
+                    Some(names) => Hides::Names(names),
+                    None => Hides::Any,
+                });
+            }
+        }
+        let items_unread = graph.unread_items().iter();
+        let items_unread = items_unread
             .filter(|item| !item.is_trait_alias())
-            .filter_map(|item| match (item.cause, item.owner) {
-                // The name of the module itself is known.
-                (UnreadCause::NoFile(module), _) => Some(module),
-                (UnreadCause::Syntax | UnreadCause::Script, MacroCallOwner::Module(module)) => {
-                    Some(module)
-                }
-                (UnreadCause::Syntax | UnreadCause::Script, _) => None,
-            });
+            .filter_map(home_of);
         let items_unread: Vec<_> = items_unread.collect();
         let calls_unread = graph
             .macro_calls()
@@ -457,6 +487,9 @@ impl<'a> GraphIndex<'a> {
         let with_unread = own.chain(items_unread.iter().copied()).collect();
         let with_items = calls_unread.iter().filter(|(_, only_impls)| !only_impls);
         let with_items = with_items.map(|(module, _)| *module);
+        for module in with_items.clone() {
+            hides.entry(module).or_default().push(Hides::ByMacro);
+        }
         let hides_globs = with_items.chain(items_unread).collect();
         let mut perhaps_used = FxHashMap::<_, Vec<_>>::default();
         for item in graph.unread_items() {
@@ -487,6 +520,7 @@ impl<'a> GraphIndex<'a> {
             call_spans: calls.map(|call| (call.id, call.span)).collect(),
             with_unread,
             hides_globs,
+            hides,
             perhaps_used,
             own_library: context.and_then(|context| {
                 let mut targets = context.targets.iter();
@@ -1968,6 +2002,77 @@ impl<'a> Place<'a> {
             module: definition.copied().unwrap_or(self.module),
             ..self
         }
+    }
+
+    /// The module where something that nobody has read can be called `name`, here or behind a `*` import of this package.
+    fn hidden_by(self, name: &str, by: AskedBy) -> Result<Option<ModuleNodeId>, SynParserError> {
+        let (mut seen, mut seen_modules) = (FxHashSet::default(), FxHashSet::default());
+        let mut open = vec![self.definition()];
+        while let Some(place) = open.pop() {
+            let index = &place.names.index;
+            let all = index.hides.get(&place.module);
+            let is_hidden = all.into_iter().flatten().any(|one| match one {
+                Hides::Names(names) => names.iter().any(|own| own == name),
+                Hides::Any => true,
+                Hides::ByMacro => by == AskedBy::Code,
+            });
+            if is_hidden {
+                return Ok(Some(place.module));
+            }
+            let paths = index.perhaps_used.get(&place.module);
+            for path in paths.into_iter().flatten() {
+                let Some((_, around)) = path.split_last().filter(|(last, _)| *last == "*") else {
+                    continue;
+                };
+                let Some(inner) = place.perhaps_module(around)? else {
+                    return Ok(Some(place.module));
+                };
+                for namespace in Namespace::ALL {
+                    if !inner.lookup(name, namespace, inner, None)?.is_empty() {
+                        return Ok(Some(place.module));
+                    }
+                }
+                let is_new = seen_modules.insert(inner.module);
+                open.extend(is_new.then_some(inner));
+            }
+            for glob in place.globs(self) {
+                if !seen.insert(glob) {
+                    continue;
+                }
+                match place.names.read_by(glob) {
+                    Some(inner) => open.push(inner.definition()),
+                    None if place.names.undecided_glob(glob, self).is_some() => {
+                        return Ok(Some(place.module));
+                    }
+                    // What another package has of this name is among the paths outside.
+                    None => {}
+                }
+            }
+            open.extend(place.outer());
+        }
+        Ok(None)
+    }
+
+    /// Why the first name of `path`, written here and not in an import, can be that of an item which nobody has read.
+    pub(super) fn hidden_at_start(
+        self,
+        path: &[String],
+        by: AskedBy,
+    ) -> Result<Option<Cause>, SynParserError> {
+        let name = &path[0][..];
+        if matches!(name, "" | "crate" | "self" | "super") {
+            return Ok(None);
+        }
+        let name = name.trim_start_matches("r#");
+        let Some(module) = self.hidden_by(name, by)? else {
+            return Ok(None);
+        };
+        for namespace in Namespace::ALL {
+            if !self.lookup(&path[0], namespace, self, None)?.is_empty() {
+                return Ok(None);
+            }
+        }
+        Ok(Some(Cause::MaybeFromMacro { module }))
     }
 
     /// Why nothing in this module is called `name`. A named import behind one of its glob imports is certain: rustc refuses

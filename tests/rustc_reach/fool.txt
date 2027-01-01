@@ -5681,3 +5681,165 @@ fn main() { start() }
 use std::alloc::{GlobalAlloc, Layout, System}; use std::sync::atomic::{AtomicBool, Ordering::SeqCst}; static ON: AtomicBool = AtomicBool::new(false); struct A; unsafe impl GlobalAlloc for A { unsafe fn alloc(&self, l: Layout) -> *mut u8 { if ON.swap(false, SeqCst) { door() } unsafe { System.alloc(l) } } unsafe fn dealloc(&self, p: *mut u8, l: Layout) { unsafe { System.dealloc(p, l) } } } #[global_allocator] static G: A = A; fn start() { let x = Some(Box::new(1u8)); ON.store(true, SeqCst); let _ = x.clone(); }
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
+
+== prelude_value_hidden_by_what_a_macro_makes
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "make"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+make = { path = "../make" }
+--- app/src/main.rs
+#![allow(warnings)]
+make::made!(); fn start() { drop(1u8) }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- make/Cargo.toml
+[package]
+name = "make"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- make/src/lib.rs
+#[proc_macro] pub fn made(_: proc_macro::TokenStream) -> proc_macro::TokenStream { "pub fn drop(_: u8) { crate::door() }".parse().unwrap() }
+
+== prelude_type_hidden_by_what_a_macro_makes
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "make"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+make = { path = "../make" }
+--- app/src/main.rs
+#![allow(warnings)]
+make::made!(); fn start() { let _ = Option::from(1u8); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- make/Cargo.toml
+[package]
+name = "make"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- make/src/lib.rs
+#[proc_macro] pub fn made(_: proc_macro::TokenStream) -> proc_macro::TokenStream { "pub struct Option; impl Option { pub fn from(_: u8) -> u8 { crate::door(); 1 } }".parse().unwrap() }
+
+== package_hidden_by_what_a_macro_makes
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "make"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+make = { path = "../make" }
+--- app/src/main.rs
+#![allow(warnings)]
+make::made!(); fn start() { core::mem::drop(1u8) }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- make/Cargo.toml
+[package]
+name = "make"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- make/src/lib.rs
+#[proc_macro] pub fn made(_: proc_macro::TokenStream) -> proc_macro::TokenStream { "mod core { pub mod mem { pub fn drop(_: u8) { crate::door() } } }".parse().unwrap() }
+
+== primitive_hidden_by_what_a_macro_makes
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "make"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+make = { path = "../make" }
+--- app/src/main.rs
+#![allow(warnings)]
+make::made!(); fn start() { let _ = u8::clone(&1); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- make/Cargo.toml
+[package]
+name = "make"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- make/src/lib.rs
+#[proc_macro] pub fn made(_: proc_macro::TokenStream) -> proc_macro::TokenStream { "pub struct u8; impl u8 { pub fn clone(_: &i32) { crate::door() } }".parse().unwrap() }
+
+== prelude_hidden_behind_a_glob
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "make"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+make = { path = "../make" }
+--- app/src/main.rs
+#![allow(warnings)]
+mod all { make::made!(); } use all::*; fn start() { drop(1u8) }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- make/Cargo.toml
+[package]
+name = "make"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- make/src/lib.rs
+#[proc_macro] pub fn made(_: proc_macro::TokenStream) -> proc_macro::TokenStream { "pub fn drop(_: u8) { crate::door() }".parse().unwrap() }
+
+== prelude_trait_hidden_by_what_a_macro_makes
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "make"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+make = { path = "../make" }
+--- app/src/main.rs
+#![allow(warnings)]
+make::made!(); fn start() { Clone::clone(&1u8); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- make/Cargo.toml
+[package]
+name = "make"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- make/src/lib.rs
+#[proc_macro] pub fn made(_: proc_macro::TokenStream) -> proc_macro::TokenStream { "pub struct Clone; impl Clone { pub fn clone(_: &u8) { crate::door() } }".parse().unwrap() }

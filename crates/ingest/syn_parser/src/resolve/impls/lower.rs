@@ -640,6 +640,10 @@ impl<'a> Links<'a> {
             let name = BUILTIN_TYPES.into_iter().find(|own| Some(*own) == name);
             return Ok(name.map_or(Ty::Open(Some(any.into())), Ty::Builtin));
         }
+        // What nobody has read comes before the other package.
+        if let Cause::MaybeFromMacro { .. } = missed.cause {
+            return Ok(Ty::Open(Some(any.into())));
+        }
         let [path] = &missed.outside[..] else {
             return Ok(Ty::Open(Some(any.into())));
         };
@@ -990,7 +994,9 @@ impl<'a> Links<'a> {
         if let Some(id) = self.traits.get(&any) {
             return self.known.key_of_trait(*id);
         }
-        let Some([path]) = self.unlinked.get(&any).map(|missed| &missed.outside[..]) else {
+        let missed = self.unlinked.get(&any);
+        let missed = missed.filter(|own| !matches!(own.cause, Cause::MaybeFromMacro { .. }));
+        let Some([path]) = missed.map(|missed| &missed.outside[..]) else {
             return TraitKey::Unnamed(Some(any));
         };
         match self.known.trait_at(path) {

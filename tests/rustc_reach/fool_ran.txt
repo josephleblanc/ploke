@@ -340,3 +340,9 @@ inside_function_pointer	door	door; go; main; start; start::{closure#0}
 inside_parameter	door	<L as std::clone::Clone>::clone; door; go::<L>; main; start
 inside_hasher	door	<L as std::hash::Hasher>::write; <L as std::hash::Hasher>::write_isize; <L as std::hash::Hasher>::write_u8; <L as std::hash::Hasher>::write_usize; door; main; start
 inside_allocator	door	<A as std::alloc::GlobalAlloc>::alloc; <A as std::alloc::GlobalAlloc>::alloc_zeroed; <A as std::alloc::GlobalAlloc>::dealloc; <A as std::alloc::GlobalAlloc>::realloc; _::__rust_alloc; _::__rust_alloc_zeroed; _::__rust_dealloc; _::__rust_realloc; door; main; start
+prelude_value_hidden_by_what_a_macro_makes	door	door; drop; main; start
+prelude_type_hidden_by_what_a_macro_makes	door	Option::from; door; main; start
+package_hidden_by_what_a_macro_makes	door	door; main; start
+primitive_hidden_by_what_a_macro_makes	door	door; main; start; u8::clone
+prelude_hidden_behind_a_glob	door	all::drop; door; main; start
+prelude_trait_hidden_by_what_a_macro_makes	door	Clone::clone; door; main; start
