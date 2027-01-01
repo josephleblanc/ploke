@@ -20,7 +20,7 @@ use syn_parser::resolve::type_resolution_v2::bodies::{
 use syn_parser::resolve::unresolved::Cause;
 
 use super::bodies::Place;
-use super::shape::{Fit, Hidden, Shape};
+use super::shape::{Fit, Hidden, IN_IMPL, Shape};
 use super::types::{Step, Typed, Types};
 
 /// The label of a type that ploke must know and does not.
@@ -210,9 +210,30 @@ impl<'i, 'a> Names<'i, 'a> {
         path_of: impl Fn(AnyNodeId) -> Option<String>,
     ) -> Self {
         let types = graph.defined_types().iter();
+        let codes: HashMap<_, _> = graph
+            .functions()
+            .iter()
+            .map(|node| {
+                let id = AnyNodeId::from(node.id);
+                let path = path_of(id).unwrap_or_default();
+                (id, format!("{path}::{}", node.name))
+            })
+            // rustc writes the type and trait before it.
+            .chain(methods_of(graph).map(|(id, name)| (id, format!("{IN_IMPL}::{name}"))))
+            .collect();
+        let in_code = graph.graph.code_blocks.iter().flat_map(|block| {
+            let around = codes.get(&block.key.owner.into());
+            let items = block.items.iter().map(|item| AnyNodeId::from(*item));
+            items.filter_map(move |item| Some((item, around?)))
+        });
+        let in_code: HashMap<_, _> = in_code.collect();
         let types = types.filter_map(|node| {
             let id = node.any_id();
-            Some((id, format!("{}::{}", path_of(id)?, node.name())))
+            let path = match in_code.get(&id) {
+                Some(path) => path.to_string(),
+                None => path_of(id)?,
+            };
+            Some((id, format!("{path}::{}", node.name())))
         });
         let mut params = HashMap::new();
         let mut add = |all: &[GenericParamNode]| {

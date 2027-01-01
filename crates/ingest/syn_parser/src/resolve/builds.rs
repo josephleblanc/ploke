@@ -269,11 +269,14 @@ pub(super) fn not_in_all(
             found.push((*parts.last().expect("a thing"), builds));
         }
     };
-    let mut homes: HashMap<AnyNodeId, ModuleNodeId> = HashMap::new();
+    let mut homes: HashMap<AnyNodeId, (ModuleNodeId, Vec<AnyNodeId>)> = HashMap::new();
     for relation in tree.tree_relations() {
         if let SyntacticRelation::Contains { source, target } = relation.rel() {
-            homes.insert(target.as_any(), *source);
-            add(*source, &[target.as_any()]);
+            // What the code around it asks holds for it too.
+            let mut parts = tree.code_around(*target);
+            parts.push(target.as_any());
+            add(*source, &parts);
+            homes.insert(target.as_any(), (*source, parts));
         }
     }
     for relation in tree.tree_relations() {
@@ -286,8 +289,8 @@ pub(super) fn not_in_all(
             }
             _ => continue,
         };
-        if let Some(module) = homes.get(&home) {
-            add(*module, &[home, id]);
+        if let Some((module, around)) = homes.get(&home) {
+            add(*module, &[&around[..], &[id]].concat());
         }
     }
     found

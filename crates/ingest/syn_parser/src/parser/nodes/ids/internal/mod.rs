@@ -433,7 +433,7 @@ impl GeneratesAnyNodeId for VisitorState {
             .current_primary_defn_scope
             .iter()
             .copied()
-            .map(|pid| pid.as_any())
+            .map(|scope| scope.as_any())
             .chain(self.current_assoc_defn_scope.iter().map(|aid| aid.as_any()))
             .chain(
                 self.current_secondary_defn_scope
@@ -504,7 +504,10 @@ impl VisitorState {
         cfgs: &[String],
     ) -> MacroCallNodeId {
         let scope = self.current_primary_defn_scope.last();
-        let parent = parent.map_or_else(|| scope.map(|id| id.base_id()), |id| Some(id.base_id()));
+        let parent = parent.map_or_else(
+            || scope.map(|id| id.as_any().base_id()),
+            |id| Some(id.base_id()),
+        );
         let cfgs = crate::parser::visitor::calculate_cfg_hash_bytes(cfgs);
         let id_of = |name: &str| {
             let (kind, module) = (ItemKind::MacroCall, &self.current_module_path);

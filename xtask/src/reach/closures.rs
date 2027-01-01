@@ -62,7 +62,7 @@ fn counted(tree: &Tree, is_async: bool) -> Option<Vec<Number>> {
         use ItemKind::*;
         !matches!(
             kind,
-            Struct { .. } | Enum(_) | Union(_) | Type { .. } | ExternCrate { .. }
+            Struct { .. } | Enum(_) | Union(_) | Type { .. } | ExternCrate { .. } | InGraph { .. }
         )
     };
     // The closures of an item in the code count for that item, and those of a const for the const.

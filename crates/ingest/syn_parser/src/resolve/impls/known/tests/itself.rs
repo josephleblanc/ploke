@@ -259,7 +259,12 @@ fn a_step_is_the_function_that_runs() {
         pub fn go_with_args(x: &Bulb) { Take::<u8>::take(x, 1); }
         impl crate::cmp::PartialEq<str> for str { fn eq(&self, other: &str) -> bool { loop {} } }
         pub fn go_of_std(x: &str) { crate::cmp::PartialEq::<str>::eq(x, x); }
-        pub fn go_text(x: &str) { match x { \"a\" => {} _ => {} } }",
+        pub fn go_text(x: &str) { match x { \"a\" => {} _ => {} } }
+        pub mod far {
+            fn near() {}
+            pub(crate) macro reach() { near() }
+        }
+        pub fn go_macro() { far::reach!(); }",
     );
     let expected = [
         "path: <std::ours::Bulb as ours::Lit>::*, std::ours::all",
@@ -287,10 +292,11 @@ fn a_step_is_the_function_that_runs() {
         "try: <std::ours::Perhaps<T> as ops::FromResidual<std::ours::Perhaps<std::ours::Empty>>>::from_residual, <std::ours::Perhaps<T> as ops::Try>::branch",
         "range: <std::ops::RangeInclusive<Idx>>::new",
         "each: <I as iter::IntoIterator>::into_iter, <std::ours::Count as iter::Iterator>::next",
-        "inner: <std::ours::Bulb>::own, std::ours::apply",
+        "inner: std::ours::apply, std::ours::{fn go_inner}::inner",
         "with_args: <std::ours::Bulb as ours::Take<u8>>::take",
         "of_std: <str as cmp::PartialEq<str>>::eq",
         "text: <str as cmp::PartialEq<str>>::eq",
+        "macro: std::ours::far::near",
     ];
     assert_eq!(steps, expected);
 }

@@ -10,7 +10,7 @@ use syn_parser::parser::relations::{SyntacticRelation, TypeRelation};
 use syn_parser::resolve::type_resolution_v2::resolve_types_of_trees;
 use syn_parser::{GraphAccess, ParsedCodeGraph, ParserOutput, try_run_phases_and_merge};
 
-fn parse(text: &str) -> ParserOutput {
+pub(super) fn parse(text: &str) -> ParserOutput {
     let dir = tempfile::tempdir().expect("temporary folder");
     let manifest = "[package]\nname = \"lamps\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
     std::fs::create_dir(dir.path().join("src")).expect("folder");
@@ -20,7 +20,7 @@ fn parse(text: &str) -> ParserOutput {
 }
 
 /// The item that each impl is for, as its docs, in the order of the source.
-fn docs_of_self_types(output: &ParserOutput) -> Vec<String> {
+pub(super) fn docs_of_self_types(output: &ParserOutput) -> Vec<String> {
     let graph = output.merged_graph.as_ref().expect("a graph");
     let reports = resolve_types_of_trees(graph, &output.module_trees).expect("types");
     let mut impls: Vec<_> = graph.impls().iter().collect();
@@ -41,7 +41,7 @@ fn docs_of_self_types(output: &ParserOutput) -> Vec<String> {
     impls.iter().map(target).collect()
 }
 
-fn docs(graph: &ParsedCodeGraph, id: AnyNodeId) -> Option<String> {
+pub(super) fn docs(graph: &ParsedCodeGraph, id: AnyNodeId) -> Option<String> {
     let mut types = graph.defined_types().iter();
     let node = types.find(|node| node.any_id() == id)?;
     let TypeDefNode::Struct(node) = node else {
@@ -214,21 +214,4 @@ impl Lamp { fn second() {} }
     let in_block = in_block.expect("the struct in the block").any_id();
     assert!(!links.any(|link| matches!(link.rel(),
         SyntacticRelation::ImportedBy { source, .. } if source.as_any() == in_block)));
-}
-
-// ADR-024: items inside executable code are not in the graph. `regex-automata` has two such statics.
-#[test]
-fn items_in_the_code_of_an_initializer_are_left_out() {
-    let output = parse(
-        r#"
-pub static LAMPS: fn() -> u8 = || {
-    let first = { static WATTS: u8 = 1; WATTS };
-    let second = { static WATTS: u8 = 2; WATTS };
-    first + second
-};
-"#,
-    );
-    let graph = output.merged_graph.as_ref().expect("a graph");
-    let names: Vec<_> = graph.statics().iter().map(|node| node.name()).collect();
-    assert_eq!(names, ["LAMPS"]);
 }

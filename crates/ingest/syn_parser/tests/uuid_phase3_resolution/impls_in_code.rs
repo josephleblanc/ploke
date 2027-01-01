@@ -205,15 +205,36 @@ fn a_hidden_impl_counts_for_its_header() {
     }
     for hidden in [
         // The trait has this method, or a name leads to it that is not known.
-        "fn a() { impl http::Shine for Lamp { fn go(&self) {} } }",
-        "fn a() { impl http::Shine for &Lamp { fn go(self) {} } }",
-        "fn a() { impl<T> http::Shine for T { fn go(&self) {} } }",
+        "fn a() { mod m { impl http::Shine for crate::Lamp { fn go(&self) {} } } }",
+        "fn a() { mod m { impl http::Shine for &crate::Lamp { fn go(self) {} } } }",
+        "fn a() { mod m { impl<T> http::Shine for T { fn go(&self) {} } } }",
     ] {
         assert_eq!(
             are_of_trait(&format!("{NEAR} {hidden}")),
             [false; 2],
             "{hidden}"
         );
+    }
+}
+
+/// An impl in a block has a node, and counts as one in a module.
+#[test]
+fn an_impl_in_a_block_is_known() {
+    for (near, is_sure) in [
+        ("impl Near for Lamp {}", false),
+        ("impl Near for &Lamp {}", true),
+        ("struct Lamp; impl Near for Lamp {}", true),
+        ("trait Near {} impl Near for Lamp {}", true),
+        // No trait with this name is in scope.
+        ("impl http::Shine for Lamp { fn go(&self) {} }", true),
+    ] {
+        for around in [
+            "fn a() { NEAR }",
+            "struct Own; impl Own { fn a() { loop { NEAR } } }",
+        ] {
+            let lib = format!("{NEAR} {}", around.replace("NEAR", near));
+            assert_eq!(are_of_trait(&lib), [is_sure; 2], "{lib}");
+        }
     }
 }
 

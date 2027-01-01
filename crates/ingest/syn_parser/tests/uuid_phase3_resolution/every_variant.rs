@@ -34,6 +34,7 @@ variants!(relation: SyntacticRelation {
     VariantField,
     EnumVariant,
     InitializerItem,
+    CodeItem,
     ImplAssociatedItem,
     TraitAssociatedItem,
 });
@@ -42,7 +43,10 @@ variants!(relation: SyntacticRelation {
 fn every_kind_of_relation() {
     let (graph, tree) = linked("fixture_lamps");
     let of_tree = tree.tree_relations().iter().map(|edge| edge.rel());
+    let text = "fn go() { struct InCode; }";
+    let in_code = parse("2021", &[("lib.rs", text)]).expect("parsed");
     let seen = graph.relations().iter().chain(of_tree);
+    let seen = seen.chain(in_code.relations());
     assert_seen(relation::LISTED, seen.map(relation::name));
 }
 

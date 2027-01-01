@@ -266,7 +266,8 @@ pub fn compare<'b>(
         let file = below(&one.file.display().to_string()).to_string();
         by_file.entry(file).or_default().push(one);
     }
-    // Code inside of a function counts as its code, as it does for ploke: closures, and the functions in it.
+    // Code inside of a function counts as its code, as it does for ploke: closures, and the functions that a macro call makes
+    // in it. A written one is a function of its own.
     let around = |file: &str, line: usize| {
         let all = by_file.get(below(file)).into_iter().flatten();
         let all = all.filter(|one| one.lines.contains(&line));
@@ -357,8 +358,17 @@ pub fn compare<'b>(
             let is_here = |(file, line)| around(file, line).is_some_and(|one| one.item == *item);
             let is_closure = of_trait.is_some() && place_of_closure(ty).is_some_and(is_here);
             let around_it = call.rsplit_once("::").map(|(path, _)| last(path));
-            let is_inner = around_it == Some(last(&place));
-            if is_closure || is_inner || (of_trait.is_none() && call.contains(&inside)) {
+            let is_inner =
+                around_it == Some(last(&place)) || (of_trait.is_none() && call.contains(&inside));
+            let is_own = || {
+                let mut own = written.iter().filter(|other| other.item != *item);
+                let name = last(call);
+                own.any(|other| {
+                    let text = name_of(other.item);
+                    last(&text) == name && text.contains(&format!("{{fn {}}}", last(&place)))
+                })
+            };
+            if is_closure || (is_inner && !is_own()) {
                 found.same += 1;
                 continue;
             }

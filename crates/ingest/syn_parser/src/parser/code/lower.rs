@@ -7,7 +7,7 @@ use proc_macro2::{Ident, Spacing, Span, TokenStream, TokenTree};
 use quote::ToTokens;
 use std::collections::{HashMap, HashSet};
 use syn::spanned::Spanned as _;
-use syn::visit::Visit;
+use syn::visit::{self, Visit};
 
 use super::ids::{IsExpr, Maker};
 use super::*;
@@ -16,7 +16,9 @@ use crate::parser::visitor::cfg_evaluator::ActiveCfg;
 use crate::parser::visitor::supported_syntax::known_foreign_item;
 
 mod made;
-pub(in crate::parser) use made::{BlockImport, Link, LinkKind, MadeItem, Mark, OpenCall, OpenCode};
+pub(in crate::parser) use made::{
+    BlockImport, InnerStep, Link, LinkKind, MadeItem, Mark, OpenCall, OpenCode,
+};
 use made::{Made, Stands};
 
 type Inputs = syn::punctuated::Punctuated<syn::FnArg, syn::Token![,]>;
@@ -38,6 +40,9 @@ pub(in crate::parser) struct Lowering<'a> {
     known: HashMap<Box<str>, Name>,
     /// Where the value of the pattern comes from that is being read.
     from: Origin,
+    /// Whether the items that are read get nodes.
+    has_nodes: bool,
+    inner: Vec<InnerStep>,
 }
 
 /// Whether `impl` or a macro call stands in the tokens.
@@ -110,10 +115,13 @@ impl<'a> Lowering<'a> {
             active_cfg,
             known: HashMap::new(),
             from: Origin::Param,
+            has_nodes: false,
+            inner: Vec::new(),
         }
     }
 
-    /// The code of a function that starts at `start` in its text.
+    /// The code of a function that starts at `start` in its text. `has_nodes`: the items in it get nodes, and
+    /// the steps that come with the code have them.
     pub(in crate::parser) fn function(
         owner: BodyOwnerId,
         start: usize,
@@ -121,15 +129,17 @@ impl<'a> Lowering<'a> {
         inputs: &Inputs,
         block: &syn::Block,
         item: Option<MadeItem>,
-    ) -> (Code, OpenCode) {
+        has_nodes: bool,
+    ) -> (Code, OpenCode, Vec<InnerStep>) {
         let code = quote::quote!(#inputs #block);
         let mut lowering = Self::new(owner, start, active_cfg, code);
+        lowering.has_nodes = has_nodes;
         let end = block.brace_token.span.close().byte_range().end;
         lowering.stand_in(item, end, |declared| {
             inputs.iter().for_each(|input| declared.visit_fn_arg(input));
             declared.visit_block(block);
         });
-        let mut attributes = Attributes(Vec::new());
+        let mut attributes = Attributes::new(has_nodes);
         inputs
             .iter()
             .for_each(|input| attributes.visit_fn_arg(input));
@@ -148,11 +158,13 @@ impl<'a> Lowering<'a> {
         active_cfg: &'a ActiveCfg,
         value: &syn::Expr,
         item: Option<MadeItem>,
-    ) -> (Code, OpenCode) {
+        has_nodes: bool,
+    ) -> (Code, OpenCode, Vec<InnerStep>) {
         let mut lowering = Self::new(owner, start, active_cfg, value.to_token_stream());
+        lowering.has_nodes = has_nodes;
         let end = value.span().byte_range().end;
         lowering.stand_in(item, end, |declared| declared.visit_expr(value));
-        let mut attributes = Attributes(Vec::new());
+        let mut attributes = Attributes::new(has_nodes);
         attributes.visit_expr(value);
         lowering.attributes(attributes);
         let root = match value {
@@ -178,10 +190,10 @@ impl<'a> Lowering<'a> {
         lowering.finish(root)
     }
 
-    fn finish(mut self, root: Root) -> (Code, OpenCode) {
+    fn finish(mut self, root: Root) -> (Code, OpenCode, Vec<InnerStep>) {
         self.code.root = root;
         self.sort();
-        (self.code, self.open)
+        (self.code, self.open, self.inner)
     }
 
     fn sort(&mut self) {
@@ -224,7 +236,7 @@ impl<'a> Lowering<'a> {
 
     fn attributes(&mut self, found: Attributes) {
         let all: Vec<_> = found
-            .0
+            .found
             .into_iter()
             .map(|(span, path, is_open)| Attribute {
                 place: self.at_some(span),
@@ -1172,6 +1184,8 @@ impl<'a> Lowering<'a> {
     ) -> BlockId {
         let around = self.here;
         let first_call = self.open.calls.len();
+        let first_step = self.inner.len();
+        self.inner.push(InnerStep::Enter(0));
         let all: Vec<&syn::Stmt> = all.into_iter().collect();
         let Parts {
             items,
@@ -1180,18 +1194,67 @@ impl<'a> Lowering<'a> {
             made_names,
         } = self.statements(&all, true);
         self.here = around;
+        let number = self.end_of_items(first_step);
 
         let block = Block {
             items: items.into(),
             imports: imports.into(),
             statements: statements.into(),
             made_names: made_names.into(),
+            number,
         };
         let (start, end) = (self.at(braces.open()).start, self.at(braces.close()));
         let id = self.ids.part(BodyPlace { start, ..end });
         self.stand_in_block(first_call, self.code.blocks.len());
         self.code.blocks.push(id, block, end);
         id
+    }
+
+    /// Ends the block whose first step this is, if an item in it gets a node. Otherwise nobody has to visit it.
+    fn end_of_items(&mut self, first: usize) -> Option<u32> {
+        let steps = &mut self.inner;
+        let has_node = steps[first..].iter().any(|step| match step {
+            InnerStep::Item(item) => made::in_graph(item).is_some(),
+            InnerStep::Enter(_) | InnerStep::Leave => false,
+        });
+        if !has_node {
+            steps.truncate(first);
+            return None;
+        }
+        steps.push(InnerStep::Leave);
+        let ends = steps.iter().filter(|step| matches!(step, InnerStep::Leave));
+        let number = ends.count() as u32;
+        steps[first] = InnerStep::Enter(number);
+        Some(number)
+    }
+
+    /// An item that gets a node.
+    fn item_in_graph(
+        &mut self,
+        item: &syn::Item,
+        (is_type, is_value): (bool, bool),
+    ) -> Option<Item> {
+        let (attributes, name) = match item {
+            syn::Item::Const(own) => (&own.attrs, Some(&own.ident)),
+            syn::Item::Static(own) => (&own.attrs, Some(&own.ident)),
+            syn::Item::Fn(own) => (&own.attrs, Some(&own.sig.ident)),
+            syn::Item::Struct(own) => (&own.attrs, Some(&own.ident)),
+            syn::Item::Enum(own) => (&own.attrs, Some(&own.ident)),
+            syn::Item::Union(own) => (&own.attrs, Some(&own.ident)),
+            syn::Item::Type(own) => (&own.attrs, Some(&own.ident)),
+            syn::Item::Trait(own) => (&own.attrs, Some(&own.ident)),
+            syn::Item::Impl(own) => (&own.attrs, None),
+            _ => unreachable!("`in_graph` names the kinds"),
+        };
+        if !self.is_active(attributes) {
+            return None;
+        }
+        self.inner.push(InnerStep::Item(item.clone().into()));
+        Some(Item {
+            name: name.map(|name| self.name(name)),
+            kind: ItemKind::InGraph { is_type, is_value },
+            ..Item::unread()
+        })
     }
 
     /// `has_end`: a `}` comes after them, and not the end of what a macro made.
@@ -1236,6 +1299,10 @@ impl<'a> Lowering<'a> {
                     let conditions = extract_cfg_strings(&own.attrs);
                     if self.active_cfg.includes(&conditions) {
                         only_last_is_value(&mut statements, true);
+                        if self.has_nodes {
+                            let item = syn::Item::Use(own.clone());
+                            self.inner.push(InnerStep::Item(item.into()));
+                        }
                     }
                 }
                 syn::Stmt::Item(syn::Item::Macro(own)) => {
@@ -1251,6 +1318,10 @@ impl<'a> Lowering<'a> {
                                 let name = self.name(macro_name);
                                 self.code.macro_rules.push(id, MacroRules { name }, ());
                                 self.link_rules(id, macro_name, &own.mac);
+                                if self.has_nodes {
+                                    let item = syn::Item::Macro(own.clone());
+                                    self.inner.push(InnerStep::Item(item.into()));
+                                }
                                 Statement::Macro(id)
                             }
                         });
@@ -1467,6 +1538,11 @@ impl<'a> Lowering<'a> {
 
     /// Imports and macros are read in [`Self::block_of`].
     fn item(&mut self, item: &syn::Item) -> Option<Item> {
+        if self.has_nodes
+            && let Some(names) = made::in_graph(item)
+        {
+            return self.item_in_graph(item, names);
+        }
         match item {
             syn::Item::Const(own) => {
                 self.named(&own.attrs, &own.ident, Some(&own.generics), |lowering| {
@@ -1551,7 +1627,9 @@ impl<'a> Lowering<'a> {
                 let items: Vec<_> = items.iter().cloned().map(syn::Stmt::Item).collect();
                 let around = lowering.here;
                 lowering.link(LinkKind::Module);
+                let has_nodes = std::mem::take(&mut lowering.has_nodes);
                 let block = lowering.block_of(&items, braces.span);
+                lowering.has_nodes = has_nodes;
                 lowering.here = around;
                 ItemKind::Module(block)
             }),
@@ -1679,7 +1757,11 @@ struct Parts {
 }
 
 /// Finds the attributes, wherever they are: place, path, and whether [`Attribute::is_open`].
-struct Attributes(Vec<(Option<Span>, Box<str>, bool)>);
+struct Attributes {
+    found: Vec<(Option<Span>, Box<str>, bool)>,
+    /// See [`Lowering::has_nodes`]. Those of an item with a node are in the graph.
+    has_nodes: bool,
+}
 
 /// `name` in `macro name { .. }`, which only nightly Rust and the standard library have.
 fn name_of_macro(tokens: &TokenStream) -> Option<Ident> {
@@ -1717,6 +1799,15 @@ fn span_of(attribute: &syn::Attribute) -> Option<Span> {
     spans.find(|span| !span.byte_range().is_empty())
 }
 
+impl Attributes {
+    fn new(has_nodes: bool) -> Self {
+        Self {
+            found: Vec::new(),
+            has_nodes,
+        }
+    }
+}
+
 impl<'ast> Visit<'ast> for Attributes {
     fn visit_attribute(&mut self, attribute: &'ast syn::Attribute) {
         let path = attribute.path();
@@ -1725,8 +1816,19 @@ impl<'ast> Visit<'ast> for Attributes {
             let names = path.segments.iter().map(|name| name.ident.to_string());
             let path = colons.chain(names).collect::<Vec<_>>().join("::");
             let is_open = can_change_code(attribute);
-            self.0.push((span_of(attribute), path.into(), is_open));
+            let found = (span_of(attribute), path.into(), is_open);
+            self.found.push(found);
         }
+    }
+
+    fn visit_item(&mut self, item: &'ast syn::Item) {
+        if self.has_nodes && made::in_graph(item).is_some() {
+            return;
+        }
+        let has_nodes = self.has_nodes;
+        self.has_nodes &= !matches!(item, syn::Item::Mod(_));
+        visit::visit_item(self, item);
+        self.has_nodes = has_nodes;
     }
 }
 
@@ -1828,7 +1930,7 @@ mod tests {
         let code: syn::ItemFn = syn::parse_str(text).expect("a function");
         let owner = FunctionNodeId::new_test(ploke_core::NodeId::Synthetic(Uuid::nil()));
         let (inputs, block) = (&code.sig.inputs, &code.block);
-        Lowering::function(owner.into(), 0, &cfg, inputs, block, None).0
+        Lowering::function(owner.into(), 0, &cfg, inputs, block, None, false).0
     }
 
     #[test]

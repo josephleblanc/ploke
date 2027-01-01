@@ -39,6 +39,8 @@ const FORMATS: &[&str] = &[
     "9993e843-aac4-505e-bbca-5bba11a3b3de",
     // An operator leads to the method that it runs, and there are rows for `*` that is added (`Deref`) and for drops (`Drop`).
     "e92e8e05-b309-5f9d-9437-71483110a4b5",
+    // An item that is written in code is an item of its own (`CodeItem`), and the code around it has nothing of it any more.
+    "85309414-de3f-51e1-85b1-f07ec43b9358",
 ];
 
 /// What the stored rows mean, IDs and values, and which columns there are. Tables and columns are also compared by themselves.

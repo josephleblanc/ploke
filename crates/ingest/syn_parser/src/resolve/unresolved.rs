@@ -12,6 +12,7 @@ use crate::discovery::TargetKind;
 use crate::error::SynParserError;
 use crate::parser::{
     ParsedCodeGraph,
+    bodies::BlockKey,
     expand::Builds,
     graph::{GraphAccess, GraphNode},
     nodes::{
@@ -439,7 +440,8 @@ impl<'a> GraphIndex<'a> {
                     // Only the block sees what is defined there.
                     MacroCallOwner::Impl(_)
                     | MacroCallOwner::Trait(_)
-                    | MacroCallOwner::Initializer(_) => None,
+                    | MacroCallOwner::Initializer(_)
+                    | MacroCallOwner::Code(_) => None,
                 },
                 // It defines nothing.
                 CallPlace::Type { .. } => None,
@@ -551,11 +553,11 @@ fn generics_of_owners(graph: &ParsedCodeGraph) -> FxHashMap<GenericParamOwnerId,
     all
 }
 
-/// Where names are declared: in a module, or in the block of a const or static.
+/// Where names are declared: in a module, or in a block in code.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Scope {
     Module(ModuleNodeId),
-    Block(InitializerId),
+    Block(BlockKey),
 }
 
 /// The names that each module of a tree declares or imports.
@@ -611,7 +613,7 @@ impl<'a> ModuleNames<'a> {
                 _ => continue,
             };
             homes.insert(*target, *source);
-            let scope = tree.initializer_of(*target);
+            let scope = tree.block_of(*target);
             let mut scope = scope.map_or(Scope::Module(*source), Scope::Block);
             if let PrimaryNodeId::Macro(id) = target
                 && let Some(node) = index.macro_rules.get(id)
@@ -767,20 +769,29 @@ impl<'a> ModuleNames<'a> {
         }
     }
 
-    /// The place where `item` stands: a module, or the block of a const or static in it.
+    /// The place where `item` stands: a module, or a block in code there.
     pub(super) fn around(&'a self, item: PrimaryNodeId, module: ModuleNodeId) -> Place<'a> {
         let place = self.at(module);
         Place {
-            block: place.names.tree.initializer_of(item),
+            block: place.names.tree.block_of(item),
             item: Some(item),
             ..place
         }
     }
 
+    /// The place of a `pub macro`: the names that it writes mean what they mean there. Those of a `macro_rules!` mean what
+    /// they mean at its call.
+    pub(super) fn around_macro(&'a self, id: MacroNodeId) -> Option<Place<'a>> {
+        let node = self.index.macro_rules.get(&id)?;
+        let module = self.homes.get(&id.into())?;
+        let has_own = self.index.is_item_macro(node);
+        has_own.then(|| self.around(id.into(), *module))
+    }
+
     /// The block that is the value of `item`, a const or static in `module`.
     pub(super) fn inside(&'a self, item: InitializerId, module: ModuleNodeId) -> Place<'a> {
         Place {
-            block: Some(item),
+            block: Some(item.into()),
             item: Some(item.into()),
             ..self.at(module)
         }
@@ -805,16 +816,61 @@ impl<'a> ModuleNames<'a> {
     /// The module or block that has `item`. The root of the crate is in none.
     fn scope_of(&self, item: PrimaryNodeId) -> Option<Scope> {
         let module = *self.homes.get(&item)?;
-        let block = self.tree.initializer_of(item);
+        let block = self.tree.block_of(item);
         Some(block.map_or(Scope::Module(module), Scope::Block))
     }
 
     /// What is around `scope`. For the module of a file, that is where its `mod name;` stands.
     fn scope_around(&self, scope: Scope) -> Option<Scope> {
-        self.scope_of(match scope {
-            Scope::Module(id) => self.tree.declaration_of(id).unwrap_or(id).into(),
-            Scope::Block(id) => id.into(),
-        })
+        match scope {
+            Scope::Module(id) => self.scope_of(self.tree.declaration_of(id).unwrap_or(id).into()),
+            Scope::Block(key) => match key.initializer() {
+                Some(id) => self.scope_of(id.into()),
+                None => {
+                    let block = self.tree.code_block(key)?;
+                    Some(
+                        block
+                            .around
+                            .map_or(Scope::Module(block.module), Scope::Block),
+                    )
+                }
+            },
+        }
+    }
+
+    /// The items with the name `name` that are in the block `key` of the code of `user`.
+    pub(super) fn items_in_block(
+        &'a self,
+        key: BlockKey,
+        (name, namespace): (&str, Namespace),
+        user: Place<'a>,
+    ) -> Result<Vec<Importable>, SynParserError> {
+        let here = Place {
+            block: Some(key),
+            ..self.at(user.module)
+        };
+        let mut found = Vec::new();
+        for id in here.named(name, user) {
+            if !matches!(id, PrimaryNodeId::Import(_))
+                && let Some(binding) = self.binding(id, namespace, user, 0)?
+            {
+                found.extend(binding.items.iter().map(|(_, id)| *id));
+            }
+        }
+        Ok(found)
+    }
+
+    /// The traits that the block itself has.
+    pub(super) fn traits_of_block(&self, key: BlockKey) -> impl Iterator<Item = TraitNodeId> {
+        let block = self.tree.code_block(key).into_iter();
+        let items = block.flat_map(|block| &block.items);
+        items.filter_map(|item| TraitNodeId::try_from(*item).ok())
+    }
+
+    /// Whether a macro call in the code has made `name` in this block, or can have.
+    fn can_be_made(&self, key: BlockKey, name: &str) -> bool {
+        let block = self.tree.code_block(key);
+        block.is_some_and(|block| block.has_unread || block.others.iter().any(|own| own == name))
     }
 
     /// Where `item` with this `span` stands in the text of the crate, with each file in the place of its `mod name;`
@@ -1588,8 +1644,8 @@ pub(super) enum FirstWord<'a> {
 pub(super) struct Place<'a> {
     names: &'a ModuleNames<'a>,
     pub(super) module: ModuleNodeId,
-    /// The const or static in the module whose block this is.
-    block: Option<InitializerId>,
+    /// The block in code, if it is not the module itself.
+    block: Option<BlockKey>,
     /// The item whose text this is, if it is not all of the module.
     item: Option<PrimaryNodeId>,
     /// The method or constant in `item`, or `item` again.
@@ -1736,8 +1792,14 @@ impl<'a> Place<'a> {
 
     /// What is around a block: another block, or the module.
     fn outer(self) -> Option<Self> {
-        let initializer = self.block?;
-        Some(self.names.around(initializer.into(), self.module))
+        let key = self.block?;
+        Some(match key.initializer() {
+            Some(id) => self.names.around(id.into(), self.module),
+            None => Self {
+                block: self.names.tree.code_block(key).and_then(|own| own.around),
+                ..self.names.at(self.module)
+            },
+        })
     }
 
     /// What the module declares or imports as `name`, without glob imports, as far as it exists for `user`.
@@ -1812,6 +1874,12 @@ impl<'a> Place<'a> {
         let mut place = self;
         loop {
             let found = place.lookup_once(name, namespace, &[user], &mut seen)?;
+            if found.is_empty()
+                && let Some(key) = place.block
+                && self.names.can_be_made(key, name)
+            {
+                return Ok(vec![Binding::if_there(Perhaps::unknown(place.module))]);
+            }
             match place.outer() {
                 Some(outer) if found.is_empty() => place = outer,
                 _ => return Ok(found),

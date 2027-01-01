@@ -587,10 +587,12 @@ fn the_gap_of_a_derived_method_says_who_made_it() {
         "Gone::fmt PackageDerive ",
         "Lamp::clone Derived (the last build was not with rustc 1.101.0) ",
         "Lamp::serialize PackageDerive ",
+        "Near::clone Derived (the last build was not with rustc 1.101.0) ",
     ];
     assert_eq!(sorted(found), wanted);
+    // It runs none of them.
     let gaps = parts(uses_of(&db, id(&db, "function", "go"))).1;
-    assert_eq!(missing(&gaps), ["Derived Clone"]);
+    assert_eq!(missing(&gaps), [""; 0]);
 }
 
 /// What a derive writes is only known for one release of rustc, so it is there after a build with that.

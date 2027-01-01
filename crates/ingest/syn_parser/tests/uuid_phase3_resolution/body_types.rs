@@ -240,7 +240,7 @@ let a = { static META: u8 = 1; META }; // a: u8
 let b = { fn all(x: u8) -> Vec<Lamp> { Vec::new() } all(1) }; // b: Vec<Lamp>
 let c = { use self::Mode as Kind; const X: Kind = Mode::Off; { use self::Pair as Kind; X } }; // c: Mode
 let d = { fn none() {} none() }; // d: ()
-let e = { fn own<Lamp>(x: Lamp) -> Lamp { x } own(1u8) }; // e: ? written type = u8
+let e = { fn own<Lamp>(x: Lamp) -> Lamp { x } own(1u8) }; // e: u8
 let f = { struct Lamp; const X: &Lamp = &Lamp; { X; 1u8 } }; // f: u8
 let g = { static META: Lamp = Lamp { on: true, level: 1, name: String::new() }; META.level() }; // g: u8",
     );
@@ -514,6 +514,8 @@ fn bound<T: Low>(x: T) { x.glow(); }
 fn object(x: &dyn Low) { x.glow(); }
 fn boxed(x: Box<Lamp>) { x.glow(); }
 fn inside(y: Cup) { #[other::more] trait Own {} y.glow(); }
+fn deeper() { #[other::more] trait Own {} fn inner(y: Cup) { y.glow(); } }
+fn beside(y: Cup) { fn inner() { #[other::more] trait Own {} } y.glow(); }
 fn named() { <Lamp as Shine>::glow(); }
 ";
     let output = parse_in("2021", code);
@@ -526,6 +528,8 @@ fn named() { <Lamp as Shine>::glow(); }
         // `Far` is there for `Box<Lamp>` too, and comes before what is in the box.
         "glow MethodCall Method@7, ? doubt",
         "glow MethodCall Method@4, ? doubt",
+        "glow MethodCall Method@4, ? doubt",
+        "glow MethodCall Method@4",
         "<Lamp as Shine>::glow Call ? doubt",
     ];
     assert_eq!(uses_of_parsed(&output, code, kinds), wanted);
@@ -641,6 +645,23 @@ let taken = String::new(); if let Some(inner) = found {} let same = lamp;";
             "same: Lamp",
         ]
     );
+}
+
+/// The same function in the module and in the code.
+#[test]
+fn numbers_of_two_ranges_are_those_that_a_bound_names() {
+    let chain = "struct Chain<A, B>(A, B);
+impl<A, B> Iterator for Chain<A, B> where A: Iterator, B: Iterator<Item = A::Item> {
+type Item = A::Item; fn next(&mut self) -> Option<A::Item> { None }
+}
+fn chain<A: Iterator, B: IntoIterator<Item = A::Item>>(a: A, b: B) -> Chain<A, B::IntoIter> { Chain(a, b.into_iter()) }
+";
+    let asks =
+        "fn asks<'a, I: Iterator<Item = &'a i32>, J: Iterator<Item = i32>>(x: I, y: J) -> u8 { 1 }";
+    let code = "let a = asks(all.iter(), chain(3..6, 0..3)); // a: u8";
+    let go = "fn go(all: Vec<i32>)";
+    check_in(&format!("{chain}{asks}\n{go}"), code);
+    check_in(&format!("{chain}{go}"), &format!("{asks}\n{code}"));
 }
 
 #[test]
@@ -1184,9 +1205,14 @@ fn go() { let known = unit(Lamp(Own)); let open = new(); let late = unit(Lamp(op
     // The impl says it. Without an unknown the question may be a trial, as whether `*x` is possible, so what the impl asks counts.
     let known = "known: ? doubt about a type";
     assert_eq!(types(""), [known, "open: Own", "late: u8", "own: Own"]);
-    let hidden = types("fn hide() { impl Shape for Lamp<Own> { type Unit = String; } }");
+    let hidden = types(
+        "fn hide() { mod own { impl crate::Shape for crate::Lamp<crate::Own> { type Unit = String; } } }",
+    );
     assert_eq!(hidden[0], known);
     assert!(hidden[2].starts_with("late: ?"), "{hidden:?}");
+    // With both, the code compiles only if the first is not for `Own`.
+    let both = types("fn hide() { impl Shape for Lamp<Own> { type Unit = String; } }");
+    assert_eq!(both[0], "known: String");
 }
 
 /// `serde` can have a type with the name `usize`, so nobody knows what is written there. It is not a `_`, which takes the type

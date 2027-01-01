@@ -926,6 +926,7 @@ impl ParsedCodeGraph {
         // 2. Copy the relations of these files, and add the links from declarations to files.
         let relations = relations.copied().chain(files.links().iter().copied());
         tree.extend_relations(relations.map_into::<TreeRelation>());
+        tree.add_code_blocks(&self.graph.code_blocks);
         Ok(tree)
     }
 
@@ -1018,6 +1019,8 @@ impl ParsedCodeGraph {
                 .contains(&AnyNodeId::from(owner))
         };
         self.graph.codes.retain(|code| is_kept(code.owner));
+        let blocks = &mut self.graph.code_blocks;
+        blocks.retain(|block| is_kept(block.key.owner));
 
         let mut removed = FxHashSet::default();
         let mut keep = |id: AnyNodeId| {

@@ -44,6 +44,7 @@ mod impls_in_code;
 mod impls_in_generic_code;
 #[cfg(feature = "typed_type_graph")]
 pub mod impls_of_type;
+mod items_in_code;
 mod macro_calls;
 #[cfg(feature = "typed_type_graph")]
 #[cfg(feature = "expand_macros")]

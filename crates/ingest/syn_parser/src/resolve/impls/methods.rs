@@ -55,6 +55,18 @@ pub enum CodeOwner {
     Inside(InitializerId),
 }
 
+impl CodeOwner {
+    pub(super) fn node(self) -> AnyNodeId {
+        match self {
+            Self::Function(id) => id.into(),
+            Self::Method(id) => id.into(),
+            Self::AssocConst(id) => id.into(),
+            Self::Item(id) => id.as_any(),
+            Self::Inside(id) => PrimaryNodeId::from(id).as_any(),
+        }
+    }
+}
+
 /// Where code stands: what its names mean, which bounds count and which traits are in scope.
 #[derive(Clone)]
 pub struct CodeSite<'a> {

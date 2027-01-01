@@ -20,6 +20,7 @@ pub use ploke_mbe::BuiltValue;
 use ploke_mbe::{Edition, Piece};
 
 use super::bodies::{BodyOwnerId, BodyPlace};
+use super::nodes::MacroNodeId;
 pub use ids::{
     BlockId, CallId, ExprId, ForId, LocalId, MacroCallId, MacroRulesId, MethodCallId, Name,
     OperatorId, Part, PatId, PathId, TypeRefId,
@@ -366,6 +367,8 @@ pub struct MacroRules {
 pub struct Hidden {
     /// `None` for a macro that stands outside of this code: nothing around the call can be meant.
     pub definition: Option<MacroRulesId>,
+    /// The macro outside of this code, if it is one of the package.
+    pub home: Option<MacroNodeId>,
     /// The name as it stands in the definition. There it can mean what holds at that place.
     pub inside: Name,
 }
@@ -681,6 +684,8 @@ pub struct Block {
     pub statements: Box<[Statement]>,
     /// The words in macro calls and macros here that can make items: any of them can be the name of one.
     pub made_names: Box<[Name]>,
+    /// See [`super::bodies::BlockKey`]. `None` if no item here or deeper is in the graph.
+    pub number: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -727,7 +732,7 @@ pub enum Brings {
     All,
 }
 
-/// An item in the code. The graph has no node for it, and its code counts for the owner.
+/// An item in the code. But for [`ItemKind::InGraph`] there is no node for it, and its code counts for the owner.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Item {
     pub name: Option<Name>,
@@ -773,6 +778,12 @@ pub enum ItemKind {
     Foreign(Box<[Option<Name>]>),
     /// `mod m { .. }`. It sees no name of the code around it.
     Module(BlockId),
+    /// It has a node, which has all else: the one of this name in the block. Whether its name is that of a type, and whether
+    /// it is that of a value.
+    InGraph {
+        is_type: bool,
+        is_value: bool,
+    },
     Unread,
 }
 

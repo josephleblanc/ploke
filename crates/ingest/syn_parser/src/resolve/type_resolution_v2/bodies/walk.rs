@@ -599,6 +599,7 @@ impl<'a, 'g> Walk<'_, '_, 'a, 'g> {
             imports: _,
             statements,
             made_names: _,
+            number: _,
         } = &self.code[id];
         self.within(|walk| {
             walk.scope.ribs.push(Rib::Block(id));
@@ -728,7 +729,10 @@ impl<'a, 'g> Walk<'_, '_, 'a, 'g> {
                         }));
                     walk.block(*block)
                 }
-                ItemKind::ExternCrate { .. } | ItemKind::Foreign(_) | ItemKind::Unread => Ok(()),
+                ItemKind::ExternCrate { .. }
+                | ItemKind::Foreign(_)
+                | ItemKind::InGraph { .. }
+                | ItemKind::Unread => Ok(()),
             }
         })
     }

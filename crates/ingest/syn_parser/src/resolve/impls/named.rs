@@ -33,6 +33,22 @@ pub(super) fn items_of(tree: &ModuleTree, without: &HashSet<AnyNodeId>) -> HashS
     items
 }
 
+/// The impl or trait that has the method or constant `id`.
+pub(super) fn home_of(graph: &ParsedCodeGraph, id: AnyNodeId) -> AnyNodeId {
+    let impls = graph.impls().iter();
+    let impls = impls.map(|node| (node.id.as_any(), &node.methods, &node.assoc_consts));
+    let traits = graph.traits().iter();
+    let traits = traits.map(|node| (node.id.as_any(), &node.methods, &node.assoc_consts));
+    let mut homes = impls.chain(traits).filter(|(_, methods, consts)| {
+        methods.iter().any(|node| node.id.as_any() == id)
+            || consts.iter().any(|node| node.id.as_any() == id)
+    });
+    let (home, ..) = homes
+        .next()
+        .expect("each method and its impl are in one graph");
+    home
+}
+
 /// The code of these items, also of what is in their impls and traits.
 pub(super) fn codes_of<'g>(
     graph: &'g ParsedCodeGraph,

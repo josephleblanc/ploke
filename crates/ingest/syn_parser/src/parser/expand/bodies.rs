@@ -30,9 +30,9 @@ use super::{Expansion, LARGEST, OpenFile, Source, edition_of, select};
 use crate::discovery::CrateContext;
 use crate::parser::bodies::BodyOwnerId;
 use crate::parser::code::lower::{BlockImport, Link, LinkKind, Lowering, Mark, OpenCall, OpenCode};
-use crate::parser::code::{Code, MacroRulesId, NotExpanded};
+use crate::parser::code::{Brings, Code, ItemKind, MacroRulesId, NotExpanded};
 use crate::parser::graph::CodeGraph;
-use crate::parser::nodes::Attribute;
+use crate::parser::nodes::{Attribute, ImportNode, PrimaryNodeId};
 use crate::parser::visitor::cfg_evaluator::ActiveCfg;
 use crate::parser::visitor::with_texts;
 
@@ -259,6 +259,63 @@ impl Expansion<'_> {
             work.retain(|key, _| left.contains(key));
             self.read(needed);
         }
+        for file in open {
+            name_others(&mut file.state.code_graph);
+        }
+    }
+}
+
+/// Notes in each block with nodes what it has without one: see [`CodeBlock::others`].
+fn name_others(graph: &mut CodeGraph) {
+    if graph.code_blocks.is_empty() {
+        return;
+    }
+    let imports = graph.use_statements.iter().map(|one| (one.id, one));
+    let imports: HashMap<_, _> = imports.collect();
+    let codes = graph.codes.iter().map(|code| (code.owner, &**code));
+    let codes: HashMap<_, _> = codes.collect();
+    for own in &mut graph.code_blocks {
+        let Some(code) = codes.get(&own.key.owner) else {
+            continue;
+        };
+        let mut blocks = code.blocks.iter().map(|(_, block)| block);
+        let Some(block) = blocks.find(|block| block.number == Some(own.key.number)) else {
+            continue;
+        };
+        let written = own.items.iter().filter_map(|item| match item {
+            PrimaryNodeId::Import(id) => imports.get(id),
+            _ => None,
+        });
+        let (globs, written): (Vec<_>, Vec<_>) = written.partition(|one| one.is_glob);
+        let mut names = block.made_names.to_vec();
+        let mut all_globs = 0;
+        for item in &block.items {
+            match &item.kind {
+                ItemKind::InGraph { .. } => {}
+                ItemKind::Foreign(all) => names.extend(all.iter().flatten()),
+                // `macro name { .. }`: nobody outside of it sees the names that it writes (`Transparency::Opaque` of rustc).
+                ItemKind::Unread if item.name.is_some() => names.extend(item.name),
+                ItemKind::Unread => own.has_unread = true,
+                _ => names.extend(item.name),
+            }
+        }
+        for import in &block.imports {
+            match import.brings {
+                Brings::Name(name) => {
+                    let is_same = |one: &&&ImportNode| one.visible_name == code.text(name);
+                    if written.iter().find(is_same).is_none() {
+                        names.push(name);
+                    }
+                }
+                Brings::Nameless => {}
+                Brings::All => all_globs += 1,
+            }
+        }
+        own.has_unread |= all_globs > globs.len();
+        own.others = names
+            .iter()
+            .map(|name| code.text(*name).to_string())
+            .collect();
     }
 }
 
@@ -439,6 +496,7 @@ impl<'a> Body<'a> {
             move |inside| Mark {
                 call: id,
                 definition,
+                home: None,
                 inside,
                 edition,
             }
@@ -459,10 +517,12 @@ impl<'a> Body<'a> {
                 edition,
             } => {
                 let mark = mark(None, edition);
+                let own = Some(definition.id());
                 let rules = definition.rules(edition);
                 let rules = rules.map_err(|_| NotExpanded::Definition)?;
                 rules.expand_in(&argument, home, &mut |inside| {
-                    lowering.context(mark(inside))
+                    let mark = mark(inside);
+                    lowering.context(Mark { home: own, ..mark })
                 })
             }
             Found::Standard(standard) => {

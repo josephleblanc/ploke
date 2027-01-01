@@ -33,10 +33,13 @@ const BASE: &str = "
     pub struct Dusk;
     const _: () = { impl Glow for Dusk {} };
     pub fn go() {
-        impl Glow for Dark {}
-        impl Dark { pub fn wire(&self) -> u8 { 1 } }
-        struct Own;
-        impl Glow for Own {}
+        mod hidden {
+            use crate::{Dark, Glow};
+            impl Glow for Dark {}
+            impl Dark { pub fn wire(&self) -> u8 { 1 } }
+            struct Own;
+            impl Glow for Own {}
+        }
     }";
 /// Nothing but a body is not read.
 const MURKY: &str = "pub struct Mist; pub fn go() { gone::make!(); }";
@@ -49,8 +52,11 @@ const ASIDE: &str = "
 const ABOVE: &str = "
     pub struct Fog;
     pub fn go() {
-        impl base::Give<Fog> for base::Lamp { fn give(self) -> u8 { 1 } }
-        impl base::Make<Fog> for base::Wire { fn make(&self) -> Fog { Fog } }
+        mod hidden {
+            use crate::Fog;
+            impl base::Give<Fog> for base::Lamp { fn give(self) -> u8 { 1 } }
+            impl base::Make<Fog> for base::Wire { fn make(&self) -> Fog { Fog } }
+        }
     }";
 const MIDDLE: &str = "
     pub use lights::Lamp as Light;
@@ -432,7 +438,7 @@ fn an_impl_counts_wherever_it_is() {
     });
 }
 
-/// `fn go() { impl Glow for Dark {} }` counts for the whole program, also in another package.
+/// `fn go() { mod hidden { impl Glow for Dark {} } }` counts for the whole program, also in another package.
 #[test]
 fn an_impl_inside_of_code_of_another_package_can_count() {
     let library = "
@@ -470,13 +476,12 @@ fn an_impl_inside_of_code_of_another_package_can_count() {
         let above = "? impl inside of code in above";
         let aside = "impl in aside, which the code does not name for certain";
         let both = format!("{above}, {aside}");
-        let aside = format!("? {aside}");
         let expected = [
             &open[..],
             &open,
             &open,
             &both,
-            &aside,
+            above,
             above,
             "nothing",
             "nothing",

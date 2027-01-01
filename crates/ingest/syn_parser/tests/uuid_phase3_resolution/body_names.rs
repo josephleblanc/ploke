@@ -164,7 +164,7 @@ fn uses_in(edition: &str, text: &str) -> Vec<String> {
     })
 }
 
-fn uses(text: &str) -> Vec<String> {
+pub(super) fn uses(text: &str) -> Vec<String> {
     uses_in("2021", text)
 }
 
@@ -414,7 +414,10 @@ fn a_pattern_can_be_a_constant() {
 #[test]
 fn items_and_imports_in_code_come_first() {
     let found = below_items("fn go() { helper(); fn helper() {} }");
-    assert_eq!(found, ["helper Call in the code"]);
+    assert_eq!(found, ["helper Call Function@20"]);
+    // No module in code has a node, and what it has stays in the code.
+    let found = below_items("fn go() { mod own { pub fn helper() {} } own::helper(); }");
+    assert_eq!(found, ["own::helper Call in the code"]);
 
     let found = below_items("fn go() { use inner::deep as helper; helper(); }");
     assert_eq!(found, ["helper Call Function@18"]);
@@ -716,7 +719,7 @@ fn a_name_that_may_come_from_two_places_has_both() {
         ),
         (
             "fn helper() {} { use std::fs::*; helper(); }",
-            "helper Call or std::fs::helper, or in the code",
+            "helper Call or std::fs::helper, or Function@20",
         ),
         (
             "let helper = 1; { use std::fs::*; helper(); }",
@@ -748,6 +751,20 @@ impl Low for Lamp { fn low() { Self::new(); Self::low(); } }
 let helper = 1;
 fn own<T>() { helper(); T::area(); }";
     let found = below_items(&format!("fn go<T: Shape>() {{ {code} }}"));
+    let wanted = [
+        "Self::two Call Method@21",
+        "Desk::new Call Method@21",
+        "Self::three Call ? no such item",
+        "Self::new Call Method@8",
+        "Self::low Call Method@23",
+        "helper Call Function@1",
+        "T::area Call ? no such item",
+    ];
+    assert_eq!(found, wanted);
+    let code = code.replace("let helper = 1;", "");
+    let found = below_items(&format!(
+        "fn go<T: Shape>() {{ mod own {{ use crate::*; {code} }} }}"
+    ));
     let wanted = [
         "Self::two Call in the code",
         "Desk::new Call in the code",
@@ -781,11 +798,12 @@ fn types_and_operators_are_uses() {
 #[test]
 fn an_impl_in_code_names_what_it_is_for() {
     let code = "\
-fn go() {
+macro_rules! same { ($($item:item)*) => { $($item)* } }
+fn go() { same! {
     impl Drop for Lamp { fn drop(&mut self) { helper() } }
     impl Shape for &[Mode] { fn area() -> u8 { 1 } }
     struct Own; impl Unit { fn own(_: Own) {} }
-}
+} }
 ";
     let found = uses_of("2021", &format!("{ITEMS}{code}"), |kind| {
         kind == UseKind::Impl
@@ -805,9 +823,10 @@ fn go() {
 fn a_derive_in_code_says_who_made_what_is_missing() {
     let code = "\
 use derive_more::Debug;
+macro_rules! same { ($item:item) => { $item } }
 fn go() {
-    #[derive(Clone, Copy, serde::Serialize, Debug, Parser, std::hash::Hash)] struct One;
-    { use std::fmt::Debug; #[::core::prelude::v1::derive(Debug, core::cmp::PartialEq, Eq)] enum Two {} }
+    same! { #[derive(Clone, Copy, serde::Serialize, Debug, Parser, std::hash::Hash)] struct One; }
+    { use std::fmt::Debug; same! { #[::core::prelude::v1::derive(Debug, core::cmp::PartialEq, Eq)] enum Two {} } }
 }
 ";
     let found = uses_of("2021", &format!("{ITEMS}{code}"), |kind| {

@@ -512,12 +512,13 @@ impl<'s, 'a> Solver<'s, 'a> {
                 true
             }
             (Ty::Var(var), other) | (other, Ty::Var(var)) => {
-                let mut other = self.resolve(other);
+                let other = self.resolve(other);
                 if self.numbers.contains_key(var)
                     && let Ty::Assoc(of) = &other
                 {
                     match self.value_of(of)? {
-                        AssocValue::Known(ty) => other = self.resolve(&ty),
+                        // It can be an unknown number too.
+                        AssocValue::Known(ty) => return self.unify(&Ty::Var(*var), &ty),
                         // `T::Item` is a type of its own here, and no number.
                         AssocValue::Fixed | AssocValue::None => return Ok(false),
                         AssocValue::Unknown(_) => {}

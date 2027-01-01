@@ -36,10 +36,10 @@ use ploke_mbe::{
 };
 use rayon::prelude::*;
 
+use super::bodies::DefnScope;
 use super::nodes::{
     AnyNodeId, AttributeInputId, CallGap, CallOutcome, DerivedBy, FileSpan, ImportKind, ItemSpan,
-    MacroCallNodeId, MacroCallOwner, ModuleNode, ModuleNodeId, PrimaryNodeId, ReadFile, UsedMacro,
-    WrittenPiece,
+    MacroCallNodeId, MacroCallOwner, ModuleNode, ModuleNodeId, ReadFile, UsedMacro, WrittenPiece,
 };
 use super::visitor::{MadePlace, OpenFile, visit_made_items, with_texts};
 use crate::discovery::{CrateContext, TargetKind};
@@ -320,7 +320,7 @@ pub(crate) struct Derives {
 pub(crate) struct Site {
     pub(crate) owner: MacroCallOwner,
     pub(crate) module_path: Vec<String>,
-    pub(crate) scopes: Vec<PrimaryNodeId>,
+    pub(crate) scopes: Vec<DefnScope>,
     pub(crate) scope_cfgs: Vec<String>,
     pub(crate) own_cfgs: Vec<String>,
 }

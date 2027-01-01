@@ -14,6 +14,7 @@ use super::attribute_processing_syn1::{
     convert, extract_attributes, extract_cfg_strings, extract_docstring, refused_derive,
     unclear_attribute,
 };
+use super::bodies::InnerItems;
 use super::signatures::{ExternBlock, Signature};
 use super::state::VisitorState;
 use super::type_processing_syn1::{
@@ -636,13 +637,20 @@ impl<'a> CodeVisitor<'a> {
     }
     /// Visits the items of a const or static whose value is a block. Items deeper in the value are in
     /// executable code, which is not part of the graph (ADR-024).
-    fn visit_items_of_block(&mut self, value: &syn1::Expr) {
+    /// Visits the items of a const or static whose value is a block, then those deeper in the value.
+    fn visit_items_of_value(&mut self, value: &syn1::Expr, inner: InnerItems, cfgs: &[String]) {
         let syn1::Expr::Block(value) = value else {
-            return;
+            return self.visit_inner(inner, cfgs);
         };
         self.state.enter_block();
         self.visit_statements(&value.block.stmts);
+        self.visit_inner(inner, cfgs);
         self.state.leave_block();
+    }
+
+    /// The code was read again by `syn` 2, and its visitor goes on.
+    fn visit_inner(&mut self, inner: InnerItems, cfgs: &[String]) {
+        super::code_visitor::CodeVisitor::new(self.state).visit_inner(inner, cfgs);
     }
 
     fn visit_statements(&mut self, statements: &[syn1::Stmt]) {
@@ -726,7 +734,10 @@ impl<'a> CodeVisitor<'a> {
                 let items = self.trait_items(&around.items, &visibility, types);
                 self.state.add_trait_items(id, items);
             }
-            (MacroCallOwner::Initializer(_), [syn1::Item::Const(around)]) => {
+            (
+                MacroCallOwner::Initializer(_) | MacroCallOwner::Code(_),
+                [syn1::Item::Const(around)],
+            ) => {
                 if let syn1::Expr::Block(value) = &*around.expr {
                     self.visit_statements(&value.block.stmts);
                 }
@@ -846,8 +857,10 @@ impl<'a> CodeVisitor<'a> {
                 };
                 if has_body {
                     let (id, span) = (method_node.id, method_node.span);
-                    self.state
+                    let inner = self
+                        .state
                         .read_body_syn1(id, span, &method.sig, &method.block);
+                    self.visit_inner(inner, &method_provisional_effective_cfgs);
                 }
                 methods.push(method_node);
                 self.record_attributes(method_node_id, &method.attrs, &[]);
@@ -865,7 +878,9 @@ impl<'a> CodeVisitor<'a> {
                 let ty = convert_type_syn1_to_syn2(&item.ty);
                 let value = Some(self.state.source_text(&item.expr));
                 let node = self.state.assoc_const(common, &ty, value);
-                self.state.read_value_syn1(node.id, node.span, &item.expr);
+                let inner = self.state.read_value_syn1(node.id, node.span, &item.expr);
+                let cfgs = [&self.state.current_scope_cfgs[..], &node.cfgs].concat();
+                self.visit_inner(inner, &cfgs);
                 self.record_attributes(node.id, &item.attrs, &[]);
                 assoc_consts.push(node);
             }
@@ -994,7 +1009,8 @@ impl<'a> CodeVisitor<'a> {
                 };
                 if let Some(block) = &method.default {
                     let (id, span) = (method_node.id, method_node.span);
-                    self.state.read_body_syn1(id, span, &method.sig, block);
+                    let inner = self.state.read_body_syn1(id, span, &method.sig, block);
+                    self.visit_inner(inner, &method_provisional_effective_cfgs);
                 }
                 methods.push(method_node);
                 self.record_attributes(method_node_id, &method.attrs, &[]);
@@ -1014,7 +1030,9 @@ impl<'a> CodeVisitor<'a> {
                 let value = value.map(|value| self.state.source_text(value));
                 let node = self.state.assoc_const(common, &ty, value);
                 if let Some((_, value)) = &item.default {
-                    self.state.read_value_syn1(node.id, node.span, value);
+                    let inner = self.state.read_value_syn1(node.id, node.span, value);
+                    let cfgs = [&self.state.current_scope_cfgs[..], &node.cfgs].concat();
+                    self.visit_inner(inner, &cfgs);
                 }
                 self.record_attributes(node.id, &item.attrs, &[]);
                 assoc_consts.push(node);
@@ -1086,10 +1104,10 @@ impl<'a> CodeVisitor<'a> {
         // Pop the function's ID from the scope stack AFTER processing types/generics
         // Use helper function for logging
         self.pop_primary_scope(&fn_name);
-        if let Some(code) = item.code {
+        let inner = item.code.map(|code| {
             self.state
-                .read_body_syn1(fn_typed_id, item.span, item.sig, code);
-        }
+                .read_body_syn1(fn_typed_id, item.span, item.sig, code)
+        });
 
         // Extract doc comments and other attributes
         let docstring = extract_docstring(item.attrs);
@@ -1123,6 +1141,9 @@ impl<'a> CodeVisitor<'a> {
             target: PrimaryNodeId::from(fn_typed_id), // Use category enum
         };
         self.state.code_graph.relations.push(relation);
+        if let Some(inner) = inner {
+            self.visit_inner(inner, &provisional_effective_cfgs);
+        }
     }
 
     /// Returns the ID and the conditions that hold inside the static.
@@ -1435,7 +1456,7 @@ impl<'a> CodeVisitor<'a> {
             }
         };
         let scope = self.state.current_primary_defn_scope.last();
-        let block = scope.and_then(|scope| InitializerId::try_from(*scope).ok());
+        let block = scope.and_then(|scope| InitializerId::try_from(scope.item()?).ok());
         if let (Some(source), Ok(target)) = (block, PrimaryNodeId::try_from(node_id)) {
             let relation = SyntacticRelation::InitializerItem { source, target };
             self.state.code_graph.relations.push(relation);
@@ -1446,7 +1467,7 @@ impl<'a> CodeVisitor<'a> {
     /// Helper to push primary scope and log (using trace!)
     /// 'primary scope' here means a primary node, which may be defined directly within a module
     fn push_primary_scope(&mut self, name: &str, id: PrimaryNodeId, cfgs: &[String]) {
-        self.state.current_primary_defn_scope.push(id);
+        self.state.current_primary_defn_scope.push(id.into());
         self.state
             .cfg_stack
             .push(self.state.current_scope_cfgs.clone()); // current_scope_cfgs shared among
@@ -1495,7 +1516,7 @@ impl<'a> CodeVisitor<'a> {
         // primary, secondary, associated, etc.
         trace!(target: VISITOR_TARGET_TRACE, "<<< Exiting Primary Scope: {} ({}) | Popped CFGs: {:?} | Restored CFGs: {:?}",
             name.cyan(),
-            popped_id.map(|id| id.to_string()).unwrap_or("?".to_string()).magenta(),
+            popped_id.map(|id| id.as_any().to_string()).unwrap_or("?".to_string()).magenta(),
             popped_cfgs,
             self.state.current_scope_cfgs
         );
@@ -1632,8 +1653,10 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 cfgs: item_cfgs,
             };
             let typed_macro_id = macro_node.macro_id();
-            self.state
+            let inner = self
+                .state
                 .read_body_syn1(typed_macro_id, span, &func.sig, &func.block);
+            self.visit_inner(inner, &provisional_effective_cfgs);
             self.state.code_graph.macros.push(macro_node);
             self.record_attributes(typed_macro_id, &func.attrs, &[]);
             let relation = SyntacticRelation::Contains {
@@ -1733,7 +1756,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                     self.refuse_derive(&item.attrs, &block_cfgs);
                     let span = self.state.item_span(range);
                     let mut scopes = self.state.current_primary_defn_scope.iter().rev();
-                    let owner = scopes.find_map(|id| ModuleNodeId::try_from(*id).ok());
+                    let owner = scopes.find_map(|scope| ModuleNodeId::try_from(scope.item()?).ok());
                     let own_cfgs = self.state.with_call_cfgs(extract_cfg_strings(&item.attrs));
                     let scope_cfgs = &self.state.current_scope_cfgs;
                     self.state.code_graph.foreign_types.push(ForeignType {
@@ -3017,7 +3040,8 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             .current_primary_defn_scope
             .last()
             .is_some_and(|scope| {
-                scope.kind() == ItemKind::Module || InitializerId::try_from(*scope).is_ok()
+                let is_module = |id: PrimaryNodeId| id.kind() == ItemKind::Module;
+                scope.item().is_some_and(is_module) || scope.block().is_some()
             });
         tracing::trace!(target: "some_target",
             "
@@ -3322,7 +3346,8 @@ use statement ident: {:?}
 
         // Convert const ID
         let typed_const_id: crate::parser::nodes::ConstNodeId = const_any_id.try_into().unwrap();
-        self.state
+        let inner = self
+            .state
             .read_value_syn1(typed_const_id, span, &item_const.expr);
 
         // Construct ConstNode directly
@@ -3360,7 +3385,7 @@ use statement ident: {:?}
             typed_const_id.into(),
             &provisional_effective_cfgs,
         );
-        self.visit_items_of_block(&item_const.expr);
+        self.visit_items_of_value(&item_const.expr, inner, &provisional_effective_cfgs);
         self.pop_primary_scope(&const_name);
     }
 
@@ -3391,13 +3416,14 @@ use statement ident: {:?}
         let Some((static_id, cfgs)) = added else {
             return;
         };
-        self.state
+        let inner = self
+            .state
             .read_value_syn1(static_id, span, &item_static.expr);
 
         // Nested items inside static initializers must hash against the static scope for the same
         // reason as consts.
         self.push_primary_scope(&static_name, static_id.into(), &cfgs);
-        self.visit_items_of_block(&item_static.expr);
+        self.visit_items_of_value(&item_static.expr, inner, &cfgs);
         self.pop_primary_scope(&static_name);
     }
 

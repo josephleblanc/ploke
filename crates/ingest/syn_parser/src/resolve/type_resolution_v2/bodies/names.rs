@@ -16,6 +16,7 @@ use super::super::super::impls::{
 
 use super::types::{CodeStart, ItemAt, Named, OfItem, TypeGap};
 use super::*;
+use crate::parser::bodies::BlockKey;
 use crate::parser::code::{
     self, Args, Brings, Code, Expanded, ExprId, Item, ItemKind, Literal, Name, Path,
 };
@@ -257,6 +258,7 @@ fn is_in(item: &Item, namespace: Namespace) -> bool {
         | ItemKind::Type { .. }
         | ItemKind::Trait { .. }
         | ItemKind::Module(_) => (true, false),
+        ItemKind::InGraph { is_type, is_value } => (*is_type, *is_value),
         // An `extern crate` is looked up as an import, and the names of the others are no items.
         ItemKind::ExternCrate { .. }
         | ItemKind::Impl { .. }
@@ -379,6 +381,16 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         if let Some(end) = self.in_code(ribs, (path, namespace), first, open)? {
             return Ok(end);
         }
+        let hidden = first.and_then(|name| self.code.hidden(name));
+        let home = hidden.and_then(|hidden| self.names.names.names.around_macro(hidden.home?));
+        if let Some(user) = home {
+            let site = Site {
+                owner: self.site.owner,
+                context: None,
+                user,
+            };
+            return Scope::new(self.names, site, self.code).in_modules(path, namespace);
+        }
         self.in_modules(path, namespace)
     }
 
@@ -432,11 +444,12 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
     fn in_ribs(
         &self,
         ribs: &[Rib<'g>],
-        (path, namespace): (&[String], Namespace),
+        asked: (&[String], Namespace),
         first: Option<Name>,
         open: &mut Vec<(BlockId, usize)>,
         maybe: &mut Vec<End<'g>>,
     ) -> Known<Option<End<'g>>> {
+        let (path, namespace) = asked;
         let (word, rest) = path.split_first().expect("a path has a name");
         let namespace_here = match rest {
             [] => namespace,
@@ -495,7 +508,10 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                         named.push(self.in_modules(&path, namespace)?);
                         continue;
                     }
-                    if is_in(item, namespace_here) {
+                    if is_in(item, namespace_here) && matches!(item.kind, ItemKind::InGraph { .. })
+                    {
+                        named.extend(self.in_graph(block, (word, namespace_here), asked)?);
+                    } else if is_in(item, namespace_here) {
                         let ribs = &ribs[..=at];
                         named.push(self.after_item(item, ribs, (rest, namespace), open)?);
                     }
@@ -573,6 +589,42 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             }
         }
         Ok(None)
+    }
+
+    fn key_of(&self, block: BlockId) -> Option<BlockKey> {
+        let owner = self.code.owner;
+        let number = self.code[block].number;
+        number.map(|number| BlockKey { owner, number })
+    }
+
+    /// Where a path ends whose first name is that of an item with a node in `block`.
+    fn in_graph(
+        &self,
+        block: BlockId,
+        first: (&str, Namespace),
+        (path, namespace): (&[String], Namespace),
+    ) -> Known<Vec<End<'g>>> {
+        let key = self.key_of(block).expect("it has an item with a node");
+        let names = &self.names.names.names;
+        let items = names.items_in_block(key, first, self.site.user)?;
+        if items.is_empty() {
+            // No build has it, or an attribute macro has taken it.
+            return Ok(vec![End::Gap(BodyCause::InBody)]);
+        }
+        let ends = items.into_iter().map(|id| match (&path[1..], id) {
+            ([variant, rest @ ..], Importable::Item(PrimaryNodeId::Enum(id))) => {
+                let namespace = match rest {
+                    [] => namespace,
+                    _ => Namespace::Type,
+                };
+                match self.one_of(self.variants_of(id, variant, namespace)) {
+                    Some(end) => after(end, rest),
+                    None => after(End::Own(PrimaryNodeId::from(id).into()), &path[1..]),
+                }
+            }
+            (rest, id) => after(End::Own(id), rest),
+        });
+        Ok(ends.collect())
     }
 
     fn after_item(
@@ -837,7 +889,10 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
     /// With the traits that the blocks up to the end of `ribs` import.
     fn site_at(&self, ribs: &[Rib<'g>]) -> Known<Rc<CodeSite<'a>>> {
         let has_imports = |rib: &Rib<'g>| match rib {
-            Rib::Block(id) => !self.code[*id].imports.is_empty(),
+            Rib::Block(id) => {
+                let block = &self.code[*id];
+                !block.imports.is_empty() || block.number.is_some()
+            }
             _ => false,
         };
         let Some(at) = ribs.iter().rposition(has_imports) else {
@@ -851,6 +906,9 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         }
         let around = self.site_at(&ribs[..at])?;
         let (mut own, mut outside, mut globs) = (Vec::new(), Vec::new(), Vec::new());
+        if let Some(key) = self.key_of(block) {
+            own.extend(self.names.names.names.traits_of_block(key));
+        }
         for (number, import) in self.code[block].imports.iter().enumerate() {
             let path = self.path_of(import);
             if import.brings == Brings::All

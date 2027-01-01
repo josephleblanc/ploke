@@ -247,6 +247,14 @@ impl<'t> Reader<'t> {
             self.eat(" as ")?;
             let of_trait = self.shape()?;
             self.eat(">::")?;
+            // `<Lamp as Debug>::fmt::Shown`, a type in the code of a method
+            let mut inner = Reader { text: self.text };
+            if inner.word().contains("::") {
+                let Shape::Named(name, args) = self.shape()? else {
+                    return None;
+                };
+                return Some(Shape::Named(format!("<{of} as {of_trait}>::{name}"), args));
+            }
             return Some(Shape::Assoc(
                 of.into(),
                 of_trait.into(),
@@ -459,9 +467,16 @@ impl<'t> Reader<'t> {
     }
 }
 
+/// Begins the path of a type in the code of a method: `<Lamp as Debug>::fmt::Shown` for rustc. Which impl it is, is not
+/// compared.
+pub(super) const IN_IMPL: &str = "{impl}";
+
 /// Whether two paths can mean the same. rustc writes the shortest public one, `std::vec::Vec` for `alloc::vec::Vec` and
 /// `std::str::Chars` for `core::str::iter::Chars`.
 fn is_same_path(rustc: &str, ploke: &str) -> bool {
+    if let Some(ploke) = ploke.strip_prefix(IN_IMPL) {
+        return rustc.strip_suffix(ploke).is_some_and(|of| !of.is_empty());
+    }
     // `const _: () = { .. }` is no part of a path for ploke
     let without = |path: &str| path.trim_start_matches("crate::").replace("::_::", "::");
     let (rustc, ploke) = (without(rustc), without(ploke));
@@ -746,6 +761,24 @@ mod tests {
             ("std::fmt::Error", "std::io::error::Error", Fit::Wrong),
             ("a::Lamp", "crate::a::Lamp", Fit::Same),
             ("a::Lamp", "crate::b::Lamp", Fit::Wrong),
+            ("a::go::Lamp", "crate::a::go::Lamp", Fit::Same),
+            ("a::Cup::go::Lamp", "{impl}::go::Lamp", Fit::Same),
+            ("a::Cup::go::Lamp", "{impl}::other::Lamp", Fit::Wrong),
+            (
+                "<a::Cup<S> as Debug>::go::Lamp<u8>",
+                "{impl}::go::Lamp<u8>",
+                Fit::Same,
+            ),
+            (
+                "<a::Cup<S> as Debug>::go::Lamp<u8>",
+                "{impl}::other::Lamp<u8>",
+                Fit::Wrong,
+            ),
+            (
+                "<a::Cup<S> as Debug>::go::Lamp<u8>",
+                "{impl}::go::Lamp<i8>",
+                Fit::Wrong,
+            ),
             ("&str", "&mut str", Fit::Wrong),
             ("std::fmt::Error", "std::fmt::Result", Fit::Wrong),
             (

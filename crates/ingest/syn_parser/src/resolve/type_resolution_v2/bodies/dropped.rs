@@ -428,6 +428,7 @@ impl Walk<'_> {
             | ItemKind::Union(_)
             | ItemKind::Type { .. }
             | ItemKind::ExternCrate { .. }
+            | ItemKind::InGraph { .. }
             | ItemKind::Foreign(_)
             | ItemKind::Unread => {}
         }

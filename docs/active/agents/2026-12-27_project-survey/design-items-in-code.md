@@ -1,6 +1,6 @@
 # Design: items written inside of functions
 
-2026-12-30, branch `wren/m-bodymacros`. **Step 1 is built. Step 2 goes to the inference. Step 3 waits until names, signatures and types are through; its form is decided.** Counted with a changed `count-calls` on `wren/m-runs` (`d44db6079`); the change is not kept.
+2026-12-30, branch `wren/m-bodymacros`. **Steps 1 and 2 are built, and step 3 for items that are written out (1 January 2027, see "As built"). What macro calls make in code, and modules in code, have no nodes yet.** Counted with a changed `count-calls` on `wren/m-runs` (`d44db6079`); the change is not kept.
 
 ```rust
 fn go() { struct Lamp; impl Lamp { fn glow(&self) {} } Lamp.glow() }
@@ -109,6 +109,17 @@ A new `debug!` above others moves their `__CALLSITE#n`. The number of the block 
 - A new relation `CodeItem` (owner to item). `InitializerItem` stays as it is.
 - More rows for functions, structs, impls and so on. Uses of an inner function move from the outer one to it.
 - `check-reach` counts more functions, so before and after are compared by ID, not by sums.
+
+## As built
+
+- A block whose items have nodes, or with such a block inside, has a number: `BlockKey { owner, number }`, where `owner` is the function, method or constant with the code. Number 0 is the block that is the value of a const or static. The number is in no ID.
+- `CodeGraph::code_blocks` has for each of them the block around it, the module, the items, and the names that only macro calls have made (`others`). Only the resolver of the package itself reads it, so it is not stored.
+- The tree of the code (`Code`) says in place of the item only its name and whether that is a type or a value: `ItemKind::InGraph`. The code and the attributes of the item are not part of the outer function any more.
+- A name is looked up from the inner block to the outer one and then in the module (`ModuleNames`, `Scope::Block`). If a macro call in a block can have made the name, the answer is open and the lookup does not go on outside.
+- What the code around an item asks (`#[cfg(test)]`, `#[test]`) holds for the item too. A `cfg` on a block between them is not noted on the item: a build that has the function and not that block counts the item anyway.
+- Without nodes: what macro calls make, all in `mod m { .. }` inside of code, and `extern` blocks. All of it stays in `Code` as before.
+- In the record of a package, the path of such an item is `m::{fn go}::Lamp`. No path in code can lead through it.
+- Two items with one name and kind in the same block are numbered too, where the value of a const gave an error before. rustc refuses such code.
 
 ## Decided
 

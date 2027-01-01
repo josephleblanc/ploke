@@ -471,6 +471,7 @@ impl<'a> Links<'a> {
                 SyntacticRelation::InitializerItem { source, target } => {
                     (source.as_any(), target.as_any())
                 }
+                SyntacticRelation::CodeItem { source, target } => (source.into(), target.as_any()),
                 SyntacticRelation::ImplAssociatedItem { source, target } => {
                     (source.into(), target.as_any())
                 }
@@ -1250,6 +1251,26 @@ impl<'a> Impls<'a> {
             impls.own.push(def);
         }
 
+        let is_there = |package: usize, owner: MacroCallOwner| {
+            let id = AnyNodeId::from(owner);
+            // Of what is in an impl or trait, `items` has only that.
+            let home = match PrimaryNodeId::try_from(id) {
+                Ok(_) => id,
+                Err(_) => named::home_of(graphs[package], id),
+            };
+            items.contains(&home) && !without.contains(&id)
+        };
+        let code_with = |package: usize, owner: MacroCallOwner| {
+            let item = match owner {
+                MacroCallOwner::Code(key) => return Some(key.owner),
+                MacroCallOwner::Impl(id) => PrimaryNodeId::from(id),
+                MacroCallOwner::Trait(id) => id.into(),
+                MacroCallOwner::Module(_) | MacroCallOwner::Initializer(_) => return None,
+            };
+            let mut blocks = graphs[package].graph.code_blocks.iter();
+            let block = blocks.find(|block| block.items.contains(&item));
+            block.map(|block| block.key.owner)
+        };
         let calls = graphs.iter().enumerate();
         let calls =
             calls.flat_map(|(at, graph)| graph.macro_calls().iter().map(move |call| (at, call)));
@@ -1265,6 +1286,13 @@ impl<'a> Impls<'a> {
             // compiles without one. For the rest see the programs in `KNOWN_HOLES` of `check-reach`.
             if let CallPlace::Derive { .. } | CallPlace::Attribute { .. } = call.place {
                 impls.unread.beside.entry(package).or_insert(call.id);
+            }
+            // It can also make a trait for the code that it stands in.
+            if let CallPlace::Attribute { owner, .. } = call.place
+                && is_there(package, owner)
+                && let Some(code) = code_with(package, owner)
+            {
+                impls.in_code.add_attribute(package, code);
             }
             let owner = match call.place {
                 CallPlace::Items(owner) => owner,
@@ -1306,7 +1334,7 @@ impl<'a> Impls<'a> {
                                 MacroCallOwner::Trait(id) => {
                                     impls.unread.in_traits.entry(id).or_insert(Doubt::Macro(call.id));
                                 }
-                                MacroCallOwner::Module(_) | MacroCallOwner::Initializer(_) => {
+                                MacroCallOwner::Module(_) | MacroCallOwner::Initializer(_) | MacroCallOwner::Code(_) => {
                                     return Err(SynParserError::InternalState(format!(
                                         "{on:?} is in no impl or trait"
                                     )));
@@ -1337,7 +1365,7 @@ impl<'a> Impls<'a> {
                 && !call.has_impl
             {
                 continue;
-            } else if items.contains(&owner.into()) {
+            } else if is_there(package, owner) {
                 impls.unread.calls.push((package, call.id));
                 match owner {
                     MacroCallOwner::Impl(id) => {
@@ -1350,7 +1378,9 @@ impl<'a> Impls<'a> {
                             .entry(id)
                             .or_insert(Doubt::Macro(call.id));
                     }
-                    MacroCallOwner::Module(_) | MacroCallOwner::Initializer(_) => {}
+                    MacroCallOwner::Module(_)
+                    | MacroCallOwner::Initializer(_)
+                    | MacroCallOwner::Code(_) => {}
                 }
             }
         }
@@ -1359,7 +1389,7 @@ impl<'a> Impls<'a> {
             for item in graph.unread_items() {
                 let builds = cfg.map_or(asks, |cfg| cfg.builds(&item.cfgs));
                 let is_asked = asks.normal && builds.normal || asks.test && builds.test;
-                if !is_asked || item.is_trait_alias() || !items.contains(&item.owner.into()) {
+                if !is_asked || item.is_trait_alias() || !is_there(package, item.owner) {
                     continue;
                 }
                 let doubt = || Doubt::Item(item.text.clone());
@@ -1370,7 +1400,9 @@ impl<'a> Impls<'a> {
                     MacroCallOwner::Trait(id) => {
                         impls.unread.in_traits.entry(id).or_insert_with(doubt);
                     }
-                    MacroCallOwner::Module(_) | MacroCallOwner::Initializer(_) => {
+                    MacroCallOwner::Module(_)
+                    | MacroCallOwner::Initializer(_)
+                    | MacroCallOwner::Code(_) => {
                         impls.unread.items.push((package, item.text.clone()));
                     }
                 }
@@ -1628,7 +1660,17 @@ impl<'a> Impls<'a> {
     /// by a name, and that has a doubt of its own.
     fn trait_without_node(&self, owner: CodeOwner) -> Option<Doubt> {
         let item = self.unread_in(0);
-        item.or_else(|| self.in_code.unread_beside(owner))
+        item.or_else(|| {
+            self.in_code.unread_beside(|code| {
+                let own = owner.node();
+                let trees = &self.scopes.trees;
+                own == code
+                    || trees.iter().any(|tree| {
+                        let home = tree.home_of(own);
+                        home.is_some_and(|home| tree.code_around(home).contains(&code))
+                    })
+            })
+        })
     }
 
     fn packages(&self) -> std::ops::Range<usize> {

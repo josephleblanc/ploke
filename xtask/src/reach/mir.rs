@@ -29,6 +29,16 @@ pub(crate) struct Body {
     pub(crate) can_panic: bool,
 }
 
+impl Body {
+    /// The line of its impl: `m::<impl at src/lib.rs:3:1: 3:7>::go`. A derive has its impl after the methods before it in
+    /// the file. 0 for a function that is in none.
+    pub(crate) fn header(&self) -> usize {
+        let header = self.name.rsplit_once("<impl at ");
+        let line = header.and_then(|(_, place)| place.split(':').nth(1)?.parse().ok());
+        line.unwrap_or_default()
+    }
+}
+
 pub fn run(packages: &[String], forbidden: &Forbidden) -> Result<(), XtaskError> {
     if packages.is_empty() {
         return Err(XtaskError::new(super::USAGE));
@@ -390,12 +400,7 @@ pub(super) fn piece_of(
     by_name: &HashMap<&str, Vec<usize>>,
     body: &Body,
 ) -> Option<usize> {
-    // `m::<impl at src/lib.rs:3:1: 3:7>::go`. A derive has its impl after the methods before it in the file.
-    let header = body
-        .name
-        .rsplit_once("<impl at ")
-        .and_then(|(_, place)| place.split(':').nth(1)?.parse().ok());
-    let header: usize = header.unwrap_or_default();
+    let header = body.header();
     let named = by_name.get(last(&body.name))?.iter().copied();
     let fitting = named.filter(|number| {
         let piece = &facts.pieces[*number];

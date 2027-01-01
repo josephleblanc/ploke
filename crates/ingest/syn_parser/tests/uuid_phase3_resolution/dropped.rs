@@ -41,6 +41,7 @@ pub struct Kept(pub Option<D>);
 pub fn wait<F: std::future::Future>(f: F) -> F::Output {
     match std::pin::pin!(f).poll(&mut std::task::Context::from_waker(std::task::Waker::noop())) { std::task::Poll::Ready(x) => x, _ => panic!() }
 }
+macro_rules! same { ($item:item) => { $item } }
 pub fn take<T>(_: T) {}
 pub fn see<T>(_: &T) {}
 "#;
@@ -209,7 +210,9 @@ fn values_that_nobody_wrote() {
 #[test]
 fn items_in_code() {
     check(&[
-        "fn ask() { fn inner(a: A) -> B { new::<C>(); B } inner(A); } => a: parameter; new::<C>(); A; inner(A) | B",
+        "fn ask() { fn inner(a: A) -> B { std::mem::forget(a); B } inner(A); } => A; inner(A)",
+        // No node has this one.
+        "fn ask() { same! { fn inner(a: A) -> B { new::<C>(); B } } inner(A); } => a: parameter; new::<C>(); A; inner(A) | B",
     ]);
 }
 

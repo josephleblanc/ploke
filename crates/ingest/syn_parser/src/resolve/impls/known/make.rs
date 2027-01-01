@@ -1132,7 +1132,8 @@ impl<'i, 'a> Maker<'i, 'a> {
                         // `Bound` is `ops::Bound` and not `collections::Bound`, as its module is in `ops`.
                         let modules = homes.get(&id).map_or(&[][..], |(_, modules)| modules);
                         let nearness = |path: &str| {
-                            let names = path.split("::").filter(|name| modules.contains(name));
+                            let is_module = |name: &&str| modules.iter().any(|own| own == name);
+                            let names = path.split("::").filter(is_module);
                             (Reverse(path.split("::").count()), names.count())
                         };
                         if *own_home == home && nearness(&path) > nearness(own) {
@@ -1178,8 +1179,9 @@ impl<'i, 'a> Maker<'i, 'a> {
         own.map(|own| own.id)
     }
 
-    /// Where each item is: the library, and the names of the modules with that of the item.
-    fn homes(&self) -> Made<HashMap<AnyNodeId, (String, Vec<&'a str>)>> {
+    /// Where each item is: the library, and the names of the modules with that of the item. Between them are those of the code
+    /// that it stands in, as `{fn go}`: no path in code leads through one, and a module can be called `go` too.
+    fn homes(&self) -> Made<HashMap<AnyNodeId, (String, Vec<String>)>> {
         let mut homes = HashMap::new();
         for (graph, trees) in self.sources {
             let library = graph.library_tree(trees);
@@ -1204,6 +1206,11 @@ impl<'i, 'a> Maker<'i, 'a> {
                 .statics()
                 .iter()
                 .map(|node| (node.id.into(), &node.name[..]));
+            let of_impls = graph.impls().iter().flat_map(|node| &node.methods);
+            let of_traits = graph.traits().iter().flat_map(|node| &node.methods);
+            let methods = of_impls.chain(of_traits);
+            let methods = methods.map(|node| (node.id.into(), &node.name[..]));
+            let code_names: HashMap<AnyNodeId, &str> = functions.clone().chain(methods).collect();
             let items = types
                 .chain(traits)
                 .chain(functions)
@@ -1213,9 +1220,15 @@ impl<'i, 'a> Maker<'i, 'a> {
                 let (module, _) = self.impls.scopes.of(id)?;
                 let module = library.modules().get(&module);
                 let module = module.ok_or_else(|| internal(format!("no module of {id}")))?;
-                let names = module.path.iter().skip(1).map(String::as_str);
-                let library = context.name.replace('-', "_");
-                homes.insert(id, (library, names.chain([name]).collect()));
+                let mut names: Vec<_> = module.path.iter().skip(1).cloned().collect();
+                let around = PrimaryNodeId::try_from(id).map(|id| library.code_around(id));
+                let around = around.unwrap_or_default().into_iter();
+                names.extend(around.filter_map(|id| {
+                    let name = code_names.get(&id)?;
+                    Some(format!("{{fn {name}}}"))
+                }));
+                names.push(name.to_string());
+                homes.insert(id, (context.name.replace('-', "_"), names));
             }
         }
         Ok(homes)

@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use super::{
-    Arg, CodeOwner, Doubt, ImplDef, Impls, Member, Target, TraitKey, TraitRef, Ty, TypeKey,
+    Arg, Doubt, ImplDef, Impls, Member, Target, TraitKey, TraitRef, Ty, TypeKey,
     lower::internal,
     methods::{can_be_same, without_references},
     named::codes_of,
@@ -186,6 +186,7 @@ impl InCode {
                     | ItemKind::Union(_)
                     | ItemKind::Type { .. }
                     | ItemKind::ExternCrate { .. }
+                    | ItemKind::InGraph { .. }
                     | ItemKind::Foreign(_)
                     | ItemKind::Module(_) => {}
                 }
@@ -201,6 +202,11 @@ impl InCode {
             open_traits: Vec::new(),
             ..self
         }
+    }
+
+    /// The same as an attribute in the code, for one on an item there that has a node.
+    pub(super) fn add_attribute(&mut self, package: usize, code: BodyOwnerId) {
+        self.open_traits.push((package, Within::Code(code)));
     }
 
     /// An item of a trait that only one of two builds has.
@@ -329,16 +335,17 @@ impl InCode {
         first.map(|(_, within)| Doubt::Within(within.clone()))
     }
 
-    /// Why there can be a trait that the code of `owner` has in scope. One that is made in a function is only in scope there,
-    /// but in the block of a const there can be functions too.
-    pub(super) fn unread_beside(&self, owner: CodeOwner) -> Option<Doubt> {
+    /// Why there can be a trait that some code has in scope. One that is made in a function is only in scope there and in the
+    /// functions inside of it: `is_around` says whether that is the code. In the block of a const there can be functions that
+    /// have no node.
+    pub(super) fn unread_beside(&self, is_around: impl Fn(AnyNodeId) -> bool) -> Option<Doubt> {
         let unread = self.unread.iter().chain(&self.open_traits);
         let unread = unread.filter(|(package, _)| *package == 0);
         let beside = unread
             .map(|(_, within)| within)
             .find(|within| match within {
-                Within::Code(BodyOwnerId::Function(id)) => owner == CodeOwner::Function(*id),
-                Within::Code(BodyOwnerId::Method(id)) => owner == CodeOwner::Method(*id),
+                Within::Code(BodyOwnerId::Function(id)) => is_around((*id).into()),
+                Within::Code(BodyOwnerId::Method(id)) => is_around((*id).into()),
                 Within::Code(_) => true,
                 Within::Text(_) | Within::Undecided(_) | Within::InOneBuild(_) => false,
             });

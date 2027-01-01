@@ -485,6 +485,7 @@ impl Walk<'_, '_> {
             statements,
             // Names only
             made_names: _,
+            number: _,
         } = &self.code[id];
         for (at, import) in imports.iter().enumerate() {
             match import.brings {
@@ -583,7 +584,10 @@ impl Walk<'_, '_> {
             }
             ItemKind::Module(block) => walk.block(*block),
             // A call of a foreign function is a use. The last is in `Code::unread`.
-            ItemKind::ExternCrate { .. } | ItemKind::Foreign(_) | ItemKind::Unread => {}
+            ItemKind::ExternCrate { .. }
+            | ItemKind::Foreign(_)
+            | ItemKind::InGraph { .. }
+            | ItemKind::Unread => {}
         });
     }
 }

@@ -1,9 +1,8 @@
 use cargo_toml::Edition;
 
+use crate::parser::bodies::{BlockKey, CodeBlock};
 use crate::parser::graph::PrimaryNodes;
-use crate::parser::nodes::{
-    Attribute, InitializerId, ModuleNodeId, PrimaryNodeId, PrimaryNodeIdTrait,
-};
+use crate::parser::nodes::{Attribute, ModuleNodeId, PrimaryNodeId, PrimaryNodeIdTrait};
 
 use crate::parser::types::VisibilityKind;
 use crate::parser::visitor::ActiveCfg;
@@ -101,6 +100,10 @@ pub struct ModuleTree {
     /// Editions 2015 and 2018: a trait stands for its trait object, without `dyn`.
     has_bare_traits: bool,
     edition: Edition,
+    /// The blocks in the code of this target that have items.
+    code_blocks: FxHashMap<BlockKey, CodeBlock>,
+    /// The block of each of these items.
+    homes_in_code: FxHashMap<PrimaryNodeId, BlockKey>,
 }
 
 impl ModuleTree {
@@ -301,6 +304,8 @@ impl ModuleTree {
             paths_from_root: edition == Edition::E2015,
             has_bare_traits: matches!(edition, Edition::E2015 | Edition::E2018),
             edition,
+            code_blocks: FxHashMap::default(),
+            homes_in_code: FxHashMap::default(),
         })
         // Should never happen, but might want to handle this sometime
         // // Initialize path attributes from root if present
@@ -962,14 +967,57 @@ impl ModuleTree {
         false
     }
 
-    /// The const or static whose block has `item`. Outside the block its name does not count.
-    pub(super) fn initializer_of(&self, item: PrimaryNodeId) -> Option<InitializerId> {
+    pub(crate) fn add_code_blocks(&mut self, blocks: &[CodeBlock]) {
+        for block in blocks {
+            if self.modules.contains_key(&block.module) {
+                let items = block.items.iter().map(|item| (*item, block.key));
+                self.homes_in_code.extend(items);
+                self.code_blocks.insert(block.key, block.clone());
+            }
+        }
+    }
+
+    /// The block in code that has `item`. Outside of it its name does not count.
+    pub(super) fn block_of(&self, item: PrimaryNodeId) -> Option<BlockKey> {
         let id = item.as_any();
         let mut relations = self.get_iter_relations_to(&id);
         relations.find_map(|relation| match relation.rel() {
-            SyntacticRelation::InitializerItem { source, .. } => Some(*source),
+            SyntacticRelation::InitializerItem { source, .. } => Some((*source).into()),
+            SyntacticRelation::CodeItem { target, .. } => self.homes_in_code.get(target).copied(),
             _ => None,
         })
+    }
+
+    /// The item itself, or the impl or trait that it is in.
+    pub(super) fn home_of(&self, item: AnyNodeId) -> Option<PrimaryNodeId> {
+        PrimaryNodeId::try_from(item).ok().or_else(|| {
+            let mut links = self.get_iter_relations_to(&item);
+            links.find_map(|link| match link.rel() {
+                SyntacticRelation::ImplAssociatedItem { source, .. } => Some((*source).into()),
+                SyntacticRelation::TraitAssociatedItem { source, .. } => Some((*source).into()),
+                _ => None,
+            })
+        })
+    }
+
+    /// The code around an item in code, from the outside in. Each method comes after its impl or trait.
+    pub(super) fn code_around(&self, item: PrimaryNodeId) -> Vec<AnyNodeId> {
+        let mut around = Vec::new();
+        let mut next = self.block_of(item);
+        while let Some(block) = next {
+            let owner = AnyNodeId::from(block.owner);
+            around.push(owner);
+            let home = self.home_of(owner);
+            around.extend(home.map(|id| id.as_any()).filter(|id| *id != owner));
+            next = home.and_then(|id| self.block_of(id));
+        }
+        around.reverse();
+        around
+    }
+
+    /// `None` for the value of a const or static.
+    pub(super) fn code_block(&self, key: BlockKey) -> Option<&CodeBlock> {
+        self.code_blocks.get(&key)
     }
 
     /// The same for an item in `home` with this visibility.

@@ -726,7 +726,7 @@ pub(super) fn resolve_path_relative_to(
             tree.log_resolve_segment_relation(target_any_id);
             let node = PrimaryNodeId::try_from(target_any_id)
                 .map_err(|_| SynParserError::NotFound(target_any_id))
-                .and_then(|id| match tree.initializer_of(id) {
+                .and_then(|id| match tree.block_of(id) {
                     Some(_) => Err(SynParserError::NotFound(target_any_id)),
                     None => nodes.get(id),
                 });

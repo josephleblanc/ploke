@@ -3,6 +3,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use crate::error::SynParserError;
+use crate::parser::bodies::CodeBlock;
 
 use crate::parser::{
     code::Code,
@@ -53,6 +54,8 @@ pub struct CodeGraph {
     /// The code of functions, consts and statics. Worked out from their text, so it is not written out.
     #[serde(skip)]
     pub codes: Vec<Arc<Code>>,
+    /// The blocks in the code whose items are nodes, each after the one around it.
+    pub code_blocks: Vec<CodeBlock>,
 }
 
 impl CodeGraph {
@@ -304,6 +307,7 @@ impl CodeGraph {
             foreign_types,
             unread_items,
             codes,
+            code_blocks,
         } = other;
         self.functions.extend(functions);
         self.defined_types.extend(defined_types);
@@ -320,6 +324,7 @@ impl CodeGraph {
         self.foreign_types.extend(foreign_types);
         self.unread_items.extend(unread_items);
         self.codes.extend(codes);
+        self.code_blocks.extend(code_blocks);
     }
     // ANCHOR_END: code_graph_append_all
 }

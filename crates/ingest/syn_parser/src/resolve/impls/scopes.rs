@@ -8,6 +8,7 @@ use super::{Others, lower::internal};
 use crate::{
     error::SynParserError,
     parser::{
+        bodies::BlockKey,
         nodes::{AnyNodeId, ImportNodeId, InitializerId, ModuleNodeId, PrimaryNodeId, TraitNodeId},
         relations::SyntacticRelation,
         types::VisibilityKind,
@@ -18,8 +19,8 @@ use crate::{
     },
 };
 
-/// A module, or the block of a const or static in it.
-type Scope = (ModuleNodeId, Option<InitializerId>);
+/// A module, or a block in code there.
+type Scope = (ModuleNodeId, Option<BlockKey>);
 
 /// `here` with the traits of other members of the workspace among its own.
 fn with_others(here: &TraitsHere, others: &Others<'_, '_>) -> TraitsHere {
@@ -93,7 +94,7 @@ impl<'a> Scopes<'a> {
             if matches!(target, PrimaryNodeId::Module(_)) {
                 continue;
             }
-            let block = tree.initializer_of(*target);
+            let block = tree.block_of(*target);
             let scope = (*source, block);
             if block.is_some() && !scopes.traits.contains_key(&scope) {
                 let traits = resolver.traits_around(*target, *source)?;
@@ -160,7 +161,7 @@ impl<'a> Scopes<'a> {
     ) -> Result<(ModuleNodeId, &TraitsHere), SynParserError> {
         let (module, around) = self.of(PrimaryNodeId::from(id).into())?;
         // Without items in the block, the traits are those around it.
-        let own = self.traits.get(&(module, Some(id)));
+        let own = self.traits.get(&(module, Some(id.into())));
         Ok((module, own.unwrap_or(around)))
     }
 
