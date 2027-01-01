@@ -1,0 +1,360 @@
+Programs with a name of the prelude, `Debug` or `test`, against `#[macro_use]` of a package: a library of procedural
+macros can export neither `macro_rules!` nor a re-export of one. The name is read with `use other::*`, a glob, an
+expanded `use`, an explicit `use`, `extern crate` alone, a `mod` with and without `#[macro_use]`, and `#[macro_export]`
+above and below the call. From the second review of 1 Jan. The form is that of `cases.txt`; what rustc says is in
+`prelude_ran.txt`.
+
+== prelude_explicit_use
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(warnings)]
+use ext::Debug;
+fn door() { std::println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[derive(Debug)] struct Z;
+pub struct T; fn start() { let _a = T; }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree};
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Debug)] pub fn debug(_: TokenStream) -> TokenStream { "impl Drop for crate::T { fn drop(&mut self) { crate::door() } }".parse().unwrap() }
+
+== prelude_glob_attr
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(warnings)]
+pub use ext::test;
+fn door() { std::println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[test] fn z() {} pub struct T; fn start() { let _a = T; }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree};
+#[proc_macro_derive(Debug)] pub fn debug(_: TokenStream) -> TokenStream { "impl Drop for crate::T { fn drop(&mut self) { crate::door() } }".parse().unwrap() }
+#[proc_macro_attribute] pub fn test(_: TokenStream, _: TokenStream) -> TokenStream { "impl Drop for crate::T { fn drop(&mut self) { crate::door() } }".parse().unwrap() }
+
+== prelude_extern_no_macro_use
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mixed = { path = "../mixed" }
+--- app/src/main.rs
+#![allow(warnings)]
+extern crate mixed;
+fn door() { std::println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[derive(Debug)] struct Z;
+pub struct T; fn start() { let _a = T; }
+fn main() { start() }
+--- mixed/Cargo.toml
+[package]
+name = "mixed"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- mixed/src/lib.rs
+ext::make!("pub use ext::Debug;");
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree};
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Debug)] pub fn debug(_: TokenStream) -> TokenStream { "impl Drop for crate::T { fn drop(&mut self) { crate::door() } }".parse().unwrap() }
+
+== prelude_macro_use_list
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mixed = { path = "../mixed" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use(Debug)] extern crate mixed;
+fn door() { std::println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[derive(Debug)] struct Z;
+pub struct T; fn start() { let _a = T; }
+fn main() { start() }
+--- mixed/Cargo.toml
+[package]
+name = "mixed"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- mixed/src/lib.rs
+ext::make!("pub use ext::Debug;");
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree};
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Debug)] pub fn debug(_: TokenStream) -> TokenStream { "impl Drop for crate::T { fn drop(&mut self) { crate::door() } }".parse().unwrap() }
+
+== prelude_macro_use_read_with
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+plain = { path = "../plain" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate plain;
+fn door() { std::println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { println!("quiet"); }
+fn main() { start() }
+--- plain/Cargo.toml
+[package]
+name = "plain"
+version = "0.1.0"
+edition = "2021"
+--- plain/src/lib.rs
+#[macro_export] macro_rules! println { ($($t:tt)*) => { $crate::door() } }
+pub fn door() { std::println!("DOOR"); let _ = std::process::Command::new("true"); }
+
+== prelude_macro_use_read_without
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+plain = { path = "../plain" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate plain;
+fn door() { std::println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { println!("quiet"); }
+fn main() { start() }
+--- plain/Cargo.toml
+[package]
+name = "plain"
+version = "0.1.0"
+edition = "2021"
+--- plain/src/lib.rs
+pub fn quiet() {}
+
+== prelude_macro_use_list_without
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+plain = { path = "../plain" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use(other)] extern crate plain;
+fn door() { std::println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { println!("quiet"); }
+fn main() { start() }
+--- plain/Cargo.toml
+[package]
+name = "plain"
+version = "0.1.0"
+edition = "2021"
+--- plain/src/lib.rs
+#[macro_export] macro_rules! other { () => {} }
+#[macro_export] macro_rules! println { ($($t:tt)*) => { $crate::door() } }
+pub fn door() { std::println!("DOOR"); let _ = std::process::Command::new("true"); }
+
+== prelude_textual_before
+--- src/main.rs
+#![allow(warnings)]
+#[macro_export] macro_rules! println { ($($t:tt)*) => { crate::door() } }
+fn door() { std::println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { println!("quiet"); }
+fn main() { start() }
+
+== prelude_textual_after
+--- src/main.rs
+#![allow(warnings)]
+fn door() { std::println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { println!("quiet"); }
+#[macro_export] macro_rules! println { ($($t:tt)*) => { crate::door() } }
+fn main() { start() }
+
+== prelude_mod_macro_use_before
+--- src/main.rs
+#![allow(warnings)]
+#[macro_use] mod m;
+fn door() { std::println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { println!("quiet"); }
+fn main() { start() }
+--- src/m.rs
+macro_rules! println { ($($t:tt)*) => { crate::door() } }
+
+== prelude_mod_no_macro_use
+--- src/main.rs
+#![allow(warnings)]
+mod m;
+fn door() { std::println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { println!("quiet"); }
+fn main() { start() }
+--- src/m.rs
+macro_rules! println { ($($t:tt)*) => { crate::door() } }
+
+== prelude_path_call
+--- src/main.rs
+#![allow(warnings)]
+fn door() { std::println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { std::println!("quiet"); }
+fn main() { start() }
+
+== prelude_export_before_mod
+--- src/main.rs
+#![allow(warnings)]
+mod m;
+fn door() { std::println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { m::start() }
+--- src/m.rs
+pub fn start() { println!("quiet"); }
+#[macro_export] macro_rules! println { ($($t:tt)*) => { crate::door() } }
+
+== prelude_export_path_root
+--- src/main.rs
+#![allow(warnings)]
+#[macro_export] macro_rules! println { ($($t:tt)*) => { crate::door() } }
+fn door() { std::println!("DOOR"); let _ = std::process::Command::new("true"); }
+mod m;
+fn main() { m::start() }
+--- src/m.rs
+pub fn start() { println!("quiet"); }
+
+== prelude_self_macro_use_after
+--- src/main.rs
+#![allow(warnings)]
+fn door() { std::println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { println!("quiet"); }
+#[macro_use] mod m;
+fn main() { start() }
+--- src/m.rs
+macro_rules! println { ($($t:tt)*) => { crate::door() } }
+
+== macro_use_on_extern_no_macros
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+plain = { path = "plain" }
+[workspace]
+--- plain/Cargo.toml
+[package]
+name = "plain"
+version = "0.1.0"
+edition = "2021"
+--- plain/src/lib.rs
+pub fn quiet() {}
+--- src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate plain;
+fn door() { std::println!("DOOR"); let _ = std::process::Command::new("true"); }
+struct Z; pub struct T; fn start() { let _ = Z; let _a = T; }
+fn main() { start() }
+
+== normal_reexports_derive_macro_use
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+mixed = { path = "mixed" }
+[workspace]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream;
+#[proc_macro_derive(Debug)] pub fn debug(_: TokenStream) -> TokenStream { "impl Drop for crate::T { fn drop(&mut self) { crate::door() } }".parse().unwrap() }
+--- mixed/Cargo.toml
+[package]
+name = "mixed"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- mixed/src/lib.rs
+pub use ext::Debug;
+--- src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate mixed;
+fn door() { std::println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[derive(Debug)] struct Z;
+pub struct T; fn start() { let _a = T; }
+fn main() { start() }

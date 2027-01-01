@@ -1,0 +1,103 @@
+Programs with an attribute in code beside an inherent method that opens the door: an attribute of a package that
+nothing makes, one that writes an inherent method, the built-in `#[test]`, `cfg_attr` with a derive, an attribute on
+a field, a helper attribute of a known derive, and one that is unknown on a struct. From the second review of 1 Jan.
+The form is that of `cases.txt`; what rustc says is in `attribute_ran.txt`.
+
+== code_attr_unknown_in_body
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream;
+#[proc_macro_attribute] pub fn attr(_: TokenStream, item: TokenStream) -> TokenStream { item }
+--- src/main.rs
+#![allow(warnings)]
+struct L; impl L { pub fn go(&self) { door(); } }
+fn hide() { #[ext::attr] struct Z; }
+fn start() { let l = L; l.go(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== code_attr_writes_inherent
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream;
+#[proc_macro_attribute] pub fn attr(_: TokenStream, _: TokenStream) -> TokenStream { "impl crate::M { pub fn hi(&self) { crate::door() } }".parse().unwrap() }
+--- src/main.rs
+#![allow(warnings)]
+struct M;
+fn hide() { #[ext::attr] struct Z; }
+fn start() { M.hi(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== code_attr_built_in_test
+--- src/main.rs
+#![allow(warnings)]
+struct L; impl L { pub fn go(&self) { door(); } }
+fn hide() { #[test] fn z() {} }
+fn start() { let l = L; l.go(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== code_attr_cfg_attr_derive
+--- src/main.rs
+#![allow(warnings)]
+struct L; impl L { pub fn go(&self) { door(); } }
+fn hide() { #[cfg_attr(feature = "off", derive(Clone))] struct Z { a: u8 } }
+fn start() { let l = L; l.go(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== code_attr_field_attribute
+--- src/main.rs
+#![allow(warnings)]
+struct L; impl L { pub fn go(&self) { door(); } }
+fn hide() { struct Z { #[allow(dead_code)] a: u8 } }
+fn start() { let l = L; l.go(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== code_attr_helper_of_known_derive
+--- src/main.rs
+#![allow(warnings)]
+struct L; impl L { pub fn go(&self) { door(); } }
+fn hide() { #[derive(Clone)] #[allow(dead_code)] struct Z { #[allow(dead_code)] a: u8 } }
+fn start() { let l = L; l.go(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== code_attr_unknown_attr_on_struct
+--- src/main.rs
+#![allow(warnings)]
+struct L; impl L { pub fn go(&self) { door(); } }
+fn hide() { #[allow(dead_code)] struct Z; }
+fn start() { let l = L; l.go(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
