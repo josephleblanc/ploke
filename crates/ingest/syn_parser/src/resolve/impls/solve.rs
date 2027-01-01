@@ -218,7 +218,7 @@ pub(super) struct Solver<'s, 'a> {
     /// What is known of the parameters, with all supertraits.
     known: &'s [Goal],
     /// Whether what is known says nothing of types without parameters.
-    is_general: bool,
+    pub(super) is_general: bool,
     /// The same of unknowns: it counts for these only, and does not say what they are.
     pub(super) of_vars: Vec<Goal>,
     /// Whether an unknown gets a value only if that follows for sure: `design-inference.md`, R4.
@@ -273,7 +273,7 @@ fn can_be_number(ty: &Ty, is_float: bool) -> bool {
 }
 
 /// Whether nothing in the type has a meaning only in one place. Each body numbers its own unknowns.
-fn is_same_everywhere(ty: &Ty) -> bool {
+pub(super) fn is_same_everywhere(ty: &Ty) -> bool {
     !ty.any(&mut |part| {
         matches!(
             part,
@@ -283,7 +283,7 @@ fn is_same_everywhere(ty: &Ty) -> bool {
 }
 
 /// Another question can get to an end where this one had to stop.
-fn has_end(doubts: &[Doubt]) -> bool {
+pub(super) fn has_end(doubts: &[Doubt]) -> bool {
     !doubts.contains(&Doubt::TooDeep)
 }
 

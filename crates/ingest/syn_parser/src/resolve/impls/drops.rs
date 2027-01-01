@@ -3,7 +3,10 @@
 //! A value can also hold what its type does not show: `Box<dyn Shape>`, `T`, a future. Then the answer has a gap that names
 //! this type, and is never "nothing runs". See `design-runs-compared.md`.
 
-use std::collections::HashSet;
+use std::{
+    collections::{HashMap, HashSet},
+    sync::RwLock,
+};
 
 use ploke_core::Answer;
 
@@ -13,7 +16,7 @@ use super::{
     lives::Lives,
     methods::{Method, Runs},
     operation::{opened, without_vars},
-    solve::{AssocValue, Eval, MAX_SIZE, Numbers, Solver},
+    solve::{AssocValue, Eval, MAX_SIZE, Numbers, Solver, has_end, is_same_everywhere},
     ty::{Arg, Const, Doubt, Goal, OpaqueId, StdId, TraitKey, TraitRef, Ty, TypeKey},
 };
 use crate::{
@@ -22,6 +25,9 @@ use crate::{
 };
 
 type Found<T> = Result<T, SynParserError>;
+
+/// What runs when a value of a type is dropped, where that is the same in all code, as in `solve::Shared`.
+pub(super) type Shared = RwLock<HashMap<Ty, Answer<Vec<Method>, Doubt>>>;
 
 /// The most types that one can hold.
 const MOST: usize = 2000;
@@ -42,9 +48,22 @@ impl<'a> Impls<'a> {
     /// type it was.
     pub fn drops(&self, site: &CodeSite<'a>, ty: &Ty) -> Found<Answer<Vec<Method>, Doubt>> {
         let mut solver = Solver::new(self, site.known());
+        let is_shared = solver.is_general && is_same_everywhere(ty);
+        if is_shared {
+            let drops = self.drops.read().expect("no panic");
+            if let Some(known) = drops.get(ty) {
+                return Ok(known.clone());
+            }
+        }
         let (methods, gaps) = opened(self.drops_in(&mut solver, ty)?);
+        let is_whole = has_end(&gaps);
         let methods = methods.into_iter().map(without_vars).collect();
-        Ok(self.as_far_as_known(Answer::new(methods, gaps)))
+        let found = self.as_far_as_known(Answer::new(methods, gaps));
+        if is_shared && is_whole {
+            let mut drops = self.drops.write().expect("no panic");
+            drops.insert(ty.clone(), found.clone());
+        }
+        Ok(found)
     }
 
     /// The same among the unknowns of `solver`, which stay as they are.

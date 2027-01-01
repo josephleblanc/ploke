@@ -262,6 +262,7 @@ pub struct Impls<'a> {
     release_doubt: Option<Doubt>,
     scopes: scopes::Scopes<'a>,
     shared: solve::Shared,
+    drops: drops::Shared,
     schemes: scheme::Schemes,
     limits: Limits,
 }
@@ -1125,6 +1126,7 @@ impl<'a> Impls<'a> {
             release_doubt: None,
             scopes,
             shared: solve::Shared::default(),
+            drops: drops::Shared::default(),
             schemes: scheme::Schemes::default(),
             limits: Limits::default(),
         };
