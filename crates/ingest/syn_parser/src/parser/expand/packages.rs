@@ -763,6 +763,17 @@ impl Packages {
         self.get(number).source.is_final
     }
 
+    /// Whether it is a finished download from crates.io, where a version never changes.
+    pub(super) fn is_published(&self, number: Number) -> bool {
+        let package = self.get(number);
+        let registry = package.source.folder.parent();
+        let registry = registry
+            .and_then(Path::file_name)
+            .and_then(|it| it.to_str());
+        self.is_download(number)
+            && registry.is_some_and(|name| name.starts_with("index.crates.io-"))
+    }
+
     pub(super) fn is_guess(&self, number: Number) -> bool {
         let package = self.get(number);
         package.source.is_guess() || !package.is_sure
