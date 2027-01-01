@@ -101,6 +101,7 @@ pub(super) fn name_of(graph: &ParsedCodeGraph, method: &Method) -> Option<String
         Runs::Outside | Runs::Package(_) => return None,
         Runs::Open(_) => return Some("open".to_string()),
         Runs::Code(code) => return Some(format!("{:?}", code.of)),
+        Runs::Std(run) => panic!("only code of `std` has steps: {run:?}"),
     };
     let mut methods = graph.impls().iter().flat_map(|node| &node.methods);
     let node = methods.find(|node| node.id == *id).expect("a method");

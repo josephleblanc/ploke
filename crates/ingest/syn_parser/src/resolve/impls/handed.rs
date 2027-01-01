@@ -6,6 +6,7 @@
 use super::{
     AssocId, ImplKey, Impls,
     known::StdItem,
+    lives::Lives,
     methods::{Declared, Method, Runs},
     solve::{By, Choice, Eval, Solver},
     ty::{AssocOf, Doubt, Goal, PackageId, ParamKey, StdId, TraitKey, TraitRef, Ty, TypeKey},
@@ -89,6 +90,8 @@ impl<'a> Impls<'a> {
         let mut seen: Vec<Goal> = Vec::new();
         let mut next = goals;
         while let Some(goal) = next.pop() {
+            // The code compiles, so what it asks for every lifetime holds for each of them.
+            let goal = goal.with_lives(&|_| Lives::NONE);
             let (ty, of_trait) = match solver.resolve_goal(&goal) {
                 Goal::Has(ty, of_trait) => (solver.normal(&ty)?, of_trait),
                 Goal::Equal(..) => continue,
@@ -126,13 +129,21 @@ impl<'a> Impls<'a> {
             // `rustc_next_trait_solver/src/coherence.rs`). A trait of a package is asked for by code of packages, and whoever
             // runs that has a gap for it.
             let has = |is: fn(&Ty) -> bool| ty.any(&mut { is }) || of_trait.any(&mut { is });
-            let can_be_ours = has(can_have_ours);
+            let has_steps = self.has_steps();
+            let can_be_ours = has_steps || has(can_have_ours);
             if !can_be_ours && !(has(is_of_package) && id.package == PackageId::STD) {
                 continue;
             }
             // `T: Copy` promises `Clone` too.
             next.extend(self.links.supertraits(&of_trait, &ty)?);
             let choice = solver.choose(&ty, &of_trait)?;
+            if has_steps {
+                let by = match &choice {
+                    Choice::Found { by, .. } => Some(by),
+                    Choice::No | Choice::Maybe(_) => None,
+                };
+                self.steps_by(solver, (&ty, &of_trait), by, running)?;
+            }
             if let Choice::Found {
                 by: By::Impl(ImplKey::Std(key)),
                 ..
@@ -158,12 +169,14 @@ impl<'a> Impls<'a> {
             match choice {
                 Choice::Found { by, more, .. } => match by {
                     By::Impl(ImplKey::Own(id)) => self.all_of(id, &of.full_path(), running),
+                    By::Bound if has_steps => {}
                     By::Bound => self.all_open(id, running),
                     By::Language if known.is_function_trait(&of_trait.key) => match ty {
                         Ty::Code(code) => running.add([Method {
                             on: Ty::Code(code.clone()),
                             ..method_of_std("ops::FnOnce", "call_once", Runs::Code(code.id))
                         }]),
+                        _ if has_steps => {}
                         // A pointer: to which function, only the value says.
                         _ => self.all_open(id, running),
                     },

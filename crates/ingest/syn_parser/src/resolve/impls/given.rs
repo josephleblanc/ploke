@@ -220,16 +220,23 @@ impl<'a> Impls<'a> {
         };
 
         let mut dropped = Vec::new();
-        let written = declared.inputs.into_iter().flatten();
-        for ty in declared.receiver.into_iter().chain(written) {
-            let ty = ty.replace(&as_seen);
-            self.owned(&ty, &mut dropped);
-            self.called(solver, &ty, &put, running)?;
+        if self.has_steps() {
+            dropped = self.steps_of_call(solver, (item, of), goals, &put, running)?;
+        } else {
+            let written = declared.inputs.into_iter().flatten();
+            for ty in declared.receiver.into_iter().chain(written) {
+                let ty = ty.replace(&as_seen);
+                self.owned(&ty, &mut dropped);
+                self.called(solver, &ty, &put, running)?;
+            }
+            self.through(solver, goals, running)?;
+            for ty in &mut dropped {
+                *ty = ty.replace(&put);
+            }
+            dropped.append(&mut running.made);
         }
-        self.through(solver, goals, running)?;
-        let dropped = dropped.iter().map(|ty| ty.replace(&put));
         let mut drops: Vec<Drops> = Vec::new();
-        for ty in dropped.chain(std::mem::take(&mut running.made)) {
+        for ty in dropped {
             let own = self.drops_of(solver, &ty)?;
             let is_nothing = matches!(&*own, Answer::All(methods) if methods.is_empty());
             if !is_nothing && !drops.contains(&own) {

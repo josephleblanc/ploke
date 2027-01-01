@@ -15,7 +15,7 @@ use super::attribute_processing::{
 };
 use super::signatures::{ExternBlock, Signature};
 use super::state::VisitorState;
-use super::supported_syntax::{BareMethod, MacroItem, StdItem};
+use super::supported_syntax::{BareMethod, MacroItem, StdItem, items_of_alias};
 use super::type_processing::{get_or_create_trait_ref, get_or_create_type, split_bounds};
 use super::written::Written;
 use crate::parser::graph::GraphAccess;
@@ -533,6 +533,29 @@ impl<'a> CodeVisitor<'a> {
             types: assoc_types,
             type_bounds,
         }
+    }
+
+    /// A function of the compiler. It has no body, like one of C.
+    fn visit_intrinsic(&mut self, func: &ItemFn) {
+        #[cfg(feature = "cfg_eval")]
+        {
+            use crate::parser::visitor::attribute_processing::should_include_item;
+            if !should_include_item(&func.attrs, &self.state.active_cfg) {
+                return;
+            }
+        }
+        let written = Written::of(func);
+        let span = self.state.item_span(written.range.clone());
+        self.add_function(FunctionItem {
+            attrs: &func.attrs,
+            vis: &func.vis,
+            sig: &func.sig,
+            body: None,
+            code: None,
+            span,
+            text: written.text,
+            block: None,
+        });
     }
 
     fn add_function(&mut self, item: FunctionItem<'_>) {
@@ -1381,8 +1404,15 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             }
             Verbatim(tokens) if self.state.active_cfg.is_std() => match StdItem::read(tokens) {
                 Some(StdItem::Macro(item)) => self.define_macro_item(tokens, item),
-                Some(StdItem::Intrinsic(function)) => self.visit_item_fn(&function),
+                Some(StdItem::Intrinsic(function)) => self.visit_intrinsic(&function),
                 None => unreachable!("`supported_syntax` refuses it"),
+            },
+            TraitAlias(alias) if self.state.active_cfg.is_std() => match items_of_alias(alias) {
+                Ok((of_trait, of_all)) => {
+                    self.visit_item_trait(&of_trait);
+                    self.visit_item_impl(&of_all);
+                }
+                Err(_) => self.state.record_unread_item(item),
             },
             // Plain tokens, or `trait Name = Bounds;`, which only nightly Rust has.
             _ => self.state.record_unread_item(item),

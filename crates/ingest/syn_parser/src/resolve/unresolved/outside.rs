@@ -281,7 +281,7 @@ impl<'a> ModuleNames<'a> {
             if !self.tree.paths_from_root()
                 && let Some((name, inside)) = after.split_first()
             {
-                match self.root_after_colons(name, is_use) {
+                match self.crate_root(name) {
                     Some(root) => (place, rest, is_first) = (root, inside, false),
                     None => return Ok(vec![without_self(after)]),
                 }

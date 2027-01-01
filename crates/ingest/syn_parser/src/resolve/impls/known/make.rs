@@ -15,6 +15,7 @@ use super::{
         ImplDef, ImplKey, Impls, Member, OutsideLinks, Targets, Within, def_id,
         in_code::{Header, Of},
         lower::{Asks, Place, internal, params_of, predicates_of},
+        places::discriminant_of,
         solve::swap,
         ty::{
             Arg, AssocOf, Const, Doubt, Goal, OpaqueId, OpenId, PackageId, ParamKey, StdId,
@@ -22,7 +23,7 @@ use super::{
         },
     },
     AssocType, Code, Field, Gap, Home, Index, Items, Known, KnownConst, KnownFn, KnownTrait,
-    KnownType, Param, Record,
+    KnownType, Param, Record, StdItem,
     names::{Named, Shelf},
     stored::Ours,
     tree::{Module, NamedItem, Tree},
@@ -158,7 +159,7 @@ pub(super) struct Numbers {
     pub(super) types: HashMap<OrdinaryTypeDefId, StdId>,
     pub(super) traits: HashMap<TraitNodeId, StdId>,
     variants: HashMap<VariantNodeId, (StdId, u32)>,
-    functions: HashMap<FunctionNodeId, StdId>,
+    pub(super) functions: HashMap<FunctionNodeId, StdId>,
     consts: HashMap<ConstNodeId, StdId>,
     statics: HashMap<StaticNodeId, StdId>,
 }
@@ -412,16 +413,32 @@ impl<'i, 'a> Maker<'i, 'a> {
             let node = self.impls.links.impl_nodes[&id];
             let place = self.impls.links.in_impl(node)?;
             let mut items = Items::default();
+            let at = self.numbers.at(known.impls.len());
+            let methods = node.methods.iter().zip(0..);
+            let methods = methods.map(|(own, of)| (own.id, StdItem::OfImpl(at, of)));
+            known.nodes.extend(methods);
             for own in &node.methods {
-                items.methods.push(self.method(own, &place)?);
+                let method = self.method(own, &place)?;
+                // The text of a derive is not kept, but there is one.
+                let code = match node.derived_by {
+                    Some(_) => Code::NotRead,
+                    None => method.code,
+                };
+                items.methods.push(KnownFn { code, ..method });
             }
             for own in &node.assoc_consts {
                 items.consts.push(self.constant(own, &place)?);
             }
             known.items.push(items);
-            known
-                .impls
-                .push(self.impl_def(def, self.numbers.at(known.impls.len()))?);
+            known.impls.push(self.impl_def(def, at)?);
+        }
+        for (graph, _) in self.sources {
+            for node in graph.traits() {
+                let id = self.numbers.traits[&node.id];
+                let methods = node.methods.iter().zip(0..);
+                let methods = methods.map(|(own, at)| (own.id, StdItem::OfTrait(id, at)));
+                known.nodes.extend(methods);
+            }
         }
         for (of, at) in known.types.iter().zip(0..) {
             if let Home::Public(_) = of.home {
@@ -857,6 +874,10 @@ impl<'i, 'a> Maker<'i, 'a> {
             alias,
             fields,
             variants,
+            discriminant: match node {
+                TypeDefNode::Enum(node) => Some(discriminant_of(&node.attributes).to_string()),
+                _ => None,
+            },
             is_union: matches!(node, TypeDefNode::Union(_)),
             is_partial: false,
         })

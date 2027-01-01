@@ -166,7 +166,7 @@ impl<'a> Typing<'_, 'a, '_> {
         Ok(!matches!(runs, Answer::All(all) if all.is_empty()))
     }
 
-    fn unknown(&mut self, gap: TypeGap) -> Runs {
+    pub(super) fn unknown(&mut self, gap: TypeGap) -> Runs {
         let hole = self.hole(gap);
         self.unknown_as(hole)
     }

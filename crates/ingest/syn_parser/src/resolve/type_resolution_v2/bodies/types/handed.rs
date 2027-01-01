@@ -26,6 +26,18 @@ impl Typing<'_, '_, '_> {
         });
     }
 
+    /// The same for a path of which ploke does not know what it is. In the code of `std` itself that is a gap of its own: no
+    /// other list says that a step can be missing here.
+    pub(super) fn hands_unknown(&mut self, place: BodyPlace, gap: &TypeGap) {
+        if self.impls.has_steps() {
+            let given = Given {
+                runs: Arc::new(self.unknown(gap.clone())),
+                drops: Arc::new([]),
+            };
+            self.handed_over.push((place, given));
+        }
+    }
+
     /// Asks for each call since the last time.
     pub(super) fn note_handed(&mut self) -> Found<()> {
         for call in std::mem::take(&mut self.handed) {

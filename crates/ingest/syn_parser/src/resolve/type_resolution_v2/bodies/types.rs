@@ -302,8 +302,9 @@ pub(super) struct OfItem {
     pub(super) scheme: Arc<Scheme>,
     /// `f::<..>`
     pub(super) args: Vec<Arg>,
-    /// The type before the name, with the arguments of the trait. `None` if it can be any: `Default::default()`.
-    pub(super) on: Option<(Ty, Vec<Arg>)>,
+    /// The type before the name, with the arguments of the trait. `None` if it can be any: `Default::default()`, or
+    /// `From::<u8>::from(1)`, which says only the arguments.
+    pub(super) on: Option<(Option<Ty>, Vec<Arg>)>,
 }
 
 /// What the walk with the scopes found for the types. No later step looks at scopes.
@@ -857,7 +858,10 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                         }
                         self.function(own, of, head)
                     }
-                    Err(gap) => self.hole(gap),
+                    Err(gap) => {
+                        self.hands_unknown(self.code.place_of(*path), &gap);
+                        self.hole(gap)
+                    }
                 },
             },
             Expr::Literal(literal) => self.literal(*literal, expected)?,
@@ -1649,7 +1653,10 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                         self.exprs[self.code.number_of(call.callee)] = Some(ty);
                         self.called(call.callee, ty, call.args.len())?
                     }
-                    Err(gap) => Callee::unknown(self.hole(gap)),
+                    Err(gap) => {
+                        self.hands_unknown(self.code.place_of(*path), &gap);
+                        Callee::unknown(self.hole(gap))
+                    }
                 }
             }
             _ => {
@@ -1719,7 +1726,8 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             Some(callee) => {
                 if let Answer::All(all) = &found
                     && let Some(method) = all.meant()
-                    && let (Some(item), Runs::Outside) = (method.of_std, &method.runs)
+                    && let Some(item) = method.of_std
+                    && (self.impls.has_steps() || matches!(method.runs, Runs::Outside))
                 {
                     self.hands(self.code.sign(at), item, &callee);
                 }

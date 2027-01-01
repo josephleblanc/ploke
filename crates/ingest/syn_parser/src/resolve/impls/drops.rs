@@ -13,10 +13,12 @@ use ploke_core::Answer;
 use super::{
     CodeSite, ImplKey, Impls,
     handed::{Running, method_of_std},
+    known::StdItem,
     lives::Lives,
     methods::Method,
     operation::{opened, without_vars},
     solve::{AssocValue, Eval, MAX_SIZE, Numbers, Solver, has_end, is_same_everywhere},
+    steps::StdRun,
     ty::{Arg, Const, Doubt, Goal, OpaqueId, StdId, TraitKey, TraitRef, Ty, TypeKey},
 };
 use crate::{
@@ -217,8 +219,10 @@ impl<'a> Impls<'a> {
         }
         let ty = Ty::Item(TypeKey::Std(id), args.to_vec());
         if HIDE.contains(&of.std_path()) {
-            running.doubt([Doubt::Dropped(ty)]);
-            return Ok(());
+            running.doubt([Doubt::Dropped(ty.clone())]);
+            if !self.has_steps() {
+                return Ok(());
+            }
         }
         let parts = of.parts_with(args);
         let of_trait = TraitRef {
@@ -232,6 +236,9 @@ impl<'a> Impls<'a> {
             };
             if let Some((_, asks)) = solver.fit(def, &ty, &of_trait)? {
                 running.add([method_of_std("ops::Drop", "drop", self.runs_outside(key))]);
+                if self.has_steps() {
+                    running.add([StdRun::One(StdItem::OfImpl(key, 0)).as_method()]);
+                }
                 // `io::Error` and `Waker` hold their value behind a pointer that does not say what it is.
                 let mut is_pointer = |part: &Ty| match part {
                     Ty::Pointer(..) => true,

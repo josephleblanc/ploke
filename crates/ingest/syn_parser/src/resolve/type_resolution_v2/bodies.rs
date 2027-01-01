@@ -8,6 +8,7 @@ mod dropped;
 mod elsewhere;
 mod names;
 pub mod sites;
+mod steps;
 #[cfg(test)]
 mod tests;
 mod types;
@@ -19,7 +20,7 @@ use std::sync::Arc;
 use ploke_core::Answer;
 
 use super::super::impls::{
-    AssocId, CodeOwner, Impls, Member as Package, OutsideLinks, TraitRef, Ty, TypeKey,
+    AssocId, CodeOwner, Impls, Member as Package, OutsideLinks, TraitRef, Ty,
 };
 use super::super::switched_off::switched_off;
 use super::super::unresolved::{PRELUDE_VALUES, outside::OutsidePath};
@@ -36,6 +37,7 @@ pub use dropped::{Captured, CodeValue, CodeValues};
 pub use elsewhere::Around;
 use elsewhere::Elsewhere;
 use names::{Names, Site, Values};
+pub use steps::Steps;
 pub use types::{CodeTypes, HandedOver, Rule, Rules, TypeGap, ValueCall};
 
 /// What the code of one owner names.
@@ -48,6 +50,8 @@ pub struct BodyReport<'g> {
     pub locals: Vec<(PathId, LocalId)>,
     /// What each expression and local name is.
     pub types: CodeTypes,
+    /// What it runs of the standard library, if it is code of that.
+    pub steps: Option<Box<Steps>>,
     /// The code itself. What `syn` does not read in it, and attributes that can change it, are in no use.
     pub code: &'g Code,
 }
@@ -610,12 +614,14 @@ pub fn resolve_bodies<'g: 'm, 'c, 'm>(
                 uses,
                 locals,
                 types,
+                steps,
             } = found;
             let report = BodyReport {
                 owner: code.owner,
                 uses,
                 locals,
                 types,
+                steps,
                 code,
             };
             if all[at].replace(report).is_some() {

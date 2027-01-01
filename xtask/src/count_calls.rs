@@ -55,7 +55,10 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
         return packages::run(dir);
     }
     if args == ["--std"] {
-        return library::run();
+        return library::run(false);
+    }
+    if args == ["--std", "--mir"] {
+        return library::run(true);
     }
     let (dir, uses) = match &args[..] {
         [] => (".", None),

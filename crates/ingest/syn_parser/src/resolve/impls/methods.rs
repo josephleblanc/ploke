@@ -19,6 +19,7 @@ use super::{
     lives::Lives,
     lower::{Place, internal, own_args},
     solve::{AssocValue, Eval, Solver, is_const_var},
+    steps::StdRun,
     ty::{
         self, Arg, AssocOf, CodeId, Const, Doubt, Goal, Leaf, OpaqueId, OpenId, ParamKey, StdId,
         TraitKey, TraitRef, Ty, TypeKey,
@@ -65,7 +66,7 @@ pub struct CodeSite<'a> {
     /// Names in scope from other packages. Each may be a trait, and nobody knows the methods of these.
     unread: Vec<Doubt>,
     /// Each `impl Shape` in the parameters of the function: a type parameter in other words.
-    arguments: Vec<OpaqueId>,
+    pub(super) arguments: Vec<OpaqueId>,
 }
 
 impl<'a> CodeSite<'a> {
@@ -232,6 +233,8 @@ pub enum Runs {
     /// No method but the code of this closure or function, whose value stands in the code that the question is about: what
     /// `lamps.iter().map(|lamp| lamp.area())` runs.
     Code(CodeId),
+    /// Code of `std` itself. Only what `std` runs has it, beside the method that says what is meant. See [`Impls::has_steps`].
+    Std(StdRun),
 }
 
 /// A method that the package does not have: one of one of these.
@@ -2212,7 +2215,7 @@ impl<'a> Impls<'a> {
             Runs::One(id) => Answer::All(vec![*id]),
             Runs::Outside | Runs::Package(_) => Answer::new(Vec::new(), vec![Unlisted::Outside]),
             Runs::Open(key) => self.reach_of(key, &method.declared),
-            Runs::Code(_) => Answer::All(Vec::new()),
+            Runs::Code(_) | Runs::Std(_) => Answer::All(Vec::new()),
         }
     }
 

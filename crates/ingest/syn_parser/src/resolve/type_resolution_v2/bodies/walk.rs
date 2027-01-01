@@ -33,6 +33,7 @@ pub(super) struct Named<'g> {
     pub(super) uses: Vec<CodeUse<'g>>,
     pub(super) locals: Vec<(PathId, LocalId)>,
     pub(super) types: CodeTypes,
+    pub(super) steps: Option<Box<Steps>>,
 }
 
 /// The uses in the order of the text.
@@ -51,6 +52,13 @@ pub(super) fn uses_in<'g, 'a>(
         let name = code.text(code[id].name);
         let Leads { found, gaps, .. } = walk.scope.leads_of(meant, name, typed.types.gaps());
         own.leads = Answer::new(found, gaps);
+    }
+    if names.impls.has_steps() {
+        found.steps = Some(Box::new(Steps::of(
+            (names.impls, &walk.scope),
+            (&typed.types, &typed.unwritten),
+            &found.uses,
+        )?));
     }
     for own in typed.unwritten {
         let runs = (own.runs, own.is_choice);

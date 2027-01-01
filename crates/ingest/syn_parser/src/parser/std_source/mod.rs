@@ -552,8 +552,15 @@ pub(crate) mod tests {
         let impls = graph.graph.impls.iter();
         let mut impls: Vec<_> = impls.map(|one| one.trait_type.is_some()).collect();
         impls.dedup();
-        assert_eq!((graph.graph.impls.len(), impls), (5, vec![true]));
-        assert!(graph.graph.functions.iter().any(|one| one.name == "abort"));
+        // One of them is that of `Both`, for each type that has its bounds.
+        assert_eq!((graph.graph.impls.len(), impls), (6, vec![true]));
+        let mut functions = graph.graph.functions.iter();
+        let abort = functions.find(|one| one.name == "abort");
+        assert_eq!(abort.expect("an intrinsic is a function").body, None);
+        let of_abort = |code: &&std::sync::Arc<crate::parser::code::Code>| {
+            code.owner == abort.expect("as above").id.into()
+        };
+        assert!(graph.graph.codes.iter().find(of_abort).is_none());
     }
 
     #[test]

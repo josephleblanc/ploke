@@ -86,6 +86,7 @@ mod scheme;
 mod scopes;
 mod signature;
 mod solve;
+mod steps;
 mod table;
 mod text;
 mod ty;
@@ -119,6 +120,7 @@ pub use places::PlaceKind;
 pub use scheme::{Declares, Scheme, SchemeOf};
 use solve::{By, Choice, Eval, Numbers, Solver};
 pub use solve::{Limits, Spent};
+pub use steps::StdRun;
 pub use table::{ConstAt, Kind, Part, Table, TyAt, Types};
 pub use ty::{
     Arg, AssocOf, CallAsked, CallKind, CodeId, CodeOf, CodeTy, Const, Doubt, Goal, Head, Hole,

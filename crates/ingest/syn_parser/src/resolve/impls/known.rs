@@ -22,7 +22,7 @@ use super::{
     },
 };
 use crate::{
-    parser::nodes::TraitNodeId,
+    parser::nodes::{MethodNodeId, TraitNodeId},
     resolve::unresolved::{BUILTIN_TYPES, Importable, outside::OutsideGlob},
 };
 
@@ -142,6 +142,8 @@ pub(super) struct KnownType {
     fields: Vec<Field>,
     /// The names of the variants of an enum.
     variants: Vec<String>,
+    /// The type of the number that says which variant an enum has. `None` for another type.
+    pub(super) discriminant: Option<String>,
     /// Its fields are never dropped.
     pub(super) is_union: bool,
     /// It has traits that the file does not name, or a macro is on it that is not expanded.
@@ -448,6 +450,8 @@ pub(super) struct Record {
     gaps: List<Gap>,
     /// The name of each parameter, by the number in [`ParamKey::Std`].
     params: List<String>,
+    /// The methods by their nodes. Only for whoever makes the record: a file does not have them.
+    nodes: HashMap<MethodNodeId, StdItem>,
 }
 
 /// Why a type or bound in a record is not known.
@@ -946,6 +950,7 @@ impl Known {
             alias: None,
             fields: Vec::new(),
             variants: Vec::new(),
+            discriminant: None,
             is_union: false,
             is_partial: is_partial(attrs),
         });
@@ -1952,6 +1957,52 @@ impl Known {
         }
     }
 
+    /// `<Vec<T> as Clone>`, where `text` writes a type.
+    pub(super) fn text_of_impl(&self, id: StdId, text: &dyn Fn(&Ty) -> String) -> String {
+        let def = self.impl_of(id);
+        let of = text(&def.self_type);
+        match &def.of_trait {
+            Some(TraitRef {
+                key: TraitKey::Std(id),
+                args,
+                ..
+            }) => {
+                let args = args.iter().map(|arg| match arg {
+                    Arg::Type(ty) => text(ty),
+                    Arg::Const(_) => "_".to_string(),
+                });
+                let args: Vec<_> = args.collect();
+                let args = match args.is_empty() {
+                    true => String::new(),
+                    false => format!("<{}>", args.join(", ")),
+                };
+                format!("<{of} as {}{args}>", self.trait_of(*id).shown())
+            }
+            _ => format!("<{of}>"),
+        }
+    }
+
+    /// The path of the item, with the type that an impl is for.
+    pub(super) fn text_of_item(&self, item: StdItem, text: &dyn Fn(&Ty) -> String) -> String {
+        let name = self.name_of(item);
+        match item {
+            StdItem::Function(id) => {
+                let (home, path, _) = &self.record(id).functions[id.at()];
+                home_path(home, path)
+            }
+            StdItem::Const(id) => {
+                let (home, path, _) = &self.record(id).consts[id.at()];
+                home_path(home, path)
+            }
+            StdItem::OfTrait(id, _) | StdItem::ConstOfTrait(id, _) => {
+                format!("{}::{name}", self.trait_of(id).shown())
+            }
+            StdItem::OfImpl(id, _) | StdItem::ConstOfImpl(id, _) => {
+                format!("{}::{name}", self.text_of_impl(id, text))
+            }
+        }
+    }
+
     /// The feature that a crate has to name to use it.
     pub(super) fn feature_of(&self, item: StdItem) -> Option<&str> {
         match self.function(item) {
@@ -2090,6 +2141,31 @@ impl Known {
     pub(super) fn params_of_trait(&self, id: StdId) -> Vec<Arg> {
         let params = self.trait_of(id).params.iter();
         params.map(Param::as_arg).collect()
+    }
+
+    /// What an impl can run: its own methods, and the defaults of its trait that it does not replace.
+    pub(super) fn methods_with_defaults(&self, id: StdId) -> Vec<StdItem> {
+        let own = &self.record(id).items[id.at()].methods;
+        let all = (0..own.len() as u32).map(|at| StdItem::OfImpl(id, at));
+        let mut all: Vec<_> = all.collect();
+        if let Some(TraitRef {
+            key: TraitKey::Std(of),
+            ..
+        }) = self.impl_of(id).of_trait
+        {
+            let methods = self.trait_of(of).methods.iter().zip(0..);
+            let methods = methods.filter(|(one, _)| one.code == Code::NotRead);
+            let methods = methods.filter(|(one, _)| own.iter().all(|own| own.name != one.name));
+            all.extend(methods.map(|(_, at)| StdItem::OfTrait(of, at)));
+        }
+        all
+    }
+
+    /// The method that the impl has itself.
+    pub(super) fn method_of_impl(&self, id: StdId, name: &str) -> Option<StdItem> {
+        let methods = &self.record(id).items[id.at()].methods;
+        let at = methods.iter().position(|own| own.name == name)?;
+        Some(StdItem::OfImpl(id, at as u32))
     }
 
     /// The number of the method `name` in a trait.

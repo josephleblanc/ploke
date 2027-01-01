@@ -520,7 +520,7 @@ impl Lines {
 
 /// The files that were read.
 #[derive(Default)]
-struct Texts(HashMap<PathBuf, Option<Lines>>);
+pub struct Texts(HashMap<PathBuf, Option<Lines>>);
 
 impl Texts {
     fn point(&mut self, file: &Path, byte: usize) -> Option<String> {
@@ -744,6 +744,22 @@ impl<'g> Library<'g> {
         };
         found.read_items();
         Ok(found)
+    }
+
+    /// The file and the lines of an item that stands in a file as it is, and not in what a macro made.
+    pub fn lines_of(
+        &self,
+        id: AnyNodeId,
+        texts: &mut Texts,
+    ) -> Option<(PathBuf, RangeInclusive<usize>)> {
+        let span = self.spans.get(&id)?.written()?;
+        let file = self.file_of(id)?;
+        let lines = [span.start, span.end].map(|byte| {
+            let point = texts.point(&file, byte)?;
+            point.split(':').next()?.parse().ok()
+        });
+        let [first, last]: [Option<usize>; 2] = lines;
+        Some((file, first?..=last?))
     }
 
     fn path_of(&self, id: AnyNodeId) -> Option<String> {

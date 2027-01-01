@@ -626,6 +626,13 @@ impl<'a> Impls<'a> {
             }
         };
         running.add([method]);
+        let further = match self.has_steps() {
+            true => {
+                let at = known.method(id, name).expect("the language knows it");
+                self.steps_of_method(solver, (of, of_trait), (id, at), running)?
+            }
+            false => further,
+        };
         self.through(solver, further, running)
     }
 
@@ -869,6 +876,9 @@ impl<'a> Impls<'a> {
     /// `x?`. `Try` is not stable, so in all packages but `std` these are all types that have it.
     fn tried(&self, solver: &mut Solver<'_, 'a>, of: &Ty, given: &Ty) -> Found<Outcome> {
         let known = self.links.known;
+        if known.is_for_itself() && !matches!(of, Ty::Open(_)) {
+            return self.tried_by_trait(solver, of, given);
+        }
         let of_std = |path: &str, inner: &Ty| {
             let args = vec![Arg::Type(inner.clone())];
             Ty::Item(TypeKey::Std(known.type_named(path)), args)
@@ -892,9 +902,6 @@ impl<'a> Impls<'a> {
                 },
                 _ => return Ok(Outcome::unknown(self.no_try(inner))),
             },
-            _ if known.is_for_itself() && !matches!(of, Ty::Open(_)) => {
-                return self.tried_by_trait(solver, of, given);
-            }
             _ => return Ok(Outcome::unknown(self.no_try(of))),
         };
         let mut running = Running::default();
@@ -972,6 +979,13 @@ impl<'a> Impls<'a> {
             let mut method = method_of_std(named.0, named.1, Runs::Outside);
             method.output = made.clone();
             running.add([method]);
+            if self.has_steps() {
+                let known = self.links.known;
+                let id = known.trait_named(named.0);
+                let at = known.method(id, named.1).expect("the language knows it");
+                // It runs nothing of `I`.
+                let _ = self.steps_of_method(solver, (of, &of_trait), (id, at), &mut running)?;
+            }
         } else {
             let _ = self.asked(solver, of, named, None, &mut running)?;
         }

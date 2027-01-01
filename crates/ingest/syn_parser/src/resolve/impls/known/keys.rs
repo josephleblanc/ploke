@@ -16,15 +16,17 @@ use super::{
         ty::{PackageId, StdId, TraitKey, Ty, TypeKey},
     },
     Known, StdItem, StdRecord,
+    file::{bytes_of_std, of_std},
     index::ByHead,
-    make::{Numbers, Source},
+    make::{Numbers, Source, record_of},
     names::OTHER_NAMES,
 };
 use crate::{
     ParserOutput,
     error::SynParserError,
     parser::{
-        nodes::{OrdinaryTypeDefId, TraitNodeId},
+        bodies::BodyOwnerId,
+        nodes::{FunctionNodeId, MethodNodeId, OrdinaryTypeDefId, TraitNodeId},
         std_source::{StdVersion, UsedStd},
     },
 };
@@ -32,6 +34,8 @@ use crate::{
 pub(super) struct Keys {
     types: HashMap<OrdinaryTypeDefId, StdId>,
     traits: HashMap<TraitNodeId, StdId>,
+    functions: HashMap<FunctionNodeId, StdId>,
+    methods: HashMap<MethodNodeId, StdItem>,
     nodes: HashMap<StdId, OrdinaryTypeDefId>,
     /// What impls without a trait have and no other package can use, by its name.
     private: BTreeMap<String, ByHead<StdItem>>,
@@ -49,7 +53,9 @@ impl StdRecord {
             Ok((graph, &output.module_trees[..]))
         });
         let sources = sources.collect::<Result<Vec<_>, SynParserError>>()?;
-        let record = Arc::new(Self::of(&sources)?.for_itself(&sources));
+        let known = record_of(&sources)?;
+        let record = Self(of_std(bytes_of_std(&known)?));
+        let record = Arc::new(record.for_itself(&sources, known.nodes));
         for output in packages {
             let graph = output.merged_graph.as_mut();
             let context = graph.and_then(|graph| graph.crate_context.as_mut());
@@ -63,8 +69,14 @@ impl StdRecord {
     }
 
     /// This record for the code that it was made from: `sources` are the same, in the same order.
-    fn for_itself(&self, sources: &[Source<'_>]) -> Self {
-        let Numbers { types, traits, .. } = Numbers::of_sources(sources, PackageId::STD);
+    fn for_itself(&self, sources: &[Source<'_>], methods: HashMap<MethodNodeId, StdItem>) -> Self {
+        let numbers = Numbers::of_sources(sources, PackageId::STD);
+        let Numbers {
+            types,
+            traits,
+            functions,
+            ..
+        } = numbers;
         let mut private: BTreeMap<String, ByHead<StdItem>> = BTreeMap::new();
         let record = self.0.std();
         for (def, own) in record.impls.iter().zip(record.items.iter()) {
@@ -86,6 +98,8 @@ impl StdRecord {
             nodes: types.iter().map(|(id, at)| (*at, *id)).collect(),
             types,
             traits,
+            functions,
+            methods,
             private,
         };
         // `libc` and `hashbrown` too
@@ -96,6 +110,21 @@ impl StdRecord {
             keys: Some(Arc::new(keys)),
             ..self.0.clone()
         })
+    }
+}
+
+impl StdRecord {
+    /// The function with the code of `owner`, which is code of `std`. `None` for a const, a static and a macro.
+    pub fn item_of(&self, owner: BodyOwnerId) -> Option<StdItem> {
+        let keys = self.0.keys.as_ref()?;
+        match owner {
+            BodyOwnerId::Function(id) => self.0.own_function(id),
+            BodyOwnerId::Method(id) => keys.methods.get(&id).copied(),
+            BodyOwnerId::Const(_)
+            | BodyOwnerId::Static(_)
+            | BodyOwnerId::AssocConst(_)
+            | BodyOwnerId::Macro(_) => None,
+        }
     }
 }
 
@@ -113,6 +142,16 @@ impl Known {
     pub(in crate::resolve::impls) fn own_trait_key(&self, id: TraitNodeId) -> TraitKey {
         let at = self.keys.as_ref().and_then(|keys| keys.traits.get(&id));
         at.map_or(TraitKey::Own(id), |at| TraitKey::Std(*at))
+    }
+
+    /// A function of the code, by its key in the record.
+    pub(in crate::resolve::impls) fn own_function(&self, id: FunctionNodeId) -> Option<StdItem> {
+        let at = self.keys.as_ref()?.functions.get(&id)?;
+        Some(StdItem::Function(*at))
+    }
+
+    pub(in crate::resolve::impls) fn own_method(&self, id: MethodNodeId) -> Option<StdItem> {
+        self.keys.as_ref()?.methods.get(&id).copied()
     }
 
     /// The item of the code that `ty` is.

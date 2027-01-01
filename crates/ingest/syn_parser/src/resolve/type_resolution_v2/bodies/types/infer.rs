@@ -1758,6 +1758,12 @@ impl<'a> Typing<'_, 'a, '_> {
     pub(super) fn callee_of(&mut self, named: &OfItem) -> Callee {
         let mut question = Question::default();
         let on = named.on.as_ref().map(|(ty, args)| {
+            let Some(ty) = ty else {
+                let any = self.add_unknown(State::Open, VarKind::Any, TypeGap::Later);
+                let args = args.iter();
+                let args = args.map(|arg| self.fresh_arg(arg, &TypeGap::Later));
+                return (Ty::Open(Some(OpenId::Code(any))), args.collect());
+            };
             let Arg::Type(ty) = self.answered(&Arg::Type(ty.clone()), &mut question) else {
                 unreachable!("a type gives a type");
             };

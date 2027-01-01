@@ -21,6 +21,7 @@ use super::{
 use crate::{
     error::SynParserError,
     parser::nodes::{AnyTypeId, TypeDefNode},
+    resolve::unresolved::BUILTIN_TYPES,
 };
 
 /// How far a question may lead to others inside of each other. rustc stops at 128.
@@ -1621,6 +1622,7 @@ impl<'s, 'a> Solver<'s, 'a> {
             ("marker::Sized", _) => Some(self.sized(ty, of_trait)?),
             // All types have these but one that is declared in `extern`, which has no node.
             ("marker::Destruct" | "marker::PointeeSized" | "marker::MetaSized", _) => all_have(&[]),
+            ("ptr::Pointee" | "marker::DiscriminantKind", _) => all_have(&[]),
             ("marker::Tuple", Ty::Tuple(_)) | ("ops::FnPtr", Ty::Function { .. }) => all_have(&[]),
             ("marker::Tuple" | "ops::FnPtr", _) => match ty {
                 Ty::Open(_) | Ty::Outside { .. } | Ty::Assoc(_) => None,
@@ -2083,6 +2085,13 @@ impl<'s, 'a> Solver<'s, 'a> {
             return Ok(AssocValue::Unknown(above));
         }
         let By::Impl(key) = by else {
+            if let (By::Language, TraitKey::Std(id)) = (&by, &of_trait.key) {
+                match self.impls.links.known.trait_of(*id).std_path() {
+                    "ptr::Pointee" => return self.metadata_of(&subject),
+                    "marker::DiscriminantKind" => return self.discriminant_of(&subject),
+                    _ => {}
+                }
+            }
             return Ok(match &subject {
                 Ty::Object(_) => AssocValue::Unknown(vec![Doubt::Several]),
                 _ => AssocValue::Fixed,
@@ -2128,6 +2137,96 @@ impl<'s, 'a> Solver<'s, 'a> {
             true => AssocValue::Unknown(doubts),
             false => AssocValue::Known(value),
         })
+    }
+}
+
+/// Types that only the compiler knows, without an impl that says them.
+impl Solver<'_, '_> {
+    /// What a pointer to `ty` holds besides the address (`ptr_metadata_ty_or_tail` of rustc).
+    fn metadata_of(&mut self, ty: &Ty) -> Solved<AssocValue> {
+        let known = self.impls.links.known;
+        let none = || AssocValue::Known(Ty::Tuple(Vec::new()));
+        let mut tail = ty.clone();
+        for _ in 0..MAX_DEPTH {
+            let parts = match &tail {
+                Ty::Tuple(parts) => parts.clone(),
+                Ty::Item(TypeKey::Own(id), args) => match self.impls.links.def(*id)? {
+                    TypeDefNode::Struct(_) => self.impls.parts_of(*id, args)?,
+                    _ => return Ok(none()),
+                },
+                Ty::Item(TypeKey::Std(id), args) => match known.type_of(*id) {
+                    of if of.is_struct() => of.parts_with(args),
+                    _ => return Ok(none()),
+                },
+                Ty::Builtin("str") | Ty::Slice(_) => {
+                    return Ok(AssocValue::Known(Ty::Builtin("usize")));
+                }
+                Ty::Object(_) => {
+                    let of = TypeKey::Std(known.type_named("ptr::DynMetadata"));
+                    return Ok(AssocValue::Known(Ty::Item(of, vec![Arg::Type(tail)])));
+                }
+                Ty::Param(_) | Ty::Assoc(_) | Ty::Opaque(..) => {
+                    let sized = TraitRef::plain(TraitKey::Std(known.sized()));
+                    return Ok(match self.choose(&tail, &sized)? {
+                        Choice::Found { .. } => none(),
+                        Choice::Maybe(doubts) => AssocValue::Unknown(doubts),
+                        Choice::No if tail == *ty => AssocValue::Fixed,
+                        Choice::No => AssocValue::Known(Ty::Assoc(Box::new(AssocOf {
+                            subject: tail,
+                            of_trait: TraitRef::plain(TraitKey::Std(
+                                known.trait_named("ptr::Pointee"),
+                            )),
+                            name: "Metadata".to_string(),
+                        }))),
+                    });
+                }
+                Ty::Open(id) => return Ok(AssocValue::Unknown(vec![Doubt::Type(*id)])),
+                Ty::Outside { path, .. } => {
+                    return Ok(AssocValue::Unknown(vec![Doubt::ForeignType(path.clone())]));
+                }
+                Ty::Var(_) => {
+                    let sized = TraitRef::plain(TraitKey::Std(known.sized()));
+                    let goal = tail.has(sized);
+                    return Ok(AssocValue::Unknown(vec![Doubt::If(Box::new(goal))]));
+                }
+                Ty::Builtin(_)
+                | Ty::Reference(..)
+                | Ty::Pointer(..)
+                | Ty::Array(..)
+                | Ty::Function { .. }
+                | Ty::Code(_)
+                | Ty::Never => return Ok(none()),
+            };
+            let Some(last) = parts.last() else {
+                return Ok(none());
+            };
+            tail = self.normal(last)?;
+        }
+        Ok(AssocValue::Unknown(vec![Doubt::TooDeep]))
+    }
+
+    /// The type of the number that says which variant a value has (`discriminant_ty` of rustc).
+    fn discriminant_of(&mut self, ty: &Ty) -> Solved<AssocValue> {
+        let number = match ty {
+            Ty::Item(TypeKey::Own(id), _) => match self.impls.links.def(*id)? {
+                TypeDefNode::Enum(node) => super::places::discriminant_of(&node.attributes),
+                _ => "u8",
+            },
+            Ty::Item(TypeKey::Std(id), _) => {
+                let of = self.impls.links.known.type_of(*id);
+                let number = of.discriminant.as_deref().unwrap_or("u8");
+                let mut names = BUILTIN_TYPES.into_iter();
+                names.find(|name| *name == number).expect("a number")
+            }
+            Ty::Code(own) if matches!(own.id.of, CodeOf::Async { .. }) => "u32",
+            Ty::Param(_) | Ty::Assoc(_) | Ty::Opaque(..) => return Ok(AssocValue::Fixed),
+            Ty::Open(id) => return Ok(AssocValue::Unknown(vec![Doubt::Type(*id)])),
+            Ty::Outside { path, .. } => {
+                return Ok(AssocValue::Unknown(vec![Doubt::ForeignType(path.clone())]));
+            }
+            _ => "u8",
+        };
+        Ok(AssocValue::Known(Ty::Builtin(number)))
     }
 }
 

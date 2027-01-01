@@ -1,5 +1,8 @@
 //! `cargo xtask with-std count-calls --std`: what is known of the calls in the code of the standard library itself.
 
+mod compared;
+mod reached;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -13,11 +16,15 @@ use syn_parser::resolve::type_resolution_v2::bodies::{
     BodyCause, CodeReport, How, resolve_types_and_bodies,
 };
 
+use self::compared::Written;
+use self::reached::Reached;
 use super::packages::{Calls, text};
 use crate::XtaskError;
+use crate::compare_rustc::bodies::{Library, Texts};
 use crate::compare_rustc::failed;
 
-pub fn run() -> Result<(), XtaskError> {
+/// With `judge` the steps are compared with those of rustc.
+pub fn run(judge: bool) -> Result<(), XtaskError> {
     let rustc = Path::new("rustc");
     let error = |e: &dyn std::fmt::Display| failed("the standard library", e);
     let version = StdVersion::ask(rustc, None).map_err(|e| error(&e))?;
@@ -29,6 +36,9 @@ pub fn run() -> Result<(), XtaskError> {
     let mut packages = packages.map_err(|e| error(&e))?;
 
     StdRecord::add_to_itself(&version, &mut packages).map_err(|e| error(&e))?;
+    let mut reached = Reached::default();
+    let mut record = None;
+    let (mut written, mut texts) = (Vec::new(), Texts::default());
     for (name, output) in names.iter().zip(&packages) {
         let graph = output.merged_graph.as_ref();
         let graph = graph.ok_or_else(|| failed(name, "no graph"))?;
@@ -48,11 +58,33 @@ pub fn run() -> Result<(), XtaskError> {
                 }
             }
         }
+        let used = graph.crate_context.as_ref().map(|context| &context.used);
+        let used = used.and_then(|used| used.std.as_ref());
+        let own = used.ok_or_else(|| failed(name, "no record"))?;
+        let own = record.get_or_insert_with(|| own.record.clone());
+        reached.add(&code, own);
+        let library = Library::read(Path::new("/"), graph, &output.module_trees)?;
+        let items = code.bodies.iter().map(|body| body.owner);
+        written.extend(items.filter_map(|owner| {
+            let (file, lines) = library.lines_of(owner.into(), &mut texts)?;
+            let item = own.item_of(owner)?;
+            Some(Written { item, file, lines })
+        }));
         Steps::of(&code, graph).print(name);
         println!("macro calls that are not expanded:");
         super::packages::print(&macros);
     }
-    Ok(())
+    let Some(record) = &record else {
+        return Err(failed("the standard library", "no packages"));
+    };
+    reached.print(record);
+    match judge {
+        true => {
+            let rustc = compared::mir_of(&names)?;
+            compared::compare(&written, &reached.steps, record, &rustc)
+        }
+        false => Ok(()),
+    }
 }
 
 /// What is known of one step of a function.

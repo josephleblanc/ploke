@@ -358,7 +358,7 @@ fn names_of(runs: &[Method]) -> Vec<String> {
             Runs::One(_) => Some(name),
             Runs::Open(_) => Some(format!("any {name}")),
             Runs::Code(code) => Some(format!("{:?}", code.of)),
-            Runs::Outside | Runs::Package(_) => None,
+            Runs::Outside | Runs::Package(_) | Runs::Std(_) => None,
         }
     });
     let mut names: Vec<_> = names.collect();

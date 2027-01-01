@@ -35,7 +35,7 @@ use super::{
 
 pub mod outside;
 pub(super) mod traits_here;
-use outside::OutsidePath;
+use outside::{FORMAT, OutsidePath};
 
 const MAX_IMPORT_CHAIN_DEPTH: usize = 100;
 
@@ -913,15 +913,6 @@ impl<'a> ModuleNames<'a> {
         }
     }
 
-    /// The same for `::name`. In the code of `std` that is always looked up in its record, also `::core` in `core`: `format!`
-    /// leads to `::core::fmt::rt`, which is private, and rustc does not ask that of its own macros.
-    fn root_after_colons(&'a self, name: &str, is_use: bool) -> Option<Place<'a>> {
-        match !is_use && self.index.is_std() {
-            true => None,
-            false => self.crate_root(name),
-        }
-    }
-
     /// The same for the crate that an `extern crate` line names.
     pub(super) fn root_of_extern_crate(&'a self, import: &ImportNode) -> Option<Place<'a>> {
         match import.source_path().first()?.as_str() {
@@ -953,10 +944,7 @@ impl<'a> ModuleNames<'a> {
             true => Some(self.at(self.tree.root())),
             false => Some(user),
         };
-        let root = match is_global {
-            true => self.root_after_colons(name, skip.is_some()),
-            false => self.crate_root(name),
-        };
+        let root = self.crate_root(name);
         if let Some(place) = place {
             let is_crate = root.is_some() || self.is_crate_name(name);
             if !is_crate || !place.lookup(name, Namespace::Type, user, skip)?.is_empty() {
@@ -1202,7 +1190,7 @@ impl<'a> ModuleNames<'a> {
                 "{id:?} is not in a module of the tree"
             )));
         };
-        if *named.visibility == VisibilityKind::Public {
+        if *named.visibility == VisibilityKind::Public || self.is_for_format(id) {
             return Ok(true);
         }
         // Another target sees only what is `pub`.
@@ -1210,6 +1198,19 @@ impl<'a> ModuleNames<'a> {
             && self
                 .tree
                 .is_in_scope(named.visibility, *home, user.module)?)
+    }
+
+    /// The module [`FORMAT`] is private, and `format!` leads to it from everywhere: rustc does not ask that of its own macros.
+    fn is_for_format(&self, id: PrimaryNodeId) -> bool {
+        let PrimaryNodeId::Module(id) = id else {
+            return false;
+        };
+        let has_it = self.index.is_std() && self.index.own_library.as_deref() == Some(FORMAT[0]);
+        let of_format = || {
+            let own = self.tree.modules().get(&id);
+            own.is_some_and(|own| own.path.iter().skip(1).eq(FORMAT[1..].iter()))
+        };
+        has_it && of_format()
     }
 
     /// `mod name;` for the module of its file: that line has the visibility, and is in a module.
@@ -1395,7 +1396,7 @@ impl<'a> ModuleNames<'a> {
             if !self.tree.paths_from_root()
                 && let Some(name) = names.next()
             {
-                match self.root_after_colons(name, skip.is_some()) {
+                match self.crate_root(name) {
                     Some(root) => place = root,
                     None => return Ok(Cause::OtherCrate(name.to_string())),
                 }

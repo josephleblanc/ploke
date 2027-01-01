@@ -20,24 +20,11 @@ pub(in crate::resolve) static WHOLE: LazyLock<Arc<StdRecord>> =
 /// - "cannot be read": `Self::Cast<U>`, an associated type with parameters of its own.
 /// - `object`, `addr2line`, `rustc_demangle`, `unwind`: packages that print a backtrace or unwind. They are not read, and no
 ///   public signature names them.
-const MAY_STAY_OPEN: [(&str, usize); 28] = [
+const MAY_STAY_OPEN: [(&str, usize); 24] = [
     ("name Code (not found)", 2),
     ("name VTable (not found)", 2),
     ("name pattern_type! (macro)", 9),
     ("trait object::read::elf::FileHeader", 1),
-    ("trait without one path: Some((\"Thin\", \"glob?\", []))", 2),
-    (
-        "trait without one path: Some((\"Thin\", \"not found\", []))",
-        4,
-    ),
-    (
-        "trait without one path: Some((\"ptr::Thin\", \"through import\", []))",
-        1,
-    ),
-    (
-        "trait without one path: Some((\"super::Thin\", \"not found\", []))",
-        1,
-    ),
     ("type addr2line::Context", 1),
     ("type addr2line::FrameIter", 1),
     ("type addr2line::Location", 1),
@@ -284,10 +271,9 @@ fn each_line_of_the_list_follows_from_the_source() {
                 given.retain(|goal| !matches!(goal, Goal::Has(ty, _) if *ty == own));
             }
             let found = of_std.hold(&given, &[goal]).expect("an answer");
-            // `impl_default!` counts the lengths down in a macro, and the impls for pointers ask for `Thin`.
-            let can_be_open = path == "default::Default"
-                && matches!(own, Ty::Array(..) | Ty::Pointer(..))
-                && found.is_err();
+            // `impl_default!` counts the lengths down in a macro.
+            let can_be_open =
+                path == "default::Default" && matches!(own, Ty::Array(..)) && found.is_err();
             open += usize::from(can_be_open);
             if !can_be_open && found != Ok(negative.is_none()) {
                 let found = found.map_err(|gaps| of_std.reason(&gaps[0]));
@@ -313,7 +299,7 @@ fn each_line_of_the_list_follows_from_the_source() {
         faults.join("\n")
     );
     assert_eq!(
-        open, 34,
+        open, 32,
         "lines about which the source leaves something open"
     );
 }

@@ -193,6 +193,7 @@ mod tests {
                 file: "src/lib.rs".to_string(),
                 line: 1,
                 calls: calls.iter().map(ToString::to_string).collect(),
+                places: vec![None; calls.len()],
                 can_panic: false,
             };
             let found = compare(&[ours], &HashSet::new(), &[rustc]);

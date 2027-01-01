@@ -385,6 +385,7 @@ impl Record {
             hidden,
             gaps,
             params,
+            nodes: _,
         } = self;
         let starts = out.room(SECTIONS);
         let mut section = 0;
@@ -482,6 +483,7 @@ impl Record {
             consts: List::at(&bytes, starts[7]),
             params: List::at(&bytes, starts[8]),
             gaps: List::at(&bytes, starts[9]),
+            nodes: HashMap::new(),
             index: Index {
                 traits: Vec::<(usize, StdId)>::take(&mut from)
                     .into_iter()
@@ -987,7 +989,7 @@ stored!(struct KnownFn {
     name, params, asks, receiver, inputs, output, is_unsafe, feature, is_public, code,
 });
 stored!(struct KnownType {
-    key, path, home, params, asks, alias, fields, variants, is_union, is_partial,
+    key, path, home, params, asks, alias, fields, variants, discriminant, is_union, is_partial,
 });
 stored!(struct KnownTrait {
     key, path, home, params, above, methods, consts, assoc, hidden_for, is_auto, is_unsafe,

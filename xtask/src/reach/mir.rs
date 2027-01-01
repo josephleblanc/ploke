@@ -23,6 +23,8 @@ pub(crate) struct Body {
     pub(crate) file: String,
     pub(crate) line: usize,
     pub(crate) calls: Vec<String>,
+    /// The file and line of each of them.
+    pub(crate) places: Vec<Option<(String, usize)>>,
     /// An overflow, an index or a division that is checked while it runs.
     pub(crate) can_panic: bool,
 }
@@ -224,6 +226,7 @@ pub(crate) fn read(text: &str) -> Vec<Body> {
                 file: String::new(),
                 line: 0,
                 calls: Vec::new(),
+                places: Vec::new(),
                 can_panic: false,
             });
         } else if line == "}" {
@@ -232,15 +235,16 @@ pub(crate) fn read(text: &str) -> Vec<Body> {
         let Some(body) = &mut now else { continue };
         let (code, comment) = line.split_once(" // ").unwrap_or((line, ""));
         let code = code.trim();
-        if body.file.is_empty()
-            && let Some((_, place)) = comment.split_once(" at ")
-        {
+        let place = comment.split_once(" at ").map(|(_, place)| {
             let mut parts = place.split(':');
-            body.file = parts.next().unwrap_or_default().to_string();
-            body.line = parts
-                .next()
-                .and_then(|line| line.parse().ok())
-                .unwrap_or_default();
+            let file = parts.next().unwrap_or_default().to_string();
+            let line = parts.next().and_then(|line| line.parse().ok());
+            (file, line.unwrap_or_default())
+        });
+        if body.file.is_empty()
+            && let Some((file, line)) = place.clone()
+        {
+            (body.file, body.line) = (file, line);
         }
         if let Some((name, of)) = code
             .strip_prefix("let ")
@@ -261,10 +265,21 @@ pub(crate) fn read(text: &str) -> Vec<Body> {
                 .map_or(dropped, |(what, _)| what);
             body.calls
                 .push(format!("drop of {}", type_of(what, &types)));
+            body.places.push(place);
         } else if let Some((_, value)) = code.split_once(" = ")
             && (code.contains(") -> [") || code.contains(") -> unwind") || code.contains(") -> bb"))
         {
-            body.calls.push(without_generics(callee(value)));
+            let called = callee(value);
+            // A name that holds one function has a type that says which: `fn(u8) -> u8 {m::go}`.
+            let local = called
+                .strip_prefix("move ")
+                .or(called.strip_prefix("copy "));
+            let named = local
+                .and_then(|name| types.get(name)?.strip_suffix('}')?.rsplit_once(" {"))
+                .filter(|(ty, _)| ty.contains("fn("));
+            let called = named.map_or(called, |(_, name)| name);
+            body.calls.push(without_generics(called));
+            body.places.push(place);
         }
     }
     bodies
@@ -342,7 +357,7 @@ fn callee(value: &str) -> &str {
 }
 
 /// `Vec::<T>::new` is `Vec::new`. `<T as Trait>::f` stays, without what is in `Trait<..>`.
-fn without_generics(path: &str) -> String {
+pub(crate) fn without_generics(path: &str) -> String {
     let mut out = String::new();
     let mut depth = 0;
     let mut before = ' ';
@@ -362,7 +377,7 @@ fn without_generics(path: &str) -> String {
     out.replace("::::", "::").trim_end_matches("::").to_string()
 }
 
-pub(super) fn last(path: &str) -> &str {
+pub(crate) fn last(path: &str) -> &str {
     path.rsplit("::")
         .find(|part| !part.starts_with("{closure"))
         .unwrap_or(path)
@@ -406,7 +421,7 @@ fn is_written_at(text: &str, body: &Body) -> bool {
 }
 
 /// `<a::B as c::D>::e` is `(a::B, Some(c::D))`, and `a::B::e` is `(a::B, None)`.
-pub(super) fn type_and_trait(path: &str) -> (&str, Option<&str>) {
+pub(crate) fn type_and_trait(path: &str) -> (&str, Option<&str>) {
     let before = |path| path_before(path).unwrap_or_default();
     match path
         .strip_prefix('<')

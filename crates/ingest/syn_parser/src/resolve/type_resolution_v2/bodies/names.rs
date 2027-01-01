@@ -11,7 +11,7 @@ use ploke_core::Answer;
 
 use super::super::super::impls::{
     self, AssocId, Called, Candidates, CodeOwner, CodeSite, Declared, Doubt, FieldTypes, Impls,
-    Method, Missing, OpenId, OutsideMethod, Runs, TraitRef, Ty, TypeKey,
+    Method, Missing, OpenId, OutsideMethod, Runs, TraitRef, Ty,
 };
 
 use super::types::{CodeStart, ItemAt, Named, OfItem, TypeGap};
@@ -1758,7 +1758,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         // The code of a closure is part of this body, and a function is linked where it is named.
         let methods = methods
             .iter()
-            .filter(|method| !matches!(method.runs, Runs::Code(_)));
+            .filter(|method| !matches!(method.runs, Runs::Code(_) | Runs::Std(_)));
         for method in methods {
             let lead = self.lead_of(method, how);
             if !found.contains(&lead) {
@@ -1768,7 +1768,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         Answer::new(found, self.causes(doubts, gaps))
     }
 
-    fn causes(&self, doubts: &[Doubt], gaps: &[TypeGap]) -> Vec<BodyCause> {
+    pub(super) fn causes(&self, doubts: &[Doubt], gaps: &[TypeGap]) -> Vec<BodyCause> {
         let causes = doubts.iter().map(|doubt| match doubt {
             Doubt::NothingFits => BodyCause::NoSuchItem,
             Doubt::Type(Some(OpenId::Code(at))) => {
@@ -1796,6 +1796,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             Runs::One(id) => (how, target_of(id)),
             Runs::Outside | Runs::Package(_) | Runs::Code(_) => (how, outside(&method.declared)),
             Runs::Open(_) => (how_open, outside(&method.declared)),
+            Runs::Std(_) => unreachable!("it stands beside the method that is meant"),
         };
         Lead { how, to }
     }
@@ -1935,9 +1936,9 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                     BodyTargetId::AssocConst(id) => AssocId::Const(*id),
                     _ => unreachable!("it is one of the two"),
                 };
-                match self.is_of_trait(path)? && args.of.is_none() {
+                match self.is_of_trait(path)? {
                     // `Shape::unit()`
-                    true => return item(impls.scheme_of_item(id)?, None),
+                    true => return item(impls.scheme_of_item(id)?, self.on_any(args.of)?),
                     false => Err(TypeGap::Several),
                 }
             }
@@ -1953,10 +1954,8 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                     _ => {}
                 }
                 // `Default::default()`, and functions.
-                if args.of.is_none()
-                    && let Some(scheme) = impls.scheme_of_std(own)?
-                {
-                    return item(scheme, None);
+                if let Some(scheme) = impls.scheme_of_std(own)? {
+                    return item(scheme, self.on_any(args.of)?);
                 }
                 let Some((name, of)) = own.split_last() else {
                     return Ok(Err(TypeGap::Package));
@@ -1982,6 +1981,14 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             LeadTo::Item(_) | LeadTo::Elsewhere(_) => {
                 Err(constructor.err().unwrap_or(TypeGap::Missed))
             }
+        })
+    }
+
+    /// What `From::<u8>::from` says of its type: only the arguments of the trait.
+    fn on_any(&self, args: Option<&'g Args>) -> Known<Option<(Option<Ty>, Vec<impls::Arg>)>> {
+        Ok(match args {
+            Some(_) => Some((None, self.args(args)?)),
+            None => None,
         })
     }
 
@@ -2162,10 +2169,10 @@ fn type_def(id: PrimaryNodeId) -> Option<OrdinaryTypeDefId> {
 }
 
 /// The type that has the method, with the arguments of the trait.
-fn on_of(method: &Method) -> (Ty, Vec<impls::Arg>) {
+fn on_of(method: &Method) -> (Option<Ty>, Vec<impls::Arg>) {
     let of_trait = method.of_trait.as_ref();
     let args = of_trait.map_or(Vec::new(), |of| of.args.clone());
-    (method.on.clone(), args)
+    (Some(method.on.clone()), args)
 }
 
 /// The one thing that a name leads to, or why it is not known.

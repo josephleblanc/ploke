@@ -259,6 +259,7 @@ fn in_tables(head: &str, body: &str) -> Vec<String> {
         },
         Runs::Outside | Runs::Package(_) => format!("outside {:?}", method.declared),
         Runs::Code(code) => format!("{code:?}"),
+        Runs::Std(run) => panic!("only code of `std` has steps: {run:?}"),
     };
     let mut functions = graph.functions().iter();
     let own = functions.find(|node| node.name() == "asked");
