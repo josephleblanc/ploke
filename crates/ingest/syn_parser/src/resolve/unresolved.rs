@@ -1872,6 +1872,8 @@ impl<'a> Place<'a> {
         if has_own {
             return Ok(found);
         }
+        // An import by name, of which only the package that it leads to could say whether it has this kind of name
+        let by_name = found.len();
         let inner_users = [users, &[self]].concat();
         for glob in self.globs(users[0]) {
             if !self.is_visible(glob.into(), users)? || !seen.insert(glob) {
@@ -1912,7 +1914,7 @@ impl<'a> Place<'a> {
         // linked.
         let names = self.names;
         let can_be_hidden = names.index.hides_globs.contains(&self.module);
-        if can_be_hidden && !found.is_empty() && names.tree.are_imports_settled() {
+        if can_be_hidden && found.len() > by_name && names.tree.are_imports_settled() {
             return Ok(vec![Binding::if_there(Perhaps {
                 module: self.module,
                 why: Why::Unread,

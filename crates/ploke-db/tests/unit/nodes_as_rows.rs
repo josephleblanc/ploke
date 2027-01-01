@@ -863,6 +863,9 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
                 CallGap::Procedural { package, name } => {
                     ("Procedural", Some(package.clone()), Some(name.clone()))
                 }
+                CallGap::Unreadable { package, error } => {
+                    ("Unreadable", Some(package.clone()), Some(error.clone()))
+                }
                 CallGap::Call(error) => ("Call", None, Some(error.clone())),
                 CallGap::Type(error) => ("Type", None, Some(error.clone())),
                 CallGap::Derive(error) => ("Derive", None, Some(error.clone())),

@@ -29,8 +29,8 @@ pub fn own() { Lamp.shine(); tint::go(); run(); tint::Cup::new(); }
 ";
 
 /// `src/tint.rs` and `tests/node/mod.rs` start with `condition`. As in semver, the test has a type of its own with the name
-/// of one of the library. The build script has no saved result, so a name that only it could set cannot be decided.
-fn package(condition: &str) -> tempfile::TempDir {
+/// of one of the library. A build script has no saved result, so what it could set cannot be decided.
+fn package(condition: &str, has_script: bool) -> tempfile::TempDir {
     let folder = tempfile::tempdir().expect("a folder");
     let root = folder.path();
     write(
@@ -39,7 +39,9 @@ fn package(condition: &str) -> tempfile::TempDir {
         "[package]\nname = \"lamp\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\
          [features]\ndefault = []\nfull = []\n",
     );
-    write(root, "build.rs", "fn main() {}\n");
+    if has_script {
+        write(root, "build.rs", "fn main() {}\n");
+    }
     write(root, "rust-toolchain", "1.101.0\n");
     write(root, "src/lib.rs", LIB);
     write(
@@ -174,8 +176,8 @@ fn search(db: &Database, root: &std::path::Path) -> Vec<String> {
     found
 }
 
-fn indexed(condition: &str) -> (tempfile::TempDir, Database) {
-    let folder = package(condition);
+fn indexed(condition: &str, has_script: bool) -> (tempfile::TempDir, Database) {
+    let folder = package(condition, has_script);
     let db = Database::init_with_schema().expect("database");
     store(&db, folder.path());
     (folder, db)
@@ -213,7 +215,7 @@ fn doubts(uses: &[&str]) -> Vec<Gap> {
 
 #[test]
 fn calls_types_and_imports_leave_such_a_file_out_and_search_finds_it() {
-    let (folder, db) = indexed(OFF);
+    let (folder, db) = indexed(OFF, false);
     // No build has the file: `shine` is that of the trait, and `tint::go` and `tint::Cup` are those behind the glob import,
     // as the file hides nothing (`a_name_that_leads_into_such_a_file`).
     assert_eq!(
@@ -231,7 +233,7 @@ fn calls_types_and_imports_leave_such_a_file_out_and_search_finds_it() {
     drop(db);
     drop(folder);
 
-    let (folder, db) = indexed(ON);
+    let (folder, db) = indexed(ON, true);
     assert_eq!(
         calls(&db, "own"),
         Answer::All(vec![
@@ -248,15 +250,19 @@ fn calls_types_and_imports_leave_such_a_file_out_and_search_finds_it() {
     drop(folder);
 
     // Nobody knows whether the file is there: each call is open, and the type has no link but a name without one.
-    // Neither "out" nor "in".
-    let (folder, db) = indexed(MAYBE);
-    assert_eq!(
-        calls(&db, "own"),
-        Answer::new(Vec::new(), doubts(&["run", "tint::Cup::new", "tint::go"]))
-    );
-    assert_eq!(type_of_hold(&db), Vec::<String>::new());
-    assert_eq!(open_names(&db), ["Ordinary MaybeFromMacro tint::Cup"]);
-    assert_eq!(search(&db, folder.path()), FOUND);
+    // Neither "out" nor "in". A feature is no exception: a script can say `cargo::rustc-cfg=feature="full"`, and that of
+    // `thiserror` 2 does so for `std`.
+    for condition in [MAYBE, OFF] {
+        let (folder, db) = indexed(condition, true);
+        assert_eq!(
+            calls(&db, "own"),
+            Answer::new(Vec::new(), doubts(&["run", "tint::Cup::new", "tint::go"])),
+            "{condition}"
+        );
+        assert_eq!(type_of_hold(&db), Vec::<String>::new());
+        assert_eq!(open_names(&db), ["Ordinary MaybeFromMacro tint::Cup"]);
+        assert_eq!(search(&db, folder.path()), FOUND);
+    }
 }
 
 /// The import `use tint::go as run` is linked as if the file were there, as a glob import has to be for a trait in it to
@@ -266,7 +272,7 @@ fn calls_types_and_imports_leave_such_a_file_out_and_search_finds_it() {
 #[test]
 #[ignore = "an import of a name in a file that may be there has a certain link"]
 fn an_import_of_a_name_in_a_file_that_may_be_there_is_a_doubt_too() {
-    let (_folder, db) = indexed(MAYBE);
+    let (_folder, db) = indexed(MAYBE, true);
     assert_eq!(import_of_run(&db), Vec::<String>::new());
     assert_eq!(
         open_names(&db),
