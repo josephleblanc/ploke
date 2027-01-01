@@ -203,16 +203,18 @@ impl<'g> Together<'g> {
         Ok(linked.map_or_else(BTreeSet::new, |linked| linked.used_by(namespace)))
     }
 
-    /// The packages of [`Self::used_by`].
+    /// The packages of [`Self::used_by`], in an order of their own. That of the run depends on which of them are read only for
+    /// their signatures, and the order of the impls decides in which order an answer names them.
     fn members_of(&self, at: usize) -> Result<Vec<&Package<'g>>, TransformError> {
         let used = self.used_by(at)?;
-        let mut members = Vec::new();
+        let mut members = BTreeMap::new();
         for package in &self.packages {
-            if used.contains(&context_of(package.graph())?.namespace) {
-                members.push(package);
+            let namespace = context_of(package.graph())?.namespace;
+            if used.contains(&namespace) {
+                members.insert(namespace, package);
             }
         }
-        Ok(members)
+        Ok(members.into_values().collect())
     }
 
     /// The impls that each target of the package at this position can use, in the order of the trees.

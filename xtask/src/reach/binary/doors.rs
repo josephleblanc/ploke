@@ -1,6 +1,7 @@
 //! The entries of the list, by the paths where they are defined. rustc says these: see `xtask/reach/doors.rs`.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::fs::File;
 use std::path::Path;
 use std::process::Command;
 
@@ -208,6 +209,9 @@ fn answer(
         std::fs::copy(root.join(from), folder.join(to)).map_err(|e| failed(from, e))
     };
     std::fs::create_dir_all(&folder).map_err(|e| failed(FOLDER, e))?;
+    // All use the same files: another one, in a thread or a program, must not change them before this has its answer.
+    let alone = File::create(folder.join("in-use")).map_err(|e| failed(FOLDER, e))?;
+    alone.lock().map_err(|e| failed(FOLDER, e))?;
     std::fs::write(folder.join("Cargo.toml"), manifest).map_err(|e| failed(FOLDER, e))?;
     put(NAMED, "main.rs")?;
     put("Cargo.lock", "Cargo.lock")?;
@@ -222,6 +226,7 @@ fn answer(
         .env("CARGO_TARGET_DIR", folder.join("target"))
         .output()
         .map_err(|e| failed("cargo", e))?;
+    drop(alone);
     match output.status.success() {
         true => String::from_utf8(output.stdout).map_err(|e| failed(NAMED, e)),
         false => Err(failed(NAMED, String::from_utf8_lossy(&output.stderr))),

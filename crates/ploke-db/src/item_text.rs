@@ -347,7 +347,7 @@ fn doubt_of(outcomes: &DataValue) -> Result<Option<CallDoubt>, DbError> {
     let outcomes = outcomes.get_slice().unwrap_or_default().iter();
     let doubts = outcomes.map(|outcome| match outcome.get_str() {
         Some("Expanded") => Ok(None),
-        Some("ExpandedUnsure") => Ok(Some(CallDoubt::UnreadFile)),
+        Some("ExpandedUnsure") => Ok(Some(CallDoubt::Unread)),
         Some("ExpandedVersionGuess") => Ok(Some(CallDoubt::OtherVersion)),
         _ => Err(DbError::Cozo(format!(
             "no call that made items has the outcome {outcome:?}"

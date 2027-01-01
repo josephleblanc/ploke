@@ -1107,7 +1107,11 @@ impl<'a> Impls<'a> {
                 let modules = undecided(member.graph, tree);
                 open.extend(contained(tree, &|id| modules.contains_key(id)));
                 let own = named::items_of(tree, &without);
-                let mut found = named::first_words(member.graph, tree, &own, &without);
+                // What can be missing names no package for certain: the build without it does not load it.
+                let mut not_naming = without.clone();
+                not_naming.extend(some.keys().chain(&open).copied());
+                let own_words = named::items_of(tree, &not_naming);
+                let mut found = named::first_words(member.graph, tree, &own_words, &not_naming);
                 if !std::ptr::eq(member.graph, parts[0].0.graph) {
                     named.extend(member.known().named_by_words(&found));
                 } else {

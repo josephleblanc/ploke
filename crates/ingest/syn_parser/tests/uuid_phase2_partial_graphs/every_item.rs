@@ -33,6 +33,7 @@ fn items(graph: &CodeGraph) -> Vec<&dyn GraphNode> {
         foreign_types: _,
         unread_items: _,
         codes: _,
+        code_words: _,
     } = graph;
     let mut items: Vec<&dyn GraphNode> = Vec::new();
     items.extend(functions.iter().map(|n| n as &dyn GraphNode));

@@ -585,6 +585,7 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
         macro_calls,
         foreign_types: _, // not stored
         unread_items,
+        code_words: _, // not stored: made when the code is taken out
     } = graph;
     let mut all = Expected::default();
     for module in modules {

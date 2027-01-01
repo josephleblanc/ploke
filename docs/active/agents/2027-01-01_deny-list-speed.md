@@ -185,6 +185,31 @@ before. Whether a target's named packages should be found in all of its code is 
 `store_workspace` has the same stripped view. The comment on `take_codes` says the graph "can then still be asked for its impls",
 which holds for `InCode` (it filters by `counts`) but not for `first_words`.
 
+**Corrected on 1 Jan (lane `night-named`).** The two views of the code were real, and `take_codes` now keeps the words of each code
+with the graph ([design-outside-signatures](2026-12-27_project-survey/design-outside-signatures.md), "Named in the code of a
+function"). But the 968 pieces did not come from it. With `cargo check --workspace --tests` run before each measurement, so that the
+records have the output of the build scripts, `check-reach` on the same copy of the source gives the same 73,929 verdicts with
+the code taken out, with all the code in the graphs, and with the words kept: 2 pieces lose a reason and stay open. The reasons
+`package` and `name` are those of records that are missing or poorer: with the output of the build scripts gone from `target/`
+(an empty folder with only `.rustc_info.json`), the same binary changes 5,541 pieces (197 clear -> can't tell, 38 forbidden ->
+can't tell, 23 allowed -> can't tell, 13 can't tell -> clear) and adds `package` (461) and `name` (118). The log of the night
+found `target/` in that state after a `cargo clean` in another worktree; whether it was so at the time of the measurement above,
+I did not check.
+
+**The 5,541 by group, with the answer of rustc for each** (1 Jan, lane `night-named`). A piece is joined to rustc's by its last
+name and place (`compare_rustc_reach.py`; "no partner" is a closure or a test that rustc's list has not). Counted by verdict and
+reasons, 5,537 of them: 4,368 `can't tell` -> `can't tell` (rustc: 2,454 clear, 455 protected, 1,367 no partner, 58 forbidden, 34
+hold a door), 704 `forbidden` -> `forbidden` (162, 41, 468, 33 clear) and 192 `allowed` -> `allowed` (57 protected, 135 no
+partner), which keep their verdict with other reasons. Other verdict: 197 `clear` -> `can't tell` (rustc: 131 clear, 15 protected,
+51 no partner) with the reasons `deref, drop` (115), `deref, drop, operator` (31), `deref, drop, method` (13), `drop` (12),
+`drop, operator` (8), `drop, method` (6): the `Drop` and `Deref` of a type of a package that was not read, doubts where rustc has
+none; 38 `forbidden` -> `can't tell` (16 forbidden, 5 hold a door, 17 no partner) with `may-cross`, `may-reach` and `method`: a
+right "forbidden" lost to a doubt; 23 `allowed` -> `can't tell` (10 protected, 13 no partner); 13 `can't tell` -> `clear`, all by
+losing a `drop` doubt (rustc: 5 clear, 8 no partner). Two more are places that hold two pieces, an `allowed` and a `can't tell`
+one, which the join by name and place confounds; the last four of the 5,541 differ only in the door or the way written with
+them. So with poorer records nothing became `clear` where rustc has a door, and what was lost was 197 right "clear", 38 right
+"forbidden" and 23 right "allowed". The 8 without a partner are for the lane of the build scripts, which owns the records.
+
 ## Larger changes, by gain (not built)
 
 1. **Keep something between runs** (an edit costs a full run, 195 s of CPU): the rows and trees of the members that did not change,
