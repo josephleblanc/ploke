@@ -1,6 +1,10 @@
 //! What the process does that makes the records of all packages.
 
-use std::{collections::BTreeMap, path::Path, time::SystemTime};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+    time::{Duration, SystemTime},
+};
 
 use super::{
     super::{NoRecord, PackageRecords, process::make},
@@ -111,6 +115,34 @@ fn all_that_can_be_made_is_made_once() {
         panic!("{:?}", look());
     };
     assert_eq!(name, "broken");
+
+    // One that nobody has used for long goes, and that of another reader sooner. This run uses the others.
+    let old = |name: &str, reader: &str, days: u64| {
+        let path = kept.join(name);
+        std::fs::write(&path, format!("ploke package {reader}\n{name}\n")).expect("a file");
+        let file = std::fs::File::options().append(true).open(&path);
+        let then = SystemTime::now() - Duration::from_secs(days * 24 * 60 * 60);
+        file.and_then(|file| file.set_modified(then))
+            .expect("a time");
+    };
+    old("own", READER, 2);
+    old("own and old", READER, 31);
+    old("other", "another", 0);
+    old("other and old", "another", 2);
+    std::fs::write(kept.join("something else"), "").expect("a file");
+    for name in first.keys() {
+        let file = std::fs::File::options().append(true).open(kept.join(name));
+        let then = SystemTime::now() - Duration::from_secs(40 * 24 * 60 * 60);
+        file.and_then(|file| file.set_modified(then))
+            .expect("a time");
+    }
+    let mut left: BTreeSet<_> = first.keys().cloned().collect();
+    left.extend(["other", "own", "something else"].map(String::from));
+    assert_eq!(run().into_keys().collect::<BTreeSet<_>>(), left);
+    for name in ["other", "own", "something else"] {
+        std::fs::remove_file(kept.join(name)).expect("it is there");
+    }
+    let first = run();
 
     // Stopped while it wrote one of them.
     let lost = first.keys().next().expect("a record");

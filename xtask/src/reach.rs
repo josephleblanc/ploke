@@ -34,7 +34,7 @@ use self::stored::Trees;
 pub use self::stored::crates_of;
 use crate::XtaskError;
 use crate::compare_rustc::failed;
-use crate::std_record::known_packages;
+use crate::std_record::{add_packages, known_packages};
 
 const FORBIDDEN: &str = "xtask/reach/forbidden.txt";
 const PROTECTED: &str = "xtask/reach/protected.txt";
@@ -186,7 +186,8 @@ fn index(dir: &Path, config: &ParseWorkspaceConfig) -> Result<(Database, Trees),
     let root = dir.canonicalize().map_err(|e| failed(dir.display(), e))?;
     let known = known_packages()?;
     let parsed = parse_workspace_with_packages(&root, config, known);
-    let parsed = parsed.map_err(|e| failed(dir.display(), e))?;
+    let mut parsed = parsed.map_err(|e| failed(dir.display(), e))?;
+    add_packages(&mut parsed)?;
     let trees = stored::trees(&parsed)?;
     let db = Database::init_with_schema().map_err(|e| failed("the database", e))?;
     db.store_workspace(parsed)

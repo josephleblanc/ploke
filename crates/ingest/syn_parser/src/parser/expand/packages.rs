@@ -177,6 +177,7 @@ impl KnownPackages {
         let folders = RecordFolders {
             std: std.to_path_buf(),
             packages: packages.clone(),
+            unbuilt: self.std.as_ref().and_then(StdRecords::unbuilt).cloned(),
         };
         unmade
             .iter()

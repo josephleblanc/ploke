@@ -198,9 +198,9 @@ Not mapped into memory as in rustc: Rust calls it undefined behaviour if another
 | 4 | **Done, 31 Dec.** No merged copy of all impls: as in rustc (`trait_impls_of`), all records are gone through when something first asks about a trait, and who has the same packages shares the result | Two members with the same packages share one table (the same `Arc`); the answers are the same |
 | 5 | **Done, 31 Dec, but for the fingerprints (they are only needed for step 7).** Files with key. Items of other packages stay numbers, see below | One edit for each part of the key: another file or another key. An alias in the lowest of three packages: the record of the top one is made again. A comment in a `path` package: the same "All" |
 | 6 | **Done, 31 Dec.** The process makes all that are missing | A package with a syntax error: it is named, all others are made. Stopped in the middle: the second run makes only the rest |
-| 7 | The app uses them; table `read_with`; the check for changes | The example of section 1 with two versions of a small package: after the change of the lock file the call leads to the other function, and before the scan the check does not say "clear". The same with an edit in a `[patch]` folder, where the version stays |
-| 8 | The state "not read yet", and the check that waits | A call is open with that cause and has an answer after the process is done, without an edit. Steps 1 to 7 are the same for both answers to section 11: if the owner wants to wait, the app reads the members after the process and not before, and this state falls away |
-| 9 | Old files go | Two readers in one folder: neither deletes what the other one uses |
+| 7 | **Done, 31 Dec, without the table `read_with`.** The app uses them; table `read_with`; the check for changes | The example of section 1 with two versions of a small package: after the change of the lock file the call leads to the other function, and before the scan the check does not say "clear". The same with an edit in a `[patch]` folder, where the version stays |
+| 8 | **Done, 1 Jan.** The state "not read yet", and the check that waits | A call is open with that cause and has an answer after the process is done, without an edit. Steps 1 to 7 are the same for both answers to section 11: if the owner wants to wait, the app reads the members after the process and not before, and this state falls away |
+| 9 | **Done, 1 Jan.** Old files go | Two readers in one folder: neither deletes what the other one uses |
 
 Normal code with the normal build (section 5, "For which build") has to be there before step 7: see "Step 7, the two builds" below.
 
@@ -260,6 +260,10 @@ An impl about a type or trait that only the form of the tests has stays as it is
 4. The hash with which ploke sees that a member has changed (`used_hash`) has in it, for each package that the member can name, the key of its record or why there is none. With the key come the lock file, features, Cargo's settings and edits in a `path` package, also of packages further below.
 5. Members are read as code and have no record. So the process is told which folders the app reads as code, and both look for the same files. A package above a member, as in a cycle through tests, has none (`OverMember`).
 6. Two members can call different packages by one name. What a member says is written with the names that the asker has. If the numbers of the packages come from another workspace, they are "not known" there.
+
+**Step 8, the check that waits (built 1 Jan).** "Not read yet" is the gap `NotMade` of step 7. `xtask check-reach` makes the records that are missing and waits for them (`add_packages`), so none of its answers has this gap. That holds for `xtask with-std`. Without the source of `std` the check gets no records, as before, and more is open.
+
+**Step 9, old files (built 1 Jan).** Who reads a record notes the time at its file, at most once an hour. The process that makes records deletes those that nobody has used: after 30 days if they are of its own reader, after one day if they are of another one. A file that ploke did not write is never deleted. If one goes while another ploke wants it, that one makes it again.
 
 **Judge.** `compare-rustc --between` compares our types and calls with those of rustc for ploke itself. It has to go through the app's way, on the stored graph, with 0 wrong, and with the 80.7% that the measuring tool has now. Results are counted as resolved, open and missed, never added together.
 

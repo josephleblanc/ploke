@@ -4,8 +4,9 @@
 use std::{
     fmt,
     fs::File,
-    io::{ErrorKind, Write as _},
+    io::{ErrorKind, Read as _, Write as _},
     path::{Path, PathBuf},
+    time::{Duration, SystemTime},
 };
 
 use super::{
@@ -86,7 +87,10 @@ impl StdRecord {
             Err(error) => return Err(StdError::at(&path, error)),
         };
         Ok(match inside(bytes, version) {
-            Some(bytes) => Ok(Self(of_std(bytes))),
+            Some(bytes) => {
+                note_use(&path);
+                Ok(Self(of_std(bytes)))
+            }
             None => Err(Unfit::Other(path)),
         })
     }
@@ -143,6 +147,7 @@ impl StdRecord {
             Ok(record) => Ok(record),
             Err(Unfit::Missing | Unfit::Other(_)) => {
                 remove_parts(folder)?;
+                remove_unused(folder)?;
                 Self::make(folder, version, &source()?)
             }
         }
@@ -188,6 +193,59 @@ pub(super) fn lock(folder: &Path) -> Result<File, StdError> {
         // Some network drives have no locks. Then two processes can do the same work, and one file replaces the other.
         Err(error) if error.kind() != ErrorKind::Unsupported => Err(StdError::at(&path, error)),
         _ => Ok(file),
+    }
+}
+
+const HOUR: Duration = Duration::from_secs(60 * 60);
+
+/// After this time a file goes that nobody has used, with a record of this reader or of another one. There is a new reader
+/// with each change of the code that reads, and two of them can be in use at the same time.
+const UNUSED: [Duration; 2] = [HOUR.saturating_mul(24 * 30), HOUR.saturating_mul(24)];
+
+/// Notes that the file at `path` is in use.
+pub(super) fn note_use(path: &Path) {
+    let now = SystemTime::now();
+    let changed = path.metadata().and_then(|of| of.modified());
+    if changed.is_ok_and(|then| now.duration_since(then).is_ok_and(|age| age < HOUR)) {
+        return;
+    }
+    let file = File::options().append(true).open(path);
+    // In a folder where nothing can be written, nothing is deleted either.
+    if let Err(error) = file.and_then(|file| file.set_modified(now)) {
+        log::debug!("{}: {error}", path.display());
+    }
+}
+
+/// Deletes the records that nobody uses any more. The caller has the lock, so no other process makes one now. One that wants
+/// to read such a file makes the record again.
+pub(super) fn remove_unused(folder: &Path) -> Result<(), StdError> {
+    let now = SystemTime::now();
+    let entries = std::fs::read_dir(folder).map_err(|error| StdError::at(folder, error))?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Some(is_own) = is_of_this_reader(&path) else {
+            continue;
+        };
+        let changed = entry.metadata().and_then(|of| of.modified());
+        let changed = changed.map_err(|error| StdError::at(&path, error))?;
+        let unused = now.duration_since(changed).unwrap_or_default();
+        if unused > UNUSED[usize::from(!is_own)] {
+            std::fs::remove_file(&path).map_err(|error| StdError::at(&path, error))?;
+        }
+    }
+    Ok(())
+}
+
+/// `None` if it is no record. Each begins with `ploke`, what it is of, and the reader.
+fn is_of_this_reader(path: &Path) -> Option<bool> {
+    let mut start = Vec::new();
+    let file = File::open(path).ok()?;
+    file.take(200).read_to_end(&mut start).ok()?;
+    let line = start.split(|byte| *byte == b'\n').next()?;
+    let line = std::str::from_utf8(line).ok()?;
+    match line.split(' ').collect::<Vec<_>>()[..] {
+        ["ploke", "std" | "package", reader] => Some(reader == READER),
+        _ => None,
     }
 }
 

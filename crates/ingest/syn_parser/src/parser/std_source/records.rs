@@ -90,6 +90,10 @@ impl StdRecords {
         Some((&self.folder, maker.program()))
     }
 
+    pub(crate) fn unbuilt(&self) -> Option<&StdVersion> {
+        self.unbuilt.as_ref()
+    }
+
     /// Takes `version` for a package where Cargo has not built anything, so nothing says with what it will be. Only for tools
     /// that compare with this very compiler.
     pub fn for_unbuilt(self, version: StdVersion) -> Self {

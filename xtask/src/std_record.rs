@@ -6,12 +6,15 @@
 //! The source is the component `rust-src` of the toolchain, or the folder `library` that `PLOKE_RUST_LIBRARY` names. Nothing
 //! is downloaded.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
 
-use syn_parser::KnownPackages;
+use syn_parser::error::SynParserError;
 use syn_parser::parser::std_source::{StdMaker, StdRecords, StdVersion};
+use syn_parser::resolve::module_tree::PathNormalize as _;
+use syn_parser::{KnownPackages, ParsedWorkspace};
 
 use crate::XtaskError;
 use crate::compare_rustc::failed;
@@ -33,11 +36,39 @@ pub fn known_packages() -> Result<&'static KnownPackages, XtaskError> {
             let records = StdRecords::in_folder(folder).made_by(maker()?);
             let found = records.get(&version);
             found.map_err(|unread| failed(unread.path.display(), unread.error))?;
+            let known = known.with_records(records.folder().with_file_name("packages"));
             known.with_std(records.for_unbuilt(version))
         }
         None => known,
     };
     Ok(KNOWN.get_or_init(|| known))
+}
+
+/// Adds what is known of outside packages to members that were read together. What has no file is made first, so nothing that
+/// ploke could still find out is missing after this. Without `with-std` nothing is added.
+pub fn add_packages(parsed: &mut ParsedWorkspace) -> Result<(), XtaskError> {
+    let known = known_packages()?;
+    let error = |e: SynParserError| failed("outside packages", e);
+    let members = parsed
+        .crates
+        .iter()
+        .map(|of| of.crate_context.root_path.normalize());
+    let members: BTreeSet<_> = members.collect();
+    let mut add = || {
+        let mut scan = known.scan_records(members.clone());
+        let mut graphs = parsed.crates.iter_mut();
+        graphs.try_for_each(|of| match &mut of.parser_output.merged_graph {
+            Some(graph) => scan.add_to(graph).map_err(error),
+            None => Ok(()),
+        })
+    };
+    add()?;
+    let unmade = known.take_unmade();
+    if unmade.is_empty() {
+        return Ok(());
+    }
+    known.make(&unmade).map_err(error)?;
+    add()
 }
 
 fn maker() -> Result<StdMaker, XtaskError> {

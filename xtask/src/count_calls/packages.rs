@@ -161,6 +161,7 @@ pub fn run(dir: &str) -> Result<(), XtaskError> {
         let folders = RecordFolders {
             std: std.folder().to_path_buf(),
             packages: folder.into(),
+            unbuilt: None,
         };
         let this = std::env::current_exe().map_err(|e| failed("xtask", e))?;
         folders

@@ -12,7 +12,7 @@ use std::{
 
 use ploke_core::file_hash::FileHash;
 
-use super::file::{READER, write_whole};
+use super::file::{READER, note_use, write_whole};
 use crate::{
     discovery::CrateContext,
     error::SynParserError,
@@ -128,6 +128,7 @@ impl Kept {
                 return Ok(None);
             }
         }
+        note_use(&path);
         Ok(Some(kept))
     }
 
