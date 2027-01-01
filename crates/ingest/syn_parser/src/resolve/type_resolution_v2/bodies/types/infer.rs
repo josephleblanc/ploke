@@ -1521,7 +1521,11 @@ impl<'a> Typing<'_, 'a, '_> {
                         unreachable!("a type gives a type");
                     };
                     let written = scheme.own.clone().zip(args);
-                    Some(self.callee(&scheme, written, Some((on, args_of)), false))
+                    let callee = self.callee(&scheme, written, Some((on, args_of)), false);
+                    Some(Callee {
+                        any_impl: matches!(method.runs, Runs::Open(_)).then_some(scheme),
+                        ..callee
+                    })
                 }
                 None => None,
             },
@@ -1582,6 +1586,7 @@ impl<'a> Typing<'_, 'a, '_> {
                 scheme.of,
                 usize::from(receiver.is_some() && !is_path),
             )),
+            any_impl: None,
         }
     }
 

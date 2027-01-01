@@ -160,7 +160,7 @@ Files: `types.rs` and `types/infer.rs` in `crates/ingest/syn_parser/src/resolve/
 | R1 as an edge (M1) | Built: `types/infer/waiting.rs` has the one list and the gaps. Goals, conversions, joins and, since M4, everything that needs a type at once are in it |
 | R3 Conversions | Built, with `mut` and with several values in one place. They wait until both types are known (D5). A conversion that no rule allows is a contradiction and counted. What the compiler does with the value is known at each place (`Turned`), and compared by `--between` |
 | R7 Values that never come | Not built (D10) |
-| R9 Late round | Built (D9): what needs a type that is withheld is looked at again (`types/later.rs`), and its result is equal to what stood for it. At the end, `x.name()` and a call, value or const by the path of a trait are asked once more with all types. What is reached (`Ends`) stays as it was |
+| R9 Late round | Built (D9): what needs a type that is withheld is looked at again (`types/later.rs`), and its result is equal to what stood for it. At the end, `x.name()` and a call, value or const by the path of a trait are asked once more with all types. If a method is that of a trait, its arguments too can say which impl has it, as in `x.eq(&y)` (`any_impls`). What is reached (`Ends`) stays as it was |
 | R10 Closures | Built, with captures, kinds and async blocks. It has a page of its own: [design-closures](design-closures.md) |
 | R14 Left over at the end | Counted by the tools, not explained |
 

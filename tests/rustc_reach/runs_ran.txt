@@ -88,3 +88,4 @@ made_callback_kept_by_package	door	ext::keep::<fn() {made::door}>; made::door; m
 made_type_of_package_given	door	ext::run::<ext::Bad>; main; start
 made_value_of_package_dropped	door	main; start
 made_pointer_in_static_of_package	door	main; start
+made_choice_by_argument_of_method	door	<impl std::cmp::PartialEq<Own> for u16>::eq; door; main; start

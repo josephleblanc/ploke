@@ -21,7 +21,7 @@ use ploke_mbe::BuiltValue;
 use super::super::super::impls::{
     self, Arg, AssocOf, CallAsked, CallKind, Called, Candidates, CodeId, CodeOf, CodeSite, Const,
     ConstAt, Declared, Doubt, Erased, FieldLookup, Head, Impls, Kind, Life, MethodName, OpenId,
-    Operation, Outcome, Part, Scheme, SchemeOf, Table, Ty, TyAt, TypeKey, Types, VarKind,
+    Operation, Outcome, Part, Runs, Scheme, SchemeOf, Table, Ty, TyAt, TypeKey, Types, VarKind,
 };
 use super::names::Constructor;
 use super::*;
@@ -443,6 +443,8 @@ struct Callee {
     output: TyAt,
     /// Whose declaration says it. `None` if that is not known, or if the call writes a lifetime.
     of: Option<Taker>,
+    /// What is declared, if `x.name()` finds a method of a trait and not which impl has it.
+    any_impl: Option<Arc<Scheme>>,
 }
 
 impl Callee {
@@ -452,6 +454,7 @@ impl Callee {
             inputs: None,
             output,
             of: None,
+            any_impl: None,
         }
     }
 }
@@ -533,6 +536,8 @@ struct Typing<'w, 'a, 'g> {
     functions: Vec<FunctionOf>,
     /// What each of [`Meant::of_traits`] is used with.
     of_traits: Vec<(PathId, Vec<Part>)>,
+    /// The same for `x.name()`.
+    any_impls: Vec<AnyImpl<'a>>,
     /// How many closures, and `async` blocks in closures, are around the code that is read now.
     taking: usize,
     /// Whether the code that is read now can have an `.await`.
@@ -568,22 +573,34 @@ struct Asked<'a> {
     is_final: bool,
 }
 
+/// An `x.name()` that finds a method of a trait. Which impl has it can depend on the arguments, as in `x.eq(&y)`, and these are
+/// looked at after the method (`confirm_method`, `rustc_hir_typeck/src/method/confirm.rs`).
+pub(super) struct AnyImpl<'a> {
+    pub(super) id: MethodCallId,
+    pub(super) site: Rc<CodeSite<'a>>,
+    pub(super) scheme: Arc<Scheme>,
+    /// What the parameters of the `scheme` are.
+    pub(super) args: Vec<Part>,
+}
+
 /// The types, what each `x.name()` means, and what runs besides what is written.
-pub(super) struct Typed {
+pub(super) struct Typed<'a> {
     pub(super) types: CodeTypes,
     pub(super) methods: Vec<(MethodCallId, Answer<Candidates, Doubt>)>,
     pub(super) unwritten: Vec<Unwritten>,
     /// What the items of traits are used with, as their [`Scheme`]s have the parameters.
     pub(super) of_traits: Vec<(PathId, Vec<Part>)>,
+    pub(super) any_impls: Vec<AnyImpl<'a>>,
 }
 
-pub(super) fn types_in<'a>(impls: &Impls<'a>, code: &Code, meant: &Meant<'a>) -> Found<Typed> {
+pub(super) fn types_in<'a>(impls: &Impls<'a>, code: &Code, meant: &Meant<'a>) -> Found<Typed<'a>> {
     let Some(first) = meant.roots.first() else {
         return Ok(Typed {
             types: CodeTypes::default(),
             methods: Vec::new(),
             unwritten: Vec::new(),
             of_traits: Vec::new(),
+            any_impls: Vec::new(),
         });
     };
     let mut table = Table::default();
@@ -607,6 +624,7 @@ pub(super) fn types_in<'a>(impls: &Impls<'a>, code: &Code, meant: &Meant<'a>) ->
         inside: Vec::new(),
         functions: Vec::new(),
         of_traits: Vec::new(),
+        any_impls: Vec::new(),
         taking: 0,
         waits: false,
         bound: Vec::new(),
@@ -639,7 +657,7 @@ fn is_int(name: &str) -> bool {
 }
 
 impl<'a, 'g> Typing<'_, 'a, 'g> {
-    fn finish(mut self) -> Found<Typed> {
+    fn finish(mut self) -> Found<Typed<'a>> {
         if let Some(fault) = self.unknowns.fault.take() {
             return Ok(self.finish_with(fault));
         }
@@ -683,6 +701,10 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 *part = closing.part(&mut self, *part).0;
             }
         }
+        let mut any_impls = std::mem::take(&mut self.any_impls);
+        for part in any_impls.iter_mut().flat_map(|own| &mut own.args) {
+            *part = closing.part(&mut self, *part).0;
+        }
         let mut value_calls = std::mem::take(&mut self.value_calls);
         for own in &mut value_calls {
             if let Ok(call) = &mut own.call {
@@ -703,6 +725,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             methods,
             unwritten,
             of_traits,
+            any_impls,
         })
     }
 
@@ -754,7 +777,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
     }
 
     /// With a fault, nothing is sure that came from another type.
-    fn finish_with(mut self, fault: String) -> Typed {
+    fn finish_with(mut self, fault: String) -> Typed<'a> {
         let unknown = self.table.unknown(0);
         let doubt = Doubt::Type(Some(OpenId::Code(0)));
         let calls = self.calls.into_iter();
@@ -764,6 +787,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         });
         Typed {
             of_traits: Vec::new(),
+            any_impls: Vec::new(),
             unwritten: unwritten.collect(),
             types: CodeTypes {
                 exprs: vec![unknown; self.exprs.len()].into(),
@@ -1343,6 +1367,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                     inputs: Some(inputs),
                     output: self.take(output, &gap),
                     of: Some(Taker::InCode(*of)),
+                    any_impl: None,
                 };
                 let head = Head::without_lives(*is_safe, true);
                 Value::Called(callee, FunctionOf::InCode(*of), head)
@@ -1367,6 +1392,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                     inputs,
                     output,
                     of: Some(Taker::Made(path)),
+                    any_impl: None,
                 };
                 let of = FunctionOf::Made(key, own.variant.clone());
                 Value::Called(callee, of, Head::without_lives(true, true))
@@ -1844,6 +1870,19 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         let meant = self.meant;
         let args = meant.args.get(&id).map_or(&[][..], |args| &args[..]);
         let (found, callee) = self.method_for(of, name, args)?;
+        if let Some(Callee {
+            any_impl: Some(scheme),
+            args,
+            ..
+        }) = &callee
+        {
+            self.any_impls.push(AnyImpl {
+                id,
+                site: self.site.clone(),
+                scheme: scheme.clone(),
+                args: args.clone(),
+            });
+        }
         let callee = match callee {
             Some(callee) => Ok(Callee {
                 of: callee.of.filter(|_| !call.has_lifetime),
