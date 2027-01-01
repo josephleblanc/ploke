@@ -2263,8 +2263,8 @@ impl<'a> Impls<'a> {
     }
 
     /// What runs where a rule of the solver has answered. That a `u8` has `Clone` is one, and `std` has the impl, as it has
-    /// those of `()`. Only for `()` and `Clone` there is none: rustc makes the code, which copies it (`build_clone_shim`,
-    /// `rustc_mir_transform/src/shim.rs`).
+    /// those of `()`. Only for `()` and `Clone` there is none: rustc makes the code, a call for each field of the tuple, and here
+    /// there is no field (`build_clone_shim` and `clone_fields`, `rustc_mir_transform/src/shim.rs`).
     fn run_by_language(&self, of: &Ty, of_trait: &TraitRef, name: &str) -> Runs {
         let known = self.links.known;
         let TraitKey::Std(id) = of_trait.key else {
