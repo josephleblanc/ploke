@@ -27,7 +27,7 @@ use ploke_db::Database;
 use serde_json::json;
 use syn_parser::{ParseWorkspaceConfig, parse_workspace_with_packages};
 
-use self::facts::{By, Facts};
+use self::facts::Facts;
 use self::lists::{Forbidden, Guard};
 use self::report::Run;
 use self::stored::Trees;
@@ -39,8 +39,8 @@ use crate::std_record::{add_packages, known_packages};
 const FORBIDDEN: &str = "xtask/reach/forbidden.txt";
 const PROTECTED: &str = "xtask/reach/protected.txt";
 const USAGE: &str = "Usage: cargo xtask check-reach [dir] [--json <file>] [--pieces <file>] [--against <file>] [--protected <file>] [--forbidden <file>]
-       cargo xtask check-reach --programs [--by-types] [--ask-rustc]
-       cargo xtask check-reach --mir [--by-types] <package>...
+       cargo xtask check-reach --programs [--ask-rustc]
+       cargo xtask check-reach --mir <package>...
        cargo xtask check-reach --limits <package>...
        cargo xtask check-reach --binary [--drops | --bottom] <package>... | --programs
 
@@ -48,8 +48,6 @@ const USAGE: &str = "Usage: cargo xtask check-reach [dir] [--json <file>] [--pie
   --json        writes all numbers, to compare two runs
   --pieces      writes one line for each function: its answer, the reasons, and the way to a forbidden function
   --against     compares each function with a file of an earlier run that --pieces wrote, and names those that changed
-  --by-types    takes the stored answers for methods, operators, conversions and drops, in place of the rules for the text
-  --both        as --by-types, and compares each function with what the rules for the text say
   --programs    runs the small programs with a known answer
   --ask-rustc   first lets rustc say again what the small programs run
   --mir         compares packages of this workspace with the calls that rustc sees
@@ -63,9 +61,6 @@ struct Args {
     json: Option<PathBuf>,
     pieces: Option<PathBuf>,
     against: Option<PathBuf>,
-    by: By,
-    /// Whether the answers of the other way are compared as well.
-    both: bool,
     protected: PathBuf,
     forbidden: PathBuf,
 }
@@ -89,8 +84,6 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
         json: None,
         pieces: None,
         against: None,
-        by: By::Text,
-        both: false,
         protected: PathBuf::from(PROTECTED),
         forbidden: PathBuf::from(FORBIDDEN),
     };
@@ -105,8 +98,6 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
             "--json" => asked.json = Some(file()?),
             "--pieces" => asked.pieces = Some(file()?),
             "--against" => asked.against = Some(file()?),
-            "--by-types" => asked.by = By::Types,
-            "--both" => (asked.by, asked.both) = (By::Types, true),
             "--protected" => asked.protected = file()?,
             "--forbidden" => asked.forbidden = file()?,
             _ if arg.starts_with('-') => return Err(XtaskError::new(USAGE)),
@@ -121,7 +112,7 @@ fn check(asked: &Args) -> Result<(), XtaskError> {
     let start = Instant::now();
     let (db, trees) = index(&asked.dir, &Default::default())?;
     let indexed = start.elapsed();
-    let facts = stored::facts(&db, &trees, &forbidden, asked.by)?;
+    let facts = stored::facts(&db, &trees, &forbidden)?;
     let read = start.elapsed();
     let nothing = Guard::none(&facts);
     let guard = Guard::read(&asked.protected, &facts)?;
@@ -176,19 +167,6 @@ fn check(asked: &Args) -> Result<(), XtaskError> {
         let text = serde_json::to_string_pretty(&all).map_err(|e| failed(file.display(), e))?;
         std::fs::write(file, text + "\n").map_err(|e| failed(file.display(), e))?;
     }
-    if asked.both {
-        let other = stored::facts(&db, &trees, &forbidden, By::Text)?;
-        let guard = Guard::read(&asked.protected, &other)?;
-        let spread = spread::spread(&other, &forbidden, &guard);
-        let other = Run {
-            facts: &other,
-            forbidden: &forbidden,
-            guard: &guard,
-            spread: &spread,
-        };
-        let changes = against::changes(&other.pieces(), &after.pieces())?;
-        println!("\n==== Against the rules for the text ====\n\n{changes}");
-    }
     if let Some(file) = &asked.against {
         let earlier = std::fs::read_to_string(file).map_err(|e| failed(file.display(), e))?;
         let changes = against::changes(&earlier, &after.pieces())?;
@@ -217,7 +195,7 @@ fn index(dir: &Path, config: &ParseWorkspaceConfig) -> Result<(Database, Trees),
     Ok((db, trees))
 }
 
-fn facts_of(dir: &Path, forbidden: &Forbidden, by: By) -> Result<Facts, XtaskError> {
+fn facts_of(dir: &Path, forbidden: &Forbidden) -> Result<Facts, XtaskError> {
     let (db, trees) = index(dir, &Default::default())?;
-    stored::facts(&db, &trees, forbidden, by)
+    stored::facts(&db, &trees, forbidden)
 }

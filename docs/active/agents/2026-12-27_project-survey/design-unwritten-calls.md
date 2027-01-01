@@ -10,14 +10,16 @@ type of the code around it. Missing are: to keep the answers, to ask at the righ
 
 ## State, 2027-01-01
 
-Steps 1 to 4 are built, all in the one walk of `bodies/types/unwritten.rs`, which goes over the code when its types are final. Step 5 (box F7) is built beside the old way and not the default yet:
+Steps 1 to 4 are built, all in the one walk of `bodies/types/unwritten.rs`, which goes over the code when its types are final. Step 5 (box F7) too, and the old way is gone:
 
-- **`check-reach --by-types`** takes the stored rows for methods, operators, added `*` and drops, all at once, in place of the rules for the text (`By` in `xtask/src/reach/facts.rs`). `--both` compares the two ways function by function. That an
-  operator can panic still comes from the text.
-- **Ploke itself, code without tests (39,846):** about 2,340 clear with the rules for the text, 7,151 by the types.
-- **Small programs:** both ways miss the same six, all known. Found by running both: a `break 'a` in the argument of a macro was taken for the `'a` of the macro, and a derive or attribute on one item can write a `Drop` for another type. Code compiles
+- **`check-reach` takes the stored rows** for methods, operators, added `*` and drops. They came in all at once and not reason by reason, with both ways side by side until the answers were judged. The rules for the text are removed (`Known`, `Fate`,
+  `Names`, `Seer`, fields and signatures read from the text, and the reasons `coercion`, `question-mark`, `for`, `await`). `tree.rs` keeps what needs no types: names, macros, attributes, `cfg`, `unsafe`, and that an operator of the language can panic.
+- **A name in a package that nobody has read** can be an alias for a reference, so `let x: Ref = &OWN` can run our `deref`. ploke said nothing there; the tests of the check, which were written for the old rules, showed it. It is a gap now
+  (`Typing::can_be_alias`, test `a_name_of_another_package_can_be_a_reference`). A literal never has a `Deref` or something to drop, whatever its type is.
+- **Ploke itself, code without tests (39,846):** about 2,340 clear with the rules for the text, 7,151 by the types. Taking the old rules out changed no verdict: the 72,950 pieces of code, tests included, have the same answer with the program from before and after. The note "can panic" went away for functions in which only `^`, `&` or `|` had caused it.
+- **Small programs:** both ways missed the same six, all known. Found by running both: a `break 'a` in the argument of a macro was taken for the `'a` of the macro, and a derive or attribute on one item can write a `Drop` for another type. Code compiles
   without a `Drop`, so nothing shows that one is there. Each derive or attribute that nobody has read is therefore a gap for the drop of every type of its package that has no `Drop` in sight and is not `Copy`.
-- **rustc as the judge (`--mir --by-types`)** on `ploke-core`, `ploke-records`, `ploke-tree`, `syn_parser`, `ploke-transform`, `ploke-db`, `ploke-tui` and `ploke-eval`: 1,279 clear functions compared, no forbidden call in any. The calls that it
+- **rustc as the judge (`--mir`)** on `ploke-core`, `ploke-records`, `ploke-tree`, `syn_parser`, `ploke-transform`, `ploke-db`, `ploke-tui` and `ploke-eval`: 1,279 clear functions compared, no forbidden call in any. The calls that it
   named as perhaps not clear were mix-ups of impls with one method name; the judge now looks at the type too. 2,247 more clear functions had no partner in the MIR, so nobody has checked these.
 
 **What only `compare-rustc --between` showed (2027-01-01).** The judge of added `*` compares 1,308 places in single packages and about 69,000 here. At 52 of these ploke said nothing, neither a call nor a gap. Four causes, all where a type is not known:

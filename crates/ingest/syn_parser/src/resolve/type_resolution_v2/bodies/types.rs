@@ -2298,9 +2298,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         match self.kind(ty) {
             Kind::Unknown(_) => self.gap_of(ty),
             // Such as the enum of another package
-            Kind::Other(rest) if matches!(self.table.rest(rest), Ty::Outside { .. }) => {
-                TypeGap::Package
-            }
+            _ if self.is_outside(ty) => TypeGap::Package,
             _ => TypeGap::Missed,
         }
     }

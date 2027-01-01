@@ -9,7 +9,7 @@ use std::process::Command;
 
 use itertools::Itertools;
 
-use super::facts::{By, Facts, PieceKind};
+use super::facts::{Facts, PieceKind};
 use super::lists::{Forbidden, Guard};
 use super::spread::{Verdict, spread};
 use crate::XtaskError;
@@ -28,14 +28,10 @@ pub(crate) struct Body {
 }
 
 pub fn run(packages: &[String], forbidden: &Forbidden) -> Result<(), XtaskError> {
-    let (by, packages) = match packages {
-        [first, rest @ ..] if first == "--by-types" => (By::Types, rest),
-        _ => (By::Text, packages),
-    };
     if packages.is_empty() {
         return Err(XtaskError::new(super::USAGE));
     }
-    let facts = super::facts_of(Path::new("."), forbidden, by)?;
+    let facts = super::facts_of(Path::new("."), forbidden)?;
     let spread = spread(&facts, forbidden, &Guard::none(&facts));
     let verdict = |piece: usize| spread.reach[piece].verdict;
     let mut by_name: HashMap<&str, Vec<usize>> = HashMap::new();
@@ -252,7 +248,13 @@ pub(crate) fn read(text: &str) -> Vec<Body> {
         {
             types.insert(name.trim_start_matches("mut "), of.trim_end_matches(';'));
         } else if code.starts_with("assert(") {
-            body.can_panic = true;
+            // rustc's own checks of pointers in debug builds are not of the code
+            let of_pointers = [
+                "misaligned pointer dereference",
+                "null pointer dereference occurred",
+                "null reference produced",
+            ];
+            body.can_panic |= !of_pointers.iter().any(|text| code.contains(text));
         } else if let Some(dropped) = code.strip_prefix("drop(") {
             let what = dropped
                 .split_once(") -> ")
@@ -437,7 +439,12 @@ pub(super) fn is_named(path: &str, call: &str, ours: &HashSet<&str>) -> bool {
         return false;
     }
     let short = |path: &str| path.rsplit("::").next().unwrap_or_default().to_string();
-    by.is_some() || short(of) == short(type_and_trait(path).0) || path_before(of).is_none()
+    let own = type_and_trait(path).0;
+    by.is_some()
+        || short(of) == short(own)
+        || path_before(of).is_none()
+        // For some methods rustc says only the module of the type
+        || path_before(own).is_some_and(|module| short(of) == short(module))
 }
 
 /// Whether the piece `path` is in the impl of a trait for the type that the call names.
@@ -460,7 +467,13 @@ pub(super) fn is_builtin(call: &str) -> bool {
         let of = of.trim_start_matches(['&', ' ']);
         let is_number =
             super::source::NUMBERS.contains(&of) || matches!(of, "bool" | "char" | "str");
-        is_number && (name.starts_with("ops::") || name.starts_with("cmp::"))
+        // `?` on an `Option` only returns. On a `Result` it can run a `From`.
+        let is_option = of == "std::option::Option"
+            && matches!(
+                name,
+                "ops::Try>::branch" | "ops::FromResidual>::from_residual"
+            );
+        is_option || is_number && (name.starts_with("ops::") || name.starts_with("cmp::"))
     })
 }
 

@@ -145,10 +145,6 @@ reasons! {
         TraitItem "trait-item" "an item of a trait: which impl runs is not known"
         Operator "operator" "an operator or `x[i]` on a type that is not known"
         Deref "deref" "`*x`, or `x.f` for an `x` that can have the field only through `Deref`"
-        Coercion "coercion" "a reference that is passed on: the compiler can put a `Deref` there"
-        Question "question-mark" "`?` can run a `From`"
-        ForLoop "for" "`for` runs an iterator that is not known"
-        Await "await" "`.await` runs a future that is not known"
         Drop "drop" "a value of a type that is not known is dropped"
         HeldValue "held-value" "a value is dropped whose type does not say what it holds, such as a `dyn`"
         PackageDrop "package-drop" "a value of a type of an outside package is dropped, which was not read"
@@ -183,27 +179,6 @@ reasons! {
     }
     Memory {
         Unsafe "unsafe" "`unsafe` code can break every other statement here"
-    }
-}
-
-/// Who says what runs without being written, and what `x.name()` leads to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum By {
-    /// The rules of `tree.rs`, which know little more than what is written.
-    Text,
-    /// The stored answers, which come from the types.
-    Types,
-}
-
-impl By {
-    /// Whether the stored rows answer for what the reader of the text has this reason for.
-    pub fn is_stored(self, reason: Reason) -> bool {
-        use Reason::*;
-        self == Self::Types
-            && matches!(
-                reason,
-                Method | Dyn | Operator | Deref | Coercion | Question | ForLoop | Await | Drop
-            )
     }
 }
 

@@ -37,8 +37,7 @@ pub enum SiteKind {
 }
 ```
 
-A conversion, where rustc may put a `Deref`, is not a site: where one stands depends on types, so it comes with them. Until then the rules of `reach/tree.rs` name these places, as those of the
-text did.
+A conversion, where rustc may put a `Deref`, is not a site: where one stands depends on types, so it comes with them, as a stored row ([design-unwritten-calls](design-unwritten-calls.md)).
 
 In step 2 `runs` has one function for a `Site`, and one for all `CodeValues` of an owner: what is given to the caller counts only if something that is kept can run code. Both take IDs, so nothing is joined by bytes there. For each function of
 `std`, the first one also gives the gap that its own code is not known.

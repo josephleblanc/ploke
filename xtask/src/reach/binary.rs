@@ -30,7 +30,7 @@ use self::doors::Doors;
 use self::drops::Below;
 use self::names::Name;
 use self::program::{Entry, Program};
-use super::facts::{By, Facts, Piece, PieceKind};
+use super::facts::{Facts, Piece, PieceKind};
 use super::lists::{Forbidden, Guard};
 use super::spread::{Verdict, spread};
 use crate::XtaskError;
@@ -58,7 +58,7 @@ pub fn run(args: &[String], forbidden: &Forbidden) -> Result<(), XtaskError> {
         _ => {}
     }
     let doors = Doors::ask(Path::new("."), forbidden, true)?;
-    let facts = super::facts_of(Path::new("."), forbidden, By::Text)?;
+    let facts = super::facts_of(Path::new("."), forbidden)?;
     let files = built(args)?;
     let ours = facts
         .pieces

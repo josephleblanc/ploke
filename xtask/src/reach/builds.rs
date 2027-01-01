@@ -2,10 +2,10 @@
 
 use std::env::consts::{ARCH, OS};
 
-use super::source::Names;
+use std::collections::HashSet;
 
 /// What is the same in every build of the child, on this machine. All other flags can be on in one and off in another: nothing
-/// pins the profile, so `debug_assertions` too. Features are in [`Names`], as the build of each package has its own.
+/// pins the profile, so `debug_assertions` too. Each package has features of its own, and `features` has those of all.
 const CHILD: Builds = Builds {
     values: &[("target_os", OS), ("target_arch", ARCH)],
     flags: &[("unix", cfg!(unix)), ("windows", cfg!(windows))],
@@ -17,18 +17,18 @@ struct Builds {
 }
 
 /// Whether some build can have code under `cfg(..)` with this in it. One that is not read is one that can hold.
-pub fn can_have(condition: &str, names: &Names) -> bool {
-    syn::parse_str(condition).map_or(true, |meta| holds(&meta, names) != Some(false))
+pub fn can_have(condition: &str, features: &HashSet<String>) -> bool {
+    syn::parse_str(condition).map_or(true, |meta| holds(&meta, features) != Some(false))
 }
 
 /// `None` if it is not the same in all builds, or not known.
-pub fn holds(meta: &syn::Meta, names: &Names) -> Option<bool> {
+pub fn holds(meta: &syn::Meta, features: &HashSet<String>) -> Option<bool> {
     let inner = |list: &syn::MetaList| {
         let parser = syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated;
         let all = list.parse_args_with(parser).ok()?;
         Some(
             all.iter()
-                .map(|meta| holds(meta, names))
+                .map(|meta| holds(meta, features))
                 .collect::<Vec<_>>(),
         )
     };
@@ -62,7 +62,7 @@ pub fn holds(meta: &syn::Meta, names: &Names) -> Option<bool> {
             };
             let text = text.value();
             if value.path.is_ident("feature") {
-                return (!names.features.contains(&text)).then_some(false);
+                return (!features.contains(&text)).then_some(false);
             }
             let mut values = CHILD.values.iter();
             let known = values.find(|(name, _)| value.path.is_ident(name))?;
@@ -77,18 +77,13 @@ pub fn holds(meta: &syn::Meta, names: &Names) -> Option<bool> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashSet;
-
     use super::*;
 
-    /// `Names` has the features of all packages together, so one that is on in some package can be off in the one with the
-    /// condition, and the other way round. Nothing pins the profile.
+    /// A feature that is on in some package can be off in the one with the condition, and the other way round. Nothing pins the
+    /// profile.
     #[test]
     fn only_what_no_build_can_have_is_off_for_sure() {
-        let names = Names {
-            features: HashSet::from(["loud".to_string()]),
-            ..Names::default()
-        };
+        let features = HashSet::from(["loud".to_string()]);
         let other_os = format!("not(target_os = \"{OS}\")");
         for condition in [
             "feature = \"nobody\"",
@@ -97,7 +92,7 @@ mod tests {
             "not(any(unix, debug_assertions))",
             &other_os,
         ] {
-            assert!(!can_have(condition, &names), "{condition}");
+            assert!(!can_have(condition, &features), "{condition}");
         }
         for condition in [
             "feature = \"loud\"",
@@ -110,7 +105,7 @@ mod tests {
             "panic = \"abort\"",
             "true",
         ] {
-            assert!(can_have(condition, &names), "{condition}");
+            assert!(can_have(condition, &features), "{condition}");
         }
     }
 }

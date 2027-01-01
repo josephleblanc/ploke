@@ -20,10 +20,10 @@ use syn_parser::parser::bodies::UseKind;
 use syn_parser::parser::nodes::AnyNodeId;
 
 use super::closures::{self, Number};
-use super::facts::{By, Facts, Gap, Piece, PieceId, PieceKind, Reason, Step, Target};
+use super::facts::{Facts, Gap, Piece, PieceId, PieceKind, Reason, Step, Target};
 use super::listed::{Ends, Listed};
 use super::lists::Forbidden;
-use super::source::{self, Around, Code, Found, Known, Names, Seen, Signature, Written};
+use super::source::{self, Code, Header, Seen, Written};
 use super::tree::{self, Tree};
 use super::unread_features;
 use crate::XtaskError;
@@ -168,13 +168,6 @@ struct Outside {
     ends: Vec<End>,
 }
 
-impl Outside {
-    fn name(&self) -> &str {
-        let path = self.ends.first().map(|end| &end.path);
-        path.and_then(|path| path.last()).map_or("", |name| name)
-    }
-}
-
 struct End {
     path: Vec<String>,
     /// Whether it is this one, and not perhaps another. That can be a guess: each imported name of a package that is not
@@ -219,7 +212,6 @@ struct Graph {
     owners: Vec<Owner>,
     /// All items of traits, with and without a default.
     trait_items: HashSet<Id>,
-    by: By,
 }
 
 struct Package {
@@ -245,60 +237,13 @@ impl File {
     }
 }
 
-/// The fields of a struct, union or variant, by name or number: whether one may be a reference, and what is known of it.
-type Fields = HashMap<String, (bool, Known)>;
-
-struct AllNames {
-    all: Names,
-    /// For where a glob import can bring a type called `u8`, since something behind it was not read.
-    open: Names,
-    /// The modules with such an import.
-    open_in: HashSet<Id>,
-}
-
-impl AllNames {
-    fn at(&self, home: &Home, tree: Option<&Tree>) -> &Names {
-        let is_open = home.own.is_none_or(|own| self.open_in.contains(&own))
-            || !self.open_in.is_empty() && tree.is_some_and(Tree::has_glob);
-        if is_open { &self.open } else { &self.all }
-    }
-
-    /// `globs`: each with its module. One can lead through a module of ours or of another package to what was not read, so if there
-    /// is such an import, no other is certain.
-    fn new(all: Names, globs: Vec<(Id, Vec<String>)>) -> Self {
-        let is_std = |path: &[String]| STANDARD_LIBRARY.contains(&&path[0][..]);
-        let is_unread = |path: &[String]| path.iter().any(|part| all.aliases.contains(part));
-        let globs = globs.iter().filter(|(_, path)| !is_std(path));
-        let open_in = match globs.clone().any(|(_, path)| is_unread(path)) {
-            true => globs.map(|(module, _)| *module).collect(),
-            false => HashSet::new(),
-        };
-        let mut open = all.clone();
-        open.taken.extend(source::NUMBERS.map(str::to_string));
-        Self { all, open, open_in }
-    }
-}
-
 /// What is known of all items before their code is read.
 struct Items {
-    names: AllNames,
-    signatures: HashMap<Id, Signature>,
-    fields: HashMap<Id, Fields>,
+    /// The features that some package can have. A package is not named here, so only the others are certain, as off.
+    features: HashSet<String>,
     /// The type of an impl, as written, with its trait.
     headers: HashMap<Id, Header>,
     owners: HashMap<Id, usize>,
-}
-
-#[derive(Debug, Clone, Default)]
-struct Header {
-    ty: String,
-    of_trait: Option<String>,
-    /// Whether it is for all types that the name stands for: `impl<X> L<X>`, not `impl L<u8>`.
-    is_general: bool,
-    /// Whether it can be a reference: `impl Shape for &Lamp`.
-    may_be_reference: bool,
-    /// The struct with the fields of `self`.
-    fields: Option<Id>,
 }
 
 /// Something that a piece can run, before pieces have numbers.
@@ -358,14 +303,9 @@ pub fn trees(parsed: &ParsedWorkspace) -> Result<Trees, XtaskError> {
     Ok(trees)
 }
 
-pub fn facts(
-    db: &Database,
-    trees: &Trees,
-    forbidden: &Forbidden,
-    by: By,
-) -> Result<Facts, XtaskError> {
-    let graph = Graph::read(&Rows(db), by)?;
-    let known = graph.known(&Rows(db), trees)?;
+pub fn facts(db: &Database, trees: &Trees, forbidden: &Forbidden) -> Result<Facts, XtaskError> {
+    let graph = Graph::read(&Rows(db))?;
+    let known = graph.known(&Rows(db))?;
     let list = List {
         forbidden,
         listed: listed(db, &graph, &known, forbidden)?,
@@ -407,15 +347,15 @@ fn listed(
         let roots = Rows(db).of(script)?;
         let root = roots.first().map(|row| text(&row[0]));
         let root = root.ok_or_else(|| failed(script, "no workspace"))?;
-        let (db, trees) = super::index(Path::new(&root), config)?;
-        let graph = Graph::read(&Rows(&db), graph.by)?;
-        let known = graph.known(&Rows(&db), &trees)?;
+        let (db, _) = super::index(Path::new(&root), config)?;
+        let graph = Graph::read(&Rows(&db))?;
+        let known = graph.known(&Rows(&db))?;
         graph.ends(&db, lines, &known)
     })
 }
 
 impl Graph {
-    fn read(rows: &Rows, by: By) -> Result<Self, XtaskError> {
+    fn read(rows: &Rows) -> Result<Self, XtaskError> {
         let mut packages = HashMap::new();
         for row in rows.of(
             "?[ns, name, root] := *crate_context{namespace: ns, name, root_path: root @ 'NOW'}",
@@ -507,7 +447,7 @@ impl Graph {
         let is_derived = |owner: &Owner| made.get(&owner.id).is_some_and(|made| made.is_derive);
         owners
             .retain(|owner| owner.has_code || owner.table == Table::Function || is_derived(owner));
-        let bodies = bodies(rows, by)?;
+        let bodies = bodies(rows)?;
         let mut graph = Self {
             packages,
             modules,
@@ -521,7 +461,6 @@ impl Graph {
             bodies,
             owners,
             trait_items,
-            by,
         };
         for owner in &graph.owners {
             graph.around.entry(owner.id).or_insert(owner.parent);
@@ -588,212 +527,27 @@ impl Graph {
         }
     }
 
-    fn known(&self, rows: &Rows, trees: &Trees) -> Result<Items, XtaskError> {
-        let mut names = Names::default();
-        for script in [
-            "?[name, id] := *type_alias{id, name @ 'NOW'}",
-            "?[name, id] := *generic_type{id, name @ 'NOW'}",
-        ] {
-            let own = rows.of(script)?;
-            names.aliases.extend(own.iter().map(|row| text(&row[0])));
-        }
-        for script in [
-            "?[name, id] := *type_alias{id, name @ 'NOW'}",
-            "?[name, id] := *struct{id, name @ 'NOW'}",
-            "?[name, id] := *enum{id, name @ 'NOW'}",
-            "?[name, id] := *union{id, name @ 'NOW'}",
-            "?[name, id] := *generic_type{id, name @ 'NOW'}",
-        ] {
-            names
-                .taken
-                .extend(rows.of(script)?.iter().map(|row| text(&row[0])));
-        }
-        for row in rows
-            .of("?[name, id, path] := *import{id, visible_name: name, source_path: path @ 'NOW'}")?
-        {
-            // `use std::str` is a module, which leaves the type its name.
-            if !matches!(&texts(&row[2])[..], [first, _] if first == "std" || first == "core") {
-                names.taken.insert(text(&row[0]));
-            }
-        }
+    fn known(&self, rows: &Rows) -> Result<Items, XtaskError> {
         // On in the build, or not known, though the package was read without it.
         let script = "?[name] := *crate_feature{owner_id, name, is_on: true @ 'NOW'}
             ?[name] := *crate_feature{owner_id, name, in_build @ 'NOW'}, in_build != false";
-        for row in rows.of(script)? {
-            names.features.insert(text(&row[0]));
-        }
-        // A renamed alias is one too, and so is what a package that was not read may have as one.
-        let script = "stored[id] := *crate_context{namespace: id @ 'NOW'}
-            ?[name] := *dependency{name, package_id @ 'NOW'}, not stored[package_id]";
-        let unread = rows.of(script)?;
-        names.aliases.extend(unread.iter().map(|row| text(&row[0])));
-        let script =
-            "?[id, name, path] := *import{id, visible_name: name, source_path: path @ 'NOW'}";
-        // These are the names that the graph cannot settle, also those that a glob can bring.
-        for script in [
-            "?[name] := *open_name_at{name @ 'NOW'}",
-            "?[name] := *open_code_at{name @ 'NOW'}",
-        ] {
-            let open = rows.of(script)?;
-            names.aliases.extend(open.iter().map(|row| text(&row[0])));
-        }
-        let mut imports: Vec<_> = rows
-            .of(script)?
-            .iter()
-            .map(|row| (text(&row[1]), texts(&row[2])))
-            .collect();
-        for tree in trees.values() {
-            tree.add_names(&mut names);
-            tree.add_imports(&mut imports);
-        }
-        // Each round takes the imports of those that the last one has found.
-        let mut has_more = true;
-        while has_more {
-            let known = names.aliases.len();
-            for (name, path) in &imports {
-                if path.iter().any(|part| names.aliases.contains(part)) {
-                    names.aliases.insert(name.clone());
-                }
-            }
-            has_more = names.aliases.len() > known;
-        }
-        names
-            .taken
-            .retain(|name| source::NUMBERS.contains(&&name[..]));
-        let script = "?[above, path] := *import{id, module_id: above, source_path: path, is_glob: true @ 'NOW'}";
-        let globs = rows.of(script)?;
-        let globs = globs.iter().map(|row| Ok((id(&row[0])?, texts(&row[1]))));
-        let names = AllNames::new(names, globs.collect::<Result<_, XtaskError>>()?);
-        // The struct of an impl, if it stands in the same module: then its private fields can be seen.
-        let mut structs = HashMap::new();
-        for row in rows.of("?[id, above, name] := *struct{id, module_id: above, name @ 'NOW'}")? {
-            structs.insert((id(&row[1])?, text(&row[2])), id(&row[0])?);
-        }
-        let mut headers = HashMap::new();
-        for (item, own) in &self.impls {
-            let above = self.around[item];
-            let home = self.home(above);
-            let written = self
-                .text_of(*item, &own.span, &home)
-                .and_then(|(text, _)| source::header(text, names.at(&home, None)));
-            let Some(written) = written else { continue };
-            let fields = written
-                .name
-                .and_then(|name| structs.get(&(above, name)))
-                .copied();
-            headers.insert(
-                *item,
-                Header {
-                    ty: written.ty,
-                    of_trait: written.of_trait,
-                    is_general: written.is_general,
-                    may_be_reference: written.may_be_reference,
-                    fields,
-                },
-            );
-        }
-        let mut signatures = HashMap::new();
-        for owner in self.owners.iter().filter(|owner| self.is_read(owner)) {
-            let home = self.home(owner.id);
-            if home.attribute.is_some() {
-                continue;
-            }
-            let code = self
-                .text_of(owner.id, &owner.span, &home)
-                .and_then(|(text, _)| parse(owner, text).ok());
-            if let Some(code) = code {
-                if let Code::Value(ty) = &code {
-                    let result = Some(source::known_type(ty, names.at(&home, None)));
-                    signatures.insert(
-                        owner.id,
-                        Signature {
-                            params: Vec::new(),
-                            result,
-                        },
-                    );
-                }
-                if let Some(signature) = code.signature() {
-                    signatures.insert(
-                        owner.id,
-                        Signature::read(
-                            signature,
-                            names.at(&home, None),
-                            self.of_self(owner, &headers),
-                        ),
-                    );
-                }
-            }
-        }
-        if !names.all.taken.is_empty() {
-            // A built-in name that means something else somewhere: nothing that a signature says of one is certain.
-            for signature in signatures.values_mut() {
-                signature.result = signature.result.filter(|known| *known == Known::Plain);
-            }
-        }
-        let mut fields = HashMap::new();
-        for script in [
-            "?[id, span] := *struct{id, span @ 'NOW'}",
-            "?[id, span] := *union{id, span @ 'NOW'}",
-        ] {
-            for row in rows.of(script)? {
-                let item = id(&row[0])?;
-                let home = self.home(item);
-                if home.attribute.is_some() {
-                    continue;
-                }
-                if let Some((text, _)) = self.text_of(item, &range(&row[1]), &home) {
-                    fields.insert(item, source::fields(text, names.at(&home, None)));
-                }
-            }
-        }
-        let mut variants: HashMap<Id, HashMap<String, Id>> = HashMap::new();
-        for row in rows.of("?[id, of, name] := *variant{id, owner_id: of, name @ 'NOW'}")? {
-            variants
-                .entry(id(&row[1])?)
-                .or_default()
-                .insert(text(&row[2]), id(&row[0])?);
-        }
-        for row in rows.of("?[id, span] := *enum{id, span @ 'NOW'}")? {
-            let item = id(&row[0])?;
-            let home = self.home(item);
-            if home.attribute.is_some() {
-                continue;
-            }
-            let Some((text, _)) = self.text_of(item, &range(&row[1]), &home) else {
-                continue;
-            };
-            for (name, own) in source::variants(text, names.at(&home, None)) {
-                if let Some(variant) = variants.get(&item).and_then(|all| all.get(&name)) {
-                    fields.insert(*variant, own);
-                }
-            }
-        }
-        let owners = self
-            .owners
-            .iter()
-            .enumerate()
-            .map(|(number, owner)| (owner.id, number))
-            .collect();
+        let features = rows.of(script)?;
+        let headers = self.impls.iter().filter_map(|(item, own)| {
+            let home = self.home(self.around[item]);
+            let (text, _) = self.text_of(*item, &own.span, &home)?;
+            Some((*item, source::header(text)?))
+        });
+        let owners = self.owners.iter().enumerate();
         Ok(Items {
-            names,
-            signatures,
-            fields,
-            headers,
-            owners,
+            features: features.iter().map(|row| text(&row[0])).collect(),
+            headers: headers.collect(),
+            owners: owners.map(|(number, owner)| (owner.id, number)).collect(),
         })
     }
 
     /// Whether its code is looked at: not that of a derive, nor of a foreign function or a method of a trait without a default.
     fn is_read(&self, owner: &Owner) -> bool {
         owner.has_code && !self.is_derived(owner)
-    }
-
-    /// Whether the `Self` of this one can be a reference. That of a trait can be anything.
-    fn of_self(&self, owner: &Owner, headers: &HashMap<Id, Header>) -> bool {
-        let header = headers.get(&owner.parent);
-        let is_inside =
-            self.traits.contains_key(&owner.parent) || self.impls.contains_key(&owner.parent);
-        header.map_or(is_inside, |header| header.may_be_reference)
     }
 
     fn is_derived(&self, owner: &Owner) -> bool {
@@ -905,17 +659,8 @@ impl Graph {
                         .gaps
                         .push((Reason::TraitItem, "Termination::report".to_string(), 0));
                 }
-                let names = known.names.at(&home, Some(tree));
-                let around = Seer {
-                    body,
-                    known,
-                    of_self: self.of_self(owner, &known.headers),
-                    header: known.headers.get(&owner.parent),
-                };
-                let signature = code.signature();
-                let signature =
-                    signature.map(|own| source::Inside::read(own, names, around.of_self()));
-                tree::read(tree, signature.as_ref(), names, &around)
+                let is_unsafe = code.signature().is_some_and(|own| own.unsafety.is_some());
+                tree::read(tree, is_unsafe, &known.features)
             }
             _ => {
                 draft.gaps.push((Reason::Unread, owner.name.clone(), 0));
@@ -1272,7 +1017,7 @@ fn made(rows: &Rows) -> Result<HashMap<Id, Made>, XtaskError> {
     Ok(made)
 }
 
-fn bodies(rows: &Rows, by: By) -> Result<HashMap<Id, Body>, XtaskError> {
+fn bodies(rows: &Rows) -> Result<HashMap<Id, Body>, XtaskError> {
     let mut kinds = HashMap::new();
     for (table, kind) in TARGET_TABLES {
         for row in rows.of(&format!("?[id] := *{table}{{id @ 'NOW'}}"))? {
@@ -1295,11 +1040,7 @@ fn bodies(rows: &Rows, by: By) -> Result<HashMap<Id, Body>, XtaskError> {
             ends.push(end);
         };
         // A type that is named runs nothing by that.
-        let is_silent = |kind| match kind {
-            UseKind::Type | UseKind::Impl => true,
-            UseKind::Operator | UseKind::Deref | UseKind::Drop => by == By::Text,
-            _ => false,
-        };
+        let is_silent = |kind| matches!(kind, UseKind::Type | UseKind::Impl);
         for one in uses.into_iter().filter(|one| !is_silent(one.kind)) {
             for bytes in one.places {
                 match &one.target {
@@ -1372,99 +1113,6 @@ fn bodies(rows: &Rows, by: By) -> Result<HashMap<Id, Body>, XtaskError> {
         Ok((*owner.as_bytes(), own))
     });
     bodies.collect()
-}
-
-/// What the graph can tell the reader of a text.
-struct Seer<'g> {
-    body: &'g Body,
-    known: &'g Items,
-    of_self: bool,
-    header: Option<&'g Header>,
-}
-
-impl Seer<'_> {
-    /// Where the path there leads.
-    fn links_at(&self, start: usize) -> impl Iterator<Item = &Link> {
-        let links = self.body.links.iter();
-        links.filter(move |link| link.bytes.start == start && !is_by_type(link.kind))
-    }
-}
-
-impl Around for Seer<'_> {
-    fn of_self(&self) -> bool {
-        self.of_self
-    }
-
-    fn callee(&self, start: usize) -> Option<Signature> {
-        let any = |count| Signature {
-            params: vec![true; count],
-            result: None,
-        };
-        let outside = self.body.outside.iter();
-        let outside = outside.filter(|one| one.bytes.start == start && !is_by_type(one.kind));
-        let mut outside = outside.peekable();
-        if outside.peek().is_some() {
-            return outside
-                .flat_map(|one| &one.ends)
-                .any(|end| is_constructor(&end.path))
-                .then(|| any(64));
-        }
-        let mut links = self.links_at(start);
-        let link = links.next()?;
-        if links.next().is_some() {
-            return Some(any(64));
-        }
-        if let Some(fields) = self.known.fields.get(&link.target) {
-            let count = fields.len();
-            let params = (0..count).map(|number| {
-                fields
-                    .get(&number.to_string())
-                    .is_none_or(|(may_change, _)| *may_change)
-            });
-            return Some(Signature {
-                params: params.collect(),
-                result: None,
-            });
-        }
-        Some(
-            self.known
-                .signatures
-                .get(&link.target)
-                .cloned()
-                .unwrap_or_else(|| any(64)),
-        )
-    }
-
-    fn value(&self, start: usize) -> Option<source::Value> {
-        let mut links = self.links_at(start);
-        let link = links.next()?;
-        if links.next().is_some() {
-            // Of a macro call. Which name is meant is not said.
-            return None;
-        }
-        let is_static = link.target_kind == "Static";
-        let is_value = is_static || matches!(link.target_kind, "Const" | "AssocConst");
-        let signature = self.known.signatures.get(&link.target);
-        let known = signature
-            .and_then(|signature| signature.result)
-            .unwrap_or(Known::Other);
-        is_value.then_some(source::Value { known, is_static })
-    }
-
-    fn field_of_self(&self, name: &str) -> Option<Known> {
-        let fields = self.known.fields.get(&self.header?.fields?)?;
-        fields.get(name).map(|(_, known)| *known)
-    }
-
-    fn may_change(&self, start: usize, field: &str) -> bool {
-        let mut links = self.links_at(start);
-        let own = links
-            .next()
-            .filter(|_| links.next().is_none())
-            .and_then(|link| self.known.fields.get(&link.target));
-        own.and_then(|fields| fields.get(field))
-            .is_none_or(|(may_change, _)| *may_change)
-    }
 }
 
 /// `Some(..)`, `Ordering::Less` and `usize::MAX` run nothing. In `std`, no function has a name with a capital letter.
@@ -1618,20 +1266,16 @@ impl Joining<'_> {
         let mut used_links = HashSet::new();
         let mut used_outside = HashSet::new();
         let mut used_missing = HashSet::new();
-        let mut seen_names = HashSet::new();
+        let mut seen_macros = HashSet::new();
         let mut names_items = false;
         for found in &self.written.found {
             let draft = found.closure.map_or(0, |number| number + 1);
             let at = found.bytes.start;
             match &found.seen {
-                Seen::Gap(reason, name) if self.graph.by.is_stored(*reason) => {
-                    // That it is an operator of the language is in the rows, and not that it can panic.
-                    let can_panic = *reason == Reason::Operator
-                        && !matches!(&name[..], "!" | "==" | "!=" | "<" | "<=" | ">" | ">=");
-                    self.drafts[draft].can_panic |= can_panic && !found.is_const;
-                }
                 Seen::Gap(reason, name) => {
-                    seen_names.insert((*reason, name.clone()));
+                    if *reason == Reason::CodeMacro {
+                        seen_macros.insert(&name[..]);
+                    }
                     if *reason == Reason::FunctionValue {
                         let missing = self.body.missing.iter().enumerate();
                         let same = missing
@@ -1640,21 +1284,7 @@ impl Joining<'_> {
                     }
                     // The compiler runs it, and cannot reach anything outside. What a value of it can run later is asked
                     // where it is called.
-                    use Reason::*;
-                    let is_settled = found.is_const
-                        && matches!(
-                            reason,
-                            Method
-                                | Dyn
-                                | Operator
-                                | Deref
-                                | Coercion
-                                | Drop
-                                | Question
-                                | ForLoop
-                                | FunctionValue
-                        );
-                    if !is_settled {
+                    if !found.is_const || *reason != Reason::FunctionValue {
                         self.drafts[draft].gaps.push((*reason, name.clone(), at));
                     }
                 }
@@ -1688,7 +1318,7 @@ impl Joining<'_> {
                     for (number, one) in outside.filter(|(_, one)| is_it(one.kind, &one.bytes)) {
                         used_outside.insert(number);
                         if runs {
-                            self.outside(one, false, draft);
+                            self.outside(one, draft);
                         }
                         is_known = true;
                     }
@@ -1702,15 +1332,6 @@ impl Joining<'_> {
                             self.missing(one, draft);
                         }
                     }
-                    if !is_known && name.starts_with("std::") {
-                        // The reader itself knows what runs here.
-                        is_known = true;
-                        if runs {
-                            self.drafts[draft]
-                                .steps
-                                .push((To::Outside(name.clone()), at, true));
-                        }
-                    }
                     if !is_known && runs {
                         self.drafts[draft]
                             .gaps
@@ -1720,21 +1341,9 @@ impl Joining<'_> {
             }
         }
 
-        // `x.name()` in the value of a const. A macro can write one call there and also where it runs.
-        let is_method =
-            |found: &&Found| matches!(found.seen, Seen::Gap(Reason::Method | Reason::Dyn, _));
-        let (settled, running): (Vec<_>, Vec<_>) = self
-            .written
-            .found
-            .iter()
-            .filter(is_method)
-            .partition(|found| found.is_const);
-        let running: HashSet<_> = running.iter().map(|found| &found.bytes).collect();
-        let settled = settled.iter().map(|found| &found.bytes);
-        let settled: HashSet<_> = settled.filter(|bytes| !running.contains(bytes)).collect();
-        let is_settled = |kind: UseKind, bytes: &Range<usize>| match self.graph.by {
-            By::Text => kind == UseKind::MethodCall && settled.contains(bytes),
-            By::Types => is_by_type(kind) && self.written.consts.contains(bytes),
+        // `x.name()` in the value of a const.
+        let is_settled = |kind: UseKind, bytes: &Range<usize>| {
+            is_by_type(kind) && self.written.consts.contains(bytes)
         };
 
         // What only the graph has. The reader has left it out, or does not see it as a name.
@@ -1748,27 +1357,19 @@ impl Joining<'_> {
                 }
             }
         }
-        let is_seen = |reasons: &[Reason], name: &str| {
-            let mut reasons = reasons.iter();
-            reasons.any(|reason| seen_names.contains(&(*reason, name.to_string())))
-        };
-        let of_method = [Reason::Method, Reason::Dyn];
         for (number, one) in self.body.outside.iter().enumerate() {
             if !used_outside.contains(&number) && !is_settled(one.kind, &one.bytes) {
-                let is_told = one.kind == UseKind::MethodCall && is_seen(&of_method, one.name());
                 for draft in self.closures_at(&one.bytes) {
-                    self.outside(one, is_told, draft);
+                    self.outside(one, draft);
                 }
             }
         }
         for (number, one) in self.body.missing.iter().enumerate() {
             let is_told = match one.kind {
-                Some(UseKind::MethodCall) => is_seen(&of_method, &one.path),
-                Some(UseKind::MacroCall) => is_seen(&[Reason::CodeMacro], &one.path),
+                Some(UseKind::MacroCall) => seen_macros.contains(&&one.path[..]),
                 _ => used_missing.contains(&number),
             };
-            let is_settled = self.graph.by == By::Types
-                && one.kind.is_some_and(|kind| is_settled(kind, &one.bytes));
+            let is_settled = one.kind.is_some_and(|kind| is_settled(kind, &one.bytes));
             if !is_told && !is_settled {
                 for draft in self.closures_at(&one.bytes) {
                     self.missing(one, draft);
@@ -1828,8 +1429,7 @@ impl Joining<'_> {
             name.to_string()
         };
         // For a value, the lookup itself asks who can see the method and for which arguments it is.
-        let is_looked_up = self.graph.by == By::Types && is_by_type(link.kind);
-        if !is_looked_up && self.is_doubtful(target) {
+        if !is_by_type(link.kind) && self.is_doubtful(target) {
             self.drafts[draft]
                 .gaps
                 .push((Reason::DoubtfulLink, name, at));
@@ -1899,8 +1499,7 @@ impl Joining<'_> {
         }
     }
 
-    /// `is_told`: whether the reader of the text has said that the method is not known.
-    fn outside(&mut self, one: &Outside, is_told: bool, draft: usize) {
+    fn outside(&mut self, one: &Outside, draft: usize) {
         let at = one.bytes.start;
         if matches!(one.kind, UseKind::Pattern | UseKind::Literal) {
             return;
@@ -1915,14 +1514,7 @@ impl Joining<'_> {
         match (&unsure[..], one.kind) {
             ([], _) => {}
             // All that it can be is in the list, or there is a gap beside it, which is told for itself.
-            (_, kind) if self.graph.by == By::Types && is_by_type(kind) => {}
-            // Every type and trait with such a method is in the list, which says nothing that the name does not.
-            (_, UseKind::MethodCall) => {
-                let gap = (Reason::Method, one.name().to_string(), at);
-                if !is_told && !gaps.contains(&gap) {
-                    gaps.push(gap);
-                }
-            }
+            (_, kind) if is_by_type(kind) => {}
             _ => {
                 let mut paths = unsure.iter().map(|end| end.path.join("::")).unique();
                 gaps.push((Reason::NameUnknown, paths.join(" or "), at));
@@ -1932,7 +1524,7 @@ impl Joining<'_> {
         for end in sure {
             self.end(end, is_sure, at, draft);
         }
-        if self.graph.by == By::Types && is_by_type(one.kind) && !has_gap {
+        if is_by_type(one.kind) && !has_gap {
             for end in unsure {
                 self.end(end, false, at, draft);
             }
@@ -2066,7 +1658,7 @@ mod tests {
     #[test]
     fn a_glob_from_a_package_that_is_not_read_can_bring_a_number() {
         let bodies = "fn open_sum(a: u8, b: u8) { let _ = a ^ b; } struct Two { a: u8, b: u8 } impl Two { fn open_field(&self) { let _ = self.a ^ self.b; } }
-            fn one() -> u8 { 1 }";
+            fn one() { let _: u8 = 1; }";
         let near = format!(
             "mod a {{ use deep::*; {bodies} }} mod b {{ pub use deep::*; }} mod c {{ use super::b::*; {bodies} }}
             mod d {{ use far::part::*; {bodies} }} fn open_in_code() {{ use crate::b::*; let a: u8 = 1; let _ = a ^ a; }}
@@ -2178,7 +1770,7 @@ mod tests {
     #[test]
     fn all_tables_are_there() {
         let db = Database::init_with_schema().expect("the schema");
-        let found = facts(&db, &Trees::new(), &Forbidden::default(), By::Text);
+        let found = facts(&db, &Trees::new(), &Forbidden::default());
         let found = found.expect("each script fits the schema");
         assert!(found.pieces.is_empty());
     }

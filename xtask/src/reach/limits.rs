@@ -9,7 +9,7 @@ use std::path::Path;
 use ploke_core::Answer;
 use syn::visit::{self, Visit};
 
-use super::facts::{By, Facts, Gap, Group, PieceId, PieceKind, Reason, Step, Target};
+use super::facts::{Facts, Gap, Group, PieceId, PieceKind, Reason, Step, Target};
 use super::lists::{Forbidden, Guard};
 use super::mir::{self, Body, first, is_builtin, is_named, last, path_before, type_and_trait};
 use super::spread::{Verdict, parts, spread};
@@ -364,7 +364,7 @@ pub fn run(packages: &[String], forbidden: &Forbidden) -> Result<(), XtaskError>
     if packages.is_empty() {
         return Err(XtaskError::new(super::USAGE));
     }
-    let mut facts = super::facts_of(Path::new("."), forbidden, By::Text)?;
+    let mut facts = super::facts_of(Path::new("."), forbidden)?;
     let bodies = packages
         .iter()
         .map(|package| Ok((package.replace('-', "_"), mir::bodies(package)?)));
@@ -481,9 +481,7 @@ pub fn run(packages: &[String], forbidden: &Forbidden) -> Result<(), XtaskError>
     use Reason::*;
     let of = |reasons: &[Reason]| reasons.iter().fold(0, |bits, reason| bits | reason.bit());
     // Where rustc has no body, as in binaries, only ploke's own reasons are there.
-    let elsewhere = of(&[
-        Method, TraitItem, Operator, Deref, Coercion, Question, ForLoop, Await,
-    ]);
+    let elsewhere = of(&[Method, TraitItem, Operator, Deref]);
     let works = [
         ("drops of known types", of(&[Drop])),
         ("std, with what it is given", of(&[StdNotRead])),

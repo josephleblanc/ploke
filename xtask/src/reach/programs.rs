@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use itertools::Itertools;
 
-use super::facts::{By, PieceId, Reason};
+use super::facts::{PieceId, Reason};
 use super::lists::{Forbidden, Guard};
 use super::spread::{Verdict, spread};
 use crate::XtaskError;
@@ -73,14 +73,7 @@ impl Program {
 }
 
 pub fn run(args: &[String], forbidden: &Forbidden) -> Result<(), XtaskError> {
-    let mut args: Vec<_> = args.iter().map(String::as_str).collect();
-    let by = match args.first() {
-        Some(&"--by-types") => {
-            args.remove(0);
-            By::Types
-        }
-        _ => By::Text,
-    };
+    let args: Vec<_> = args.iter().map(String::as_str).collect();
     let from = match args[..] {
         [] => None,
         ["--ask-rustc"] => {
@@ -96,7 +89,7 @@ pub fn run(args: &[String], forbidden: &Forbidden) -> Result<(), XtaskError> {
         let programs = match &from {
             Some(folder) if title == "from the review" => in_folder(folder, ran, forbidden)?,
             Some(_) => continue,
-            None => in_file(Path::new(""), cases, ran, (forbidden, by))?,
+            None => in_file(Path::new(""), cases, ran, forbidden)?,
         };
         println!("\nPrograms, {title}: {}", programs.len());
         let counts = programs.iter().map(Program::result).counts();
@@ -137,7 +130,7 @@ fn in_file(
     root: &Path,
     cases: &str,
     ran: &str,
-    (forbidden, by): (&Forbidden, By),
+    forbidden: &Forbidden,
 ) -> Result<Vec<Program>, XtaskError> {
     let truth = truth(&root.join(ran))?;
     let text = std::fs::read_to_string(root.join(cases)).map_err(|e| failed(cases, e))?;
@@ -153,7 +146,7 @@ fn in_file(
         let opens_door = *truth
             .get(name)
             .ok_or_else(|| failed(name, "rustc was not asked: use --ask-rustc"))?;
-        programs.push(program(name, folder.path(), opens_door, (forbidden, by))?);
+        programs.push(program(name, folder.path(), opens_door, forbidden)?);
     }
     Ok(programs)
 }
@@ -174,7 +167,7 @@ fn in_folder(folder: &Path, ran: &str, forbidden: &Forbidden) -> Result<Vec<Prog
         let opens_door = *truth
             .get(case)
             .ok_or_else(|| failed(&name, "no case has this name"))?;
-        programs.push(program(&name, &path, opens_door, (forbidden, By::Text))?);
+        programs.push(program(&name, &path, opens_door, forbidden)?);
     }
     Ok(programs)
 }
@@ -183,9 +176,9 @@ fn program(
     name: &str,
     folder: &Path,
     opens_door: bool,
-    (forbidden, by): (&Forbidden, By),
+    forbidden: &Forbidden,
 ) -> Result<Program, XtaskError> {
-    let facts = super::facts_of(folder, forbidden, by)?;
+    let facts = super::facts_of(folder, forbidden)?;
     let guard = Guard::none(&facts);
     let spread = spread(&facts, forbidden, &guard);
     // `main` stands for a program without `start`.
@@ -255,31 +248,23 @@ mod tests {
     fn no_hidden_door_is_missed() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let forbidden = Forbidden::read(&root.join(super::super::FORBIDDEN)).expect("the list");
-        let wrong_by = |by| {
-            let mut wrong = Vec::new();
-            for (cases, ran, _) in FILES {
-                let all = in_file(&root, cases, ran, (&forbidden, by));
-                for one in all.expect("the programs are read") {
-                    let is_found = one.result() == "found";
-                    let is_missed = ONLY_ON_THE_LIST.contains(&&one.name[..]) && !is_found;
-                    if is_missed || matches!(one.result(), "MISSED" | "WRONGLY FORBIDDEN") {
-                        wrong.push(format!("{}: {}", one.name, one.result()));
-                    }
+        let mut wrong = Vec::new();
+        for (cases, ran, _) in FILES {
+            let all = in_file(&root, cases, ran, &forbidden);
+            for one in all.expect("the programs are read") {
+                let is_found = one.result() == "found";
+                let is_missed = ONLY_ON_THE_LIST.contains(&&one.name[..]) && !is_found;
+                if is_missed || matches!(one.result(), "MISSED" | "WRONGLY FORBIDDEN") {
+                    wrong.push(format!("{}: {}", one.name, one.result()));
                 }
             }
-            wrong.sort();
-            wrong
-        };
+        }
+        wrong.sort();
         let holes = KNOWN_HOLES.iter().chain([&OTHER_COMMAND]);
         let holes: Vec<_> = holes.map(|name| format!("{name}: MISSED")).collect();
         let careful = TOO_CAREFUL.map(|name| format!("{name}: WRONGLY FORBIDDEN"));
         let mut known = [&holes[..], &careful[..]].concat();
         known.sort();
-        let (by_text, by_types) = std::thread::scope(|scope| {
-            let by_types = scope.spawn(|| wrong_by(By::Types));
-            (wrong_by(By::Text), by_types.join().expect("no panic"))
-        });
-        assert_eq!(by_text, known);
-        assert_eq!(by_types, known);
+        assert_eq!(wrong, known);
     }
 }

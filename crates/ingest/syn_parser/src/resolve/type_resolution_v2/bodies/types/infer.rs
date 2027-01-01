@@ -257,6 +257,24 @@ impl<'a> Typing<'_, 'a, '_> {
         }
     }
 
+    /// Whether all that is known of it is a name in a package that nobody has read. It can be an alias for a reference.
+    pub(super) fn is_outside(&self, ty: TyAt) -> bool {
+        match self.kind(ty) {
+            Kind::Other(rest) => matches!(self.table.rest(rest), Ty::Outside { .. }),
+            _ => false,
+        }
+    }
+
+    /// Whether a `from` that becomes a `to` can be one reference that becomes another, where a name does not say it.
+    pub(super) fn can_be_alias(&mut self, from: TyAt, to: TyAt) -> bool {
+        let can_be_reference = |ty| {
+            matches!(self.kind(ty), Kind::Reference(_) | Kind::Unknown(_)) || self.is_outside(ty)
+        };
+        let is_any = self.is_outside(from) || self.is_outside(to);
+        let are_references = can_be_reference(from) && can_be_reference(to);
+        is_any && are_references && self.tree(from) != self.tree(to)
+    }
+
     pub(super) fn is_unknown(&self, ty: TyAt) -> bool {
         self.state(ty).is_some()
     }

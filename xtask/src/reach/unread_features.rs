@@ -129,12 +129,7 @@ mod tests {
         let unread = read(&db).expect("the features");
         assert_eq!(unread, BTreeMap::from([("far_lib".to_string(), not_known)]));
 
-        let facts = super::super::stored::facts(
-            &db,
-            &trees,
-            &Default::default(),
-            super::super::facts::By::Text,
-        );
+        let facts = super::super::stored::facts(&db, &trees, &Default::default());
         let facts = facts.expect("the facts");
         let run = facts.pieces.iter().find(|one| one.path == "far_lib::run");
         let (steps, gaps) = super::super::spread::parts(&run.expect("the function").runs);

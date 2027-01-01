@@ -124,6 +124,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         let turned = match self.kind(to) {
             Kind::Unknown(_) if self.is_withheld(to) => Turned::Unclear(self.gap_of(to)),
             Kind::Reference(_) | Kind::Pointer(_) => Turned::To(to),
+            _ if self.is_outside(to) => Turned::To(to),
             _ => return Ok(()),
         };
         self.turned.insert(id, turned);
@@ -611,6 +612,7 @@ impl Walk<'_, '_, '_, '_> {
             }
             Some(Turned::Unclear(gap)) => match self.typing.kind(place.ty) {
                 Kind::Reference(_) | Kind::Unknown(_) => Err(Stop::Gap(gap.clone())),
+                _ if self.typing.is_outside(place.ty) => Err(Stop::Gap(gap.clone())),
                 // It is moved or copied, whatever it becomes.
                 _ => Ok(Vec::new()),
             },
@@ -626,6 +628,9 @@ impl Walk<'_, '_, '_, '_> {
 
     /// `&mut T` to `&mut T` or `&U` is a new reference to `*x` (`coerce_to_ref`).
     fn converted_to(&mut self, from: TyAt, to: TyAt) -> Seen<Vec<Adjust>> {
+        if self.typing.can_be_alias(from, to) {
+            return Err(Stop::Gap(TypeGap::Package));
+        }
         let is_mutable = match (self.typing.kind(from), self.typing.kind(to)) {
             (Kind::Reference(_), Kind::Reference(is_mut) | Kind::Pointer(is_mut)) => is_mut,
             (Kind::Reference(_), Kind::Unknown(_)) => {

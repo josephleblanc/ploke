@@ -280,6 +280,10 @@ impl<'a> Walk<'_, '_, 'a, '_> {
         if !is_given && !self.kept.contains(&id) {
             return Ok(());
         }
+        // Whatever the type of a `1` is, it has nothing to drop.
+        if let Expr::Literal(_) = self.typing.code[id] {
+            return Ok(());
+        }
         let ty = self.type_of(id);
         let runs = self.drops_of(ty)?;
         let before = self.typing.unwritten.len();
@@ -304,6 +308,10 @@ impl<'a> Walk<'_, '_, 'a, '_> {
 
     /// Notes each `*` that is added to the value of `id`, and returns whether the place that it is gets changed.
     fn turned(&mut self, id: ExprId, changed: Changed) -> Found<Changed> {
+        // Whatever the type of a `1` or `"a"` is, it has no `Deref`.
+        if let Expr::Literal(_) = self.typing.code[id] {
+            return Ok(changed);
+        }
         match self.typing.turned.get(&id).cloned() {
             None => Ok(changed),
             Some(Turned::By(by)) => self.turned_by(id, &by, changed),
@@ -346,6 +354,16 @@ impl<'a> Walk<'_, '_, 'a, '_> {
 
     fn turned_to(&mut self, id: ExprId, to: TyAt, changed: Changed) -> Found<Changed> {
         let from = self.type_of(id);
+        if self.typing.can_be_alias(from, to) {
+            if self.can_deref(id)? {
+                let runs = self.typing.unknown(TypeGap::Package);
+                self.add(id, What::Deref, runs);
+            }
+            return Ok(match changed {
+                Changed::No => Changed::Maybe,
+                _ => changed,
+            });
+        }
         let is_mutable = match (self.typing.kind(from), self.typing.kind(to)) {
             (Kind::Reference(_), Kind::Reference(is_mutable)) => is_mutable,
             // To a pointer there are no steps.
@@ -388,10 +406,8 @@ impl<'a> Walk<'_, '_, 'a, '_> {
     fn can_deref(&mut self, id: ExprId) -> Found<bool> {
         let ty = self.type_of(id);
         match self.typing.kind(ty) {
-            Kind::Reference(_) | Kind::Unknown(_) => match self.typing.code[id] {
-                Expr::Literal(_) => Ok(false),
-                _ => self.typing.has_deref(ty),
-            },
+            Kind::Reference(_) | Kind::Unknown(_) => self.typing.has_deref(ty),
+            _ if self.typing.is_outside(ty) => self.typing.has_deref(ty),
             _ => Ok(false),
         }
     }

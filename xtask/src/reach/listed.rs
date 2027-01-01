@@ -15,7 +15,7 @@ use ploke_transform::schema::impls::IMPLS_OF_TYPES;
 use ploke_transform::transform::{NamedItems, items_named};
 use syn_parser::ParseWorkspaceConfig;
 
-use super::lists::{Forbidden, is_below};
+use super::lists::is_below;
 use super::stored::{Id, Rows, id, text};
 use crate::XtaskError;
 use crate::compare_rustc::failed;
@@ -303,8 +303,8 @@ fn parts<'i>(
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use crate::reach::facts::{By, Facts};
-    use crate::reach::lists::Guard;
+    use crate::reach::facts::Facts;
+    use crate::reach::lists::{Forbidden, Guard};
     use crate::reach::spread::{Verdict, spread};
 
     /// A workspace of `app` and these packages, each with its manifest after the first lines.
@@ -321,6 +321,11 @@ pub mod tests {
         write(
             "Cargo.toml".into(),
             format!("[workspace]\nresolver = \"2\"\nmembers = [{members}]\n"),
+        );
+        // Without a known release, nothing that `std` may do is certain.
+        write(
+            "rust-toolchain.toml".into(),
+            "[toolchain]\nchannel = \"1.101.0\"\n".into(),
         );
         let needs = names.map(|name| format!("{name} = {{ path = \"../{name}\" }}\n"));
         let needs = format!("[dependencies]\n{}", needs.collect::<String>());
@@ -352,7 +357,7 @@ pub mod tests {
     ) -> Result<(Facts, Forbidden), String> {
         let folder = workspace(packages, app);
         let forbidden = Forbidden::parse(list).expect("a list");
-        let facts = crate::reach::facts_of(folder.path(), &forbidden, By::Text);
+        let facts = crate::reach::facts_of(folder.path(), &forbidden);
         let facts = facts.map_err(|e| format!("{e:?}"))?;
         Ok((facts, forbidden))
     }
@@ -364,8 +369,7 @@ pub mod tests {
             .collect()
     }
 
-    /// `app` keeps the types that it was read with, and `far` has changed since. No `x.name()` is clear yet, whatever its type
-    /// is: check-reach does not know what runs to get at `x`. So this looks at what is certain with the old type.
+    /// `app` keeps the types that it was read with, and `far` has changed since.
     #[test]
     fn what_came_from_an_old_type_is_not_certain() {
         let far = |made: &str| {
@@ -375,18 +379,16 @@ pub mod tests {
             )
         };
         let app = "fn by_type() { far::make().go() } fn by_name() { far::quiet() } fn door_by_name() { far::door() }";
-        let release = "[toolchain]\nchannel = \"1.101.0\"\n";
         let forbidden = Forbidden::parse("[tasks]\nfar::door").expect("a list");
         for (first, then, wanted) in [
             ("Loud", "Quiet", Verdict::Forbidden),
-            ("Quiet", "Loud", Verdict::CannotTell),
+            ("Quiet", "Loud", Verdict::Clear),
         ] {
             let folder = workspace(&[("far", "", &far(first))], app);
-            std::fs::write(folder.path().join("rust-toolchain.toml"), release).expect("write");
             let (db, trees) = crate::reach::index(folder.path(), &ParseWorkspaceConfig::default())
                 .expect("an index");
             let judged = |trees| {
-                let facts = crate::reach::stored::facts(&db, trees, &forbidden, By::Text);
+                let facts = crate::reach::stored::facts(&db, trees, &forbidden);
                 let facts = facts.expect("the facts");
                 let found = judge(&facts, &forbidden);
                 ["by_type", "by_name", "door_by_name"].map(|name| found[&format!("app::{name}")])
@@ -435,10 +437,8 @@ pub mod tests {
             pub trait Act { fn act(&self); } impl Act for Loud { fn act(&self) { far::door() } }
             fn maybe_far(x: other::Lamp) { x.go() } const SUM: u8 = 1 + 1; fn sum(x: [u8; 2]) -> u8 { x[0] + SUM }";
         let folder = workspace(&[("far", "", far)], app);
-        let release = "[toolchain]\nchannel = \"1.101.0\"\n";
-        std::fs::write(folder.path().join("rust-toolchain.toml"), release).expect("write");
         let forbidden = Forbidden::parse("[tasks]\nfar::door").expect("a list");
-        let facts = crate::reach::facts_of(folder.path(), &forbidden, By::Types);
+        let facts = crate::reach::facts_of(folder.path(), &forbidden);
         let found = judge(&facts.expect("the facts"), &forbidden);
         let own = found.iter().filter_map(|(path, verdict)| {
             let name = path.strip_prefix("app::")?;

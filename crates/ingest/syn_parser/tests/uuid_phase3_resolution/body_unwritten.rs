@@ -408,3 +408,19 @@ let e = [1, 2];
 let f = [all, all];";
     check("fn go(x: other::Lamp, all: &Vec<u8>, yes: bool)", body);
 }
+
+/// The name of a type in a package that nobody has read can be an alias for a reference.
+#[test]
+fn a_name_of_another_package_can_be_a_reference() {
+    let body = "\
+let a: serde::Lamp = &cup; // ? type of another package
+let b: &Lamp = far; // ? type of another package
+let c: serde::Cup = far; // ? type of another package
+let d: serde::Lamp = far;
+let e: serde::Lamp = &lamp;
+let f: serde::Lamp = Lamp { size: 1, all };";
+    check(
+        "fn go(cup: Cup<Lamp>, lamp: Lamp, far: serde::Lamp, all: Vec<u8>)",
+        body,
+    );
+}
