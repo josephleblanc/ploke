@@ -27,7 +27,7 @@ use crate::{
             FnHeader, FunctionNode, FunctionNodeId, GenericParamNodeId, GenericParamOwnerId,
             GraphNode, ImplNodeId, ImportNodeId, MacroCall, MacroCallNodeId, MacroCallOwner,
             ModuleNodeId, OrdinaryTypeDefId, OrdinaryTypeTargetId, OrdinaryTypeUseId,
-            PrimaryNodeId, TraitNodeId, TypeDefNode,
+            PrimaryNodeId, TraitNodeId, TypeDefNode, UnreadCause,
         },
         relations::{SyntacticRelation, TypeRelation},
         types::{GenericParamKind, TypeNode},
@@ -93,7 +93,7 @@ mod ty;
 mod values;
 mod written;
 
-use super::builds::{Has, OfModules, has, not_in_all};
+use super::builds::{Doubts, Has, OfModules, There, has, is_guess, not_in_all, span_of};
 use super::switched_off::{switched_off, undecided};
 use crate::parser::expand::Builds;
 pub use ask::{Holds, Reply, VarKind};
@@ -439,7 +439,8 @@ impl<'a> Links<'a> {
         self.defs.extend(defs.map(|n| (def_id(n), n)));
         if let Some(context) = &graph.crate_context {
             let defs = graph.defined_types().iter();
-            let open = defs.filter(|node| context.cfg.is_by_script(node.cfgs()));
+            let doubts = Doubts::of(graph);
+            let open = defs.filter(|node| doubts.has(node.cfgs(), span_of(node)));
             self.by_script.extend(open.map(def_id));
             let all = context.cfg.all_builds();
             let fields = graph.defined_types().iter().flat_map(|node| match node {
@@ -451,7 +452,9 @@ impl<'a> Links<'a> {
                 }
                 TypeDefNode::TypeAlias(_) => Vec::new(),
             });
-            let some = fields.filter(|own| context.cfg.builds(&own.cfgs) != all);
+            let some = fields.filter(|own| {
+                context.cfg.builds(&own.cfgs) != all || doubts.is_by_script(&own.cfgs)
+            });
             self.in_one.extend(some.map(|own| own.id));
         }
         self.trait_nodes
@@ -667,7 +670,7 @@ impl Others<'_, '_> {
     fn add_traits_of(
         &self,
         module: ModuleNodeId,
-        (import, glob): (ImportNodeId, &OutsideGlob),
+        (import, glob): (Option<ImportNodeId>, &OutsideGlob),
         found: &mut TraitsHere,
     ) {
         let mut more = ModuleTraits::default();
@@ -980,7 +983,7 @@ impl<'a> Member<'a> {
                     path: path.clone(),
                     without: without.clone(),
                 },
-                MoreNames::Macro => OutsideGlob::all(Vec::new()),
+                MoreNames::Macro | MoreNames::OnlyImpls => OutsideGlob::all(Vec::new()),
             });
         }
     }
@@ -1061,7 +1064,7 @@ impl<'a> Impls<'a> {
         let mut open: HashSet<AnyNodeId> = HashSet::new();
         // The builds of the code that asks, and those of what not all of them have.
         let mut asks = None;
-        let mut some: HashMap<AnyNodeId, Builds> = HashMap::new();
+        let mut some: HashMap<AnyNodeId, There> = HashMap::new();
         // Of the target that is asked about, and of the library beside it.
         let mut words: Vec<HashSet<String>> = Vec::new();
         // The packages that the other members name.
@@ -1162,7 +1165,8 @@ impl<'a> Impls<'a> {
             normal: true,
             test: true,
         });
-        let builds_of = |id: AnyNodeId| some.get(&id).copied().unwrap_or(asks);
+        let there = |id: AnyNodeId| some.get(&id).copied().unwrap_or(asks.into());
+        let builds_of = |id: AnyNodeId| there(id).builds;
         for node in graphs.iter().flat_map(|graph| graph.traits()) {
             let of_trait = builds_of(node.id.into());
             let methods = node.methods.iter().map(|own| (own.id.as_any(), &own.name));
@@ -1171,7 +1175,7 @@ impl<'a> Impls<'a> {
                 .iter()
                 .map(|own| (own.id.as_any(), &own.name));
             for (id, name) in methods.chain(consts) {
-                if has(builds_of(id), of_trait) != Has::Yes {
+                if has(there(id), of_trait) != Has::Yes {
                     impls.in_code.add_name(name);
                 }
             }
@@ -1217,7 +1221,7 @@ impl<'a> Impls<'a> {
             // Who asks about a type or a trait has it, so an impl that is in all of their builds is there.
             let of_header = def.items().into_iter();
             let who_asks = of_header.fold(asks, |all, id| all.and(builds_of(id)));
-            let is_perhaps = |id: AnyNodeId| has(builds_of(id), who_asks) != Has::Yes;
+            let is_perhaps = |id: AnyNodeId| has(there(id), who_asks) != Has::Yes;
             let perhaps = methods::AssocNode::of_impl(node).filter(|own| is_perhaps(own.any_id()));
             let perhaps: Vec<_> = perhaps.collect();
             let mut types = node.assoc_types.iter();
@@ -1258,7 +1262,9 @@ impl<'a> Impls<'a> {
         let calls =
             calls.flat_map(|(at, graph)| graph.macro_calls().iter().map(move |call| (at, call)));
         for (package, call) in calls {
-            let is_open = matches!(call.outcome, CallOutcome::Gap(_)) || call.leaves_out_impl();
+            let is_open = matches!(call.outcome, CallOutcome::Gap(_))
+                || is_guess(&call.outcome)
+                || call.leaves_out_impl();
             if !is_open || call.keeps_signature() || without.contains(&call.id.into()) {
                 continue;
             }
@@ -1375,7 +1381,10 @@ impl<'a> Impls<'a> {
             let cfg = graph.crate_context.as_ref().map(|context| &context.cfg);
             for item in graph.unread_items() {
                 let builds = cfg.map_or(asks, |cfg| cfg.builds(&item.cfgs));
-                let is_asked = asks.normal && builds.normal || asks.test && builds.test;
+                // None has what only the script could bring
+                let is_asked = asks.normal && builds.normal
+                    || asks.test && builds.test
+                    || item.cause == UnreadCause::Script;
                 if !is_asked || item.is_trait_alias() || !items.contains(&item.owner.into()) {
                     continue;
                 }
@@ -1387,8 +1396,14 @@ impl<'a> Impls<'a> {
                     MacroCallOwner::Trait(id) => {
                         impls.unread.in_traits.entry(id).or_insert_with(doubt);
                     }
+                    // See `traits_at`
+                    MacroCallOwner::Module(_) if item.perhaps_used().is_some() => {}
                     MacroCallOwner::Module(_) | MacroCallOwner::Initializer(_) => {
-                        impls.unread.items.push((package, item.text.clone()));
+                        if item.cause != UnreadCause::Script
+                            || in_code::can_have_impl(&item.text, graph)
+                        {
+                            impls.unread.items.push((package, item.text.clone()));
+                        }
                     }
                 }
             }

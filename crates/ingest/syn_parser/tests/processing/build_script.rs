@@ -9,9 +9,12 @@ use std::process::Command;
 use std::time::{Duration, SystemTime};
 
 use itertools::Itertools as _;
+use ploke_core::Answer;
 use syn_parser::discovery::{BuildScript, GapCause, ScriptDoubt, run_discovery_phase};
+use syn_parser::parser::bodies::UseKind;
 use syn_parser::parser::graph::{GraphAccess as _, ParsedCodeGraph};
-use syn_parser::parser::nodes::{CallGap, CallOutcome};
+use syn_parser::parser::nodes::{AnyNodeId, CallGap, CallOutcome};
+use syn_parser::resolve::type_resolution_v2::bodies::{LeadTo, resolve_types_and_bodies};
 use syn_parser::try_run_phases_and_merge;
 
 /// `edition` stands for that of the test.
@@ -458,4 +461,107 @@ fn include_brings_the_items_of_a_file_beside_the_one_with_the_call() {
         );
         assert!(value.contains("not a list of items"), "{value}");
     }
+}
+
+/// What `fill()` in the function `ask` runs, by the docs. `?` if that is open.
+fn call_in_ask(package: &Package) -> String {
+    let mut output = try_run_phases_and_merge(package.path()).expect("parses");
+    let trees = output.extract_module_trees();
+    let graph = output.extract_merged_graph().expect("a graph");
+    let bodies = resolve_types_and_bodies(&graph, &trees).expect("bodies").1;
+    let uses = bodies.bodies.iter().flat_map(|body| &body.uses);
+    let mut calls = uses.filter(|one| one.kind == UseKind::Call);
+    let call = calls.next().expect("one call");
+    assert!(calls.next().is_none());
+    let functions = graph.functions().iter();
+    let docs: Vec<_> = functions
+        .map(|node| (AnyNodeId::from(node.id), &node.docstring))
+        .collect();
+    match &call.leads {
+        Answer::All(found) => found
+            .iter()
+            .map(|lead| match &lead.to {
+                LeadTo::Item(id) => {
+                    let own = docs.iter().find(|(own, _)| *own == AnyNodeId::from(*id));
+                    own.and_then(|(_, docs)| docs.as_deref())
+                        .expect("docs")
+                        .trim()
+                }
+                other => panic!("{other:?}"),
+            })
+            .join(", "),
+        Answer::AtLeast(_) => "?".to_string(),
+    }
+}
+
+/// Only what the script said the last time, for the same sources and features, is the answer. After everything else Cargo runs
+/// it again, and it can say something else: each doubt here stands for a build that calls the other function.
+#[test]
+fn a_call_that_the_script_decides_is_certain_only_if_its_result_is() {
+    let text = r#"fn main() {
+        println!("cargo:rerun-if-changed=build.rs");
+        println!("cargo:rerun-if-changed=words.txt");
+        println!("cargo:rustc-check-cfg=cfg(loud, calm)");
+        println!("cargo:rustc-cfg=calm");
+        let words = std::fs::read_to_string("words.txt").unwrap();
+        assert!(words != "stop");
+        if words == "loud" || std::env::var_os("CARGO_FEATURE_EXTRA").is_some() {
+            println!("cargo:rustc-cfg=loud");
+        }
+    }"#;
+    let library = "#[cfg(loud)] /// loud\n pub fn fill() {} #[cfg(not(loud))] /// quiet\n pub fn fill() {}\n\
+        pub fn ask() { fill() }";
+    let calm = library.replace("(loud)", "(calm)");
+    let new = || {
+        let files = [
+            ("build.rs", text),
+            ("src/lib.rs", library),
+            ("rust-toolchain", "1.101.0\n"),
+        ];
+        Package::new("2021", &files)
+    };
+    let package = new();
+    assert_eq!(call_in_ask(&package), "?", "no build yet");
+    package.cargo(&["check", "--features", "extra"]);
+    assert_eq!(call_in_ask(&package), "?", "other features");
+    package.cargo(&["check"]);
+    assert_eq!(call_in_ask(&package), "quiet");
+
+    package.write("words.txt", "loud");
+    set_time(&package.path().join("words.txt"), 5);
+    assert_eq!(call_in_ask(&package), "?", "an input is newer");
+
+    // Two results for the same features, and nothing says why. What both said stays.
+    package.write("words.txt", "loud");
+    package.cargo(&["check", "--config", "profile.dev.opt-level=1"]);
+    let graph = package.parse("");
+    let doubt = &script(&graph).run().expect("a result").doubt;
+    assert_eq!(*doubt, Some(ScriptDoubt::Disagrees));
+    assert_eq!(call_in_ask(&package), "?", "two results");
+    package.write("src/lib.rs", &calm);
+    assert_eq!(call_in_ask(&package), "loud", "both said `calm`");
+
+    package.write("src/lib.rs", library);
+    package.cargo(&["check"]);
+    assert_eq!(call_in_ask(&package), "loud");
+
+    let file = package.path().join("build.rs");
+    set_time(&file, 60);
+    assert_eq!(call_in_ask(&package), "?", "the script is newer");
+    package.write("src/lib.rs", &calm);
+    assert_eq!(
+        call_in_ask(&package),
+        "?",
+        "the script is newer, and could say less"
+    );
+
+    // A script that stops leaves nothing.
+    let package = new();
+    package.write("words.txt", "stop");
+    let done = Command::new("cargo")
+        .arg("check")
+        .current_dir(package.path())
+        .output();
+    assert!(!done.expect("cargo runs").status.success());
+    assert_eq!(call_in_ask(&package), "?", "the script stopped");
 }

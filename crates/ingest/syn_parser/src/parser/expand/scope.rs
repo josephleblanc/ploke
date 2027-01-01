@@ -227,8 +227,9 @@ impl Definition {
 pub(crate) struct Scope(Option<Arc<Link>>);
 
 struct Link {
-    /// `None` for a `#[macro_use]` file that is not read.
-    definition: Option<Definition>,
+    /// `Err` for something that is not read: a `#[macro_use]` file, or what only the build script could bring. With the one
+    /// name that it can define, if it is known.
+    definition: Result<Definition, Option<Arc<str>>>,
     is_sure: bool,
     builds: Builds,
     above: Scope,
@@ -246,15 +247,20 @@ impl Scope {
     pub(super) fn with(&self, definition: Definition, around: Builds, is_sure: bool) -> Self {
         let builds = definition.0.builds.and(around);
         let is_sure = is_sure && definition.is_sure();
-        self.with_link(Some(definition), builds, is_sure)
+        self.with_link(Ok(definition), builds, is_sure)
     }
 
-    /// The scope below something that is not read.
-    pub(super) fn with_unread(&self, builds: Builds) -> Self {
-        self.with_link(None, builds, false)
+    /// The scope below something that is not read, which can define this macro, or any if `name` is `None`.
+    pub(super) fn with_unread(&self, name: Option<Arc<str>>, builds: Builds) -> Self {
+        self.with_link(Err(name), builds, false)
     }
 
-    fn with_link(&self, definition: Option<Definition>, builds: Builds, is_sure: bool) -> Self {
+    fn with_link(
+        &self,
+        definition: Result<Definition, Option<Arc<str>>>,
+        builds: Builds,
+        is_sure: bool,
+    ) -> Self {
         let above = self.clone();
         Self(Some(Arc::new(Link {
             definition,
@@ -264,13 +270,17 @@ impl Scope {
         })))
     }
 
-    /// Whether something above is not read, that these builds have. It can have any macro, and that one goes before all but
+    /// Whether something above is not read, that these builds have and that can define `name`. That one goes before all but
     /// what a module has, which rustc refuses (`AmbiguityKind::MacroRulesVsModularized`).
-    pub(super) fn is_open(&self, builds: Builds) -> bool {
+    pub(super) fn is_open(&self, name: &str, builds: Builds) -> bool {
+        let name = name.trim_start_matches("r#");
         let shown = builds.shown();
         let mut scope = self;
         while let Some(link) = &scope.0 {
-            if link.definition.is_none() && link.builds.has_all_of(shown) {
+            if let Err(hidden) = &link.definition
+                && hidden.as_deref().is_none_or(|hidden| hidden == name)
+                && link.builds.has_all_of(shown)
+            {
                 return true;
             }
             scope = &link.above;
@@ -287,14 +297,16 @@ impl Scope {
         while let Some(link) = &scope.0 {
             if link.builds.has_all_of(shown) {
                 match &link.definition {
-                    None => is_sure = false,
-                    Some(definition) if definition.0.name == name => {
+                    Err(hidden) => {
+                        is_sure &= hidden.as_deref().is_some_and(|hidden| hidden != name);
+                    }
+                    Ok(definition) if definition.0.name == name => {
                         return Some(Found {
                             definition,
                             is_sure: is_sure && link.is_sure,
                         });
                     }
-                    Some(_) => {}
+                    Ok(_) => {}
                 }
             }
             scope = &link.above;

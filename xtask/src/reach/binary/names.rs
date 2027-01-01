@@ -8,9 +8,10 @@ pub struct Name {
     pub of_trait: Option<String>,
 }
 
-const PRIMITIVES: [&str; 20] = [
+/// `_` is what a pointer leads to in `<*const _>::add`.
+const PRIMITIVES: [&str; 21] = [
     "i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize", "f16",
-    "f32", "f64", "f128", "bool", "char", "str", "dyn",
+    "f32", "f64", "f128", "bool", "char", "str", "dyn", "_",
 ];
 
 impl Name {
@@ -114,6 +115,26 @@ pub fn around(text: &str) -> &str {
 
 pub fn is_std(package: &str) -> bool {
     ["std", "core", "alloc", ""].contains(&package)
+}
+
+/// Whether the package comes with rustc: `std`, what the compiler makes itself, and the packages that `std` is built with. One of
+/// crates.io can have the name of these last ones.
+pub fn is_of_rust(package: &str) -> bool {
+    const BELOW: [&str; 12] = [
+        "__rustc",
+        "addr2line",
+        "adler2",
+        "compiler_builtins",
+        "gimli",
+        "hashbrown",
+        "memchr",
+        "miniz_oxide",
+        "object",
+        "panic_unwind",
+        "rustc_demangle",
+        "std_detect",
+    ];
+    is_std(package) || BELOW.contains(&package)
 }
 
 pub fn last(path: &str) -> &str {

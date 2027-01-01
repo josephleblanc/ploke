@@ -26,6 +26,7 @@ use syn_parser::{ParseWorkspaceConfig, parse_workspace_with_packages};
 use crate::XtaskError;
 use crate::compare_rustc::failed;
 use crate::reach::crates_of;
+use crate::scripts::Scripts;
 use crate::std_record::known_packages;
 
 mod packages;
@@ -67,6 +68,10 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
     let known = known_packages()?;
     let parsed = parse_workspace_with_packages(&root, &ParseWorkspaceConfig::default(), known);
     let parsed = parsed.map_err(|e| failed(dir, e))?;
+    print!(
+        "{}",
+        Scripts::of(&parsed, known.script_problems()).text(&root)
+    );
 
     let mut counts = Counts::new();
     let mut lines = Vec::new();

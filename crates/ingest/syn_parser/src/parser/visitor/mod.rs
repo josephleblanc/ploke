@@ -19,7 +19,7 @@ pub(in crate::parser) mod attribute_processing;
 mod attribute_processing_syn1;
 mod bodies;
 #[cfg(feature = "cfg_eval")]
-mod cfg_attr;
+pub(crate) mod cfg_attr;
 pub(in crate::parser) mod cfg_evaluator;
 #[cfg(feature = "cfg_eval")]
 pub(crate) use cfg_evaluator::AskedFeatures;
@@ -879,6 +879,7 @@ fn open_file_syn1(
 
     let root_module_pid: PrimaryNodeId = state.code_graph.modules[0].id.into();
     state.current_primary_defn_scope.push(root_module_pid);
+    state.hide_names_of_file(&state.current_scope_cfgs.clone());
 
     // Create and run syn1 visitor
     let mut visitor = code_visitor_syn1::CodeVisitor::new(&mut state);
@@ -1409,6 +1410,7 @@ fn open_file(
 
     // Default parent scope for top-level items visited next.
     state.current_primary_defn_scope.push(root_module_pid);
+    state.hide_names_of_file(&state.current_scope_cfgs.clone());
 
     // 4. Create and run the visitor
     let mut visitor = code_visitor::CodeVisitor::new(&mut state);
@@ -1610,6 +1612,7 @@ pub fn analyze_file_phase2(
 
     // Default parent scope for top-level items visited next.
     state.current_primary_defn_scope.push(root_module_pid);
+    state.hide_names_of_file(&state.current_scope_cfgs.clone());
 
     // 4. Create and run the visitor
     let mut visitor = code_visitor::CodeVisitor::new(&mut state);

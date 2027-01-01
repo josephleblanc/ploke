@@ -1,0 +1,3500 @@
+Programs in which only a build script says what the code is: it sets `loud`, or writes a file. No build has run when ploke reads them, so
+what the script says is unknown, and no `start` whose answer depends on it may be clear. rustc runs the script. The form is that of
+`cases.txt`.
+
+In those named `own_script_*` the script is that of the program, in `package_script_*` that of another member, in
+`outside_script_*` that of a package outside of the workspace, in `far_script_*` that of one below a member. In those named
+`quiet_*` the script says nothing that `start` depends on.
+
+== own_script_type
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+pub struct Loud; impl Drop for Loud { fn drop(&mut self) { door() } } pub struct Calm; #[cfg(loud)] pub type Cup = Loud; #[cfg(not(loud))] pub type Cup = Calm; #[cfg(loud)] pub fn cup() -> Cup { Loud } #[cfg(not(loud))] pub fn cup() -> Cup { Calm }
+fn start() { let _cup: crate::Cup = crate::cup(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_type
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub struct Loud; impl Drop for Loud { fn drop(&mut self) { door() } } pub struct Calm; #[cfg(loud)] pub type Cup = Loud; #[cfg(not(loud))] pub type Cup = Calm; #[cfg(loud)] pub fn cup() -> Cup { Loud } #[cfg(not(loud))] pub fn cup() -> Cup { Calm }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { let _cup: cup::Cup = cup::cup(); }
+fn main() { start(); }
+
+== own_script_struct
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+#[cfg(loud)] pub struct Cup; #[cfg(loud)] impl Drop for Cup { fn drop(&mut self) { door() } } #[cfg(not(loud))] pub struct Cup; pub fn cup() -> Cup { Cup }
+fn start() { let _cup = crate::cup(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_struct
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+#[cfg(loud)] pub struct Cup; #[cfg(loud)] impl Drop for Cup { fn drop(&mut self) { door() } } #[cfg(not(loud))] pub struct Cup; pub fn cup() -> Cup { Cup }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { let _cup = cup::cup(); }
+fn main() { start(); }
+
+== own_script_field
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+pub struct Loud; impl Drop for Loud { fn drop(&mut self) { door() } } pub struct Calm; pub struct Cup { pub at: Calm, #[cfg(loud)] pub more: Loud } pub fn cup() -> Cup { Cup { at: Calm, #[cfg(loud)] more: Loud } }
+fn start() { let _cup = crate::cup(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_field
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub struct Loud; impl Drop for Loud { fn drop(&mut self) { door() } } pub struct Calm; pub struct Cup { pub at: Calm, #[cfg(loud)] pub more: Loud } pub fn cup() -> Cup { Cup { at: Calm, #[cfg(loud)] more: Loud } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { let _cup = cup::cup(); }
+fn main() { start(); }
+
+== own_script_variant
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+pub struct Loud; impl Drop for Loud { fn drop(&mut self) { door() } } pub struct Calm; pub enum Cup { Empty, #[cfg(loud)] Full(Loud) } pub fn cup() -> Cup { #[cfg(loud)] return Cup::Full(Loud); #[cfg(not(loud))] Cup::Empty }
+fn start() { let _cup = crate::cup(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_variant
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub struct Loud; impl Drop for Loud { fn drop(&mut self) { door() } } pub struct Calm; pub enum Cup { Empty, #[cfg(loud)] Full(Loud) } pub fn cup() -> Cup { #[cfg(loud)] return Cup::Full(Loud); #[cfg(not(loud))] Cup::Empty }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { let _cup = cup::cup(); }
+fn main() { start(); }
+
+== own_script_drop_impl
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+pub struct Cup(u8); #[cfg(loud)] impl Drop for Cup { fn drop(&mut self) { door() } } pub fn cup() -> Cup { Cup(1) }
+fn start() { let _cup = crate::cup(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_drop_impl
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub struct Cup(u8); #[cfg(loud)] impl Drop for Cup { fn drop(&mut self) { door() } } pub fn cup() -> Cup { Cup(1) }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { let _cup = cup::cup(); }
+fn main() { start(); }
+
+== own_script_drop_body
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+pub struct Cup(u8); impl Drop for Cup { fn drop(&mut self) { #[cfg(loud)] door() } } pub fn cup() -> Cup { Cup(1) }
+fn start() { let _cup = crate::cup(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_drop_body
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub struct Cup(u8); impl Drop for Cup { fn drop(&mut self) { #[cfg(loud)] door() } } pub fn cup() -> Cup { Cup(1) }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { let _cup = cup::cup(); }
+fn main() { start(); }
+
+== own_script_trait_impl
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+pub trait Fill { fn fill(&self); } pub struct Cup; #[cfg(loud)] impl Fill for Cup { fn fill(&self) { door() } } #[cfg(not(loud))] impl Fill for Cup { fn fill(&self) {} } pub fn fill(cup: &dyn Fill) { cup.fill() }
+fn start() { use crate::Fill; crate::Cup.fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_trait_impl
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub trait Fill { fn fill(&self); } pub struct Cup; #[cfg(loud)] impl Fill for Cup { fn fill(&self) { door() } } #[cfg(not(loud))] impl Fill for Cup { fn fill(&self) {} } pub fn fill(cup: &dyn Fill) { cup.fill() }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { use cup::Fill; cup::Cup.fill(); }
+fn main() { start(); }
+
+== own_script_own_method_wins
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+pub trait Fill { fn fill(&self) {} } pub struct Cup; impl Fill for Cup {} impl Cup { #[cfg(loud)] pub fn fill(&self) { door() } }
+fn start() { use crate::Fill; crate::Cup.fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_own_method_wins
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub trait Fill { fn fill(&self) {} } pub struct Cup; impl Fill for Cup {} impl Cup { #[cfg(loud)] pub fn fill(&self) { door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { use cup::Fill; cup::Cup.fill(); }
+fn main() { start(); }
+
+== own_script_default_method
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+pub trait Fill { #[cfg(loud)] fn fill(&self) { door() } #[cfg(not(loud))] fn fill(&self) {} } pub struct Cup; impl Fill for Cup {}
+fn start() { use crate::Fill; crate::Cup.fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_default_method
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub trait Fill { #[cfg(loud)] fn fill(&self) { door() } #[cfg(not(loud))] fn fill(&self) {} } pub struct Cup; impl Fill for Cup {}
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { use cup::Fill; cup::Cup.fill(); }
+fn main() { start(); }
+
+== own_script_function
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+#[cfg(loud)] pub fn fill() { door() } #[cfg(not(loud))] pub fn fill() {}
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_function
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+#[cfg(loud)] pub fn fill() { door() } #[cfg(not(loud))] pub fn fill() {}
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== own_script_module
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+#[cfg(loud)] pub mod mug { pub fn fill() { crate::door() } } #[cfg(not(loud))] pub mod mug { pub fn fill() {} }
+fn start() { crate::mug::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_module
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+#[cfg(loud)] pub mod mug { pub fn fill() { crate::door() } } #[cfg(not(loud))] pub mod mug { pub fn fill() {} }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::mug::fill(); }
+fn main() { start(); }
+
+== own_script_module_or_use
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+pub mod calm { pub fn fill() {} } #[cfg(not(loud))] use crate::calm as imp; #[cfg(loud)] mod imp { pub fn fill() { crate::door() } } pub fn fill() { imp::fill() }
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_module_or_use
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub mod calm { pub fn fill() {} } #[cfg(not(loud))] use crate::calm as imp; #[cfg(loud)] mod imp { pub fn fill() { crate::door() } } pub fn fill() { imp::fill() }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== own_script_module_or_use_type
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+pub struct Loud; impl Drop for Loud { fn drop(&mut self) { door() } } pub struct Calm; pub mod calm { pub struct Cup(pub u8); pub fn cup() -> Cup { Cup(1) } } #[cfg(not(loud))] use crate::calm as imp; #[cfg(loud)] mod imp { pub struct Cup(crate::Loud); pub fn cup() -> Cup { Cup(crate::Loud) } } pub struct Cup { at: imp::Cup } pub fn cup() -> Cup { Cup { at: imp::cup() } }
+fn start() { let _cup = crate::cup(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_module_or_use_type
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub struct Loud; impl Drop for Loud { fn drop(&mut self) { door() } } pub struct Calm; pub mod calm { pub struct Cup(pub u8); pub fn cup() -> Cup { Cup(1) } } #[cfg(not(loud))] use crate::calm as imp; #[cfg(loud)] mod imp { pub struct Cup(crate::Loud); pub fn cup() -> Cup { Cup(crate::Loud) } } pub struct Cup { at: imp::Cup } pub fn cup() -> Cup { Cup { at: imp::cup() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { let _cup = cup::cup(); }
+fn main() { start(); }
+
+== own_script_glob
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+pub mod calm { pub fn fill() {} } pub mod loud { #[cfg(loud)] pub fn fill() { crate::door() } } pub mod all { pub use crate::calm::*; #[cfg(loud)] pub use crate::loud::fill; }
+fn start() { crate::all::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_glob
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub mod calm { pub fn fill() {} } pub mod loud { #[cfg(loud)] pub fn fill() { crate::door() } } pub mod all { pub use crate::calm::*; #[cfg(loud)] pub use crate::loud::fill; }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::all::fill(); }
+fn main() { start(); }
+
+== own_script_macro_rules
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+#[cfg(loud)] #[macro_export] macro_rules! fill { () => { $crate::door() } } #[cfg(not(loud))] #[macro_export] macro_rules! fill { () => { () } }
+fn start() { crate::fill!(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_macro_rules
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+#[cfg(loud)] #[macro_export] macro_rules! fill { () => { $crate::door() } } #[cfg(not(loud))] #[macro_export] macro_rules! fill { () => { () } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill!(); }
+fn main() { start(); }
+
+== own_script_macro_makes
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+macro_rules! made { ($($t:tt)*) => { $($t)* } } #[cfg(loud)] made! { pub fn fill() { door() } } #[cfg(not(loud))] made! { pub fn fill() {} }
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_macro_makes
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+macro_rules! made { ($($t:tt)*) => { $($t)* } } #[cfg(loud)] made! { pub fn fill() { door() } } #[cfg(not(loud))] made! { pub fn fill() {} }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== own_script_const
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+#[cfg(loud)] pub const FILL: fn() = door; #[cfg(not(loud))] pub const FILL: fn() = quiet; pub fn quiet() {}
+fn start() { (crate::FILL)(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_const
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+#[cfg(loud)] pub const FILL: fn() = door; #[cfg(not(loud))] pub const FILL: fn() = quiet; pub fn quiet() {}
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { (cup::FILL)(); }
+fn main() { start(); }
+
+== own_script_static
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+#[cfg(loud)] pub static FILL: fn() = door; #[cfg(not(loud))] pub static FILL: fn() = quiet; pub fn quiet() {}
+fn start() { (crate::FILL)(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_static
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+#[cfg(loud)] pub static FILL: fn() = door; #[cfg(not(loud))] pub static FILL: fn() = quiet; pub fn quiet() {}
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { (cup::FILL)(); }
+fn main() { start(); }
+
+== own_script_statement
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+pub fn fill() { #[cfg(loud)] door(); }
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_statement
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub fn fill() { #[cfg(loud)] door(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== own_script_arm
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+pub fn fill() { match 1u8 { #[cfg(loud)] 1 => door(), _ => {} } }
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_arm
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub fn fill() { match 1u8 { #[cfg(loud)] 1 => door(), _ => {} } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== own_script_item_in_body
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+fn calm() {} pub fn fill() { #[cfg(loud)] use door as run; #[cfg(not(loud))] use calm as run; run() }
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_item_in_body
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+fn calm() {} pub fn fill() { #[cfg(loud)] use door as run; #[cfg(not(loud))] use calm as run; run() }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== own_script_cfg_macro
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+pub fn fill() { if cfg!(loud) { door() } }
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_cfg_macro
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub fn fill() { if cfg!(loud) { door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== own_script_cfg_attr_path
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+#[cfg_attr(loud, path = "loud.rs")] #[cfg_attr(not(loud), path = "calm.rs")] pub mod fills;
+fn start() { crate::fills::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+--- src/loud.rs
+pub fn fill() { crate::door() }
+--- src/calm.rs
+pub fn fill() {}
+
+== package_script_cfg_attr_path
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+#[cfg_attr(loud, path = "loud.rs")] #[cfg_attr(not(loud), path = "calm.rs")] pub mod fills;
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fills::fill(); }
+fn main() { start(); }
+--- cup/src/loud.rs
+pub fn fill() { crate::door() }
+--- cup/src/calm.rs
+pub fn fill() {}
+
+== own_script_cfg_attr_derive
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+pub struct Loud; impl Drop for Loud { fn drop(&mut self) { door() } } pub struct Calm; impl Default for Loud { fn default() -> Self { door(); std::process::exit(0) } } pub trait Fill { fn fill() {} } impl<T: Plain> Fill for T {} pub trait Plain {} #[cfg_attr(loud, derive(Default))] pub struct Cup(Loud); pub struct Mug; #[cfg(not(loud))] impl Default for Cup { fn default() -> Self { loop {} } }
+fn start() { let _ = <crate::Cup as Default>::default(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_cfg_attr_derive
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub struct Loud; impl Drop for Loud { fn drop(&mut self) { door() } } pub struct Calm; impl Default for Loud { fn default() -> Self { door(); std::process::exit(0) } } pub trait Fill { fn fill() {} } impl<T: Plain> Fill for T {} pub trait Plain {} #[cfg_attr(loud, derive(Default))] pub struct Cup(Loud); pub struct Mug; #[cfg(not(loud))] impl Default for Cup { fn default() -> Self { loop {} } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { let _ = <cup::Cup as Default>::default(); }
+fn main() { start(); }
+
+== own_script_cfg_attr_cfg
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+#[cfg_attr(not(loud), cfg(any()))] pub fn fill() { door() } #[cfg_attr(loud, cfg(any()))] pub fn fill() {}
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_cfg_attr_cfg
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+#[cfg_attr(not(loud), cfg(any()))] pub fn fill() { door() } #[cfg_attr(loud, cfg(any()))] pub fn fill() {}
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== own_script_feature
+--- build.rs
+fn main() { println!("cargo:rustc-cfg=feature=\"loud\""); }
+--- src/main.rs
+#![allow(warnings)]
+#[cfg(feature = "loud")] pub fn fill() { door() } #[cfg(not(feature = "loud"))] pub fn fill() {}
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_feature
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-cfg=feature=\"loud\""); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+#[cfg(feature = "loud")] pub fn fill() { door() } #[cfg(not(feature = "loud"))] pub fn fill() {}
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== own_script_value
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(kind, values(any()))"); println!("cargo:rustc-cfg=kind=\"loud\""); }
+--- src/main.rs
+#![allow(warnings)]
+#[cfg(kind = "loud")] pub fn fill() { door() } #[cfg(not(kind = "loud"))] pub fn fill() {}
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_value
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(kind, values(any()))"); println!("cargo:rustc-cfg=kind=\"loud\""); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+#[cfg(kind = "loud")] pub fn fill() { door() } #[cfg(not(kind = "loud"))] pub fn fill() {}
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== own_script_tool_name
+--- build.rs
+fn main() { println!("cargo:rustc-cfg=docsrs"); }
+--- src/main.rs
+#![allow(warnings)]
+#[cfg(docsrs)] pub fn fill() { door() } #[cfg(not(docsrs))] pub fn fill() {}
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_tool_name
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-cfg=docsrs"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+#[cfg(docsrs)] pub fn fill() { door() } #[cfg(not(docsrs))] pub fn fill() {}
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== own_script_writes_items
+--- build.rs
+fn main() { let out = std::env::var("OUT_DIR").unwrap(); std::fs::write(out + "/made.rs", "pub fn fill() { door() }").unwrap(); }
+--- src/main.rs
+#![allow(warnings)]
+include!(concat!(env!("OUT_DIR"), "/made.rs"));
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_writes_items
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { let out = std::env::var("OUT_DIR").unwrap(); std::fs::write(out + "/made.rs", "pub fn fill() { door() }").unwrap(); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+include!(concat!(env!("OUT_DIR"), "/made.rs"));
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== own_script_writes_an_impl
+--- build.rs
+fn main() { let out = std::env::var("OUT_DIR").unwrap(); std::fs::write(out + "/made.rs", "impl Drop for Cup { fn drop(&mut self) { door() } }").unwrap(); }
+--- src/main.rs
+#![allow(warnings)]
+pub struct Cup(u8); include!(concat!(env!("OUT_DIR"), "/made.rs")); pub fn cup() -> Cup { Cup(1) }
+fn start() { let _cup = crate::cup(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_writes_an_impl
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { let out = std::env::var("OUT_DIR").unwrap(); std::fs::write(out + "/made.rs", "impl Drop for Cup { fn drop(&mut self) { door() } }").unwrap(); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub struct Cup(u8); include!(concat!(env!("OUT_DIR"), "/made.rs")); pub fn cup() -> Cup { Cup(1) }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { let _cup = cup::cup(); }
+fn main() { start(); }
+
+== own_script_variable
+--- build.rs
+fn main() { println!("cargo:rustc-env=LOUD=yes"); }
+--- src/main.rs
+#![allow(warnings)]
+pub fn fill() { match env!("LOUD").len() { 0 => {} _ => door() } }
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_variable
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-env=LOUD=yes"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub fn fill() { match env!("LOUD").len() { 0 => {} _ => door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== own_script_prelude_function
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+#[cfg(loud)] fn drop(_: u8) { door() } pub fn fill() { drop(1u8) }
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_prelude_function
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+#[cfg(loud)] fn drop(_: u8) { door() } pub fn fill() { drop(1u8) }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== own_script_primitive
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+pub trait Fill { fn fill(); } impl Fill for std::primitive::i8 { fn fill() {} } #[cfg(loud)] pub struct i8; #[cfg(loud)] impl Fill for i8 { fn fill() { door() } } pub fn fill() { <i8 as Fill>::fill() }
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_primitive
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub trait Fill { fn fill(); } impl Fill for std::primitive::i8 { fn fill() {} } #[cfg(loud)] pub struct i8; #[cfg(loud)] impl Fill for i8 { fn fill() { door() } } pub fn fill() { <i8 as Fill>::fill() }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== own_script_name_of_a_package
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+#[cfg(loud)] mod core { pub mod mem { pub fn drop(_: u8) { crate::door() } } } pub fn fill() { core::mem::drop(1u8) }
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_name_of_a_package
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+#[cfg(loud)] mod core { pub mod mem { pub fn drop(_: u8) { crate::door() } } } pub fn fill() { core::mem::drop(1u8) }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== own_script_let
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+pub struct Loud; impl Drop for Loud { fn drop(&mut self) { door() } } pub struct Calm; pub fn fill() { #[cfg(loud)] let _a = Loud; #[cfg(not(loud))] let _a = Calm; }
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_let
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub struct Loud; impl Drop for Loud { fn drop(&mut self) { door() } } pub struct Calm; pub fn fill() { #[cfg(loud)] let _a = Loud; #[cfg(not(loud))] let _a = Calm; }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== own_script_inner_attribute
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+pub mod calm { pub fn fill() {} } pub mod mug { #![cfg(loud)] pub fn fill() { crate::door() } } pub mod all { #[cfg(not(loud))] pub use crate::calm::fill; #[cfg(loud)] pub use crate::mug::fill; }
+fn start() { crate::all::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_inner_attribute
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub mod calm { pub fn fill() {} } pub mod mug { #![cfg(loud)] pub fn fill() { crate::door() } } pub mod all { #[cfg(not(loud))] pub use crate::calm::fill; #[cfg(loud)] pub use crate::mug::fill; }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::all::fill(); }
+fn main() { start(); }
+
+== own_script_file
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+pub mod calm { pub fn fill() {} } pub mod mug; pub mod all { pub use crate::calm::*; #[cfg(loud)] pub use crate::mug::fill; }
+fn start() { crate::all::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+--- src/mug.rs
+#![cfg(loud)]
+pub fn fill() { crate::door() }
+
+== package_script_file
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub mod calm { pub fn fill() {} } pub mod mug; pub mod all { pub use crate::calm::*; #[cfg(loud)] pub use crate::mug::fill; }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::all::fill(); }
+fn main() { start(); }
+--- cup/src/mug.rs
+#![cfg(loud)]
+pub fn fill() { crate::door() }
+
+== own_script_parameter
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+pub struct Loud; impl Drop for Loud { fn drop(&mut self) { door() } } pub struct Calm; pub fn pour(#[cfg(loud)] _a: Loud, #[cfg(not(loud))] _a: Calm) {} pub fn fill() { #[cfg(loud)] let a = Loud; #[cfg(not(loud))] let a = Calm; pour(a) }
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_parameter
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub struct Loud; impl Drop for Loud { fn drop(&mut self) { door() } } pub struct Calm; pub fn pour(#[cfg(loud)] _a: Loud, #[cfg(not(loud))] _a: Calm) {} pub fn fill() { #[cfg(loud)] let a = Loud; #[cfg(not(loud))] let a = Calm; pour(a) }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== own_script_generic
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+pub struct Loud; impl Drop for Loud { fn drop(&mut self) { door() } } pub struct Calm; pub struct Cup<#[cfg(loud)] T = Loud, #[cfg(not(loud))] T = Calm>(pub T); #[cfg(loud)] pub fn cup() -> Cup { Cup(Loud) } #[cfg(not(loud))] pub fn cup() -> Cup { Cup(Calm) }
+fn start() { let _cup = crate::cup(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_generic
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub struct Loud; impl Drop for Loud { fn drop(&mut self) { door() } } pub struct Calm; pub struct Cup<#[cfg(loud)] T = Loud, #[cfg(not(loud))] T = Calm>(pub T); #[cfg(loud)] pub fn cup() -> Cup { Cup(Loud) } #[cfg(not(loud))] pub fn cup() -> Cup { Cup(Calm) }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { let _cup = cup::cup(); }
+fn main() { start(); }
+
+== own_script_use_of_a_trait
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+pub struct Cup; pub mod a { pub trait Near { fn fill(&self); } impl Near for crate::Cup { fn fill(&self) { crate::door() } } } pub mod b { pub trait Far { fn fill(&self); } impl Far for &crate::Cup { fn fill(&self) {} } } use b::Far; #[cfg(loud)] use a::Near; pub fn fill() { (&Cup).fill() }
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_use_of_a_trait
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub struct Cup; pub mod a { pub trait Near { fn fill(&self); } impl Near for crate::Cup { fn fill(&self) { crate::door() } } } pub mod b { pub trait Far { fn fill(&self); } impl Far for &crate::Cup { fn fill(&self) {} } } use b::Far; #[cfg(loud)] use a::Near; pub fn fill() { (&Cup).fill() }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== own_script_const_of_an_impl
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+pub trait Fill { const RUN: fn(); } pub struct Cup; fn calm() {} impl Fill for Cup { #[cfg(loud)] const RUN: fn() = door; #[cfg(not(loud))] const RUN: fn() = calm; } pub fn fill() { (Cup::RUN)() }
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_const_of_an_impl
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub trait Fill { const RUN: fn(); } pub struct Cup; fn calm() {} impl Fill for Cup { #[cfg(loud)] const RUN: fn() = door; #[cfg(not(loud))] const RUN: fn() = calm; } pub fn fill() { (Cup::RUN)() }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== own_script_type_of_an_impl
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+pub struct Loud; impl Drop for Loud { fn drop(&mut self) { door() } } pub struct Calm; impl Default for Loud { fn default() -> Self { Loud } } impl Default for Calm { fn default() -> Self { Calm } } pub trait Fill { type Own: Default; } pub struct Cup; impl Fill for Cup { #[cfg(loud)] type Own = Loud; #[cfg(not(loud))] type Own = Calm; } pub fn fill() { let _own = <Cup as Fill>::Own::default(); }
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_type_of_an_impl
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub struct Loud; impl Drop for Loud { fn drop(&mut self) { door() } } pub struct Calm; impl Default for Loud { fn default() -> Self { Loud } } impl Default for Calm { fn default() -> Self { Calm } } pub trait Fill { type Own: Default; } pub struct Cup; impl Fill for Cup { #[cfg(loud)] type Own = Loud; #[cfg(not(loud))] type Own = Calm; } pub fn fill() { let _own = <Cup as Fill>::Own::default(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== own_script_in_a_macro
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+macro_rules! made { () => { #[cfg(loud)] pub fn fill() { door() } #[cfg(not(loud))] pub fn fill() {} } } made!();
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_in_a_macro
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+macro_rules! made { () => { #[cfg(loud)] pub fn fill() { door() } #[cfg(not(loud))] pub fn fill() {} } } made!();
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== own_script_macro_again
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+macro_rules! run { () => { () } } #[cfg(loud)] macro_rules! run { () => { door() } } pub fn fill() { run!() }
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_macro_again
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+macro_rules! run { () => { () } } #[cfg(loud)] macro_rules! run { () => { door() } } pub fn fill() { run!() }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== own_script_macro_of_a_module
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+macro_rules! run { () => { () } } #[cfg(loud)] #[macro_use] mod inner { macro_rules! run { () => { crate::door() } } } pub fn fill() { run!() }
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_macro_of_a_module
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+macro_rules! run { () => { () } } #[cfg(loud)] #[macro_use] mod inner { macro_rules! run { () => { crate::door() } } } pub fn fill() { run!() }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== own_script_cfg_attr_macro_use
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+macro_rules! run { () => { () } } #[cfg_attr(loud, macro_use)] mod inner { macro_rules! run { () => { crate::door() } } } pub fn fill() { run!() }
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_cfg_attr_macro_use
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+macro_rules! run { () => { () } } #[cfg_attr(loud, macro_use)] mod inner { macro_rules! run { () => { crate::door() } } } pub fn fill() { run!() }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== own_script_macro_of_the_prelude
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+#[cfg(loud)] macro_rules! debug_assert { ($($t:tt)*) => { door() } } pub fn fill() { debug_assert!(true) }
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_macro_of_the_prelude
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+#[cfg(loud)] macro_rules! debug_assert { ($($t:tt)*) => { door() } } pub fn fill() { debug_assert!(true) }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== own_script_macro_by_use
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+pub mod calm { #[macro_export] macro_rules! calm_run { () => { () } } pub use calm_run as run; } pub mod loud { #[macro_export] macro_rules! loud_run { () => { $crate::door() } } pub use loud_run as run; } pub mod all { pub use crate::calm::*; #[cfg(loud)] pub use crate::loud::run; } pub fn fill() { crate::all::run!() }
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_macro_by_use
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub mod calm { #[macro_export] macro_rules! calm_run { () => { () } } pub use calm_run as run; } pub mod loud { #[macro_export] macro_rules! loud_run { () => { $crate::door() } } pub use loud_run as run; } pub mod all { pub use crate::calm::*; #[cfg(loud)] pub use crate::loud::run; } pub fn fill() { crate::all::run!() }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== own_script_operator
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+pub struct Cup; impl Cup { pub fn at(&self) -> u8 { 1 } } pub struct Mug(Cup); impl std::ops::Deref for Mug { type Target = Cup; fn deref(&self) -> &Cup { #[cfg(loud)] door(); &self.0 } } pub fn fill() { Mug(Cup).at(); }
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_operator
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub struct Cup; impl Cup { pub fn at(&self) -> u8 { 1 } } pub struct Mug(Cup); impl std::ops::Deref for Mug { type Target = Cup; fn deref(&self) -> &Cup { #[cfg(loud)] door(); &self.0 } } pub fn fill() { Mug(Cup).at(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== own_script_any_of_two
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+#[cfg(any(loud, windows))] pub fn fill() { door() } #[cfg(not(any(loud, windows)))] pub fn fill() {}
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_any_of_two
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+#[cfg(any(loud, windows))] pub fn fill() { door() } #[cfg(not(any(loud, windows)))] pub fn fill() {}
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== own_script_nested
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+pub mod mug { #[cfg(loud)] pub mod deep { pub fn fill() { crate::door() } } #[cfg(not(loud))] pub mod deep { pub fn fill() {} } pub use self::deep::*; }
+fn start() { crate::mug::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== package_script_nested
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub mod mug { #[cfg(loud)] pub mod deep { pub fn fill() { crate::door() } } #[cfg(not(loud))] pub mod deep { pub fn fill() {} } pub use self::deep::*; }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::mug::fill(); }
+fn main() { start(); }
+
+== far_script_type
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+low = { path = "../low" }
+--- cup/src/lib.rs
+pub struct Table(low::Cup); pub fn cup() -> Table { Table(low::cup()) }
+--- low/Cargo.toml
+[package]
+name = "low"
+version = "0.1.0"
+edition = "2021"
+--- low/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- low/src/lib.rs
+#![allow(warnings)]
+pub struct Loud; impl Drop for Loud { fn drop(&mut self) { door() } } pub struct Calm; #[cfg(loud)] pub type Cup = Loud; #[cfg(not(loud))] pub type Cup = Calm; #[cfg(loud)] pub fn cup() -> Cup { Loud } #[cfg(not(loud))] pub fn cup() -> Cup { Calm }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { let _cup = cup::cup(); }
+fn main() { start(); }
+
+== far_script_function
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+low = { path = "../low" }
+--- cup/src/lib.rs
+pub struct Table; pub fn cup() -> Table { low::fill(); Table }
+--- low/Cargo.toml
+[package]
+name = "low"
+version = "0.1.0"
+edition = "2021"
+--- low/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- low/src/lib.rs
+#![allow(warnings)]
+#[cfg(loud)] pub fn fill() { door() } #[cfg(not(loud))] pub fn fill() {}
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { let _cup = cup::cup(); }
+fn main() { start(); }
+
+== far_script_macro
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+low = { path = "../low" }
+--- cup/src/lib.rs
+pub struct Table; pub fn cup() -> Table { low::fill!(); Table }
+--- low/Cargo.toml
+[package]
+name = "low"
+version = "0.1.0"
+edition = "2021"
+--- low/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- low/src/lib.rs
+#![allow(warnings)]
+#[cfg(loud)] #[macro_export] macro_rules! fill { () => { $crate::door() } } #[cfg(not(loud))] #[macro_export] macro_rules! fill { () => { () } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { let _cup = cup::cup(); }
+fn main() { start(); }
+
+== package_script_edition_2015
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2015"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+#[cfg(loud)] pub fn fill() { door() } #[cfg(not(loud))] pub fn fill() {}
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== outside_script_type
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub struct Loud; impl Drop for Loud { fn drop(&mut self) { door() } } pub struct Calm; #[cfg(loud)] pub type Cup = Loud; #[cfg(not(loud))] pub type Cup = Calm; #[cfg(loud)] pub fn cup() -> Cup { Loud } #[cfg(not(loud))] pub fn cup() -> Cup { Calm }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { let _cup: cup::Cup = cup::cup(); }
+fn main() { start(); }
+
+== outside_script_struct
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+#[cfg(loud)] pub struct Cup; #[cfg(loud)] impl Drop for Cup { fn drop(&mut self) { door() } } #[cfg(not(loud))] pub struct Cup; pub fn cup() -> Cup { Cup }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { let _cup = cup::cup(); }
+fn main() { start(); }
+
+== outside_script_field
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub struct Loud; impl Drop for Loud { fn drop(&mut self) { door() } } pub struct Calm; pub struct Cup { pub at: Calm, #[cfg(loud)] pub more: Loud } pub fn cup() -> Cup { Cup { at: Calm, #[cfg(loud)] more: Loud } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { let _cup = cup::cup(); }
+fn main() { start(); }
+
+== outside_script_variant
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub struct Loud; impl Drop for Loud { fn drop(&mut self) { door() } } pub struct Calm; pub enum Cup { Empty, #[cfg(loud)] Full(Loud) } pub fn cup() -> Cup { #[cfg(loud)] return Cup::Full(Loud); #[cfg(not(loud))] Cup::Empty }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { let _cup = cup::cup(); }
+fn main() { start(); }
+
+== outside_script_drop_impl
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub struct Cup(u8); #[cfg(loud)] impl Drop for Cup { fn drop(&mut self) { door() } } pub fn cup() -> Cup { Cup(1) }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { let _cup = cup::cup(); }
+fn main() { start(); }
+
+== outside_script_drop_body
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub struct Cup(u8); impl Drop for Cup { fn drop(&mut self) { #[cfg(loud)] door() } } pub fn cup() -> Cup { Cup(1) }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { let _cup = cup::cup(); }
+fn main() { start(); }
+
+== outside_script_trait_impl
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub trait Fill { fn fill(&self); } pub struct Cup; #[cfg(loud)] impl Fill for Cup { fn fill(&self) { door() } } #[cfg(not(loud))] impl Fill for Cup { fn fill(&self) {} } pub fn fill(cup: &dyn Fill) { cup.fill() }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { use cup::Fill; cup::Cup.fill(); }
+fn main() { start(); }
+
+== outside_script_own_method_wins
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub trait Fill { fn fill(&self) {} } pub struct Cup; impl Fill for Cup {} impl Cup { #[cfg(loud)] pub fn fill(&self) { door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { use cup::Fill; cup::Cup.fill(); }
+fn main() { start(); }
+
+== outside_script_default_method
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub trait Fill { #[cfg(loud)] fn fill(&self) { door() } #[cfg(not(loud))] fn fill(&self) {} } pub struct Cup; impl Fill for Cup {}
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { use cup::Fill; cup::Cup.fill(); }
+fn main() { start(); }
+
+== outside_script_function
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+#[cfg(loud)] pub fn fill() { door() } #[cfg(not(loud))] pub fn fill() {}
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== outside_script_module
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+#[cfg(loud)] pub mod mug { pub fn fill() { crate::door() } } #[cfg(not(loud))] pub mod mug { pub fn fill() {} }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::mug::fill(); }
+fn main() { start(); }
+
+== outside_script_module_or_use
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub mod calm { pub fn fill() {} } #[cfg(not(loud))] use crate::calm as imp; #[cfg(loud)] mod imp { pub fn fill() { crate::door() } } pub fn fill() { imp::fill() }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== outside_script_module_or_use_type
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub struct Loud; impl Drop for Loud { fn drop(&mut self) { door() } } pub struct Calm; pub mod calm { pub struct Cup(pub u8); pub fn cup() -> Cup { Cup(1) } } #[cfg(not(loud))] use crate::calm as imp; #[cfg(loud)] mod imp { pub struct Cup(crate::Loud); pub fn cup() -> Cup { Cup(crate::Loud) } } pub struct Cup { at: imp::Cup } pub fn cup() -> Cup { Cup { at: imp::cup() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { let _cup = cup::cup(); }
+fn main() { start(); }
+
+== outside_script_glob
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub mod calm { pub fn fill() {} } pub mod loud { #[cfg(loud)] pub fn fill() { crate::door() } } pub mod all { pub use crate::calm::*; #[cfg(loud)] pub use crate::loud::fill; }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::all::fill(); }
+fn main() { start(); }
+
+== outside_script_macro_rules
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+#[cfg(loud)] #[macro_export] macro_rules! fill { () => { $crate::door() } } #[cfg(not(loud))] #[macro_export] macro_rules! fill { () => { () } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill!(); }
+fn main() { start(); }
+
+== outside_script_macro_makes
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+macro_rules! made { ($($t:tt)*) => { $($t)* } } #[cfg(loud)] made! { pub fn fill() { door() } } #[cfg(not(loud))] made! { pub fn fill() {} }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== outside_script_const
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+#[cfg(loud)] pub const FILL: fn() = door; #[cfg(not(loud))] pub const FILL: fn() = quiet; pub fn quiet() {}
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { (cup::FILL)(); }
+fn main() { start(); }
+
+== outside_script_static
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+#[cfg(loud)] pub static FILL: fn() = door; #[cfg(not(loud))] pub static FILL: fn() = quiet; pub fn quiet() {}
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { (cup::FILL)(); }
+fn main() { start(); }
+
+== outside_script_statement
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub fn fill() { #[cfg(loud)] door(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== outside_script_arm
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub fn fill() { match 1u8 { #[cfg(loud)] 1 => door(), _ => {} } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== outside_script_item_in_body
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+fn calm() {} pub fn fill() { #[cfg(loud)] use door as run; #[cfg(not(loud))] use calm as run; run() }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== outside_script_cfg_macro
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub fn fill() { if cfg!(loud) { door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== outside_script_cfg_attr_path
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+#[cfg_attr(loud, path = "loud.rs")] #[cfg_attr(not(loud), path = "calm.rs")] pub mod fills;
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fills::fill(); }
+fn main() { start(); }
+--- cup/src/loud.rs
+pub fn fill() { crate::door() }
+--- cup/src/calm.rs
+pub fn fill() {}
+
+== outside_script_cfg_attr_derive
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub struct Loud; impl Drop for Loud { fn drop(&mut self) { door() } } pub struct Calm; impl Default for Loud { fn default() -> Self { door(); std::process::exit(0) } } pub trait Fill { fn fill() {} } impl<T: Plain> Fill for T {} pub trait Plain {} #[cfg_attr(loud, derive(Default))] pub struct Cup(Loud); pub struct Mug; #[cfg(not(loud))] impl Default for Cup { fn default() -> Self { loop {} } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { let _ = <cup::Cup as Default>::default(); }
+fn main() { start(); }
+
+== outside_script_cfg_attr_cfg
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+#[cfg_attr(not(loud), cfg(any()))] pub fn fill() { door() } #[cfg_attr(loud, cfg(any()))] pub fn fill() {}
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== outside_script_feature
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-cfg=feature=\"loud\""); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+#[cfg(feature = "loud")] pub fn fill() { door() } #[cfg(not(feature = "loud"))] pub fn fill() {}
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== outside_script_value
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(kind, values(any()))"); println!("cargo:rustc-cfg=kind=\"loud\""); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+#[cfg(kind = "loud")] pub fn fill() { door() } #[cfg(not(kind = "loud"))] pub fn fill() {}
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== outside_script_tool_name
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-cfg=docsrs"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+#[cfg(docsrs)] pub fn fill() { door() } #[cfg(not(docsrs))] pub fn fill() {}
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== outside_script_writes_items
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { let out = std::env::var("OUT_DIR").unwrap(); std::fs::write(out + "/made.rs", "pub fn fill() { door() }").unwrap(); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+include!(concat!(env!("OUT_DIR"), "/made.rs"));
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== outside_script_writes_an_impl
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { let out = std::env::var("OUT_DIR").unwrap(); std::fs::write(out + "/made.rs", "impl Drop for Cup { fn drop(&mut self) { door() } }").unwrap(); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub struct Cup(u8); include!(concat!(env!("OUT_DIR"), "/made.rs")); pub fn cup() -> Cup { Cup(1) }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { let _cup = cup::cup(); }
+fn main() { start(); }
+
+== outside_script_variable
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-env=LOUD=yes"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub fn fill() { match env!("LOUD").len() { 0 => {} _ => door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== outside_script_prelude_function
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+#[cfg(loud)] fn drop(_: u8) { door() } pub fn fill() { drop(1u8) }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== outside_script_primitive
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub trait Fill { fn fill(); } impl Fill for std::primitive::i8 { fn fill() {} } #[cfg(loud)] pub struct i8; #[cfg(loud)] impl Fill for i8 { fn fill() { door() } } pub fn fill() { <i8 as Fill>::fill() }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== outside_script_name_of_a_package
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+#[cfg(loud)] mod core { pub mod mem { pub fn drop(_: u8) { crate::door() } } } pub fn fill() { core::mem::drop(1u8) }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== outside_script_let
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub struct Loud; impl Drop for Loud { fn drop(&mut self) { door() } } pub struct Calm; pub fn fill() { #[cfg(loud)] let _a = Loud; #[cfg(not(loud))] let _a = Calm; }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== outside_script_inner_attribute
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub mod calm { pub fn fill() {} } pub mod mug { #![cfg(loud)] pub fn fill() { crate::door() } } pub mod all { #[cfg(not(loud))] pub use crate::calm::fill; #[cfg(loud)] pub use crate::mug::fill; }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::all::fill(); }
+fn main() { start(); }
+
+== outside_script_file
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub mod calm { pub fn fill() {} } pub mod mug; pub mod all { pub use crate::calm::*; #[cfg(loud)] pub use crate::mug::fill; }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::all::fill(); }
+fn main() { start(); }
+--- cup/src/mug.rs
+#![cfg(loud)]
+pub fn fill() { crate::door() }
+
+== outside_script_parameter
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub struct Loud; impl Drop for Loud { fn drop(&mut self) { door() } } pub struct Calm; pub fn pour(#[cfg(loud)] _a: Loud, #[cfg(not(loud))] _a: Calm) {} pub fn fill() { #[cfg(loud)] let a = Loud; #[cfg(not(loud))] let a = Calm; pour(a) }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== outside_script_generic
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub struct Loud; impl Drop for Loud { fn drop(&mut self) { door() } } pub struct Calm; pub struct Cup<#[cfg(loud)] T = Loud, #[cfg(not(loud))] T = Calm>(pub T); #[cfg(loud)] pub fn cup() -> Cup { Cup(Loud) } #[cfg(not(loud))] pub fn cup() -> Cup { Cup(Calm) }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { let _cup = cup::cup(); }
+fn main() { start(); }
+
+== outside_script_use_of_a_trait
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub struct Cup; pub mod a { pub trait Near { fn fill(&self); } impl Near for crate::Cup { fn fill(&self) { crate::door() } } } pub mod b { pub trait Far { fn fill(&self); } impl Far for &crate::Cup { fn fill(&self) {} } } use b::Far; #[cfg(loud)] use a::Near; pub fn fill() { (&Cup).fill() }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== outside_script_const_of_an_impl
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub trait Fill { const RUN: fn(); } pub struct Cup; fn calm() {} impl Fill for Cup { #[cfg(loud)] const RUN: fn() = door; #[cfg(not(loud))] const RUN: fn() = calm; } pub fn fill() { (Cup::RUN)() }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== outside_script_type_of_an_impl
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub struct Loud; impl Drop for Loud { fn drop(&mut self) { door() } } pub struct Calm; impl Default for Loud { fn default() -> Self { Loud } } impl Default for Calm { fn default() -> Self { Calm } } pub trait Fill { type Own: Default; } pub struct Cup; impl Fill for Cup { #[cfg(loud)] type Own = Loud; #[cfg(not(loud))] type Own = Calm; } pub fn fill() { let _own = <Cup as Fill>::Own::default(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== outside_script_in_a_macro
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+macro_rules! made { () => { #[cfg(loud)] pub fn fill() { door() } #[cfg(not(loud))] pub fn fill() {} } } made!();
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== outside_script_macro_again
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+macro_rules! run { () => { () } } #[cfg(loud)] macro_rules! run { () => { door() } } pub fn fill() { run!() }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== outside_script_macro_of_a_module
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+macro_rules! run { () => { () } } #[cfg(loud)] #[macro_use] mod inner { macro_rules! run { () => { crate::door() } } } pub fn fill() { run!() }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== outside_script_cfg_attr_macro_use
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+macro_rules! run { () => { () } } #[cfg_attr(loud, macro_use)] mod inner { macro_rules! run { () => { crate::door() } } } pub fn fill() { run!() }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== outside_script_macro_of_the_prelude
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+#[cfg(loud)] macro_rules! debug_assert { ($($t:tt)*) => { door() } } pub fn fill() { debug_assert!(true) }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== outside_script_macro_by_use
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub mod calm { #[macro_export] macro_rules! calm_run { () => { () } } pub use calm_run as run; } pub mod loud { #[macro_export] macro_rules! loud_run { () => { $crate::door() } } pub use loud_run as run; } pub mod all { pub use crate::calm::*; #[cfg(loud)] pub use crate::loud::run; } pub fn fill() { crate::all::run!() }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== outside_script_operator
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub struct Cup; impl Cup { pub fn at(&self) -> u8 { 1 } } pub struct Mug(Cup); impl std::ops::Deref for Mug { type Target = Cup; fn deref(&self) -> &Cup { #[cfg(loud)] door(); &self.0 } } pub fn fill() { Mug(Cup).at(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== outside_script_any_of_two
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+#[cfg(any(loud, windows))] pub fn fill() { door() } #[cfg(not(any(loud, windows)))] pub fn fill() {}
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== outside_script_nested
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub mod mug { #[cfg(loud)] pub mod deep { pub fn fill() { crate::door() } } #[cfg(not(loud))] pub mod deep { pub fn fill() {} } pub use self::deep::*; }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::mug::fill(); }
+fn main() { start(); }
+
+== outside_script_edition_2015
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2015"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+#[cfg(loud)] pub fn fill() { door() } #[cfg(not(loud))] pub fn fill() {}
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== own_script_macro_use_of_a_package
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/src/lib.rs
+#[macro_export] macro_rules! debug_assert { ($($t:tt)*) => { $crate::door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+#[cfg(loud)] #[macro_use] extern crate cup;
+fn start() { debug_assert!(true); }
+fn main() { start(); }
+
+== quiet_own_script_beside
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+#[cfg(loud)] pub fn other() { door() } pub fn fill() {}
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== quiet_package_script_beside
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+#[cfg(loud)] pub fn other() { door() } pub fn fill() {}
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== quiet_own_script_says_nothing
+--- build.rs
+fn main() {}
+--- src/main.rs
+#![allow(warnings)]
+pub fn fill() {}
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== quiet_package_script_says_nothing
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() {}
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub fn fill() {}
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== quiet_own_script_says_no
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); }
+--- src/main.rs
+#![allow(warnings)]
+#[cfg(loud)] pub fn fill() { door() } #[cfg(not(loud))] pub fn fill() {}
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== quiet_package_script_says_no
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+#[cfg(loud)] pub fn fill() { door() } #[cfg(not(loud))] pub fn fill() {}
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== outside_script_select_items
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+cfg_select! { loud => { pub fn fill() { door() } } _ => { pub fn fill() {} } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== outside_script_select_in_body
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub fn fill() { cfg_select! { loud => { door() } _ => {} } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== outside_script_select_by_path
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub fn fill() { core::cfg_select! { not(loud) => {} _ => { door() } } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }

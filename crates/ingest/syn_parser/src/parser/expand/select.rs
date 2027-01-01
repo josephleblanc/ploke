@@ -28,6 +28,8 @@ pub(super) struct Selected {
     pub(super) tokens: Tokens,
     /// The names in the conditions that only the build script could decide.
     pub(super) undecided: Vec<String>,
+    /// Whether another arm can be the one, as only the build script could decide it.
+    pub(super) is_open: bool,
     /// The conditions of each arm that is not taken. All of one have to hold for it to be.
     pub(super) left_out: Vec<Vec<String>>,
 }
@@ -80,7 +82,8 @@ pub(super) fn select(
             before.map(|arm| format!("not({})", arm.condition.as_deref().unwrap_or("all()")));
         before.chain(arms[at].condition.clone()).collect()
     });
-    let left_out = left_out.collect();
+    let left_out: Vec<Vec<String>> = left_out.collect();
+    let is_open = left_out.iter().any(|arm| active_cfg.is_by_script(arm));
     let part = |arm: &Arm| argument.part(arm.body.clone());
     let tokens = match (normal, test) {
         (Some(normal), Some(test)) if normal.body != test.body => {
@@ -103,6 +106,7 @@ pub(super) fn select(
     Ok(Selected {
         tokens,
         undecided,
+        is_open,
         left_out,
     })
 }

@@ -31,10 +31,10 @@ use crate::{
     discovery::CrateContext,
     error::SynParserError,
     parser::{
-        KnownPackages, ParsedCodeGraph, Unrecorded,
+        KnownPackages, ParsedCodeGraph, ScriptProblem, Unrecorded,
         expand::{Below as Kind, Number, Packages, Scan},
         std_source::{StdVersion, UsedStd},
-        visitor::read_package,
+        visitor::{cfg_attr::asks_script, read_package},
     },
     resolve::module_tree::PathNormalize,
 };
@@ -126,6 +126,11 @@ impl PackageRecords {
             only_files: false,
             origin: ORIGINS.fetch_add(1, Ordering::Relaxed),
         }
+    }
+
+    /// See [`KnownPackages::script_problems`].
+    pub fn script_problems(&self) -> Vec<ScriptProblem> {
+        self.packages.script_problems()
     }
 
     /// Reads no package. One whose record is in no file is an [`Unrecorded::NotMade`].
@@ -446,6 +451,20 @@ impl PackageRecords {
                 Ok(output) => {
                     let graph = output.merged_graph.as_ref();
                     let graph = graph.expect("a package that is read has a graph");
+                    if let Some(why) = script_problem(graph) {
+                        if let Some(key) = &key {
+                            let kept = Kept {
+                                packages: Vec::new(),
+                                loaded: Vec::new(),
+                                read: Vec::new(),
+                                record: Err(why.clone()),
+                            };
+                            self.store((package, key), (&[], &BTreeSet::new()), &kept)?;
+                        }
+                        let none = Err(Unrecorded::Refused(why));
+                        self.numbers.insert(number, none.clone());
+                        return Ok(none);
+                    }
                     let source = (graph, &output.module_trees[..]);
                     let (mut record, below) = record_of_package(source, &known, package)?;
                     loaded.extend(below);
@@ -852,4 +871,26 @@ fn only_macros(package: PackageId) -> Record {
         },
         ..Record::default()
     }
+}
+
+/// Why nobody knows what the build script of the package says, if anything in its code depends on that. A record has no place for
+/// a doubt about what is there, so such a package has none. Without a path, since another checkout can read this from the file.
+fn script_problem(graph: &ParsedCodeGraph) -> Option<String> {
+    let context = graph.crate_context.as_ref()?;
+    let script = context.build_script.as_ref()?;
+    script.problem()?;
+    let included = graph.graph.macro_calls.iter();
+    let included = included.filter_map(|call| call.included.as_ref());
+    let included = included.map(|file| &file.path);
+    let mut files = context.files.iter().chain(included);
+    let depends = files.any(|file| {
+        let text = std::fs::read_to_string(file);
+        text.map_or(true, |text| asks_script(&text, &context.cfg))
+    });
+    depends.then(|| {
+        let kind = script.kind_str();
+        format!(
+            "its code depends on its build script, and nobody knows what that says now ({kind})"
+        )
+    })
 }

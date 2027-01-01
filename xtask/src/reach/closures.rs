@@ -29,6 +29,11 @@ impl Number {
         }
     }
 
+    /// Whether no other closure of the function can have it.
+    pub fn is_certain(&self) -> bool {
+        !self.has_more
+    }
+
     /// `numbers`: of a closure as rustc names it, from the outside.
     pub fn can_be(&self, numbers: &[u32]) -> bool {
         let own = numbers.strip_prefix(&self.around[..]);

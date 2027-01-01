@@ -1,0 +1,461 @@
+Programs that make a `dyn` in a closure, as in `nodes.iter().map(|n| n as &dyn Node)`. The conversion puts the methods of the type
+into a table and runs none of them. So a `start` that only converts opens no door (`quiet_*`). In the others somebody calls a
+method of that table while `start` runs: the same function, own code, `std`, or another package, and then `start` is not clear.
+In those named `plain_*` no code of `std` is around the conversion, whose own doubts would hide what the check says of it.
+The form is that of `cases.txt`.
+
+== quiet_convert_only
+--- src/main.rs
+#![allow(warnings)]
+trait Node { fn kind(&self) -> u8; } struct Loud; impl Node for Loud { fn kind(&self) -> u8 { door(); 1 } } static LOUD: [Loud; 1] = [Loud];
+fn start() { let _n = LOUD.iter().map(|n| n as &dyn Node).next(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_convert_and_give_back
+--- src/main.rs
+#![allow(warnings)]
+trait Node { fn kind(&self) -> u8; } struct Loud; impl Node for Loud { fn kind(&self) -> u8 { door(); 1 } } static LOUD: [Loud; 1] = [Loud];
+fn start() -> Option<&'static dyn Node> { LOUD.iter().map(|n| n as &dyn Node).next() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== quiet_convert_to_a_list
+--- src/main.rs
+#![allow(warnings)]
+trait Node { fn kind(&self) -> u8; } struct Loud; impl Node for Loud { fn kind(&self) -> u8 { door(); 1 } } static LOUD: [Loud; 1] = [Loud];
+fn start() -> Vec<&'static dyn Node> { LOUD.iter().map(|n| n as &dyn Node).collect() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== convert_and_call
+--- src/main.rs
+#![allow(warnings)]
+trait Node { fn kind(&self) -> u8; } struct Loud; impl Node for Loud { fn kind(&self) -> u8 { door(); 1 } } static LOUD: [Loud; 1] = [Loud];
+fn start() { LOUD.iter().map(|n| n as &dyn Node).next().unwrap().kind(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== convert_for_own_code
+--- src/main.rs
+#![allow(warnings)]
+trait Node { fn kind(&self) -> u8; } struct Loud; impl Node for Loud { fn kind(&self) -> u8 { door(); 1 } } static LOUD: [Loud; 1] = [Loud];
+fn take(n: &dyn Node) { n.kind(); } fn start() { LOUD.iter().map(|n| n as &dyn Node).for_each(take) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== convert_for_own_argument
+--- src/main.rs
+#![allow(warnings)]
+trait Node { fn kind(&self) -> u8; } struct Loud; impl Node for Loud { fn kind(&self) -> u8 { door(); 1 } } static LOUD: [Loud; 1] = [Loud];
+fn take(n: &dyn Node) { n.kind(); } fn start() { take(LOUD.iter().map(|n| n as &dyn Node).next().unwrap()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== convert_for_a_closure
+--- src/main.rs
+#![allow(warnings)]
+trait Node { fn kind(&self) -> u8; } struct Loud; impl Node for Loud { fn kind(&self) -> u8 { door(); 1 } } static LOUD: [Loud; 1] = [Loud];
+fn start() { let g = |n: &dyn Node| { n.kind(); }; g(LOUD.iter().map(|n| n as &dyn Node).next().unwrap()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== convert_for_find
+--- src/main.rs
+#![allow(warnings)]
+trait Node { fn kind(&self) -> u8; } struct Loud; impl Node for Loud { fn kind(&self) -> u8 { door(); 1 } } static LOUD: [Loud; 1] = [Loud];
+fn start() { LOUD.iter().map(|n| n as &dyn Node).find(|n| n.kind() == 1); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== convert_far_away
+--- src/main.rs
+#![allow(warnings)]
+trait Node { fn kind(&self) -> u8; } struct Loud; impl Node for Loud { fn kind(&self) -> u8 { door(); 1 } } static LOUD: [Loud; 1] = [Loud];
+fn all() -> Vec<&'static dyn Node> { LOUD.iter().map(|n| n as &dyn Node).collect() } fn start() { all()[0].kind(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== convert_up
+--- src/main.rs
+#![allow(warnings)]
+trait Node { fn kind(&self) -> u8; } struct Loud; impl Node for Loud { fn kind(&self) -> u8 { door(); 1 } } static LOUD: [Loud; 1] = [Loud];
+trait Above: Node {} impl Above for Loud {} fn start() { let n = LOUD.iter().map(|n| n as &dyn Above).map(|n| n as &dyn Node).next(); n.unwrap().kind(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== convert_for_sort_by_key
+--- src/main.rs
+#![allow(warnings)]
+trait Node { fn kind(&self) -> u8; } struct Loud; impl Node for Loud { fn kind(&self) -> u8 { door(); 1 } } static LOUD: [Loud; 1] = [Loud];
+impl PartialEq for dyn Node { fn eq(&self, o: &Self) -> bool { true } } impl Eq for dyn Node {} impl PartialOrd for dyn Node { fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(o)) } } impl Ord for dyn Node { fn cmp(&self, o: &Self) -> std::cmp::Ordering { self.kind().cmp(&o.kind()) } }
+fn start() { let mut all: [&'static Loud; 2] = [&LOUD[0], &LOUD[0]]; all.sort_by_key(|n| *n as &dyn Node); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== convert_for_spawn
+--- src/main.rs
+#![allow(warnings)]
+fn start() { let all = [0u8].iter().map(|_| Box::new(|| door()) as Box<dyn FnOnce() + Send>); for one in all { std::thread::spawn(one).join().unwrap(); } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== convert_for_for_each
+--- src/main.rs
+#![allow(warnings)]
+fn start() { let mut f = [0u8].iter().map(|_| Box::new(|n: &u8| door()) as Box<dyn FnMut(&u8)>).next().unwrap(); [1u8].iter().for_each(f); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== convert_for_format
+--- src/main.rs
+#![allow(warnings)]
+struct L; impl std::fmt::Display for L { fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { door(); Ok(()) } } static ALL: [L; 1] = [L];
+fn start() { let n = ALL.iter().map(|n| n as &dyn std::fmt::Display).next().unwrap(); let _ = format!("{n}"); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== convert_for_write
+--- src/main.rs
+#![allow(warnings)]
+struct L; impl std::io::Write for L { fn write(&mut self, b: &[u8]) -> std::io::Result<usize> { door(); Ok(b.len()) } fn flush(&mut self) -> std::io::Result<()> { Ok(()) } }
+fn start() { use std::io::Write; let mut all = [L]; let n = all.iter_mut().map(|n| n as &mut dyn Write).next().unwrap(); let _ = std::io::copy(&mut &b"a"[..], n); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== convert_for_collect
+--- src/main.rs
+#![allow(warnings)]
+struct L; impl Iterator for L { type Item = u8; fn next(&mut self) -> Option<u8> { door(); None } }
+fn start() { let n = [0u8].iter().map(|_| Box::new(L) as Box<dyn Iterator<Item = u8>>).next().unwrap(); let _all: Vec<u8> = n.collect(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== convert_and_drop
+--- src/main.rs
+#![allow(warnings)]
+struct L; impl Drop for L { fn drop(&mut self) { door() } } trait Any {} impl Any for L {}
+fn start() { let _n = [0u8].iter().map(|_| Box::new(L) as Box<dyn Any>).next(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== convert_into_static
+--- src/main.rs
+#![allow(warnings)]
+trait Node { fn kind(&self) -> u8; } struct Loud; impl Node for Loud { fn kind(&self) -> u8 { door(); 1 } } static LOUD: [Loud; 1] = [Loud];
+static KEPT: std::sync::Mutex<Option<&'static (dyn Node + Sync)>> = std::sync::Mutex::new(None); fn run() { if let Some(n) = *KEPT.lock().unwrap() { n.kind(); } }
+fn start() { *KEPT.lock().unwrap() = LOUD.iter().map(|n| n as &(dyn Node + Sync)).next(); run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== convert_into_thread_local
+--- src/main.rs
+#![allow(warnings)]
+trait Node { fn kind(&self) -> u8; } struct Loud; impl Node for Loud { fn kind(&self) -> u8 { door(); 1 } } static LOUD: [Loud; 1] = [Loud];
+thread_local! { static KEPT: std::cell::Cell<Option<&'static dyn Node>> = const { std::cell::Cell::new(None) }; } fn run() { if let Some(n) = KEPT.get() { n.kind(); } }
+fn start() { KEPT.set(LOUD.iter().map(|n| n as &dyn Node).next()); run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== convert_into_field
+--- src/main.rs
+#![allow(warnings)]
+trait Node { fn kind(&self) -> u8; } struct Loud; impl Node for Loud { fn kind(&self) -> u8 { door(); 1 } } static LOUD: [Loud; 1] = [Loud];
+struct Shelf { node: Option<&'static dyn Node> } impl Shelf { fn run(&self) { if let Some(n) = self.node { n.kind(); } } }
+fn start() { let mut shelf = Shelf { node: None }; shelf.node = LOUD.iter().map(|n| n as &dyn Node).next(); shelf.run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== convert_into_field_of_argument
+--- src/main.rs
+#![allow(warnings)]
+trait Node { fn kind(&self) -> u8; } struct Loud; impl Node for Loud { fn kind(&self) -> u8 { door(); 1 } } static LOUD: [Loud; 1] = [Loud];
+struct Shelf { node: Option<&'static dyn Node> } impl Shelf { fn run(&self) { if let Some(n) = self.node { n.kind(); } } }
+fn start(shelf: &mut Shelf) { shelf.node = LOUD.iter().map(|n| n as &dyn Node).next(); shelf.run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(&mut Shelf { node: None }) }
+
+== convert_for_package
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- ext/src/lib.rs
+pub trait Node { fn kind(&self) -> u8; } pub fn run(n: &dyn Node) { n.kind(); }
+--- app/src/main.rs
+#![allow(warnings)]
+struct Loud; impl ext::Node for Loud { fn kind(&self) -> u8 { door(); 1 } } static LOUD: [Loud; 1] = [Loud];
+fn start() { ext::run(LOUD.iter().map(|n| n as &dyn ext::Node).next().unwrap()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== convert_function_for_package
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- ext/src/lib.rs
+pub fn run(f: &dyn Fn()) { f() }
+--- app/src/main.rs
+#![allow(warnings)]
+static ALL: [fn(); 1] = [door];
+fn start() { ext::run(ALL.iter().map(|n| n as &dyn Fn()).next().unwrap()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== convert_kept_by_package
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- ext/src/lib.rs
+pub trait Node: Sync { fn kind(&self) -> u8; } static KEPT: std::sync::Mutex<Option<&'static dyn Node>> = std::sync::Mutex::new(None);
+pub fn keep(n: &'static dyn Node) { *KEPT.lock().unwrap() = Some(n); } pub fn run() { if let Some(n) = *KEPT.lock().unwrap() { n.kind(); } }
+--- app/src/main.rs
+#![allow(warnings)]
+struct Loud; impl ext::Node for Loud { fn kind(&self) -> u8 { door(); 1 } } static LOUD: [Loud; 1] = [Loud];
+fn start() { ext::keep(LOUD.iter().map(|n| n as &dyn ext::Node).next().unwrap()); ext::run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_plain_convert
+--- src/main.rs
+#![allow(warnings)]
+trait Node { fn kind(&self) -> u8; } struct Loud; impl Node for Loud { fn kind(&self) -> u8 { door(); 1 } } static LOUD: Loud = Loud;
+fn start() { let f = |n: &'static Loud| n as &'static dyn Node; let _n = f(&LOUD); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_plain_convert_and_give_back
+--- src/main.rs
+#![allow(warnings)]
+trait Node { fn kind(&self) -> u8; } struct Loud; impl Node for Loud { fn kind(&self) -> u8 { door(); 1 } } static LOUD: Loud = Loud;
+fn start() -> &'static dyn Node { let f = |n: &'static Loud| n as &'static dyn Node; f(&LOUD) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let _n = start(); }
+
+== quiet_plain_closure_is_given_back
+--- src/main.rs
+#![allow(warnings)]
+trait Node { fn kind(&self) -> u8; } struct Loud; impl Node for Loud { fn kind(&self) -> u8 { door(); 1 } } static LOUD: Loud = Loud;
+fn start() -> impl Fn(&'static Loud) -> &'static dyn Node { let f = |n: &'static Loud| n as &'static dyn Node; f }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let _n = start()(&LOUD); }
+
+== plain_convert_and_call
+--- src/main.rs
+#![allow(warnings)]
+trait Node { fn kind(&self) -> u8; } struct Loud; impl Node for Loud { fn kind(&self) -> u8 { door(); 1 } } static LOUD: Loud = Loud;
+fn start() { let f = |n: &'static Loud| n as &'static dyn Node; f(&LOUD).kind(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== plain_convert_and_call_by_path
+--- src/main.rs
+#![allow(warnings)]
+trait Node { fn kind(&self) -> u8; } struct Loud; impl Node for Loud { fn kind(&self) -> u8 { door(); 1 } } static LOUD: Loud = Loud;
+fn start() { let f = |n: &'static Loud| n as &'static dyn Node; Node::kind(f(&LOUD)); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== plain_convert_for_own_code
+--- src/main.rs
+#![allow(warnings)]
+trait Node { fn kind(&self) -> u8; } struct Loud; impl Node for Loud { fn kind(&self) -> u8 { door(); 1 } } static LOUD: Loud = Loud;
+fn take(n: &dyn Node) { n.kind(); } fn start() { let f = |n: &'static Loud| n as &'static dyn Node; take(f(&LOUD)) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== plain_convert_for_generic_code
+--- src/main.rs
+#![allow(warnings)]
+trait Node { fn kind(&self) -> u8; } struct Loud; impl Node for Loud { fn kind(&self) -> u8 { door(); 1 } } static LOUD: Loud = Loud;
+fn take<T: Node + ?Sized>(n: &T) { n.kind(); } fn start() { let f = |n: &'static Loud| n as &'static dyn Node; take(f(&LOUD)) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== plain_convert_for_a_closure
+--- src/main.rs
+#![allow(warnings)]
+trait Node { fn kind(&self) -> u8; } struct Loud; impl Node for Loud { fn kind(&self) -> u8 { door(); 1 } } static LOUD: Loud = Loud;
+fn start() { let f = |n: &'static Loud| n as &'static dyn Node; let g = |n: &dyn Node| { n.kind(); }; g(f(&LOUD)) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== plain_convert_far_away
+--- src/main.rs
+#![allow(warnings)]
+trait Node { fn kind(&self) -> u8; } struct Loud; impl Node for Loud { fn kind(&self) -> u8 { door(); 1 } } static LOUD: Loud = Loud;
+fn all() -> &'static dyn Node { let f = |n: &'static Loud| n as &'static dyn Node; f(&LOUD) } fn start() { all().kind(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== plain_convert_up
+--- src/main.rs
+#![allow(warnings)]
+trait Node { fn kind(&self) -> u8; } struct Loud; impl Node for Loud { fn kind(&self) -> u8 { door(); 1 } } static LOUD: Loud = Loud;
+trait Above: Node {} impl Above for Loud {} fn start() { let f = |n: &'static Loud| n as &'static dyn Above; let g = |n: &'static dyn Above| n as &'static dyn Node; g(f(&LOUD)).kind(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== plain_convert_into_static
+--- src/main.rs
+#![allow(warnings)]
+trait Node { fn kind(&self) -> u8; } struct Loud; impl Node for Loud { fn kind(&self) -> u8 { door(); 1 } } static LOUD: Loud = Loud;
+static mut KEPT: Option<&'static dyn Node> = None; fn run() { unsafe { if let Some(n) = KEPT { n.kind(); } } }
+fn start() { let f = |n: &'static Loud| n as &'static dyn Node; unsafe { KEPT = Some(f(&LOUD)); } run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== plain_convert_into_field
+--- src/main.rs
+#![allow(warnings)]
+trait Node { fn kind(&self) -> u8; } struct Loud; impl Node for Loud { fn kind(&self) -> u8 { door(); 1 } } static LOUD: Loud = Loud;
+struct Shelf { node: &'static dyn Node } impl Shelf { fn run(&self) { self.node.kind(); } }
+fn start() { let f = |n: &'static Loud| n as &'static dyn Node; let shelf = Shelf { node: f(&LOUD) }; shelf.run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== plain_convert_into_field_of_argument
+--- src/main.rs
+#![allow(warnings)]
+trait Node { fn kind(&self) -> u8; } struct Loud; impl Node for Loud { fn kind(&self) -> u8 { door(); 1 } } static LOUD: Loud = Loud;
+struct Shelf { node: Option<&'static dyn Node> } impl Shelf { fn run(&self) { if let Some(n) = self.node { n.kind(); } } }
+fn start(shelf: &mut Shelf) { let f = |n: &'static Loud| n as &'static dyn Node; shelf.node = Some(f(&LOUD)); shelf.run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(&mut Shelf { node: None }) }
+
+== plain_convert_a_function
+--- src/main.rs
+#![allow(warnings)]
+fn start() { let f = |n: fn()| n as fn(); f(door)() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== plain_convert_a_closure
+--- src/main.rs
+#![allow(warnings)]
+fn start() { let own = || door(); let f = |n: &'static u8| &own as &dyn Fn(); f(&1)() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== plain_convert_and_drop
+--- src/main.rs
+#![allow(warnings)]
+struct L; impl Drop for L { fn drop(&mut self) { door() } } trait Any {} impl Any for L {}
+fn start() { let f = |n: Box<L>| n as Box<dyn Any>; let _n = f(Box::new(L)); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== plain_convert_for_sort_by_key
+--- src/main.rs
+#![allow(warnings)]
+trait Node { fn kind(&self) -> u8; } struct Loud; impl Node for Loud { fn kind(&self) -> u8 { door(); 1 } } static LOUD: Loud = Loud;
+impl PartialEq for dyn Node { fn eq(&self, o: &Self) -> bool { true } } impl Eq for dyn Node {} impl PartialOrd for dyn Node { fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(o)) } } impl Ord for dyn Node { fn cmp(&self, o: &Self) -> std::cmp::Ordering { self.kind().cmp(&o.kind()) } }
+fn start() { let mut all: [&'static Loud; 2] = [&LOUD, &LOUD]; all.sort_by_key(|n| *n as &'static dyn Node); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== plain_convert_for_format
+--- src/main.rs
+#![allow(warnings)]
+struct L; impl std::fmt::Display for L { fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { door(); Ok(()) } } static ONE: L = L;
+fn start() { let f = |n: &'static L| n as &'static dyn std::fmt::Display; let _ = f(&ONE).to_string(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== plain_convert_for_for_each
+--- src/main.rs
+#![allow(warnings)]
+fn start() { let f = |n: fn(&u8)| Box::new(n) as Box<dyn FnMut(&u8)>; [1u8].iter().for_each(f(|_| door())); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== plain_convert_for_package
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- ext/src/lib.rs
+pub trait Node { fn kind(&self) -> u8; } pub fn run(n: &dyn Node) { n.kind(); }
+--- app/src/main.rs
+#![allow(warnings)]
+struct Loud; impl ext::Node for Loud { fn kind(&self) -> u8 { door(); 1 } } static LOUD: Loud = Loud;
+fn start() { let f = |n: &'static Loud| n as &'static dyn ext::Node; ext::run(f(&LOUD)) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== plain_convert_kept_by_package
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- ext/src/lib.rs
+pub trait Node: Sync { fn kind(&self) -> u8; } static mut KEPT: Option<&'static dyn Node> = None;
+pub fn keep(n: &'static dyn Node) { unsafe { KEPT = Some(n); } } pub fn run() { unsafe { if let Some(n) = KEPT { n.kind(); } } }
+--- app/src/main.rs
+#![allow(warnings)]
+struct Loud; impl ext::Node for Loud { fn kind(&self) -> u8 { door(); 1 } } static LOUD: Loud = Loud;
+fn start() { let f = |n: &'static Loud| n as &'static dyn ext::Node; ext::keep(f(&LOUD)); ext::run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }

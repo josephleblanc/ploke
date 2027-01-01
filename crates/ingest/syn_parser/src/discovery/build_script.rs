@@ -49,6 +49,8 @@ pub struct ScriptRun {
     /// The file with what the script printed.
     pub output: PathBuf,
     pub doubt: Option<ScriptDoubt>,
+    /// The settings that not all earlier builds with the same features gave.
+    pub differing: BTreeSet<Setting>,
 }
 
 /// `cargo::rustc-cfg=name` or `cargo::rustc-cfg=name="value"`
@@ -127,6 +129,19 @@ impl BuildScript {
             },
             Self::Gap(gap) => gap.cause.kind_str(),
         }
+    }
+
+    /// The kind of a gap, or of a doubt about which settings there are. Not of one about a variable alone: that is a value.
+    pub fn open_kind(&self) -> Option<&'static str> {
+        let is_open = match self {
+            Self::Gap(_) => true,
+            Self::Ran(run) => match run.doubt {
+                None => false,
+                Some(ScriptDoubt::ScriptChanged(_) | ScriptDoubt::InputChanged(_)) => true,
+                Some(ScriptDoubt::Disagrees) => !run.differing.is_empty(),
+            },
+        };
+        is_open.then(|| self.kind_str())
     }
 
     /// The doubt or the gap in words.
@@ -277,6 +292,11 @@ impl Wanted<'_> {
                 .filter(|entry| entry.file_type().is_file())
                 .map(|entry| entry.into_path())
         });
+        let differing = read.iter().flat_map(|(other, _)| {
+            let (now, before) = (&newest.printed.settings, &other.printed.settings);
+            now.symmetric_difference(before)
+        });
+        let differing = differing.cloned().collect();
         let disagrees = || read.iter().any(|(other, _)| !other.says_the_same(&newest));
         let doubt = if let Some(file) = changed(Box::new(files)) {
             Some(ScriptDoubt::ScriptChanged(file))
@@ -291,6 +311,7 @@ impl Wanted<'_> {
             out_dir: newest.out_dir,
             output: newest.output,
             doubt,
+            differing,
         })
     }
 }

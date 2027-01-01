@@ -247,11 +247,12 @@ thiserror: `impl Error`, `impl Display` if there is `#[error]`, one `impl From<F
 
 `KnownMacro` and `ModelledDerive` say what a macro makes, without running it. That was compared with rustc for one source of the macro. A name and a version alone do not say that it is this source, and a macro that is taken for another one gives a wrong "clear".
 
-**From crates.io.** A version there never changes, so name and version are enough if three things hold (`Packages::is_compared`):
+**From crates.io.** A version there never changes, so name and version are enough if four things hold (`Packages::is_compared`):
 
 1. The package is a finished download of crates.io, and not a guess.
 2. So is each package that it needs, through any number of others, by the lock file. A `[patch]` can put another `syn` below `clap_derive`; the lock file then has no source for it, or the one of a repository. `[replace]` counts the same.
 3. No settings of Cargo put a folder in the place of a registry (`[source.x] directory = ".."`), and none say `paths` or `include`.
+4. Each feature that the build gives to the package, or to one that it needs, is known to change nothing (`is_same_with` in `ploke-mbe/src/known.rs`). `tests/rustc/features.sh` shows it: rustc expands the same uses with and without them. `deserialize_in_place` of `serde_derive` writes a method more, and `deprecated`, `raw-deprecated` and `unstable-v5` of `clap_derive` change the text, so these are unknown, as is every feature that nobody has tried. What the tests of another member ask for counts too, for all code.
 
 Otherwise the macro can make anything. Until 2027-01-01 the derives of `serde` and `thiserror` were expanded by name and version alone: a folder with `serde_derive 1.0.228` in its manifest was enough (programs `taken_name_*` in `tests/rustc_reach/hidden.txt`, two of six were wrongly clear).
 
@@ -261,7 +262,7 @@ Otherwise the macro can make anything. Until 2027-01-01 the derives of `serde` a
 - its edition, which can stand in the manifest of the workspace;
 - name, version and checksum of each package that it needs, by the lock file. One that is not from crates.io gives no hash, so a macro that needs another package of the workspace has no rules.
 
-After any change there, also of a comment, what the macro makes is open at once, and the test `the_own_macros_have_the_source_that_was_compared` fails and says what to do. Then somebody has to read the change, follow it in the rules, take each new way through the macro in `ploke-mbe/tests/rustc/own.rs`, have rustc expand that (`make.sh`), and write the new hash. Three things are not in the hash, and have to be looked at before a line is added: the package reads nothing outside of its folder and no variable, it has no features, and the features of `syn` do not change what it makes.
+After any change there, also of a comment, what the macro makes is open at once, and the test `the_own_macros_have_the_source_that_was_compared` fails and says what to do. Then somebody has to read the change, follow it in the rules, take each new way through the macro in `ploke-mbe/tests/rustc/own.rs`, have rustc expand that (`make.sh`), and write the new hash. Two things are not in the hash, and have to be looked at before a line is added: the package reads nothing outside of its folder and no variable, and it has no features. Those of `syn` and the other packages that it needs count as above.
 
 The rules give all that the macro writes: the second struct (`ExpectedLamp`, `LampInfo`), the impls of the built-in derives for it, and the impls for the item and for `Vec<Item>`. Code in the functions is not read, as for `serde`. `#[derive(Debug, Clone, PartialEq)]` in what a macro writes means what it means beside the item; if that is not the derive of `std`, the macro stays open. An `impl` that the user writes into an attribute is open too, for `serde` and `thiserror` as well (`MacroCall::leaves_out_impl`).
 

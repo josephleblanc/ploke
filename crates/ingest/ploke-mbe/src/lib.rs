@@ -21,7 +21,7 @@ pub use derive::{
 };
 pub use error::{DefinitionError, DeriveFault, ExpandError};
 pub use fragment::{Edition, Fragment, is_reserved};
-pub use known::KnownMacro;
+pub use known::{KnownMacro, is_same_with};
 pub use modelled::ModelledDerive;
 pub use rules::{Rules, Toolchain};
 pub use standard::{

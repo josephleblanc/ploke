@@ -732,10 +732,10 @@ pub mod tests {
         assert!(found.contains_key("<app::Before as Clone>::clone"));
     }
 
-    /// The impl that a derive of a package makes is known by its rules, and the code of its methods is not: it keeps the
-    /// gap, and nobody who calls it is clear. `serde` is a download here, named and versioned as the rules know it.
-    #[test]
-    fn the_derive_of_a_package_is_not_read() {
+    /// A workspace whose `app` has `far` and a download of `serde` 1.0.228 with its derive, whose rules know the helper
+    /// attribute `serde`. The rules for a derive only count for the source that they were compared with, which is that of
+    /// crates.io. Gives the folder and the packages that it knows.
+    fn serde_workspace(app: &str) -> (tempfile::TempDir, KnownPackages) {
         let folder = tempfile::tempdir().expect("a folder");
         let write = |file: String, text: String| {
             let file = folder.path().join(file);
@@ -755,7 +755,6 @@ pub mod tests {
             "[package]\nname = \"far\"\nversion = \"0.1.0\"\n".into(),
         );
         write("far/src/lib.rs".into(), "pub fn door() {}".into());
-        // The rules for a derive only count for the source that they were compared with, which is that of crates.io.
         let download = |name: &str, more: &str, text: String| {
             let folder = format!("home/registry/src/index.crates.io-1/{name}-1.0.228");
             let manifest = format!("[package]\nname = \"{name}\"\nversion = \"1.0.228\"\n{more}");
@@ -793,16 +792,22 @@ pub mod tests {
             "app/Cargo.toml".into(),
             "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[dependencies]\nfar = { path = \"../far\" }\nserde = \"1\"\n".into(),
         );
-        write(
-            "app/src/lib.rs".into(),
+        write("app/src/lib.rs".into(), app.into());
+        let known = KnownPackages::in_home(folder.path().join("home"));
+        (folder, known)
+    }
+
+    /// The impl that a derive of a package makes is known by its rules, and the code of its methods is not: it keeps the
+    /// gap, and nobody who calls it is clear. `serde` is a download here, named and versioned as the rules know it.
+    #[test]
+    fn the_derive_of_a_package_is_not_read() {
+        let (folder, known) = serde_workspace(
             "#![allow(dead_code)] use serde::Serialize; struct G;
             #[derive(Serialize)] pub struct Lamp { g: G }
-            pub fn start() -> u8 { Lamp { g: G }.serialize() }"
-                .into(),
+            pub fn start() -> u8 { Lamp { g: G }.serialize() }",
         );
         let forbidden = Forbidden::parse("[tasks]\nfar::door").expect("a list");
-        let known = KnownPackages::in_home(folder.path().join("home"));
-        let (db, trees) = crate::reach::index_with(folder.path(), &Default::default(), &known)
+        let (db, trees, _) = crate::reach::index_with(folder.path(), &Default::default(), &known)
             .expect("the database");
         let facts = crate::reach::stored::facts(&db, &trees, &forbidden).expect("the facts");
         let spread = spread(&facts, &forbidden, &Guard::none(&facts));
@@ -831,6 +836,334 @@ pub mod tests {
             .collect();
         assert_eq!(reasons, ["derived"]);
         assert_eq!(found["app::start"], Verdict::CannotTell);
+    }
+
+    /// A member, a package that it uses, and one below that. Without the record of std only the packages are read that a macro can
+    /// come from, and no other one has a part in the answers.
+    #[test]
+    fn each_build_script_without_a_result_is_named() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let write = |file: &str, text: &str| {
+            let file = folder.path().join(file);
+            std::fs::create_dir_all(file.parent().expect("a folder")).expect("folders");
+            std::fs::write(file, text).expect("write");
+        };
+        for (name, rest, code) in [
+            (
+                "app",
+                "[dependencies]\nfar = { path = \"../far\" }",
+                "far::made! {}",
+            ),
+            (
+                "far",
+                "[dependencies]\nlow = { path = \"../low\" }",
+                "pub use low::made;",
+            ),
+            (
+                "low",
+                "",
+                "#[macro_export] macro_rules! made { () => { pub fn start() {} } }",
+            ),
+            ("quiet", "", ""),
+        ] {
+            let manifest = format!(
+                "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n{rest}\n"
+            );
+            write(&format!("{name}/Cargo.toml"), &manifest);
+            write(&format!("{name}/src/lib.rs"), code);
+            if name != "quiet" {
+                write(&format!("{name}/build.rs"), "fn main() {}");
+            }
+        }
+        write(
+            "Cargo.toml",
+            "[workspace]\nresolver = \"2\"\nmembers = [\"app\", \"quiet\"]\nexclude = [\"far\", \"low\"]\n",
+        );
+        let known = syn_parser::KnownPackages::default();
+        let found = crate::reach::index_with(folder.path(), &Default::default(), &known);
+        let (_, _, found) = found.expect("the database");
+        let expected = "# build scripts without a result:\tapp 0.1.0: NotSaved\tfar 0.1.0: NotSaved\tlow 0.1.0: NotSaved\n";
+        assert_eq!(found.line(), expected);
+    }
+
+    /// Without a lock file, Cargo takes the newest version that the registry has, and ploke the newest on the disk. Another
+    /// version can have other code behind each name, and each macro of it can make something else. Methods and drops are not here:
+    /// without the record of std nothing is certain about them anyway.
+    #[test]
+    fn what_comes_from_a_guessed_version_is_not_certain() {
+        let maker = "#[macro_export] macro_rules! function { () => { pub fn fill() {} } }
+            #[macro_export] macro_rules! nothing { () => {} }
+            #[macro_export] macro_rules! in_code { () => { () } }
+            #[macro_export] macro_rules! makes_macro { () => { macro_rules! made { () => { () } } } }
+            #[macro_export] macro_rules! module { () => { pub mod made { pub fn fill() {} } } }";
+        let cases = [
+            ("a made function", "maker::function!{} pub fn start() { fill() }"),
+            (
+                "a made module",
+                "maker::module!{} pub fn start() { made::fill() }",
+            ),
+            (
+                "a made macro",
+                "maker::makes_macro!{} pub fn start() { made!() }",
+            ),
+            ("a macro in code", "pub fn start() { maker::in_code!() }"),
+            (
+                "an item that hides a glob",
+                "mod calm { pub fn fill() {} } mod all { #[allow(unused_imports)] pub use crate::calm::*; maker::nothing!{} }
+                pub fn start() { all::fill() }",
+            ),
+        ];
+        let source = "source = \"registry+https://github.com/rust-lang/crates.io-index\"\n";
+        let lock = |version: &str| {
+            format!(
+                "version = 4\n\
+                 [[package]]\nname = \"app\"\nversion = \"0.1.0\"\ndependencies = [\"maker\"]\n\
+                 [[package]]\nname = \"maker\"\nversion = \"{version}\"\n{source}"
+            )
+        };
+        let mut wrong = Vec::new();
+        for (what, app) in cases {
+            for (known, lock, wanted) in [
+                ("listed", Some(lock("1.0.0")), Verdict::Clear),
+                ("no lock file", None, Verdict::CannotTell),
+                ("not on the disk", Some(lock("1.0.1")), Verdict::CannotTell),
+            ] {
+                let folder = tempfile::tempdir().expect("a folder");
+                let write = |file: &str, text: &str| {
+                    let file = folder.path().join(file);
+                    std::fs::create_dir_all(file.parent().expect("a folder")).expect("folders");
+                    std::fs::write(file, text).expect("write");
+                };
+                let far = "home/registry/src/index.crates.io-1/maker-1.0.0";
+                write(
+                    &format!("{far}/Cargo.toml"),
+                    "[package]\nname = \"maker\"\nversion = \"1.0.0\"\nedition = \"2021\"\n",
+                );
+                write(&format!("{far}/.cargo-ok"), "{\"v\":1}");
+                write(&format!("{far}/src/lib.rs"), maker);
+                write(
+                    "Cargo.toml",
+                    "[workspace]\nresolver = \"2\"\nmembers = [\"app\"]\n",
+                );
+                write(
+                    "app/Cargo.toml",
+                    "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[dependencies]\nmaker = \"1\"\n",
+                );
+                write("app/src/lib.rs", app);
+                if let Some(lock) = lock {
+                    write("Cargo.lock", &lock);
+                }
+                let forbidden = Forbidden::parse("[tasks]\nmaker::door").expect("a list");
+                let known_packages = KnownPackages::in_home(folder.path().join("home"));
+                let (db, trees, _) =
+                    crate::reach::index_with(folder.path(), &Default::default(), &known_packages)
+                        .expect("the database");
+                let facts =
+                    crate::reach::stored::facts(&db, &trees, &forbidden).expect("the facts");
+                let found = judge(&facts, &forbidden)["app::start"];
+                if found != wanted {
+                    wrong.push(format!("{what}, {known}: {found:?}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// A derive makes its impls from the text of the type, and an attribute macro on the type runs before the derive: it can give
+    /// the type other fields and other derives. So what the derive made is not as written either, and each of its methods has the
+    /// gap of the macro. The sides of the rule: the macro on the type (was missing: `Clone` beside `Copy` was clear, though the
+    /// macro can take `Copy` away), the macro on a module around the type, the macro on a written impl, and code that reads a
+    /// field of the type. Without a macro the derive is read as before.
+    #[test]
+    fn a_derive_beside_an_attribute_macro_on_the_type_is_not_trusted() {
+        let far = ("far", "", "pub fn door() {}");
+        let attr = (
+            "attr",
+            "[lib]\nproc-macro = true\n",
+            "#[proc_macro_attribute] pub fn odd(_: proc_macro::TokenStream, _: proc_macro::TokenStream) -> proc_macro::TokenStream { panic!(\"it was run\") }",
+        );
+        let app = "#![allow(dead_code)]
+            #[derive(Clone, Copy)] struct G;
+            #[attr::odd] #[derive(Clone, Copy)] struct OnType(G);
+            #[attr::odd] #[derive(Debug)] struct ShownOnType { a: G }
+            #[attr::odd] #[derive(PartialEq)] struct EqualOnType(u8);
+            #[derive(Clone, Copy)] struct Plain(G);
+            #[attr::odd] mod around { #[derive(Clone, Copy)] pub struct InModule(G); }
+            struct Written;
+            #[attr::odd] impl Clone for Written { fn clone(&self) -> Self { Written } }
+            fn use_on_type() { let _ = OnType(G).clone(); }
+            fn use_shown() { let _ = format!(\"{:?}\", ShownOnType { a: G }); }
+            fn use_in_module() { let _ = around::InModule(G).clone(); }
+            fn use_written() { let _ = Written.clone(); }
+            fn use_plain() { let _ = Plain(G).clone(); }";
+        let packages = [far, attr];
+        let (facts, forbidden) = facts("[tasks]\nfar::door", &packages, app).expect("the facts");
+        let spread = spread(&facts, &forbidden, &Guard::none(&facts));
+        let found = all_of(&facts, &spread);
+        let has_macro = |path: &str| {
+            let number = facts
+                .pieces
+                .iter()
+                .position(|piece| piece.path == path)
+                .unwrap_or_else(|| panic!("no piece {path}"));
+            let reasons: Vec<_> = spread.gaps[number]
+                .iter()
+                .map(|gap| (gap.reason, gap.name.as_str()))
+                .collect();
+            assert_eq!(found[path], Verdict::CannotTell, "{path}");
+            assert!(
+                reasons.contains(&(Reason::AttributeMacro, "attr::odd")),
+                "{path}: {reasons:?}"
+            );
+        };
+        has_macro("<app::OnType as Clone>::clone");
+        has_macro("<app::ShownOnType as Debug>::fmt");
+        has_macro("<app::EqualOnType as PartialEq>::eq");
+        has_macro("<app::around::InModule as Clone>::clone");
+        has_macro("<app::Written as Clone>::clone");
+        for name in ["use_on_type", "use_shown", "use_in_module", "use_written"] {
+            assert_eq!(
+                found[&format!("app::{name}")],
+                Verdict::CannotTell,
+                "{name}"
+            );
+        }
+        // Without the macro, `*self` of a `Copy` type runs nothing. Its call stays open, since a macro that is not expanded
+        // can give the type an inherent `clone`.
+        assert_eq!(found["<app::Plain as Clone>::clone"], Verdict::Clear);
+        assert_eq!(found["app::use_plain"], Verdict::CannotTell);
+    }
+
+    /// What a derived `Debug` runs in each of its forms. rustc's text passes each field to `Formatter` as `&dyn Debug`, the last
+    /// one as `&&field`, and the method of `core::fmt` that takes them is not read. So today nothing of it is clear: every
+    /// derived `fmt` is `can't tell` with `derived`, and who formats one of these values is `can't tell` with `std`. The programs
+    /// in `tests/rustc_reach/debug.txt` are the same forms, run by rustc. A written `Debug` that opens a door is found.
+    #[test]
+    fn a_derived_debug_is_open_in_each_of_its_forms() {
+        let far = (
+            "far",
+            "",
+            "pub struct Far; impl std::fmt::Debug for Far { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { door(); Ok(()) } } pub fn door() {}",
+        );
+        let app = r#"#![allow(dead_code)]
+            fn door() { far::door() }
+            #[derive(Clone, Copy)] struct G;
+            impl std::fmt::Debug for G { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { door(); Ok(()) } }
+            #[derive(Debug)] struct Named { a: G, b: G }
+            #[derive(Debug)] struct Tuple(G, G);
+            #[derive(Debug)] struct Unit;
+            #[derive(Debug)] enum Choice { A { a: G }, B(G), C }
+            #[derive(Debug)] enum CLike { C1, C2, C3, C4 }
+            #[derive(Debug)] enum CLikeLong { L1, L2, L3, L4, L5, L6 }
+            #[derive(Debug)] struct Param<T: std::fmt::Debug>(T);
+            #[derive(Debug)] struct ParamNamed<T: std::fmt::Debug> { a: T, b: T }
+            #[derive(Debug)] struct Inner { g: G }
+            #[derive(Debug)] struct Inner2 { g: G, z: G }
+            #[derive(Debug)] struct WithRef<'a> { r: &'a G, z: G }
+            #[derive(Debug)] struct WithBox { b: Box<G>, z: G }
+            #[derive(Debug)] struct WithVec { v: Vec<G>, z: G }
+            #[derive(Debug)] struct WithOption { o: Option<G>, z: G }
+            #[derive(Debug)] struct Holds { d: Box<dyn std::fmt::Debug>, z: G }
+            #[derive(Debug)] struct WithFn { f: fn(), z: G }
+            #[derive(Debug)] struct WithPtr { p: *const G, z: G }
+            #[derive(Debug)] struct WithFar { far: Far, z: G }
+            #[derive(Debug)] struct Node { next: Option<Box<Node>>, name: String }
+            #[derive(Debug)] struct Many { a: G, b: G, c: G, d: G, e: G, f: G }
+            #[derive(Debug)] #[repr(packed)] struct Packed { a: G, b: G }
+            #[derive(Debug)] #[allow(dead_code)] #[must_use] struct Attributed { a: G, b: G }
+            struct Hand;
+            impl std::fmt::Debug for Hand { fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { f.debug_struct("Hand").field("g", &G).finish() } }
+            #[derive(Debug)] struct WithHand { h: Hand, z: G }
+            fn show_named() { let _ = format!("{:?}", Named { a: G, b: G }); }
+            fn show_unit() { let _ = format!("{:?}", Unit); }
+            fn show_hand() { let _ = format!("{:?}", Hand); }
+            fn show_g() { let _ = format!("{:?}", G); }
+            fn write_to(s: &mut String) { let _ = write!(s, "{:?}", Named { a: G, b: G }); }
+            fn in_fn() { #[derive(Debug)] struct L(G); let _ = format!("{:?}", L(G)); }
+            fn quiet() { let _ = 1 + 1; }
+        "#;
+        let (facts, forbidden) = facts("[tasks]\nfar::door", &[far], app).expect("the facts");
+        let spread = spread(&facts, &forbidden, &Guard::none(&facts));
+        let found = all_of(&facts, &spread);
+        let derived: Vec<_> = facts
+            .pieces
+            .iter()
+            .filter(|piece| piece.kind == PieceKind::Derived && piece.path.contains("Debug"))
+            .map(|piece| piece.path.clone())
+            .collect();
+        assert_eq!(derived.len(), 23);
+        for path in &derived {
+            let number = facts
+                .pieces
+                .iter()
+                .position(|piece| &piece.path == path)
+                .expect("a piece");
+            let reasons: Vec<_> = spread.gaps[number]
+                .iter()
+                .map(|gap| gap.reason.key())
+                .collect();
+            assert_eq!(found[path], Verdict::CannotTell, "{path}");
+            assert_eq!(reasons, ["derived"], "{path}");
+        }
+        // A written `Debug` that opens a door is found, by whichever way it writes.
+        assert_eq!(found["<app::G as Debug>::fmt"], Verdict::Forbidden);
+        assert_eq!(found["<far::Far as Debug>::fmt"], Verdict::Forbidden);
+        for name in [
+            "show_named",
+            "show_unit",
+            "show_hand",
+            "show_g",
+            "write_to",
+            "in_fn",
+        ] {
+            assert_eq!(
+                found[&format!("app::{name}")],
+                Verdict::CannotTell,
+                "{name}"
+            );
+        }
+        // Nothing of this is clear but the function that formats nothing, and `*self` of a `Copy` type.
+        let clear: Vec<_> = found
+            .iter()
+            .filter(|(_, verdict)| **verdict == Verdict::Clear)
+            .map(|(path, _)| path.clone())
+            .collect();
+        assert_eq!(clear, ["<app::G as Clone>::clone", "app::quiet"]);
+    }
+
+    /// An attribute that is the helper of another derive beside `Debug`, as `serde` is, belongs to that derive: `Debug` of `std`
+    /// reads none, so its method has no gap for it. What is not read is still `derived`.
+    #[test]
+    fn a_helper_attribute_beside_debug_is_no_macro() {
+        let (folder, known) = serde_workspace(
+            "#![allow(dead_code)] use serde::Serialize; struct G;
+            impl std::fmt::Debug for G { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { far::door(); Ok(()) } }
+            #[derive(Debug, serde::Serialize)] #[serde(rename = \"other\")] pub struct Both { g: G }
+            pub fn start() -> String { format!(\"{:?}\", Both { g: G }) }",
+        );
+        let forbidden = Forbidden::parse("[tasks]\nfar::door").expect("a list");
+        let (db, trees, _) = crate::reach::index_with(folder.path(), &Default::default(), &known)
+            .expect("the database");
+        let facts = crate::reach::stored::facts(&db, &trees, &forbidden).expect("the facts");
+        let spread = spread(&facts, &forbidden, &Guard::none(&facts));
+        let found = all_of(&facts, &spread);
+        for path in [
+            "<app::Both as Debug>::fmt",
+            "<app::Both as Serialize>::serialize",
+            "app::start",
+        ] {
+            assert_eq!(found[path], Verdict::CannotTell, "{path}");
+        }
+        let number = facts
+            .pieces
+            .iter()
+            .position(|piece| piece.path == "<app::Both as Debug>::fmt")
+            .expect("the method");
+        let reasons: Vec<_> = spread.gaps[number]
+            .iter()
+            .map(|gap| gap.reason.key())
+            .collect();
+        assert_eq!(reasons, ["derived"]);
     }
 
     /// Each function of `app` that is called `door..` is forbidden, and the others are clear.

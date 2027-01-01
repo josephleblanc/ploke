@@ -906,6 +906,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                         own.extend(here.own);
                         outside.extend(here.outside.into_iter().map(|(_, path)| path));
                         globs.extend(here.globs.into_iter().map(|(_, glob)| glob));
+                        globs.extend(here.in_one.map(|_| OutsideGlob::all(path.clone())));
                     }
                     // It can be any trait.
                     end @ End::Gap(_) if !end.is_nothing() => match import.brings {

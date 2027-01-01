@@ -29,6 +29,28 @@ pub(crate) fn should_include_item(
     super::attribute_processing::should_include_item(&convert(attrs), active_cfg)
 }
 
+pub(crate) fn item_attributes(item: &syn1::Item) -> &[syn1::Attribute] {
+    match item {
+        syn1::Item::Const(item) => &item.attrs,
+        syn1::Item::Enum(item) => &item.attrs,
+        syn1::Item::ExternCrate(item) => &item.attrs,
+        syn1::Item::Fn(item) => &item.attrs,
+        syn1::Item::ForeignMod(item) => &item.attrs,
+        syn1::Item::Impl(item) => &item.attrs,
+        syn1::Item::Macro(item) => &item.attrs,
+        syn1::Item::Mod(item) => &item.attrs,
+        syn1::Item::Static(item) => &item.attrs,
+        syn1::Item::Struct(item) => &item.attrs,
+        syn1::Item::Trait(item) => &item.attrs,
+        syn1::Item::TraitAlias(item) => &item.attrs,
+        syn1::Item::Type(item) => &item.attrs,
+        syn1::Item::Union(item) => &item.attrs,
+        syn1::Item::Use(item) => &item.attrs,
+        // Plain tokens
+        _ => &[],
+    }
+}
+
 /// The attributes of an item in an impl.
 pub(crate) fn impl_item_attributes(item: &syn1::ImplItem) -> &[syn1::Attribute] {
     match item {

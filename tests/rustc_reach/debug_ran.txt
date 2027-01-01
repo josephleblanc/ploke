@@ -1,0 +1,27 @@
+# Case, whether it runs the door, and its own functions that rustc compiles into it. Made by
+# `cargo xtask compare-rustc --record-reach`
+debug_struct_named	door	<&G as std::fmt::Debug>::fmt; <G as std::fmt::Debug>::fmt; <L as std::fmt::Debug>::fmt; door; main; start
+debug_struct_tuple	door	<&G as std::fmt::Debug>::fmt; <G as std::fmt::Debug>::fmt; <L as std::fmt::Debug>::fmt; door; main; start
+quiet_debug_unit_struct	-	<U as std::fmt::Debug>::fmt; door; main; start
+debug_enum_with_and_without_fields	door	<&G as std::fmt::Debug>::fmt; <G as std::fmt::Debug>::fmt; <L as std::fmt::Debug>::fmt; door; main; start
+quiet_debug_enum_without_fields	-	<L as std::fmt::Debug>::fmt; door; main; start
+quiet_debug_enum_without_fields_and_many_variants	-	<L as std::fmt::Debug>::fmt; door; main; start
+debug_generic_with_bound	door	<&G as std::fmt::Debug>::fmt; <G as std::fmt::Debug>::fmt; <L<G> as std::fmt::Debug>::fmt; door; main; start
+debug_field_with_written_debug	door	<G as std::fmt::Debug>::fmt; <L as std::fmt::Debug>::fmt; door; main; start
+debug_last_field_with_written_debug	door	<&G as std::fmt::Debug>::fmt; <G as std::fmt::Debug>::fmt; <L as std::fmt::Debug>::fmt; door; main; start
+debug_derived_holding_one_with_a_door	door	<G as std::fmt::Debug>::fmt; <Inner as std::fmt::Debug>::fmt; <L as std::fmt::Debug>::fmt; door; main; start
+debug_reference_field	door	<&G as std::fmt::Debug>::fmt; <G as std::fmt::Debug>::fmt; <L as std::fmt::Debug>::fmt; door; main; start
+debug_box_field	door	<G as std::fmt::Debug>::fmt; <L as std::fmt::Debug>::fmt; door; main; start
+debug_vec_field	door	<&G as std::fmt::Debug>::fmt; <G as std::fmt::Debug>::fmt; <L as std::fmt::Debug>::fmt; <[G] as std::fmt::Debug>::fmt; door; main; start
+debug_option_field	door	<&G as std::fmt::Debug>::fmt; <G as std::fmt::Debug>::fmt; <L as std::fmt::Debug>::fmt; door; main; start
+debug_dyn_field	door	<G as std::fmt::Debug>::fmt; <L as std::fmt::Debug>::fmt; door; main; start
+quiet_debug_fn_pointer_field	-	<L as std::fmt::Debug>::fmt; door; go; main; start
+quiet_debug_raw_pointer_field	-	<*const G as std::fmt::Debug>::fmt; <*const G as std::fmt::Pointer>::fmt; <L as std::fmt::Debug>::fmt; door; main; start
+debug_outside_field	door	<L as std::fmt::Debug>::fmt; main; start
+debug_type_that_contains_itself	door	<G as std::fmt::Debug>::fmt; <L as std::fmt::Debug>::fmt; door; main; start
+debug_six_fields	door	<&G as std::fmt::Debug>::fmt; <G as std::fmt::Debug>::fmt; <L as std::fmt::Debug>::fmt; door; main; start
+debug_packed	door	<&G as std::fmt::Debug>::fmt; <G as std::fmt::Debug>::fmt; <L as std::fmt::Debug>::fmt; door; main; start
+debug_printed_with_println	door	<&G as std::fmt::Debug>::fmt; <G as std::fmt::Debug>::fmt; <L as std::fmt::Debug>::fmt; door; main; start
+debug_derived_inside_a_function	door	<&G as std::fmt::Debug>::fmt; <G as std::fmt::Debug>::fmt; <start::L as std::fmt::Debug>::fmt; door; main; start
+debug_beside_harmless_attributes	door	<G as std::fmt::Debug>::fmt; <L as std::fmt::Debug>::fmt; door; main; start
+quiet_debug_scalar_and_std_fields	-	<&(u8, bool) as std::fmt::Debug>::fmt; <&bool as std::fmt::Debug>::fmt; <&u32 as std::fmt::Debug>::fmt; <(u8, bool) as std::fmt::Debug>::fmt; <L as std::fmt::Debug>::fmt; <bool as std::fmt::Debug>::fmt; door; main; start

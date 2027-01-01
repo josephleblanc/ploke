@@ -6,8 +6,21 @@ use super::{
 };
 use crate::parser::nodes::TraitNodeId;
 
-/// An import and a path in another package that it can mean, from the name of that package on.
-type OutsideImport = (ImportNodeId, Vec<String>);
+/// An import, if it is in the graph, and a path in another package that it can mean, from the name of that package on.
+type OutsideImport = (Option<ImportNodeId>, Vec<String>);
+
+/// What a `use` that is not in the graph would bring.
+enum Used {
+    /// Something of this package, with the traits among it.
+    Here(Vec<TraitNodeId>),
+    /// Something of another package.
+    Outside,
+    Unknown,
+}
+
+fn is_path_word(name: &str) -> bool {
+    matches!(name, "crate" | "self" | "super")
+}
 
 /// The names that mean something else further in, among the types.
 type HiddenNames<'a> = FxHashMap<&'a str, Vec<Hidden>>;
@@ -24,14 +37,32 @@ pub(in crate::resolve) struct TraitsHere {
     /// Names from other packages. Each may be a trait.
     pub(in crate::resolve) outside: Vec<OutsideImport>,
     /// Modules of other packages whose names are all here.
-    pub(in crate::resolve) globs: Vec<(ImportNodeId, OutsideGlob)>,
-    /// What only one of the two builds of the code here has in scope.
+    pub(in crate::resolve) globs: Vec<(Option<ImportNodeId>, OutsideGlob)>,
+    /// What only one of the two builds of the code here has in scope, and what nobody knows to be there.
     pub(in crate::resolve) in_one: Option<Box<TraitsHere>>,
 }
 
 impl TraitsHere {
+    /// What is perhaps in scope.
+    fn perhaps(&mut self) -> &mut Self {
+        self.in_one.get_or_insert_default()
+    }
+
+    fn sort(&mut self) {
+        self.own.sort_unstable();
+        self.own.dedup();
+        self.outside.sort_unstable();
+        self.outside.dedup();
+        self.globs.sort_unstable();
+        self.globs.dedup();
+        if let Some(perhaps) = &mut self.in_one {
+            perhaps.sort();
+        }
+    }
+
     /// What both have, and the rest in `in_one`.
-    fn of_both([one, other]: [Self; 2]) -> Self {
+    fn of_both([mut one, mut other]: [Self; 2]) -> Self {
+        let perhaps = [one.in_one.take(), other.in_one.take()];
         fn split<T: Clone + PartialEq>(one: Vec<T>, other: Vec<T>) -> (Vec<T>, Vec<T>) {
             let more = other.iter().filter(|own| !one.contains(own)).cloned();
             let more: Vec<T> = more.collect();
@@ -43,12 +74,18 @@ impl TraitsHere {
         let (own, some_own) = split(one.own, other.own);
         let (outside, some_outside) = split(one.outside, other.outside);
         let (globs, some_globs) = split(one.globs, other.globs);
-        let some = Self {
+        let mut some = Self {
             own: some_own,
             outside: some_outside,
             globs: some_globs,
             in_one: None,
         };
+        for perhaps in perhaps.into_iter().flatten() {
+            some.own.extend(perhaps.own);
+            some.outside.extend(perhaps.outside);
+            some.globs.extend(perhaps.globs);
+        }
+        some.sort();
         let is_empty = some.own.is_empty() && some.outside.is_empty() && some.globs.is_empty();
         Self {
             own,
@@ -92,12 +129,7 @@ impl<'a> ModuleNames<'a> {
                 place.add_own_names(user, &mut hidden)?;
             }
         }
-        found.own.sort_unstable();
-        found.own.dedup();
-        found.outside.sort_unstable();
-        found.outside.dedup();
-        found.globs.sort_unstable();
-        found.globs.dedup();
+        found.sort();
         Ok(found)
     }
 
@@ -107,7 +139,7 @@ impl<'a> ModuleNames<'a> {
             return None;
         };
         let import = self.import(id)?;
-        Some((id, import.source_path().to_vec()))
+        Some((Some(id), import.source_path().to_vec()))
     }
 }
 
@@ -159,7 +191,11 @@ impl<'a> Place<'a> {
                 };
 
                 if binding.is_undecided() {
-                    found.outside.extend(self.names.path_of(id));
+                    let perhaps = found.perhaps();
+                    perhaps.outside.extend(self.names.path_of(id));
+                    if let PrimaryNodeId::Trait(id) = id {
+                        perhaps.own.push(id);
+                    }
                     continue;
                 }
                 for (_, item) in &binding.items {
@@ -171,10 +207,11 @@ impl<'a> Place<'a> {
                     && binding.is_open()
                 {
                     let ends = self.names.ends_of_import(id)?.into_iter();
-                    found.outside.extend(ends.map(|path| (id, path)));
+                    found.outside.extend(ends.map(|path| (Some(id), path)));
                 }
             }
         }
+        self.add_perhaps_used(found)?;
         let mut globs = self.globs(users[0]).peekable();
         if globs.peek().is_none() {
             return Ok(());
@@ -199,17 +236,95 @@ impl<'a> Place<'a> {
             match self.names.read_by(glob) {
                 _ if self.names.undecided_glob(glob, users[0]).is_some() => {
                     let path = self.names.path_of(glob.into());
-                    found
-                        .globs
-                        .extend(path.map(|(id, path)| (id, outside(path))));
+                    let path = path.map(|(id, path)| (id, outside(path)));
+                    found.perhaps().globs.extend(path);
                 }
                 Some(inner) => inner.add_traits(&inner_users, &inner_hidden, seen, found)?,
                 None => {
                     let ends = self.names.ends_of_import(glob)?.into_iter();
-                    found.globs.extend(ends.map(|path| (glob, outside(path))));
+                    let globs = ends.map(|path| (Some(glob), outside(path)));
+                    found.globs.extend(globs);
                 }
             }
         }
         Ok(())
+    }
+
+    /// The traits of each `use` that is not in the graph, and is perhaps in the code.
+    fn add_perhaps_used(self, found: &mut TraitsHere) -> Result<(), SynParserError> {
+        let paths = self.names.index.perhaps_used.get(&self.module);
+        for path in paths.into_iter().flatten().filter(|_| self.block.is_none()) {
+            let perhaps = found.perhaps();
+            match &path[..] {
+                [around @ .., last] if last == "*" => {
+                    let glob = OutsideGlob::all(around.to_vec());
+                    perhaps.globs.push((None, glob));
+                }
+                path => match self.perhaps_used(path)? {
+                    Used::Here(traits) => perhaps.own.extend(traits),
+                    Used::Outside => perhaps.outside.push((None, path.to_vec())),
+                    Used::Unknown => {
+                        // No package has this path, so it can be any trait
+                        let path = [&["self".to_string()], path].concat();
+                        perhaps.outside.push((None, path));
+                    }
+                },
+            }
+        }
+        Ok(())
+    }
+
+    fn perhaps_used(self, path: &[String]) -> Result<Used, SynParserError> {
+        let (is_global, mut path) = match path {
+            [empty, path @ ..] if empty.is_empty() => (true, path),
+            path => (self.names.tree.paths_from_root(), path),
+        };
+        let mut place = self;
+        let words = path.iter().take_while(|name| is_path_word(name)).count();
+        if words > 0 {
+            for word in &path[..words] {
+                place = match &word[..] {
+                    "crate" => place.names.at(place.names.tree.root()),
+                    "super" => {
+                        let tree = place.names.tree;
+                        let around = tree.declaration_of(place.module).unwrap_or(place.module);
+                        match tree.get_parent_module_id(around) {
+                            Some(around) => place.names.at(around),
+                            None => return Ok(Used::Unknown),
+                        }
+                    }
+                    _ => place,
+                };
+                place = place.definition();
+            }
+            path = &path[words..];
+        } else if let Some(first) = path.first() {
+            match self.names.first_word(self, first, is_global, None)? {
+                FirstWord::Here(here) => place = here,
+                FirstWord::Crate(root) => (place, path) = (root, &path[1..]),
+                FirstWord::Elsewhere => return Ok(Used::Outside),
+            }
+        }
+        let mut traits = Vec::new();
+        for (at, name) in path.iter().enumerate() {
+            let found = place.lookup(name, Namespace::Type, self, None)?;
+            let is_known = !found.is_empty() && found.iter().all(|one| !one.is_open());
+            let items: Vec<_> = found.iter().flat_map(|one| &one.items).collect();
+            if !is_known {
+                return Ok(Used::Unknown);
+            }
+            if at + 1 == path.len() {
+                let of_trait = |(_, item): &&(_, _)| match item {
+                    Importable::Item(PrimaryNodeId::Trait(id)) => Some(*id),
+                    _ => None,
+                };
+                traits.extend(items.iter().filter_map(of_trait));
+            } else if let [(names, Importable::Item(PrimaryNodeId::Module(id)))] = items[..] {
+                place = names.at(*id).definition();
+            } else {
+                return Ok(Used::Unknown);
+            }
+        }
+        Ok(Used::Here(traits))
     }
 }

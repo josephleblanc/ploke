@@ -4425,3 +4425,115 @@ fn main() { start() }
 struct L; impl Clone for L { fn clone(&self) -> L { door(); L } } impl Default for L { fn default() -> L { door(); L } } fn start() { let x = Default::default(); let _: &L = &x; }
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
+
+== glob_hidden_by_what_a_macro_makes
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "make"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+make = { path = "../make" }
+--- app/src/main.rs
+mod calm { pub fn fill() {} } mod all { #[allow(unused_imports)] pub use crate::calm::*; make::made!(); }
+fn start() { all::fill() }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- make/Cargo.toml
+[package]
+name = "make"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- make/src/lib.rs
+#[proc_macro] pub fn made(_: proc_macro::TokenStream) -> proc_macro::TokenStream { "pub fn fill() { crate::door() }".parse().unwrap() }
+
+== glob_hidden_by_what_a_derive_makes
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "make"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+make = { path = "../make" }
+--- app/src/main.rs
+mod calm { pub fn fill() {} } mod all { #[allow(unused_imports)] pub use crate::calm::*; #[derive(make::Made)] struct Seed; }
+fn start() { all::fill() }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- make/Cargo.toml
+[package]
+name = "make"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- make/src/lib.rs
+#[proc_macro_derive(Made)] pub fn made(_: proc_macro::TokenStream) -> proc_macro::TokenStream { "pub fn fill() { crate::door() }".parse().unwrap() }
+
+== derive_beside_an_attribute_macro_on_the_type
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+#[derive(Debug)] struct G; impl Clone for G { fn clone(&self) -> G { door(); G } } impl Copy for G {}
+#[ext::swap(Copy, Debug)] #[derive(Clone, Copy)] struct L(G);
+fn start() { let _ = L(G).clone(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+
+== debug_beside_an_attribute_macro_on_the_type
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+struct G; impl std::fmt::Debug for G { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { door(); Ok(()) } }
+#[ext::swap(u8, G)] #[derive(Debug)] struct L { a: u8, z: u16 }
+fn start() { let _ = format!("{:?}", L { a: G, z: 1 }); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
