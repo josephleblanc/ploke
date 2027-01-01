@@ -51,9 +51,9 @@ pub struct MacroCall {
     /// is so too if ploke has the rules of that macro, as it does not expand it there. Of a derive or an attribute: whether
     /// there can be one in what the macro is given beside the code that ploke reads.
     pub has_impl: bool,
-    /// Of a derive or an attribute: whether the macro is sure to be that of a download from crates.io, so that name and version
-    /// of its package say what it does.
-    pub is_published: bool,
+    /// Of a derive or an attribute: whether the macro is sure to have the source that was compared with what ploke knows of it, and
+    /// so has all that it uses. See `Packages::is_compared`.
+    pub is_compared: bool,
     /// What the name means at this place, if ploke has read it.
     pub definition: Option<UsedMacro>,
     /// The package that has the definition, if it is another one, with the version that was read:
@@ -158,8 +158,16 @@ impl MacroCall {
         };
         self.place
             .on()
-            .filter(|_| self.is_published && !self.has_impl)?;
+            .filter(|_| self.is_compared && !self.has_impl)?;
         KnownMacro::find(package, name)
+    }
+
+    /// Of a derive whose impls ploke makes by rules: whether the user may have written another one into its attributes. The rules
+    /// leave out the code there.
+    pub fn leaves_out_impl(&self) -> bool {
+        let is_made = !matches!(self.outcome, CallOutcome::Gap(_));
+        let is_derive = matches!(self.place, CallPlace::Derive { .. });
+        is_made && is_derive && self.package.is_some() && self.has_impl
     }
 
     /// Whether this derive or attribute, which is not expanded, can make an impl of a trait with this name, or one without a

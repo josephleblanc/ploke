@@ -144,8 +144,8 @@ impl Maker {
                 ..
             } => {
                 let is_known = KnownMacro::find(package, name).is_some()
-                    || ModelledDerive::find(package, name).is_some();
-                match found.is_published() && is_known {
+                    || ModelledDerive::find(package, name).is_some_and(ModelledDerive::is_for_item);
+                match found.is_compared() && is_known {
                     true => Self::Known(helpers.clone()),
                     false => Self::Unknown,
                 }

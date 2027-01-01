@@ -533,8 +533,8 @@ pub(super) enum Elsewhere {
         helpers: Vec<String>,
         /// See [`CallOutcome::ExpandedVersionGuess`].
         is_guess: bool,
-        /// See [`Packages::is_published`].
-        is_published: bool,
+        /// See [`Packages::is_compared`].
+        is_compared: bool,
     },
     /// It is built into the compiler.
     Derive(BuiltinDerive),
@@ -550,12 +550,12 @@ pub(super) enum Elsewhere {
 }
 
 impl Elsewhere {
-    /// See [`MacroCall::is_published`](crate::parser::nodes::MacroCall::is_published).
-    pub(super) fn is_published(&self) -> bool {
+    /// See [`MacroCall::is_compared`](crate::parser::nodes::MacroCall::is_compared).
+    pub(super) fn is_compared(&self) -> bool {
         matches!(
             self,
             Self::Procedural {
-                is_published: true,
+                is_compared: true,
                 is_guess: false,
                 ..
             }
@@ -1467,7 +1467,7 @@ impl<'a> Search<'a> {
                 name,
                 helpers,
                 is_guess: false,
-                is_published: reader.is_some_and(|own| self.packages.is_published(own.number)),
+                is_compared: reader.is_some_and(|own| self.packages.is_compared(own.number)),
             })
         })
     }

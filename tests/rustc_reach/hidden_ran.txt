@@ -105,3 +105,9 @@ prelude_attr_in_code	door	door; hide::<impl std::ops::Drop for T>::drop; main; s
 prelude_bang_in_text	door	door; main; start
 prelude_bang_item_in_text	door	<T as std::ops::Drop>::drop; door; main; start
 prelude_bang_item_in_code_in_text	door	door; hide::<impl std::ops::Drop for T>::drop; main; start
+taken_name_serde	door	door; far::<impl L>::go; main; start
+taken_name_thiserror	door	door; far::<impl L>::go; main; start
+taken_name_clap	door	door; far::<impl L>::go; main; start
+taken_name_cozo_row	door	door; far::<impl L>::go; main; start
+taken_name_node_info	door	door; far::<impl L>::go; main; start
+taken_name_expected	door	door; far::<impl L>::go; main; start

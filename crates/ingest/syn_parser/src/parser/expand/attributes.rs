@@ -75,7 +75,7 @@ impl Helpers {
 enum Verdict {
     /// It is no macro of a package.
     Known(AttributeState),
-    /// With [`MacroCall::is_published`](crate::parser::nodes::MacroCall::is_published).
+    /// With [`MacroCall::is_compared`](crate::parser::nodes::MacroCall::is_compared).
     Macro(CallGap, bool),
     /// `Some`: a package that is not read may have it.
     Nothing(Option<CallGap>),
@@ -139,7 +139,7 @@ impl Expansion<'_> {
                         Verdict::Known(state_of_standard(&recorded.path))
                     }
                     (Some(Meant::Elsewhere(found)), _) => {
-                        Verdict::Macro(found.clone().into(), found.is_published())
+                        Verdict::Macro(found.clone().into(), found.is_compared())
                     }
                     (Some(Meant::Macro { .. } | Meant::BuiltIn(_)), _) => {
                         unreachable!("no `name!` is an attribute")
@@ -189,8 +189,8 @@ impl Expansion<'_> {
                     Verdict::Known(state) => {
                         no_macros.insert(call.index, state);
                     }
-                    Verdict::Macro(gap, is_published) => {
-                        gaps.push((call.index, gap, is_published));
+                    Verdict::Macro(gap, is_compared) => {
+                        gaps.push((call.index, gap, is_compared));
                     }
                     Verdict::Nothing(Some(gap)) => {
                         gaps.push((call.index, gap, false));
@@ -202,10 +202,10 @@ impl Expansion<'_> {
                 }
             }
             helpers.mark_parts(&mut file.state.code_graph);
-            for (index, gap, is_published) in gaps {
+            for (index, gap, is_compared) in gaps {
                 file.set_outcome(index, CallOutcome::Gap(gap));
-                if is_published {
-                    file.set_published(index);
+                if is_compared {
+                    file.set_compared(index);
                 }
             }
             no_macros

@@ -1247,7 +1247,8 @@ impl<'a> Impls<'a> {
         let calls =
             calls.flat_map(|(at, graph)| graph.macro_calls().iter().map(move |call| (at, call)));
         for (package, call) in calls {
-            if !matches!(call.outcome, CallOutcome::Gap(_)) || without.contains(&call.id.into()) {
+            let is_open = matches!(call.outcome, CallOutcome::Gap(_)) || call.leaves_out_impl();
+            if !is_open || without.contains(&call.id.into()) {
                 continue;
             }
             // A derive or an attribute can put any item beside its own, just as `name!` can, if nobody knows what it makes.

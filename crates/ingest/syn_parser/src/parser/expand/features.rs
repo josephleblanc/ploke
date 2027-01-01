@@ -332,6 +332,10 @@ impl Build {
         resolution.finish()
     }
 
+    pub(super) fn macro_folders(&self) -> impl Iterator<Item = &Path> {
+        self.macros.iter().map(|folder| &**folder)
+    }
+
     pub(super) fn is_macro(&self, folder: &Path) -> bool {
         self.macros.contains(folder)
     }

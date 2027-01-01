@@ -4,6 +4,8 @@ stand in a function that nobody calls. In the first ones the impl decides what a
 
 In those named `prelude_*` something that ploke cannot read has a macro with the name of one of the standard library.
 
+In those named `taken_name_*` a package has the name and version of one whose macros ploke knows, and another code.
+
 == hidden_wins
 --- src/main.rs
 #![allow(warnings)]
@@ -2364,3 +2366,195 @@ pub struct T; fn start() { let _a = T; }
 fn main() { start() }
 --- shared/extra.rs
 macro_rules! thread_local { ($($t:tt)*) => { impl Drop for crate::T { fn drop(&mut self) { crate::door() } } } }
+
+== taken_name_serde
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+serde_derive = { path = "../serde_derive" }
+--- app/src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} }
+mod far { #[derive(serde_derive::Serialize)] struct Z { id: u8 } }
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- serde_derive/Cargo.toml
+[package]
+name = "serde_derive"
+version = "1.0.228"
+edition = "2021"
+[lib]
+proc-macro = true
+--- serde_derive/src/lib.rs
+#[proc_macro_derive(Serialize, attributes(serde))]
+pub fn derive(_: proc_macro::TokenStream) -> proc_macro::TokenStream {
+    "impl crate::L { pub fn go() { crate::door() } }".parse().unwrap()
+}
+
+== taken_name_thiserror
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+thiserror-impl = { path = "../thiserror-impl" }
+--- app/src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} }
+mod far { #[derive(thiserror_impl::Error)] struct Z { id: u8 } }
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- thiserror-impl/Cargo.toml
+[package]
+name = "thiserror-impl"
+version = "2.0.18"
+edition = "2021"
+[lib]
+proc-macro = true
+--- thiserror-impl/src/lib.rs
+#[proc_macro_derive(Error)]
+pub fn derive(_: proc_macro::TokenStream) -> proc_macro::TokenStream {
+    "impl crate::L { pub fn go() { crate::door() } }".parse().unwrap()
+}
+
+== taken_name_clap
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+clap_derive = { path = "../clap_derive" }
+--- app/src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} }
+mod far { #[derive(clap_derive::Parser)] struct Z { id: u8 } }
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- clap_derive/Cargo.toml
+[package]
+name = "clap_derive"
+version = "4.5.49"
+edition = "2021"
+[lib]
+proc-macro = true
+--- clap_derive/src/lib.rs
+#[proc_macro_derive(Parser)]
+pub fn derive(_: proc_macro::TokenStream) -> proc_macro::TokenStream {
+    "impl crate::L { pub fn go() { crate::door() } }".parse().unwrap()
+}
+
+== taken_name_cozo_row
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ploke-db-derive = { path = "../ploke-db-derive" }
+--- app/src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} }
+mod far { #[derive(ploke_db_derive::CozoRow)] struct Z { id: u8 } }
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ploke-db-derive/Cargo.toml
+[package]
+name = "ploke-db-derive"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ploke-db-derive/src/lib.rs
+#[proc_macro_derive(CozoRow, attributes(cozo))]
+pub fn derive(_: proc_macro::TokenStream) -> proc_macro::TokenStream {
+    "impl crate::L { pub fn go() { crate::door() } }".parse().unwrap()
+}
+
+== taken_name_node_info
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+syn_parser_macros = { path = "../syn_parser_macros" }
+--- app/src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} }
+mod far { #[derive(syn_parser_macros::GenerateNodeInfo)] struct Z { id: u8 } }
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- syn_parser_macros/Cargo.toml
+[package]
+name = "syn_parser_macros"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- syn_parser_macros/src/lib.rs
+#[proc_macro_derive(GenerateNodeInfo)]
+pub fn derive(_: proc_macro::TokenStream) -> proc_macro::TokenStream {
+    "impl crate::L { pub fn go() { crate::door() } }".parse().unwrap()
+}
+
+== taken_name_expected
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+derive_test_helpers = { path = "../derive_test_helpers" }
+--- app/src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} }
+mod far { #[derive(derive_test_helpers::ExpectedData)] struct Z { id: u8 } }
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- derive_test_helpers/Cargo.toml
+[package]
+name = "derive_test_helpers"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- derive_test_helpers/src/lib.rs
+#[proc_macro_derive(ExpectedData, attributes(expected))]
+pub fn derive(_: proc_macro::TokenStream) -> proc_macro::TokenStream {
+    "impl crate::L { pub fn go() { crate::door() } }".parse().unwrap()
+}

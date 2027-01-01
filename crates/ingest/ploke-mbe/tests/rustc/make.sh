@@ -99,3 +99,34 @@ END
     rm -r "$folder"
 }
 known
+
+# The derives of ploke itself, for `own.rs`. The model counts for one source of them: see `ModelledDerive::SOURCES`.
+own() {
+    folder=/tmp/ploke-mbe-own
+    macros="$PWD/../../../../../proc_macros"
+    mkdir -p "$folder"
+    cat > "$folder/Cargo.toml" <<END
+[package]
+name = "own"
+edition = "2021"
+[lib]
+path = "$PWD/own.rs"
+[workspace]
+[features]
+default = ["test_tables"]
+test_tables = []
+[dependencies]
+derive_test_helpers = { path = "$macros/syn_parser/derive_test_helpers" }
+ploke-db-derive = { path = "$macros/ploke-db-derive" }
+syn_parser_macros = { path = "$macros/syn_parser/syn_parser_macros" }
+END
+    # The same versions of `syn`, `quote` and the others as in the workspace
+    cp ../../../../../Cargo.lock "$folder/Cargo.lock"
+    {
+        rustc --version
+        echo "RUSTC_BOOTSTRAP=1 cargo rustc -- -Zunpretty=expanded"
+        cargo rustc --offline --manifest-path "$folder/Cargo.toml" -- -Zunpretty=expanded | without_bodies
+    } > own.txt
+    rm -r "$folder"
+}
+own

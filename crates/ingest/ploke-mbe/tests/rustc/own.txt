@@ -1,0 +1,450 @@
+rustc 1.101.0 (4fe83d837 2026-12-22)
+RUSTC_BOOTSTRAP=1 cargo rustc -- -Zunpretty=expanded
+#![feature(prelude_import)]
+//! Uses of the derives of ploke itself, for `modelled/own.rs`. Each way through their code is taken once.
+#![allow(dead_code)]
+extern crate std;
+#[prelude_import]
+use std::prelude::rust_2021::*;
+
+extern crate self as ploke_core;
+extern crate self as ploke_db;
+
+use derive_test_helpers::ExpectedData;
+use ploke_db_derive::CozoRow;
+use syn_parser_macros::GenerateNodeInfo;
+
+pub struct TrackingHash;
+#[automatically_derived]
+impl ::core::fmt::Debug for TrackingHash {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+    }
+}
+#[automatically_derived]
+impl ::core::clone::Clone for TrackingHash {
+    #[inline]
+    fn clone(&self) -> Self { TrackingHash }
+}
+#[automatically_derived]
+impl ::core::marker::StructuralPartialEq for TrackingHash { }
+#[automatically_derived]
+impl ::core::cmp::PartialEq for TrackingHash {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool { true }
+}
+pub struct NodeId;
+#[automatically_derived]
+impl ::core::fmt::Debug for NodeId {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+    }
+}
+#[automatically_derived]
+impl ::core::clone::Clone for NodeId {
+    #[inline]
+    fn clone(&self) -> Self { NodeId }
+}
+#[automatically_derived]
+impl ::core::marker::StructuralPartialEq for NodeId { }
+#[automatically_derived]
+impl ::core::cmp::PartialEq for NodeId {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool { true }
+}
+pub struct Own(NodeId);
+impl Own {
+    fn create(id: NodeId) -> Self { Self(id) }
+}
+
+pub enum DbError { Cozo(String), }
+pub struct QueryResult {
+    rows: Vec<u8>,
+}
+impl QueryResult {
+    fn row_refs(&self) -> impl Iterator<Item = result::Row<'_>> {
+    }
+}
+pub mod result {
+    pub struct Row<'a>(pub &'a u8);
+    impl Row<'_> {
+        pub fn get<T: Default>(&self, _: &str) -> Result<T, crate::DbError> {
+        }
+    }
+}
+
+pub mod parser {
+    pub mod nodes {
+        pub struct ItemSpan;
+        #[automatically_derived]
+        #[doc(hidden)]
+        unsafe impl ::core::clone::TrivialClone for ItemSpan { }
+        #[automatically_derived]
+        impl ::core::clone::Clone for ItemSpan {
+            #[inline]
+            fn clone(&self) -> Self { *self }
+        }
+        #[automatically_derived]
+        impl ::core::marker::Copy for ItemSpan { }
+        pub mod expected {
+            pub struct Mismatch;
+            pub struct ItemText;
+            #[automatically_derived]
+            impl ::core::fmt::Debug for ItemText {
+                #[inline]
+                fn fmt(&self, f: &mut ::core::fmt::Formatter)
+                    -> ::core::fmt::Result {
+                }
+            }
+            #[automatically_derived]
+            #[doc(hidden)]
+            unsafe impl ::core::clone::TrivialClone for ItemText { }
+            #[automatically_derived]
+            impl ::core::clone::Clone for ItemText {
+                #[inline]
+                fn clone(&self) -> Self { *self }
+            }
+            #[automatically_derived]
+            impl ::core::marker::Copy for ItemText { }
+            #[automatically_derived]
+            impl ::core::marker::StructuralPartialEq for ItemText { }
+            #[automatically_derived]
+            impl ::core::cmp::PartialEq for ItemText {
+                #[inline]
+                fn eq(&self, other: &Self) -> bool { true }
+            }
+            pub trait HasExpected {
+                type Expected;
+                fn compare(&self, of: &Self::Expected, at: &str,
+                found: &mut Vec<Mismatch>);
+            }
+            pub trait InFile: HasExpected {
+                fn span(&self)
+                -> super::ItemSpan;
+                fn hash(&self)
+                -> Option<&Option<crate::TrackingHash>>;
+                fn text(row: &Self::Expected)
+                -> ItemText;
+            }
+            pub fn field_at(at: &str, field: &str) -> String {
+            }
+            impl<T: PartialEq> HasExpected for T {
+                type Expected = T;
+                fn compare(&self, _: &T, _: &str, _: &mut Vec<Mismatch>) {}
+            }
+        }
+    }
+}
+use parser::nodes::ItemSpan;
+fn is_some<T>(of: &Option<T>) -> bool { of.is_some() }
+pub struct WholeNode {
+    #[expected(skip = "a reason")]
+    id: u8,
+    /// A comment
+    name: String,
+    #[expected(text)]
+    pub span: ItemSpan,
+    #[expected(hash)]
+    pub(crate) tracking_hash: Option<TrackingHash>,
+    #[expected(has_kind: bool = is_some)]
+    kind: Option<Vec<u8>>,
+    #[expected(lens: Vec<usize> = Vec::<usize>::clone)]
+    list: Vec<usize>,
+    r#type: Option<u8>,
+    #[allow(unused)]
+    present: u16,
+}
+pub struct ExpectedWholeNode {
+    pub name: <String as
+    crate::parser::nodes::expected::HasExpected>::Expected,
+    pub text: crate::parser::nodes::expected::ItemText,
+    pub has_kind: <bool as
+    crate::parser::nodes::expected::HasExpected>::Expected,
+    pub lens: <Vec<usize> as
+    crate::parser::nodes::expected::HasExpected>::Expected,
+    pub r#type: <Option<u8> as
+    crate::parser::nodes::expected::HasExpected>::Expected,
+    pub present: <u16 as
+    crate::parser::nodes::expected::HasExpected>::Expected,
+}
+#[automatically_derived]
+impl ::core::fmt::Debug for ExpectedWholeNode {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+    }
+}
+#[automatically_derived]
+impl ::core::clone::Clone for ExpectedWholeNode {
+    #[inline]
+    fn clone(&self) -> Self {
+    }
+}
+#[automatically_derived]
+impl ::core::marker::StructuralPartialEq for ExpectedWholeNode { }
+#[automatically_derived]
+impl ::core::cmp::PartialEq for ExpectedWholeNode {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+    }
+}
+impl crate::parser::nodes::expected::InFile for WholeNode {
+    fn span(&self) -> crate::parser::nodes::ItemSpan { self.span }
+    fn hash(&self) -> Option<&Option<ploke_core::TrackingHash>> {
+    }
+    fn text(row: &ExpectedWholeNode)
+        -> crate::parser::nodes::expected::ItemText {
+    }
+}
+impl crate::parser::nodes::expected::HasExpected for WholeNode {
+    type Expected = ExpectedWholeNode;
+    fn compare(&self, expected: &ExpectedWholeNode, at: &str,
+        found: &mut Vec<crate::parser::nodes::expected::Mismatch>) {
+    }
+}
+impl ExpectedWholeNode {
+    #[doc = r" What differs between this row and `node`."]
+    pub fn mismatches(&self, node: &WholeNode)
+        -> Vec<crate::parser::nodes::expected::Mismatch> {
+    }
+}
+struct WithoutHash {
+    #[expected(text)]
+    place: ItemSpan,
+}
+pub struct ExpectedWithoutHash {
+    pub text: crate::parser::nodes::expected::ItemText,
+}
+#[automatically_derived]
+impl ::core::fmt::Debug for ExpectedWithoutHash {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+    }
+}
+#[automatically_derived]
+impl ::core::clone::Clone for ExpectedWithoutHash {
+    #[inline]
+    fn clone(&self) -> Self {
+    }
+}
+#[automatically_derived]
+impl ::core::marker::StructuralPartialEq for ExpectedWithoutHash { }
+#[automatically_derived]
+impl ::core::cmp::PartialEq for ExpectedWithoutHash {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool { self.text == other.text }
+}
+impl crate::parser::nodes::expected::InFile for WithoutHash {
+    fn span(&self) -> crate::parser::nodes::ItemSpan { self.place }
+    fn hash(&self) -> Option<&Option<ploke_core::TrackingHash>> { None }
+    fn text(row: &ExpectedWithoutHash)
+        -> crate::parser::nodes::expected::ItemText {
+    }
+}
+impl crate::parser::nodes::expected::HasExpected for WithoutHash {
+    type Expected = ExpectedWithoutHash;
+    fn compare(&self, expected: &ExpectedWithoutHash, at: &str,
+        found: &mut Vec<crate::parser::nodes::expected::Mismatch>) {}
+}
+impl ExpectedWithoutHash {
+    #[doc = r" What differs between this row and `node`."]
+    pub fn mismatches(&self, node: &WithoutHash)
+        -> Vec<crate::parser::nodes::expected::Mismatch> {
+    }
+}
+struct WithoutText {
+    #[expected(hash)]
+    hash: u8,
+    name: String,
+}
+pub struct ExpectedWithoutText {
+    pub name: <String as
+    crate::parser::nodes::expected::HasExpected>::Expected,
+}
+#[automatically_derived]
+impl ::core::fmt::Debug for ExpectedWithoutText {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+    }
+}
+#[automatically_derived]
+impl ::core::clone::Clone for ExpectedWithoutText {
+    #[inline]
+    fn clone(&self) -> Self {
+    }
+}
+#[automatically_derived]
+impl ::core::marker::StructuralPartialEq for ExpectedWithoutText { }
+#[automatically_derived]
+impl ::core::cmp::PartialEq for ExpectedWithoutText {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool { self.name == other.name }
+}
+impl crate::parser::nodes::expected::HasExpected for WithoutText {
+    type Expected = ExpectedWithoutText;
+    fn compare(&self, expected: &ExpectedWithoutText, at: &str,
+        found: &mut Vec<crate::parser::nodes::expected::Mismatch>) {
+    }
+}
+impl ExpectedWithoutText {
+    #[doc = r" What differs between this row and `node`."]
+    pub fn mismatches(&self, node: &WithoutText)
+        -> Vec<crate::parser::nodes::expected::Mismatch> {
+    }
+}
+struct Empty {}
+pub struct ExpectedEmpty {}
+#[automatically_derived]
+impl ::core::fmt::Debug for ExpectedEmpty {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+    }
+}
+#[automatically_derived]
+impl ::core::clone::Clone for ExpectedEmpty {
+    #[inline]
+    fn clone(&self) -> Self { ExpectedEmpty {} }
+}
+#[automatically_derived]
+impl ::core::marker::StructuralPartialEq for ExpectedEmpty { }
+#[automatically_derived]
+impl ::core::cmp::PartialEq for ExpectedEmpty {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool { true }
+}
+impl crate::parser::nodes::expected::HasExpected for Empty {
+    type Expected = ExpectedEmpty;
+    fn compare(&self, expected: &ExpectedEmpty, at: &str,
+        found: &mut Vec<crate::parser::nodes::expected::Mismatch>) {}
+}
+impl ExpectedEmpty {
+    #[doc = r" What differs between this row and `node`."]
+    pub fn mismatches(&self, node: &Empty)
+        -> Vec<crate::parser::nodes::expected::Mismatch> {
+    }
+}
+pub struct InfoNode {
+    /// Another comment
+    pub name: String,
+    pub id: Own,
+    pub(crate) near: u8,
+    own: Vec<Option<u8>>,
+    pub(in crate) r#type: &'static str,
+}
+pub(crate) struct InfoNodeInfo {
+    #[doc = r" The raw NodeId before being wrapped into a typed ID."]
+    pub id: ::ploke_core::NodeId,
+    pub name: String,
+    pub(crate) near: u8,
+    own: Vec<Option<u8>>,
+    pub(in crate) r#type: &'static str,
+}
+#[automatically_derived]
+impl ::core::fmt::Debug for InfoNodeInfo {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+    }
+}
+#[automatically_derived]
+impl ::core::clone::Clone for InfoNodeInfo {
+    #[inline]
+    fn clone(&self) -> Self {
+    }
+}
+#[automatically_derived]
+impl ::core::marker::StructuralPartialEq for InfoNodeInfo { }
+#[automatically_derived]
+impl ::core::cmp::PartialEq for InfoNodeInfo {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+    }
+}
+impl InfoNode {
+    #[doc =
+    r" Creates a new instance from the corresponding `*NodeInfo` struct."]
+    #[doc =
+    r" This constructor is typically `pub(crate)` and handles wrapping the raw `NodeId`"]
+    #[doc =
+    r" from the info struct into the specific typed ID for this node."]
+    #[inline]
+    pub(crate) fn new(info: InfoNodeInfo) -> Self {
+    }
+}
+struct gen {
+    id: Own,
+}
+pub(crate) struct genInfo {
+    #[doc = r" The raw NodeId before being wrapped into a typed ID."]
+    pub id: ::ploke_core::NodeId,
+}
+#[automatically_derived]
+impl ::core::fmt::Debug for genInfo {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+    }
+}
+#[automatically_derived]
+impl ::core::clone::Clone for genInfo {
+    #[inline]
+    fn clone(&self) -> Self {
+    }
+}
+#[automatically_derived]
+impl ::core::marker::StructuralPartialEq for genInfo { }
+#[automatically_derived]
+impl ::core::cmp::PartialEq for genInfo {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool { self.id == other.id }
+}
+impl gen {
+    #[doc =
+    r" Creates a new instance from the corresponding `*NodeInfo` struct."]
+    #[doc =
+    r" This constructor is typically `pub(crate)` and handles wrapping the raw `NodeId`"]
+    #[doc =
+    r" from the info struct into the specific typed ID for this node."]
+    #[inline]
+    pub(crate) fn new(info: genInfo) -> Self {
+    }
+}
+pub struct Lamp {
+    name: String,
+    #[cozo(col = "size_of_lamp")]
+    size: u8,
+    #[allow(unused)]
+    r#type: Vec<u8>,
+}
+impl<'a> ::core::convert::TryFrom<::ploke_db::result::Row<'a>> for Lamp {
+    type Error = ::ploke_db::DbError;
+    fn try_from(row: ::ploke_db::result::Row<'a>)
+        -> Result<Self, Self::Error> {
+    }
+}
+impl ::core::convert::TryFrom<::ploke_db::QueryResult> for Lamp {
+    type Error = ::ploke_db::DbError;
+    fn try_from(qr: ::ploke_db::QueryResult) -> Result<Self, Self::Error> {
+    }
+}
+impl ::core::convert::TryFrom<::ploke_db::QueryResult> for
+    ::std::vec::Vec<Lamp> {
+    type Error = ::ploke_db::DbError;
+    fn try_from(qr: ::ploke_db::QueryResult) -> Result<Self, Self::Error> {
+    }
+}
+struct NoColumn {}
+impl<'a> ::core::convert::TryFrom<::ploke_db::result::Row<'a>> for NoColumn {
+    type Error = ::ploke_db::DbError;
+    fn try_from(row: ::ploke_db::result::Row<'a>)
+        -> Result<Self, Self::Error> {
+    }
+}
+impl ::core::convert::TryFrom<::ploke_db::QueryResult> for NoColumn {
+    type Error = ::ploke_db::DbError;
+    fn try_from(qr: ::ploke_db::QueryResult) -> Result<Self, Self::Error> {
+    }
+}
+impl ::core::convert::TryFrom<::ploke_db::QueryResult> for
+    ::std::vec::Vec<NoColumn> {
+    type Error = ::ploke_db::DbError;
+    fn try_from(qr: ::ploke_db::QueryResult) -> Result<Self, Self::Error> {
+    }
+}

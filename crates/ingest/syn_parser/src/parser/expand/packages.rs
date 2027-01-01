@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::SystemTime;
 
 use ploke_core::file_hash::{FileHash, InputsHash};
-use ploke_mbe::ComparedRustc;
+use ploke_mbe::{ComparedRustc, ModelledDerive};
 use serde::Deserialize;
 use walkdir::WalkDir;
 
@@ -329,6 +329,22 @@ impl Drop for Scan<'_> {
     }
 }
 
+/// The files in a folder and below it, but for `target`. `None` if there is something else, such as a link.
+fn add_files(folder: &Path, files: &mut Vec<PathBuf>) -> std::io::Result<Option<()>> {
+    for entry in std::fs::read_dir(folder)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        if kind.is_file() {
+            files.push(entry.path());
+        } else if !kind.is_dir() {
+            return Ok(None);
+        } else if entry.file_name() != "target" && add_files(&entry.path(), files)?.is_none() {
+            return Ok(None);
+        }
+    }
+    Ok(Some(()))
+}
+
 /// The folder of a workspace, or of a package that is in none.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Root {
@@ -374,6 +390,8 @@ pub(crate) struct Packages {
     checked_out: Mutex<HashMap<[String; 3], Option<PathBuf>>>,
     /// See [`Self::moved_by`].
     moved_by: OnceLock<Option<PathBuf>>,
+    /// See [`Self::has_own_sources`].
+    has_own_sources: OnceLock<bool>,
     /// By [`Number`]. `None` for one that has to be read again: then no other one here has its number.
     known: RwLock<Vec<Option<Arc<Package>>>>,
     /// How everything was that decides which package a name means.
@@ -452,6 +470,8 @@ struct Package {
     names: [OnceLock<Arc<Names>>; 4],
     /// See [`Self::declares`].
     declared: OnceLock<HashSet<String>>,
+    /// See [`Packages::is_compared`].
+    is_compared: OnceLock<bool>,
 }
 
 /// Where a package is.
@@ -636,6 +656,7 @@ impl Packages {
             on_disk: OnceLock::new(),
             checked_out: Mutex::default(),
             moved_by: OnceLock::new(),
+            has_own_sources: OnceLock::new(),
             known: RwLock::new(Vec::new()),
             has_absent: AtomicBool::new(false),
             std: None,
@@ -730,6 +751,7 @@ impl Packages {
             full_script: _,
             names: _,
             declared: _,
+            is_compared: _,
         } = &*package;
         let context = context.as_ref()?;
         let files = match source.is_final {
@@ -740,9 +762,11 @@ impl Packages {
         let full = self.context_of(&source.folder, &AskedFeatures::All).ok()?;
         let full = Script::of(full.as_ref());
         let mut text = format!(
-            "{source:?} {files:?}\n{asked:?} {part:?} {is_sure}\n{:?} {}\n{}",
+            "{source:?} {files:?}\n{asked:?} {part:?} {is_sure}\n{:?} {} {}\n{}",
             context.release,
             self.known_rustc().is_some(),
+            // For a library of macros nobody asks for the keys of the packages below it.
+            self.is_compared(number),
             context.cfg.key_text()
         );
         for script in [script, &full] {
@@ -763,8 +787,134 @@ impl Packages {
         self.get(number).source.is_final
     }
 
+    /// Whether [`KnownMacro`] and [`ModelledDerive`] count for the macros of this package. They say what a source makes that was
+    /// compared with rustc, and that source is meant by name and version. So it has to be a download from crates.io, where a
+    /// version never changes, and so has each package that it needs: a `[patch]` can put another `syn` below it. A package of
+    /// a workspace changes under the same version. It counts if its text is the one in [`ModelledDerive::SOURCES`].
+    ///
+    /// [`KnownMacro`]: ploke_mbe::KnownMacro
+    pub(super) fn is_compared(&self, number: Number) -> bool {
+        let package = self.get(number);
+        *package.is_compared.get_or_init(|| {
+            if self.has_own_sources() {
+                return false;
+            }
+            let Some(context) = &package.context else {
+                return false;
+            };
+            match self.is_published(number) {
+                true => self.needs_text(context, true).is_some(),
+                false => self.own_source(&package.source.folder, context).is_some(),
+            }
+        })
+    }
+
+    /// The packages in [`ModelledDerive::SOURCES`] that the build has, with the text that is there. Each one can come or go
+    /// with any edit, and then what its users made of it is old.
+    pub(crate) fn own_sources(&self) -> BTreeSet<&'static str> {
+        if self.std.is_some() || self.has_own_sources() {
+            return BTreeSet::new();
+        }
+        let folders = self.build().macro_folders();
+        let folders = folders.filter(|folder| !self.is_final(folder));
+        let found = folders.filter_map(|folder| {
+            let context = self.context_of(folder, &AskedFeatures::default()).ok()??;
+            self.own_source(folder, &context)
+        });
+        found.collect()
+    }
+
+    /// The line in [`ModelledDerive::SOURCES`] for the package in this folder, by its name there.
+    fn own_source(&self, folder: &Path, context: &CrateContext) -> Option<&'static str> {
+        let label = format!("{} {}", context.name, context.version);
+        let own = ModelledDerive::SOURCES
+            .iter()
+            .find(|own| own.package == label)?;
+        let hash = self.source_hash(folder, context)?;
+        (hash.to_string() == own.hash()).then_some(own.package)
+    }
+
+    /// The hash of all that decides what a library of macros makes: each file in its folder, its edition, and the packages that it
+    /// needs, by the checksums in the lock file. `None` if one of those is not from crates.io, or something cannot be read.
+    ///
+    /// It is the same in each copy of the workspace.
+    fn source_hash(&self, folder: &Path, context: &CrateContext) -> Option<FileHash> {
+        let mut files = Vec::new();
+        add_files(folder, &mut files).ok()??;
+        let mut lines = Vec::new();
+        for file in files {
+            let name = file.strip_prefix(folder).ok()?.iter();
+            let name: Option<Vec<_>> = name.map(|part| part.to_str()).collect();
+            let hash = FileHash::from_bytes(&std::fs::read(&file).ok()?);
+            lines.push(format!("{} {hash}", name?.join("/")));
+        }
+        lines.sort();
+        lines.push(format!("{:?}", context.edition));
+        lines.push(self.needs_text(context, false)?);
+        Some(FileHash::from_bytes(
+            lines
+                .join(
+                    "
+",
+                )
+                .as_bytes(),
+        ))
+    }
+
+    /// All that a package needs, by the lock file, with the checksums. `None` if one of these is not from crates.io. Without a
+    /// lock file nothing is known to be from elsewhere, and the package is a guess.
+    fn needs_text(&self, context: &CrateContext, is_published: bool) -> Option<String> {
+        let own = (context.name.clone(), context.version.clone());
+        let mut lines = Vec::new();
+        for (name, version) in self.reached(vec![own.clone()]) {
+            if !is_published && (&name, &version) == (&own.0, &own.1) {
+                continue;
+            }
+            let lock = self.lock().iter();
+            let same = lock.flat_map(|lock| lock.named(&name));
+            for one in same.filter(|one| one.version == version) {
+                if one.source.as_deref() != Some(CRATES_IO) || one.replace.is_some() {
+                    return None;
+                }
+                lines.push(format!("{name} {version} {:?}", one.checksum));
+            }
+        }
+        lines.sort();
+        Some(lines.join(
+            "
+",
+        ))
+    }
+
+    /// Whether the settings of Cargo put a folder in the place of a registry. Cargo takes what is in there without a look at the
+    /// lock file. A file that cannot be read can say so too.
+    fn has_own_sources(&self) -> bool {
+        let find = || {
+            let mut places = config_files(&self.root.folder, self.cargo_home.as_deref());
+            self.moved_by().is_some()
+                || places.any(|files| {
+                    let Some(file) = files.into_iter().find(|file| file.is_file()) else {
+                        return false;
+                    };
+                    let text = std::fs::read_to_string(&file).ok();
+                    let table = text.and_then(|text| toml::from_str::<toml::Table>(&text).ok());
+                    let Some(table) = table else {
+                        return true;
+                    };
+                    match table.get("source") {
+                        None => false,
+                        Some(toml::Value::Table(sources)) => {
+                            (sources.values()).any(|source| source.get("directory").is_some())
+                        }
+                        Some(_) => true,
+                    }
+                })
+        };
+        *self.has_own_sources.get_or_init(find)
+    }
+
     /// Whether it is a finished download from crates.io, where a version never changes.
-    pub(super) fn is_published(&self, number: Number) -> bool {
+    fn is_published(&self, number: Number) -> bool {
         let package = self.get(number);
         let registry = package.source.folder.parent();
         let registry = registry
@@ -1029,6 +1179,7 @@ impl Packages {
             context,
             names: Default::default(),
             declared: OnceLock::new(),
+            is_compared: OnceLock::new(),
         }));
         let number = known.iter().position(Option::is_none);
         let number = number.unwrap_or(known.len());
@@ -2165,6 +2316,58 @@ mod tests {
             "{:?}",
             call.outcome
         );
+    }
+
+    /// The workspace of ploke itself.
+    fn own_workspace() -> Packages {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        Packages::new(Root::with_lock(&root.normalize()), cargo_home())
+    }
+
+    #[test]
+    fn the_own_macros_have_the_source_that_was_compared() {
+        let packages = own_workspace();
+        let context = |folder: &Path| {
+            let context = packages.context_of(folder, &AskedFeatures::default());
+            context.expect("a manifest").expect("a library")
+        };
+        let found = packages
+            .build()
+            .macro_folders()
+            .map(|folder| (folder, context(folder)));
+        let found: Vec<_> = found.collect();
+        let mut hashes = Vec::new();
+        for own in ModelledDerive::SOURCES {
+            let label = |context: &CrateContext| format!("{} {}", context.name, context.version);
+            let (folder, context) = (found.iter())
+                .find(|(_, context)| label(context) == own.package)
+                .unwrap_or_else(|| panic!("no {}", own.package));
+            let hash = packages
+                .source_hash(folder, context)
+                .expect("it has a hash");
+            hashes.push((own.package, hash.to_string()));
+            assert!(
+                context.features().keys().next().is_none(),
+                "features of {}",
+                own.package
+            );
+        }
+        let compared = ModelledDerive::SOURCES.iter();
+        let compared: Vec<_> = compared
+            .map(|own| (own.package, own.hash().to_string()))
+            .collect();
+        assert_eq!(
+            hashes, compared,
+            "a macro, or a package that it needs, is another one than the one that the rules in \
+             `ploke-mbe/src/modelled/own.rs` follow. Until that is repaired, nobody knows what it makes. Follow the change \
+             there, take each new way through the macro in `ploke-mbe/tests/rustc/own.rs`, run `make.sh` beside it, and write the \
+             new hash into `ModelledDerive::SOURCES`",
+        );
+        let all: BTreeSet<_> = ModelledDerive::SOURCES
+            .iter()
+            .map(|own| own.package)
+            .collect();
+        assert_eq!(packages.own_sources(), all);
     }
 
     /// Without a lock file nobody knows the features, so `load` is read with all of them too.

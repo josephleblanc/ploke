@@ -103,6 +103,7 @@ A new `debug!` above others moves their `__CALLSITE#n`. The number of the block 
 - code that is only kept as text (array lengths, discriminants and arguments outside of bodies, the brackets of `thread_local!`): no name in it is looked up, so each derive there counts as unknown, `Debug` too;
 - what a `cfg_attr` adds, and a macro on a statement, which only nightly Rust takes;
 - a known derive with a `{` in a text of its attributes, or a macro call in them.
+- `ExpectedData`, `GenerateNodeInfo` and `CozoRow` on an item in a body: they make a second struct besides impls.
 
 On a field, a variant, a parameter or an arm rustc calls no macro ("expected non-macro attribute, found attribute macro"), so an attribute there is none.
 

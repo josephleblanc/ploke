@@ -93,6 +93,7 @@ impl Run<'_> {
             if !changed.is_empty() {
                 let mut users = users_to_read_again(self.db, &changed)?;
                 users.extend(self.db.crates_with_other_features(self.known)?);
+                users.extend(self.db.crates_with_other_macros(self.known)?);
                 let users = users.into_iter().filter(|root| again.insert(root.clone()));
                 wanted.extend(users);
             }

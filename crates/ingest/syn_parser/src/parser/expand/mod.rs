@@ -1202,19 +1202,26 @@ impl<'a> Expansion<'a> {
             by_file[walk.file].append(&mut walk.derives);
         }
         let mut questions: HashMap<(Module, Vec<String>), Vec<Question>> = HashMap::new();
+        let question = |module: &Module, path: &[String], derives: &Derives| Question {
+            module: module.clone(),
+            path: path.to_vec(),
+            home: None,
+            builds: derives.builds,
+            kind: NameKind::Derive,
+        };
         for (file, all) in open.iter().zip(&by_file) {
             for (module, derives) in all {
                 for call in &file.state.code_graph.macro_calls[derives.calls.clone()] {
-                    let known = (module.clone(), call.path.clone());
-                    let known = questions.entry(known).or_default();
-                    if !known.iter().any(|known| known.builds == derives.builds) {
-                        known.push(Question {
-                            module: module.clone(),
-                            path: call.path.clone(),
-                            home: None,
-                            builds: derives.builds,
-                            kind: NameKind::Derive,
-                        });
+                    // Under another name such a derive can stay open.
+                    let writes = call.path.last().map(|name| ModelledDerive::writes_by(name));
+                    let writes = writes.into_iter().flatten();
+                    let writes = writes.map(|name| vec![name.to_string()]);
+                    for path in [call.path.clone()].into_iter().chain(writes) {
+                        let known = questions.entry((module.clone(), path.clone()));
+                        let known = known.or_default();
+                        if !known.iter().any(|known| known.builds == derives.builds) {
+                            known.push(question(module, &path, derives));
+                        }
                     }
                 }
             }
@@ -1231,17 +1238,15 @@ impl<'a> Expansion<'a> {
                     let mut before = HashSet::new();
                     let calls = &file.state.code_graph.macro_calls[derives.calls.clone()];
                     let meant = calls.iter().map(|call| {
-                        let question = Question {
-                            module: module.clone(),
-                            path: call.path.clone(),
-                            home: None,
-                            builds: derives.builds,
-                            kind: NameKind::Derive,
-                        };
-                        names.derive(rules.packages, &question)
+                        names.derive(rules.packages, &question(&module, &call.path, &derives))
                     });
                     let meant: Vec<_> = meant.collect();
                     let all = Beside::of_each(&meant, &derives.attributes);
+                    let is_built_in = |name: &str| {
+                        let question = question(&module, &[name.to_string()], &derives);
+                        let found = names.derive(rules.packages, &question).ok();
+                        found.is_some() && found == BuiltinDerive::from_name(name)
+                    };
                     let calls = derives.calls.clone().zip(meant).zip(all);
                     for ((index, derive), beside) in calls {
                         let on = file.state.code_graph.macro_calls[index].place.derives_on();
@@ -1253,11 +1258,11 @@ impl<'a> Expansion<'a> {
                             Ok(BuiltinDerive::Default) => helpers.add(on, &["default".to_string()]),
                             _ => {}
                         }
-                        if derive.as_ref().is_err_and(Elsewhere::is_published) {
-                            file.set_published(index);
+                        if derive.as_ref().is_err_and(Elsewhere::is_compared) {
+                            file.set_compared(index);
                         }
                         let made =
-                            KnownDerive::new(derive, &derives).and_then(|derive| {
+                            KnownDerive::new(derive, &derives, is_built_in).and_then(|derive| {
                                 match before.insert(derive.implements()) {
                                     true => {
                                         let made = derive.expand(&derives, &beside, compiler);
@@ -2071,9 +2076,11 @@ enum KnownDerive<'a> {
 }
 
 impl<'a> KnownDerive<'a> {
+    /// `is_built_in`: whether a name in a `#[derive(..)]` beside the item means the derive of the standard library.
     fn new(
         derive: Result<BuiltinDerive, Elsewhere>,
         derives: &'a Derives,
+        is_built_in: impl Fn(&str) -> bool,
     ) -> Result<Self, CallGap> {
         let elsewhere = match derive {
             Ok(derive) => return Ok(Self::Builtin(derive)),
@@ -2083,9 +2090,11 @@ impl<'a> KnownDerive<'a> {
             package,
             name,
             is_guess,
-            ..
+            is_compared: true,
+            helpers: _,
         } = &elsewhere
             && let Some(derive) = ModelledDerive::find(package, name)
+            && derive.writes().iter().all(|name| is_built_in(name))
             && let Some(item) = &derives.text
         {
             return Ok(Self::Modelled {
