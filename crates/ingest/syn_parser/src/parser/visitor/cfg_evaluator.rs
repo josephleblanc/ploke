@@ -135,7 +135,14 @@ impl ScriptSettings {
                 settings,
                 differing: Some(run.differing.clone()),
             },
-            Some(ScriptDoubt::ScriptChanged(_) | ScriptDoubt::InputChanged(_)) => Self::Old {
+            Some(
+                ScriptDoubt::ScriptChanged(_)
+                | ScriptDoubt::InputChanged(_)
+                | ScriptDoubt::EnvChanged(_)
+                | ScriptDoubt::ManifestChanged(_)
+                | ScriptDoubt::DependencyChanged(_)
+                | ScriptDoubt::Unread(_),
+            ) => Self::Old {
                 settings,
                 differing: None,
             },

@@ -945,17 +945,21 @@ fn an_item_says_which_crate_a_macro_means() {
     assert_eq!(paths, names(&expected));
 }
 
-/// A download does not change, but its build script can say something else in the next build.
+/// A download does not change, but its build script can say something else in the next build. The value of the
+/// variable is in the `[env]` table of the settings, where Cargo and ploke both read it: a result made with another
+/// value would not hold (the script named the variable with `rerun-if-env-changed`).
 #[test]
 fn a_scan_that_knows_packages_sees_a_new_build() {
     let dir = tempfile::tempdir().expect("a folder");
     let root = dir.path().canonicalize().expect("a folder");
     let load = "home/registry/src/index.crates.io-1949cf8c6b5b557f/load-0.1.0";
-    let config = format!(
-        "[source.crates-io]\nreplace-with = \"here\"\n[source.here]\ndirectory = \"{}\"\n",
-        root.join("home/registry/src/index.crates.io-1949cf8c6b5b557f")
-            .display()
-    );
+    let here = root.join("home/registry/src/index.crates.io-1949cf8c6b5b557f");
+    let config = |kind: &str| {
+        format!(
+            "[source.crates-io]\nreplace-with = \"here\"\n[source.here]\ndirectory = \"{}\"\n[env]\nLOAD_KIND = \"{kind}\"\n",
+            here.display()
+        )
+    };
     let script = "fn main() {\n println!(\"cargo:rerun-if-env-changed=LOAD_KIND\");\n\
                   println!(\"cargo:rustc-cfg={}\", std::env::var(\"LOAD_KIND\").unwrap());\n}\n";
     let library = format!(
@@ -966,7 +970,7 @@ fn a_scan_that_knows_packages_sees_a_new_build() {
     write_files(
         &root,
         &[
-            ("app/.cargo/config.toml", &config),
+            ("app/.cargo/config.toml", &config("first")),
             (
                 "app/Cargo.toml",
                 "app 2021\n[dependencies]\nload = \"0.1\"\n",
@@ -981,8 +985,9 @@ fn a_scan_that_knows_packages_sees_a_new_build() {
     );
     let known = KnownPackages::in_home(root.join("home"));
     for (kind, made) in [("first", "in_first"), ("second", "in_second")] {
+        write_files(&root, &[("app/.cargo/config.toml", &config(kind))]);
         let mut cargo = std::process::Command::new("cargo");
-        cargo.args(["check", "--offline"]).env("LOAD_KIND", kind);
+        cargo.args(["check", "--offline"]);
         cargo.env_remove("RUSTFLAGS").current_dir(root.join("app"));
         let done = cargo.output().expect("cargo runs");
         let error = String::from_utf8_lossy(&done.stderr);
