@@ -22,7 +22,7 @@ use syn_parser::parser::nodes::{
     AnyNodeId, AsAnyNodeId, GraphNode, ItemSpan, ModuleNodeId, TypeDefNode,
 };
 use syn_parser::parser::relations::SyntacticRelation;
-use syn_parser::parser::types::TypeNode;
+use syn_parser::parser::types::{GenericParamKind, GenericParamNode, TypeNode};
 use syn_parser::resolve::impls::{CodeOwner, Impls, StdRecord, Ty};
 use syn_parser::resolve::module_tree::ModuleTree;
 use syn_parser::resolve::type_resolution_v2::bodies::{
@@ -804,7 +804,16 @@ impl<'g> Library<'g> {
                 && let Some(path) = self.path_of(node.id.into())
             {
                 for variant in &node.variants {
-                    let name = format!("{path}::{}::{}", node.name, variant.name);
+                    // `enum Outcome<Rejected> { Rejected(Rejected) }` has two things with this path, the parameter first.
+                    let is_param = |param: &GenericParamNode| match &param.kind {
+                        GenericParamKind::Type { name, .. } => *name == variant.name,
+                        _ => false,
+                    };
+                    let second = match node.generic_params.iter().any(is_param) {
+                        true => "#1",
+                        false => "",
+                    };
+                    let name = format!("{path}::{}::{}{second}", node.name, variant.name);
                     self.names.insert(variant.id.into(), name);
                 }
             }
@@ -1212,6 +1221,28 @@ mod tests {
         assert_eq!(outside("bytes", "bytes"), 0);
         assert_eq!(outside("bytes", "std"), 1);
         assert_eq!(outside("crate::go", "std"), 1);
+    }
+
+    /// rustc says `Outcome::Rejected#1` for the second thing with that path. Only types share names with variants.
+    #[test]
+    fn a_variant_can_have_the_name_of_a_parameter() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let code =
+            "--- src/lib.rs\npub enum Outcome<To, Rejected> { Advanced(To), Rejected(Rejected) }
+            pub enum Sized<const Large: usize> { Large([u8; Large]) }";
+        crate::compare_rustc::reach::write_case(folder.path(), code).expect("a package");
+        let output = parse_crate_with_packages(folder.path(), known_packages().expect("records"));
+        let mut output = output.expect("it parses");
+        let graph = output.extract_merged_graph().expect("a graph");
+        let trees = output.extract_module_trees();
+        let library = Library::read(folder.path(), &graph, &trees).expect("a library");
+        let names = library
+            .names
+            .values()
+            .map(|name| name.replace("crate::", ""));
+        let names: std::collections::BTreeSet<_> = names.collect();
+        let wanted = ["Outcome::Advanced", "Outcome::Rejected#1", "Sized::Large"];
+        assert_eq!(names.iter().collect::<Vec<_>>(), wanted);
     }
 
     #[test]

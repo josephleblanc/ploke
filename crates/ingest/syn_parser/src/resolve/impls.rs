@@ -114,7 +114,7 @@ pub use methods::{
 };
 use not_in_library::not_in_library;
 pub use operation::{Operation, Outcome, math, math_assign};
-pub use places::PlaceKind;
+pub use places::{Life, PlaceKind};
 pub use scheme::{Declares, Scheme, SchemeOf};
 use solve::{By, Choice, Eval, Numbers, Solver};
 pub use solve::{Limits, Spent};

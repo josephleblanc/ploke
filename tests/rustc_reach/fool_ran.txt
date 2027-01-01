@@ -267,3 +267,7 @@ path_to_a_const	door	door; main; start
 path_for_a_type_parameter	door	<L as std::clone::Clone>::clone; door; main; run::<L>; start
 path_as_a_value	door	<L as std::clone::Clone>::clone; door; main; start
 path_to_a_trait_of_a_member	door	<L as ext::Shine>::glow; door; main; start
+closure_same_lifetime_copied	door	<{closure@src/main.rs:1:199: 1:201} as Go>::go; door; main; start
+closure_same_lifetime_clone	door	<L as std::clone::Clone>::clone; door; main; start; start::{closure#0}
+closure_same_lifetime_later	door	<L as std::ops::Deref>::deref; door; main; start; start::{closure#0}; still
+closure_same_lifetime_inner	door	<L as std::ops::Drop>::drop; door; main; start; start::{closure#0}; start::{closure#0}::{closure#0}

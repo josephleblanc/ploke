@@ -4335,3 +4335,27 @@ version = "0.1.0"
 edition = "2021"
 --- ext/src/lib.rs
 pub trait Shine { fn glow(&self) {} }
+
+== closure_same_lifetime_copied
+--- src/main.rs
+struct L; static X: L = L; fn still(_: &'static L) {} trait Go { fn go(&self); } impl<F: Fn() + Copy + Send + Sync> Go for F { fn go(&self) { door() } } fn start() { let x: &'static L = &X; let f = || still(x); f.go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== closure_same_lifetime_clone
+--- src/main.rs
+struct L; static X: L = L; fn still(_: &'static L) {} impl Clone for L { fn clone(&self) -> L { door(); L } } struct H { x: &'static L } fn start() { let x: &'static L = &X; let f = || H { x }; let g = f.clone(); let _l: L = g().x.clone(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== closure_same_lifetime_later
+--- src/main.rs
+use std::ops::Deref; struct L; static X: L = L; fn still(_: &'static L) {} impl Deref for L { type Target = u8; fn deref(&self) -> &u8 { door(); &1 } } fn start() { let x: &'static L = &X; let f = || { still(x); let y = x; let _z: &u8 = y; }; f() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== closure_same_lifetime_inner
+--- src/main.rs
+use std::ops::Deref; struct L; static X: L = L; fn still(_: &'static L) {} impl Drop for L { fn drop(&mut self) { door() } } struct H { x: &'static L } fn start() { let x: &'static L = &X; let own = L; let f = move || { let g = || H { x }; g(); let _own = &own; }; f() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }

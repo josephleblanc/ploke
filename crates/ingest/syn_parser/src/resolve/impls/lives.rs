@@ -644,7 +644,7 @@ pub(super) struct Around<'b> {
     pub(super) subject: Option<OrdinaryTypeUseId>,
 }
 
-fn lifetimes_in(params: &[GenericParamNode]) -> impl Iterator<Item = &String> + Clone {
+pub(super) fn lifetimes_in(params: &[GenericParamNode]) -> impl Iterator<Item = &String> + Clone {
     params.iter().filter_map(|param| match &param.kind {
         GenericParamKind::Lifetime { name, .. } => Some(name),
         _ => None,

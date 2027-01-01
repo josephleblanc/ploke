@@ -177,9 +177,28 @@ that nobody has read can make an `impl Index<usize> for &List`, so the doubt was
 was taken as the answer. Now the doubt is the answer, unless the type has an `Index` whatever else there is. Before 6cd02281a the
 answer was right because the derive was not counted. It stays open now: with such an impl rustc does take `&&List`
 (`an_index_that_nobody_has_read_can_take_the_reference`). A conversion `&T` to `&U` had the same fault, where a step of `*` is not
-known. **Still wrong:** `&T` to the same `&T` adds no `&*` if both have the same lifetime (`coerce_to_ref`, `coercion.rs:519`), and
-then a closure takes `&&T`. ploke has no lifetimes here and always says `&T`, so `|e| Fault { phase, e }` is wrong for
-`phase: &'static str`.
+known.
+
+**When a closure takes `x` itself and not `*x` (2027-01-01).** Where a `&T` goes to a `&T`, rustc adds `&*x`, except if both are the
+same type with the same lifetime (`coerce_to_ref`, `coercion.rs:519`). Without the `&*` the closure takes `&&T`. ploke always said
+`&T`, which was wrong for `|e| Fault { phase, e }` with `phase: &'static str`. Types still have no lifetimes here. Instead each
+place that a value is converted for knows where its type is declared (`Wanted`, `types/lives.rs`), and each name knows what lifetime
+is written for it. What counts is how rustc compares the two as written, not how long the value lives:
+
+| The type is from | Its lifetime |
+|---|---|
+| `&'static` of a parameter, field, `let`, closure output or `as` | `'static` |
+| A lifetime of the called function, its impl or the struct, or none written | New at each use |
+| `Self { .. }`, an alias, `Lamp::<'a> { .. }`, a call with a lifetime in `::<..>`, a method of a trait with its lifetime, a type parameter | Open |
+| A function of `std` or a package | `'static` or new, since the records do not say |
+| A name with a written `&'static`; with another or none; a `let` without a type, and each parameter of an `async fn` | `'static`; one of the function; new |
+| A name from a pattern | Open |
+
+`'static` to `'static` is the same if nothing behind the `&` has a lifetime of its own. A new one is never the same. Whatever
+is left is open, and then the closure is read both ways: if it takes the same, the answer is certain. If not, what it takes is
+open (`TypeGap::Lifetime`), and how it can be called is not. This is asked only where it changes something: from edition 2021,
+without `move`, and for two `&`. A wrong answer here never made a function clear: only what a closure holds changes, `&T` or `&&T`.
+Both are `Copy`, both are `Send` if `T` is `Sync`, and dropping them runs nothing (four programs named `closure_same_lifetime_*`).
 
 **A trait's item by its path (2027-01-01).** rustc gives each parameter of the trait in `Clone::clone(&self.g)` a new unknown, `Self`
 first, and asks for `Self: Clone` (`instantiate_value_path`, `rustc_hir_typeck/src/fn_ctxt/_impl.rs:1079` and `:1480`). So the type comes

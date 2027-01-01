@@ -218,6 +218,9 @@ pub(super) struct Values {
 pub(super) struct Constructor {
     pub(super) of: Ty,
     pub(super) variant: Option<String>,
+    /// Whether the code names the struct or enum, and not `Self` or an alias, and no lifetime. Then each lifetime in its fields
+    /// is a new one.
+    pub(super) is_itself: bool,
 }
 
 /// Where the code of an owner stands.
@@ -1023,7 +1026,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                     PathStart::Type(_) | PathStart::Trait { .. } => self.type_in(path, 0)?,
                 }
             }
-            TypeRef::Ref { is_mut, of } => Ty::Reference(*is_mut, boxed(*of)?),
+            TypeRef::Ref { is_mut, of, .. } => Ty::Reference(*is_mut, boxed(*of)?),
             TypeRef::Pointer { is_mut, of } => Ty::Pointer(*is_mut, boxed(*of)?),
             TypeRef::Slice(of) => Ty::Slice(boxed(*of)?),
             TypeRef::Array { of, len } => Ty::Array(boxed(*of)?, self.constant(*len)?),
@@ -1851,6 +1854,14 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             Err(gap) => return Ok(Err(gap)),
         };
         let args = self.args_of(path);
+        let is_itself = !path.has_lifetime
+            && matches!(path.start, PathStart::Names | PathStart::Colons)
+            && match self.end_of(path, namespace)? {
+                // An alias has no variants to import.
+                End::Own(Importable::Variant(_)) => true,
+                End::Member(of, _) => self.is_type_itself(&of),
+                end => self.is_type_itself(&end),
+            };
         let open = Missing::Open;
         let (of, variant) = match to {
             LeadTo::Item(BodyTargetId::Variant(id)) => {
@@ -1916,8 +1927,26 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         };
         Ok(match of {
             Ty::Open(_) => Err(TypeGap::Written),
-            of => Ok(Constructor { of, variant }),
+            of => Ok(Constructor {
+                of,
+                variant,
+                is_itself,
+            }),
         })
+    }
+
+    /// Whether it is a struct, enum or union of the workspace, and no `Self` or alias.
+    fn is_type_itself(&self, end: &End<'g>) -> bool {
+        let id = match end {
+            End::Own(Importable::Item(id)) => Some(*id),
+            End::Outside(paths) => match self.names.elsewhere.item(paths, Namespace::Type) {
+                Some(Importable::Item(id)) => Some(id),
+                _ => None,
+            },
+            _ => None,
+        };
+        let id = id.and_then(type_def);
+        id.is_some_and(|id| !matches!(id, OrdinaryTypeDefId::TypeAlias(_)))
     }
 
     /// What `path` is as a value, or why nobody knows it.

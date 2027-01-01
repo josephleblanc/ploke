@@ -253,6 +253,8 @@ pub struct Path {
     pub names: Box<[Name]>,
     /// The number of a name, and what stands in `<..>` after it.
     pub args: Option<Box<[(u32, Args)]>>,
+    /// Whether a lifetime is written in one of these, as in `Shelf::<'static>`.
+    pub has_lifetime: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -282,6 +284,8 @@ pub struct MethodCall {
     /// Of whoever has written `name`, if that is a macro. `None`: the edition of the target.
     pub edition: Option<Edition>,
     pub types: Option<Box<[Arg]>>,
+    /// Whether a lifetime is written there.
+    pub has_lifetime: bool,
     pub args: Box<[ExprId]>,
 }
 
@@ -642,6 +646,8 @@ pub enum TypeRef {
     Ref {
         is_mut: bool,
         of: TypeRefId,
+        /// Without the `'`. `None` for `&'_ u8` too.
+        lifetime: Option<Name>,
     },
     Pointer {
         is_mut: bool,

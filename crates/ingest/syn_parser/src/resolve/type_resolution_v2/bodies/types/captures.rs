@@ -7,7 +7,7 @@
 
 use super::*;
 use crate::parser::code::PathStart;
-use crate::resolve::impls::{Adjust, CodeOf, Holds, PlaceKind};
+use crate::resolve::impls::{Adjust, CodeOf, Holds, Life, PlaceKind};
 
 /// What the place where an expression stands does to its value.
 #[derive(Debug, Clone)]
@@ -102,6 +102,8 @@ impl Place {
 #[derive(Debug, Clone, Default)]
 pub(super) struct Taken {
     places: Vec<(Place, Use)>,
+    /// If that depends on lifetimes that are not known: why, and what it takes if they are the same.
+    or: Option<(TypeGap, Vec<(Place, Use)>)>,
     /// Each name from around it that stands in it.
     names: Vec<LocalId>,
 }
@@ -154,24 +156,43 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         let calls: HashMap<_, _> = calls.map(|(at, call)| (call.id, at)).collect();
         let is_precise = self.impls.has_precise_captures();
         for own in all {
-            let walk = Walk {
-                typing: self,
-                own: &own,
-                done: &done,
-                calls: &calls,
-                is_precise,
-                uses: Vec::new(),
-                names: Vec::new(),
+            let mut read = |is_same| {
+                let walk = Walk {
+                    typing: self,
+                    own: &own,
+                    done: &done,
+                    calls: &calls,
+                    is_precise,
+                    is_same,
+                    unsure: None,
+                    uses: Vec::new(),
+                    names: Vec::new(),
+                };
+                walk.read()
             };
-            let found = match walk.read() {
-                Ok((taken, kind, types)) => {
+            let found = match read(false) {
+                Ok((taken, Some(gap))) => read(true).map(|(or, _)| (taken, Some((gap, or)))),
+                Ok((taken, None)) => Ok((taken, None)),
+                Err(stop) => Err(stop),
+            };
+            let found = match found {
+                Ok(((mut taken, kind, types), or)) => {
                     let kind = self.table.builtin(kind.builtin());
-                    let types = self.table.tuple(types);
                     own.parts
                         .kind
                         .iter()
                         .for_each(|own| self.decide(*own, kind));
-                    self.decide(own.parts.captures, types);
+                    // Most often it takes the same in both cases.
+                    match or.filter(|(_, (_, _, other))| *other != types) {
+                        Some((gap, (other, ..))) => {
+                            self.withhold(own.parts.captures, &gap);
+                            taken.or = Some((gap, other.places));
+                        }
+                        None => {
+                            let types = self.table.tuple(types);
+                            self.decide(own.parts.captures, types);
+                        }
+                    }
                     Ok(taken)
                 }
                 Err(Stop::Gap(gap)) => {
@@ -287,13 +308,20 @@ struct Walk<'t, 'w, 'a, 'g> {
     /// The number of each call in `Typing::calls`.
     calls: &'t HashMap<MethodCallId, usize>,
     is_precise: bool,
+    /// What is taken for the answer where it is not known whether two lifetimes are the same.
+    is_same: bool,
+    /// Why that was not known somewhere.
+    unsure: Option<TypeGap>,
     uses: Vec<(Place, Use)>,
     names: Vec<LocalId>,
 }
 
+/// What a closure takes, how it can be called, and the types of what it takes.
+type ReadTaken = (Taken, CallKind, Vec<TyAt>);
+
 impl Walk<'_, '_, '_, '_> {
     /// What the closure takes, how it can be called, and the types of what it takes (`analyze_closure`).
-    fn read(mut self) -> Seen<(Taken, CallKind, Vec<TyAt>)> {
+    fn read(mut self) -> Seen<(ReadTaken, Option<TypeGap>)> {
         let is_move = match &self.typing.code[self.own.id] {
             Expr::Closure(own) => {
                 // The values of the parameters are made by the call, so their patterns take nothing from around.
@@ -344,8 +372,12 @@ impl Walk<'_, '_, '_, '_> {
             of => self.typing.table.reference(*of != Use::Read, place.ty),
         });
         let types = types.collect();
-        let names = self.names;
-        Ok((Taken { places, names }, kind, types))
+        let taken = Taken {
+            places,
+            or: None,
+            names: self.names,
+        };
+        Ok(((taken, kind, types), self.unsure))
     }
 
     // ---- Which places are taken (`upvar.rs`) ----
@@ -620,7 +652,10 @@ impl Walk<'_, '_, '_, '_> {
             Some(Turned::By(by)) => Ok(by.clone()),
             Some(Turned::To(to)) => {
                 let to = *to;
-                self.converted_to(place.ty, to)
+                match self.is_unchanged(id, place, to)? {
+                    true => Ok(Vec::new()),
+                    false => self.converted_to(place.ty, to),
+                }
             }
             Some(Turned::Unclear(gap)) => match self.typing.kind(place.ty) {
                 Kind::Reference(_) | Kind::Unknown(_) => Err(Stop::Gap(gap.clone())),
@@ -637,6 +672,33 @@ impl Walk<'_, '_, '_, '_> {
                 }
             }
         }
+    }
+
+    /// Whether `place` is a `&T` that goes to a `&T` with the same lifetime. Then it is used as it is.
+    fn is_unchanged(&mut self, id: ExprId, place: &Place, to: TyAt) -> Seen<bool> {
+        let (from, to) = (self.typing.deep(place.ty), self.typing.deep(to));
+        if from != to || self.typing.kind(from) != Kind::Reference(false) {
+            return Ok(false);
+        }
+        let wanted = self.typing.life_wanted(id)?;
+        let own = match place.steps.last() {
+            None => self.typing.life_of_local(place.local),
+            Some((Step::Field(name), of)) => self.typing.life_of_part(*of, name)?,
+            Some((Step::Deref | Step::Index, _)) => Life::Unknown,
+        };
+        let is_same = match wanted.is_same(own) {
+            Some(true) => {
+                let inner = self.typing.inner(from);
+                let inner = self.typing.tree(inner);
+                // Those behind the `&` count too.
+                (!self.typing.impls.can_have_lifetime(&inner)?).then_some(true)
+            }
+            is_same => is_same,
+        };
+        Ok(is_same.unwrap_or_else(|| {
+            self.unsure.get_or_insert(TypeGap::Lifetime);
+            self.is_same
+        }))
     }
 
     /// `&mut T` to `&mut T` or `&U` is a new reference to `*x` (`coerce_to_ref`).
@@ -1154,7 +1216,17 @@ impl Walk<'_, '_, '_, '_> {
         let names = taken.names.iter().copied().filter(is_around);
         let names: Vec<_> = names.filter(|local| !self.names.contains(local)).collect();
         self.names.extend(names);
-        for (place, of) in &taken.places {
+        let places = match &taken.or {
+            Some((gap, places)) => {
+                self.unsure.get_or_insert(gap.clone());
+                match self.is_same {
+                    true => places,
+                    false => &taken.places,
+                }
+            }
+            None => &taken.places,
+        };
+        for (place, of) in places {
             if self.own.inside.contains(&place.local) {
                 continue;
             }
