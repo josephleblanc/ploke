@@ -314,7 +314,8 @@ pub(crate) fn discover(
                 .map(|name| format!("test feature {name}"));
             normal.chain(tests)
         });
-        let texts = texts.chain(in_build);
+        let outside = packages.features_outside().to_string();
+        let texts = texts.chain(in_build).chain([outside]);
         let inputs_hash = inputs_hash.map(|hash| texts.fold(hash, |hash, text| hash.with(&text)));
 
         // --- Combine into CrateContext (Always created, might have empty files) ---

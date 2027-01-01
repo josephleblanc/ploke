@@ -67,6 +67,8 @@ pub struct BuildFeatures {
 
 pub(super) struct Build {
     enabled: HashMap<Place, Enabled>,
+    /// The features of all packages that are no members, as one text. Any member can change them for all others.
+    pub(super) outside: String,
     /// The first part in which a package, and all that it needs, is the same.
     same: HashMap<Place, Part>,
     /// Whether each package that it needs is on disk.
@@ -637,7 +639,12 @@ impl Resolution<'_> {
             .filter_map(|one| one.as_ref().err().cloned())
             .collect();
         unread.sort_unstable();
+        let outside = self.enabled.iter();
+        let outside = outside.filter(|((folder, _), _)| !self.selection.has(folder));
+        let mut outside: Vec<_> = outside.map(|one| format!("{one:?}")).collect();
+        outside.sort_unstable();
         Build {
+            outside: outside.join("\n"),
             has_all: self.has_all,
             unread,
             macros: macros.map(|(folder, _)| folder.clone()).collect(),

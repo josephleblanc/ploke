@@ -1,7 +1,7 @@
 //! What it costs to store one edited member of a workspace, with the others that it needs or that see the change.
 //!
-//! Usage: `edit_cost <workspace folder> <file> <text> <new text>`, in a release build. The file is edited, the member stored, and
-//! both are undone.
+//! Usage: `edit_cost <workspace folder> <file> <text> <new text> [<member>]`, in a release build. The file is edited, the member
+//! stored, and both are undone. Without a member it is that of the file: `Cargo.lock` has none.
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -12,8 +12,8 @@ use syn_parser::{KnownPackages, parse_crate_with_packages, parse_workspace};
 
 fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    let [root, file, from, to] = &args[..] else {
-        panic!("edit_cost <workspace folder> <file> <text> <new text>");
+    let [root, file, from, to, member @ ..] = &args[..] else {
+        panic!("edit_cost <workspace folder> <file> <text> <new text> [<member>]");
     };
     let root = Path::new(root).canonicalize().expect("a folder");
     let file = root.join(file);
@@ -29,8 +29,10 @@ fn main() {
 
     let before = std::fs::read_to_string(&file).expect("a file");
     assert_eq!(before.matches(&from[..]).count(), 1, "`{from}`");
-    let member = file.ancestors().find(|one| one.join("Cargo.toml").exists());
-    let member = member.expect("a member");
+    let own = || file.ancestors().find(|one| one.join("Cargo.toml").exists());
+    let given = member.first().map(|member| root.join(member));
+    let member = given.or_else(|| own().map(Path::to_path_buf));
+    let member = &member.expect("a member");
     for text in [before.replace(&from[..], to), before] {
         std::fs::write(&file, text).expect("written");
         store(&db, member);

@@ -286,7 +286,7 @@ fn a_file_that_a_feature_switches_on_is_seen() {
 /// What the code of a function of `top` leads to.
 fn code_of(db: &Database, name: &str) -> String {
     let script = format!(
-        "?[links, gaps] := *function{{ id, name: '{name}' @ 'NOW' }}, *body{{ owner_id: id, links, gaps @ 'NOW' }}"
+        "?[links, in_members, gaps] := *function{{ id, name: '{name}' @ 'NOW' }}, *body{{ owner_id: id, links, in_members, gaps @ 'NOW' }}"
     );
     let found = db.raw_query(&script).expect("the code").rows;
     assert_eq!(found.len(), 1);
@@ -455,4 +455,58 @@ fn the_folder_is_not_seen() {
     let found = fingerprints();
     assert_eq!(found.len(), 3);
     assert_eq!(found, fingerprints());
+}
+
+/// The manifest of the workspace changes, so that `beta` is stored first, and then the others with it beside them. Each package
+/// gets the others in another order then. What a loop can lead to in several of them is the same row.
+#[test]
+fn the_order_of_the_members_is_not_seen() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let root = folder.path();
+    let list = |name: &str| {
+        format!(
+            "pub struct {name};\nimpl<'a> IntoIterator for &'a {name} {{ type Item = u8; type IntoIter = std::vec::IntoIter<u8>;\n\
+             fn into_iter(self) -> Self::IntoIter {{ loop {{}} }} }}\n"
+        )
+    };
+    let members = [
+        ("zeta", "", list("One")),
+        ("beta", "", list("Two")),
+        ("alpha", "", list("Three")),
+        (
+            "user",
+            "zeta beta alpha gone",
+            "pub use {alpha::Three, beta::Two, zeta::One};\npub fn go() { for _ in &gone::all() {} let all = gone::all(); for _ in &all.part {} let n = Some(gone::all()); for _ in n.unwrap_or_default() {} }\n".to_string(),
+        ),
+    ];
+    let names = members
+        .each_ref()
+        .map(|(name, ..)| format!("{name:?}"))
+        .join(", ");
+    let shared =
+        format!("[workspace]\nresolver = \"2\"\nmembers = [{names}]\nexclude = [\"gone\"]\n");
+    write(root, "Cargo.toml", &shared);
+    write(root, "rust-toolchain", "1.101.0\n");
+    let gone = (
+        "gone",
+        "",
+        "pub struct All { pub part: Vec<u8> }\npub fn all() -> All { loop {} }\n".to_string(),
+    );
+    for (name, needs, text) in members.iter().chain([&gone]) {
+        let needs = needs.split_whitespace();
+        let needs = needs.map(|one| format!("{one} = {{ path = \"../{one}\" }}\n"));
+        let needs: String = needs.collect();
+        let manifest = format!(
+            "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[dependencies]\n{needs}"
+        );
+        write(root, &format!("{name}/Cargo.toml"), &manifest);
+        write(root, &format!("{name}/src/lib.rs"), text);
+    }
+    let db = index(root);
+    let code = code_of(&db, "go");
+    assert!(code.contains("\"One\""), "{code}");
+    write(root, "Cargo.toml", &format!("{shared}# More\n"));
+    let rows = super::links_between_packages::store(&db, &root.join("beta"));
+    assert_eq!(rows["user"], 1, "the hash of what it was read from");
+    assert_eq!(code_of(&db, "go"), code);
 }

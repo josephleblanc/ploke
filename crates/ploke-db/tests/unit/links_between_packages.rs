@@ -375,7 +375,13 @@ pub(super) fn assert_same(
 /// `db` has the rows that a new database would have.
 #[track_caller]
 pub(super) fn assert_like_new(db: &Database, root: &Path) {
-    let fresh = index(root);
+    assert_same_rows(db, &index(root));
+    assert_ways_back(db);
+}
+
+/// Each package has the same rows in both, without what only says when and from which files they were made.
+#[track_caller]
+pub(super) fn assert_same_rows(db: &Database, fresh: &Database) {
     let crates = fresh.list_crate_context_rows().expect("crates");
     assert_eq!(
         db.list_crate_context_rows().expect("crates").len(),
@@ -383,11 +389,10 @@ pub(super) fn assert_like_new(db: &Database, root: &Path) {
     );
     for found in crates {
         let rows = |db: &Database| rows_of_crate(db, found.namespace).expect("rows");
-        for (now, new) in rows(db).into_iter().zip(rows(&fresh)) {
+        for (now, new) in rows(db).into_iter().zip(rows(fresh)) {
             assert_eq!(now, new, "`{}` of `{}`", now.table, found.name);
         }
     }
-    assert_ways_back(db);
 }
 
 /// `outside_user` has each link the other way round, with the item that a gap reached, and nothing else.

@@ -16,6 +16,7 @@ pub mod index_test;
 mod item_docs;
 mod links_between_packages;
 mod links_of_items;
+mod lock_file;
 mod made_items;
 pub mod method_embeddable;
 mod no_network;

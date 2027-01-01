@@ -1,7 +1,7 @@
 //! Storing a parsed crate in the place of what the database has of it.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use cozo::{DataValue, ScriptMutability, UuidWrapper};
 use ploke_core::{CompilationUnitKey, file_hash::ParsedHash};
@@ -13,7 +13,7 @@ use ploke_transform::transform::{
     has_neighbours, store_parsed_workspace, stored_inputs_hash,
 };
 use ploke_transform::transform::{Typed, store_typed_workspace};
-use syn_parser::discovery::CrateContext;
+use syn_parser::discovery::{CrateContext, discover_with_packages};
 use syn_parser::parser::BuildFeatures;
 use syn_parser::resolve::impls::RecordScan;
 use syn_parser::resolve::module_tree::PathNormalize as _;
@@ -114,6 +114,39 @@ impl Database {
             && !uses_changed_file(self, context.namespace)?
             && self.features_in_build(context.namespace)? == scan.features_in_build(context)
             && !self.has_other_macros(context.namespace, scan)?)
+    }
+
+    /// The folders of the crates whose rows were made from other files than those that are there now: of their own, of the
+    /// workspace around them, as its lock file, or of a package that is not stored. `except`: folders that are not asked about.
+    ///
+    /// Without those of which nothing can be said now, as a manifest is broken or the record of the standard library is not
+    /// made yet: who reads one of them by itself gets told.
+    pub(crate) fn crates_with_other_inputs(
+        &self,
+        known: &KnownPackages,
+        except: impl Fn(&Path) -> bool,
+    ) -> Result<Vec<PathBuf>, DbError> {
+        let crates = self.list_crate_context_rows()?.into_iter();
+        let roots = crates.map(|one| PathBuf::from(one.root_path).normalize());
+        let roots: BTreeSet<_> = roots.collect();
+        let asked = roots.iter().filter(|root| !except(root));
+        let found = asked.filter_map(|root| discover_with_packages(root, known).ok());
+        let found = found.flat_map(|found| found.crate_contexts.into_values());
+        let found: Vec<_> = found.collect();
+        let mut scan = known.scan_records(roots);
+        let mut others = Vec::new();
+        for context in found {
+            let Some((stored, files)) = self.crate_inputs(context.namespace)? else {
+                continue;
+            };
+            let files = files.iter().map(PathBuf::as_path);
+            let now = stored_inputs_hash(scan.inputs_hash(&context, files));
+            let is_other = now.is_some_and(|now| now != stored);
+            if is_other || uses_changed_file(self, context.namespace)? {
+                others.push(context.root_path.normalize());
+            }
+        }
+        Ok(others)
     }
 
     /// The folders of the crates that were read while ploke knew what a derive of the workspace makes, and does not now, or the

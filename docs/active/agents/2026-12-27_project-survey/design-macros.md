@@ -272,9 +272,25 @@ The rules give all that the macro writes: the second struct (`ExpectedLamp`, `La
 
 **In the database** a package is stored with what the macro made then. So an edit of the macro, or of the lock file, makes its users outdated (`Database::crates_with_other_macros`).
 
+The lock file and the features of packages that are no members count for each member (`CrateContext::inputs_hash`), also for who uses nothing of what changed: which part of them matters to whom is not worked out. When one member is stored, `Database::store_member` asks all others whether their inputs are others now, and stores those too. Asking costs nothing that can be measured beside the 5.3 s of an edit in `ploke-db`; reading all 30 members of ploke after a change of the lock file takes 27 to 36 s, once. The process that had indexed the workspace before (3.4 GB) got to 6.0 GB. Until 2027-01-01 they stayed as they were until somebody asked for them, and a feature that another member turned on for a package was not noticed at all.
+
 **Not chosen:** a line by hand without a hash, since it would be wrong after the next edit. Running the macro, which is question 23 of the owner. Reading the code of the macro to see what it can make: what `quote!` gets is known at run time only, and a wrong "cannot make an impl" would be a wrong "clear".
 
 **Open:** the same derives on an item inside a function, which count as a macro that can make anything. ploke does not use them there.
+
+### Where A5, A6 and A7 stand (2027-01-01)
+
+The three boxes are about macros that ploke does not run: what they make (A5), the names that can come from them (A6), and the impls (A7). The rule for all three: what such a macro could make is open, and a known one leaves open only what its line says.
+
+| Box | Done | Left |
+|---|---|---|
+| A5 | Eight macros are known: `Parser`, `Args`, `Subcommand`, `ValueEnum`, `tokio::main`, `tokio::test`, `async_trait`, `instrument`. Three derives of ploke and those of `serde` and `thiserror` are made. Each counts only for the source and the features that were compared | Procedural macros are not run (question 23 of the owner). The code of a function under an attribute macro is open. So are these derives on an item in a function, and any other version. The lines were compared with `syn` 2.0.119 and not again for the version in the lock file |
+| A6 | An item that is not made hides what a glob brings in, in its module only; an import by name stays. The same holds for a lost build script and a guessed version | `#![cfg_attr(x, macro_use)]` inside the file of a module is not seen, and `cfg_attr(x, macro_export)` only in part, if `x` is not known |
+| A7 | A macro that is not known can add an impl for each type and trait that it can reach, and then no method, `Drop` or `Deref` of these is certain | Nothing says "this macro makes no impl" but a line by hand. For outside packages the records say `macro?`, as for `read-fonts` and `proptest` |
+
+**Numbers**, for the workspace of ploke after `cargo check --workspace --tests`. Of 24,427 macro calls outside of function bodies, 23,222 are expanded. Of the other 1,205, the eight known macros have 1,201. The last 4 are `thread_local!` (2, read without a record of `std`), `lazy_static!` (1, not found) and `proc_macro_error` (1).
+
+Complete method calls fell from 85.3% to 71.7% when unknown macros began to count, which is what the numbers before had hidden. With the known macros and the own derives they are 91.3% of 249,988. In 220 of the others a macro that can make the name is the first cause.
 
 ## 8. Matching, errors and limits
 
