@@ -331,7 +331,8 @@ fn uses_in_target<'g>(
 ) -> Result<Vec<Option<walk::Named<'g>>>, SynParserError> {
     let codes = codes.par_iter();
     let uses = codes.map(|code| {
-        let site = Site::of(names.names, code);
+        let site = tracing::info_span!("index/read code/bodies/scope of a body")
+            .in_scope(|| Site::of(names.names, code));
         site.map(|site| walk::uses_in(names, site, code))
             .transpose()
     });
@@ -541,7 +542,8 @@ pub fn resolve_bodies<'g: 'm, 'c, 'm>(
 
     let of_target = |at: usize| {
         let tree = &trees[at];
-        let impls = targets.impls(at)?;
+        let impls = tracing::info_span!("index/read code/impls of target")
+            .in_scope(|| targets.impls(at))?;
         let other;
         let names = match &resolver {
             Some(own) if library == Some(at) => own,
@@ -556,7 +558,8 @@ pub fn resolve_bodies<'g: 'm, 'c, 'm>(
             false => &beside,
         };
         let names = tables.names(names, &impls, elsewhere);
-        let mut found = uses_in_target(&names, codes)?;
+        let mut found = tracing::info_span!("index/read code/bodies")
+            .in_scope(|| uses_in_target(&names, codes))?;
         for (found, code) in found.iter_mut().zip(codes) {
             let module = names.names.containing_module(code.owner.into());
             if let (Some(found), Some(module)) = (found, module)

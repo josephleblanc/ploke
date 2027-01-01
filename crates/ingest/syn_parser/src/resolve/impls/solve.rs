@@ -11,7 +11,7 @@ use std::sync::RwLock;
 use itertools::Itertools;
 
 use super::{
-    ImplDef, ImplKey, Impls, VarKind,
+    ImplDef, ImplKey, Impls, VarKind, counts,
     lives::Lives,
     ty::{
         Arg, AssocOf, CallKind, CodeOf, CodeTy, Const, Doubt, Goal, Leaf, OpaqueId, OpenId,
@@ -889,6 +889,7 @@ impl<'s, 'a> Solver<'s, 'a> {
     }
 
     fn prove_equal(&mut self, of: &AssocOf, ty: &Ty) -> Solved<Eval> {
+        counts::count(counts::counter(7));
         let whole = Ty::Assoc(Box::new(of.clone()));
         let value = match self.value_of(of)? {
             AssocValue::Known(value) => value,
@@ -911,11 +912,13 @@ impl<'s, 'a> Solver<'s, 'a> {
     }
 
     fn prove_trait(&mut self, ty: &Ty, of_trait: &TraitRef) -> Solved<Eval> {
+        counts::count(counts::counter(1));
         let (ty, of_trait) = self.settled(ty, of_trait)?;
         let goal = ty.clone().has(of_trait.clone());
         if let Some(known) = self.settled.get(&goal).cloned()
             && self.may_use(known.needs)
         {
+            counts::count(counts::counter(2));
             return Ok(known.found);
         }
         let is_shared = self.is_general && self.of_vars.is_empty() && {
@@ -932,6 +935,7 @@ impl<'s, 'a> Solver<'s, 'a> {
             if let Some(known) = known
                 && self.may_use(known.needs)
             {
+                counts::count(counts::counter(3));
                 return Ok(known.found);
             }
         }
@@ -945,6 +949,7 @@ impl<'s, 'a> Solver<'s, 'a> {
                 to: 1 << at,
                 bound: (goal.has_vars() as u128) << at,
             });
+            counts::count(counts::counter(5));
             // Two types that nobody knows can be different ones.
             if goal.has(&mut |ty| matches!(ty, Ty::Open(None | Some(OpenId::Unread)))) {
                 return Ok(Eval::Maybe(vec![Doubt::Type(None)]));
@@ -971,6 +976,7 @@ impl<'s, 'a> Solver<'s, 'a> {
             && let Some(kept) = self.kept.get(&numbered).cloned()
             && self.may_use(kept.needs)
         {
+            counts::count(counts::counter(4));
             self.circles.add(kept.circles);
             return Ok(self.answer(kept, vars));
         }
@@ -986,6 +992,7 @@ impl<'s, 'a> Solver<'s, 'a> {
             numbered: numbered.clone(),
             is_auto,
         });
+        counts::count(counts::counter(6));
         let outer = std::mem::take(&mut self.circles);
         let outer_values = std::mem::take(&mut self.value_circles);
         let outer_needed = std::mem::replace(&mut self.needed, self.depth);
@@ -1882,6 +1889,7 @@ impl<'s, 'a> Solver<'s, 'a> {
             && let Some(known) = self.settled_assoc.get(of).cloned()
             && self.may_use(known.needs)
         {
+            counts::count(counts::counter(8));
             return Ok(known.found);
         }
         // `<T::Out as Shape>::Unit = u8` in scope: to know whether that is about a `T`, `T::Out` has to be known.
@@ -1907,6 +1915,7 @@ impl<'s, 'a> Solver<'s, 'a> {
             if let Some(known) = known
                 && self.may_use(known.needs)
             {
+                counts::count(counts::counter(8));
                 return Ok(known.found);
             }
         }

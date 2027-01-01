@@ -296,6 +296,7 @@ pub fn trees(parsed: &ParsedWorkspace) -> Result<Trees, XtaskError> {
     let mut trees = HashMap::new();
     let crates = crates_of(parsed)?;
     let together = Together::read(&crates).map_err(|e| failed("the packages", e))?;
+    let _trees = tracing::info_span!("index/read code/trees").entered();
     for (at, (one, (graph, _))) in parsed.crates.iter().zip(&crates).enumerate() {
         let name = &one.crate_context.name;
         let report = together.code_of(at).map_err(|e| failed(name, e))?;
@@ -306,7 +307,9 @@ pub fn trees(parsed: &ParsedWorkspace) -> Result<Trees, XtaskError> {
                     "the bodies are not in the order of their code",
                 ));
             }
-            let tree = Tree::new(code.clone(), body).map_err(|e| failed(name, e))?;
+            let tree = tracing::info_span!("index/read code/trees/tree of a body")
+                .in_scope(|| Tree::new(code.clone(), body))
+                .map_err(|e| failed(name, e))?;
             trees.insert(*AnyNodeId::from(body.owner).uuid().as_bytes(), tree);
         }
     }
@@ -314,33 +317,42 @@ pub fn trees(parsed: &ParsedWorkspace) -> Result<Trees, XtaskError> {
 }
 
 pub fn facts(db: &Database, trees: &Trees, forbidden: &Forbidden) -> Result<Facts, XtaskError> {
-    let graph = Graph::read(&Rows(db))?;
-    let known = graph.known(&Rows(db))?;
-    let list = List {
-        forbidden,
-        listed: listed(db, &graph, &known, forbidden)?,
-    };
+    let (graph, known, list) =
+        tracing::info_span!("facts/read back").in_scope(|| -> Result<_, XtaskError> {
+            let graph = Graph::read(&Rows(db))?;
+            let known = graph.known(&Rows(db))?;
+            let list = List {
+                forbidden,
+                listed: listed(db, &graph, &known, forbidden)?,
+            };
+            Ok((graph, known, list))
+        })?;
     let workers = std::thread::available_parallelism().map_or(1, usize::from);
     let part = graph.owners.len().div_ceil(workers).max(1);
-    let drafts: Vec<Vec<Draft>> = std::thread::scope(|scope| {
-        let parts = graph.owners.chunks(part).map(|owners| {
-            let (graph, known, list) = (&graph, &known, &list);
-            scope.spawn(move || {
-                owners
-                    .iter()
-                    .map(|owner| graph.draft(owner, known, trees.get(&owner.id), list))
-                    .collect::<Vec<_>>()
-            })
-        });
-        let parts: Vec<_> = parts.collect();
-        parts
-            .into_iter()
-            .flat_map(|part| part.join().expect("no panic"))
-            .collect()
+    let drafts: Vec<Vec<Draft>> = tracing::info_span!("facts/draft").in_scope(|| {
+        std::thread::scope(|scope| {
+            let parts = graph.owners.chunks(part).map(|owners| {
+                let (graph, known, list) = (&graph, &known, &list);
+                scope.spawn(move || {
+                    let _draft = tracing::info_span!("facts/draft/body").entered();
+                    owners
+                        .iter()
+                        .map(|owner| graph.draft(owner, known, trees.get(&owner.id), list))
+                        .collect::<Vec<_>>()
+                })
+            });
+            let parts: Vec<_> = parts.collect();
+            parts
+                .into_iter()
+                .flat_map(|part| part.join().expect("no panic"))
+                .collect()
+        })
     });
-    let mut facts = graph.pieces(&known, drafts);
-    graph.unread(&Rows(db), &mut facts)?;
-    unread_features::mark(db, &mut facts)?;
+    let mut facts = tracing::info_span!("facts/pieces").in_scope(|| graph.pieces(&known, drafts));
+    tracing::info_span!("facts/unread: what is not in the graph")
+        .in_scope(|| graph.unread(&Rows(db), &mut facts))?;
+    tracing::info_span!("facts/unread features")
+        .in_scope(|| unread_features::mark(db, &mut facts))?;
     facts.list_notes = list.listed.notes;
     Ok(facts)
 }

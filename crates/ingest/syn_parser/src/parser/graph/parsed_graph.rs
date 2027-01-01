@@ -465,7 +465,7 @@ impl ParsedCodeGraph {
     ///
     /// `crate::` means something different in a library and in each binary, so targets are linked
     /// separately. The graph is shared: it keeps every file that at least one target reaches, once.
-    #[instrument(target = TRACE_TARGET_MERGE, skip_all)]
+    #[instrument(target = TRACE_TARGET_MERGE, skip_all, name = "index/parse/merge")]
     pub fn merge_targets(
         files: impl Into<ParsedFiles>,
     ) -> Result<(Self, Vec<ModuleTree>), SynParserError> {

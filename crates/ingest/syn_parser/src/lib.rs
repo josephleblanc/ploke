@@ -257,8 +257,9 @@ fn parse_files(
     // argument for the root path, and so is left empty below for convenience.
     let path_buf = PathBuf::from(target_crate_dir);
 
-    let discovery_output =
-        discover(None, &[path_buf], selected_target, scan).map_err(SynParserError::from)?;
+    let discovery_output = tracing::info_span!("index/parse/discover")
+        .in_scope(|| discover(None, &[path_buf], selected_target, scan))
+        .map_err(SynParserError::from)?;
     // NOTE:2025-12-26
     // commenting out the below so we don't panic on error in the target crate.
     // TODO: Determine whether or not the following error would be a result of an intenral error

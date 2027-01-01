@@ -48,12 +48,20 @@ pub(super) struct Names {
 
 impl Names {
     fn read((graph, trees): Parsed) -> Result<Self, TransformError> {
-        let reports = resolve_types_of_trees(graph, trees).map_err(|err| {
-            TransformError::Transformation(format!("typed type relation resolution failed: {err}"))
-        })?;
-        let exports = exports_of_library(graph, trees).map_err(|err| {
-            TransformError::Transformation(format!("cannot tell what the library offers: {err}"))
-        })?;
+        let reports = tracing::info_span!("index/read code/signatures: types")
+            .in_scope(|| resolve_types_of_trees(graph, trees))
+            .map_err(|err| {
+                TransformError::Transformation(format!(
+                    "typed type relation resolution failed: {err}"
+                ))
+            })?;
+        let exports = tracing::info_span!("index/read code/signatures: exports")
+            .in_scope(|| exports_of_library(graph, trees))
+            .map_err(|err| {
+                TransformError::Transformation(format!(
+                    "cannot tell what the library offers: {err}"
+                ))
+            })?;
         Ok(Self { reports, exports })
     }
 
@@ -149,14 +157,19 @@ impl<'g> Together<'g> {
     fn link(crates: &[Parsed<'g>], names: &[Names]) -> Result<Self, TransformError> {
         let linked = match crates {
             [_] => None,
-            _ => Some(link(crates, names)?),
+            _ => Some(
+                tracing::info_span!("index/read code/link names")
+                    .in_scope(|| link(crates, names))?,
+            ),
         };
         let packages = crates.iter().map(|(graph, trees)| {
             let links = match &linked {
                 Some(linked) => linked.links_of(context_of(graph)?.namespace)?,
                 None => OutsideLinks::default(),
             };
-            Package::read(graph, trees, links).map_err(unresolved)
+            tracing::info_span!("index/read code/impls of package")
+                .in_scope(|| Package::read(graph, trees, links))
+                .map_err(unresolved)
         });
         Ok(Self {
             packages: packages.collect::<Result<_, _>>()?,

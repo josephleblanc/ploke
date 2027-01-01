@@ -14,7 +14,7 @@ use ploke_core::Answer;
 use ploke_mbe::Edition;
 
 use super::{
-    By, Choice, ImplKey, Impls, VarKind,
+    By, Choice, ImplKey, Impls, VarKind, counts,
     known::{Known, StdItem},
     lives::Lives,
     lower::{Place, internal, own_args},
@@ -995,6 +995,7 @@ impl<'a> Impls<'a> {
         name: MethodName<'_>,
         args: &[Arg],
     ) -> Found<Answer<Candidates, Doubt>> {
+        counts::count(counts::counter(11));
         let found = self.or_unstable(|has_unstable| {
             let search = Search::new(name, args, false);
             self.method_among(
@@ -1204,6 +1205,7 @@ impl<'a> Impls<'a> {
         name: &str,
         args: &[Arg],
     ) -> Found<Answer<Candidates, Doubt>> {
+        counts::count(counts::counter(12));
         let found = self.or_unstable(|has_unstable| {
             let search = Search::new(name.into(), args, true);
             self.item_among(

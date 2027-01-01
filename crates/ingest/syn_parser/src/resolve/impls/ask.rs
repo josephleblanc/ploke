@@ -60,6 +60,7 @@ impl<'a> Impls<'a> {
                 values: Vec::new(),
             });
         }
+        counts::count(counts::counter(0));
         let mut solver = Solver::new(self, site.known());
         solver.is_strict = true;
         solver.is_in_code = true;
