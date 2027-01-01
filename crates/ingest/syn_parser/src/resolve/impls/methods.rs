@@ -155,7 +155,7 @@ impl<'a> AssocNode<'a> {
     }
 
     /// In a trait: whether an impl can leave it out.
-    fn has_default(self) -> bool {
+    pub(super) fn has_default(self) -> bool {
         match self {
             Self::Method(node) => node.body.is_some(),
             Self::Const(node) => node.value.is_some(),
@@ -2182,7 +2182,7 @@ impl<'a> Impls<'a> {
         Ok(Some(Fit { method, doubts }))
     }
 
-    fn given_by(&self, id: ImplNodeId, name: &str) -> Option<AssocId> {
+    pub(super) fn given_by(&self, id: ImplNodeId, name: &str) -> Option<AssocId> {
         let mut given = AssocNode::of_impl(self.links.impl_nodes[&id]);
         given.find(|own| own.name() == name).map(AssocNode::id)
     }

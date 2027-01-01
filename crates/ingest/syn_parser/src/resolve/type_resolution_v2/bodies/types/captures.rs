@@ -17,6 +17,8 @@ pub(super) enum Turned {
     /// It was converted to this type, of which something was known there. For rustc this is another question than what the
     /// type is in the end: a `&mut T` that goes to an open type is moved, and else there is a new `&mut` to `*x`.
     To(TyAt),
+    /// The same for a type like `Box<dyn Shape>` or `fn()`. No `*` is added, and the value is moved or copied.
+    Whole(TyAt),
     /// Nobody knows to what it is converted.
     Unclear(TypeGap),
     /// Before a field, or where it is called. Nobody knows how often `*` is added, which any type with a `Deref` can have.
@@ -118,17 +120,24 @@ impl From<SynParserError> for Stop {
 type Seen<T> = Result<T, Stop>;
 
 impl<'a, 'g> Typing<'_, 'a, 'g> {
-    /// Notes what the value of `id` is converted to. Only a reference or pointer counts: all else is taken as it is.
+    /// Notes what the value of `id` is converted to, if that can be another type than it has.
     pub(super) fn note_target(&mut self, id: ExprId, to: TyAt) -> Found<()> {
         let to = self.known(to)?;
-        let turned = match self.kind(to) {
-            Kind::Unknown(_) if self.is_withheld(to) => Turned::Unclear(self.gap_of(to)),
-            Kind::Reference(_) | Kind::Pointer(_) => Turned::To(to),
-            _ if self.is_outside(to) => Turned::To(to),
-            _ => return Ok(()),
-        };
-        self.turned.insert(id, turned);
+        if let Some(turned) = self.turned_into(to) {
+            self.turned.insert(id, turned);
+        }
         Ok(())
+    }
+
+    /// `None` if only a value of just this type becomes a `to`, or if nothing is known of it.
+    pub(super) fn turned_into(&self, to: TyAt) -> Option<Turned> {
+        match self.kind(to) {
+            Kind::Unknown(_) if self.is_withheld(to) => Some(Turned::Unclear(self.gap_of(to))),
+            Kind::Reference(_) | Kind::Pointer(_) => Some(Turned::To(to)),
+            _ if self.is_outside(to) => Some(Turned::To(to)),
+            Kind::Item(_) | Kind::Other(_) => Some(Turned::Whole(to)),
+            _ => None,
+        }
     }
 
     /// Says for each closure of the code what it takes, the inner ones first, and then asks the goals that waited for it.
@@ -604,7 +613,7 @@ impl Walk<'_, '_, '_, '_> {
     /// What happens to the value of `id`, which is `place`, where it stands.
     fn adjustments(&mut self, id: ExprId, place: &Place) -> Seen<Vec<Adjust>> {
         match self.typing.turned.get(&id) {
-            None => Ok(Vec::new()),
+            None | Some(Turned::Whole(_)) => Ok(Vec::new()),
             Some(Turned::By(by)) => Ok(by.clone()),
             Some(Turned::To(to)) => {
                 let to = *to;

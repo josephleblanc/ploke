@@ -47,6 +47,9 @@ pub struct Said {
     pub derefs: Runs,
     /// What the operator calls, if it is one. Not for `?` and `.await`, which are several calls.
     pub operator: Option<Runs>,
+    /// The type that is forgotten where the value is converted, and what is left of it. `Some(None)` if ploke does not know
+    /// whether there is one.
+    pub erased: Option<Option<(Shape, Shape)>>,
 }
 
 /// The names of the functions that run somewhere, and not in code of `std` that runs there.
@@ -105,6 +108,65 @@ impl Runs {
             _ => Judged::Wrong,
         }
     }
+}
+
+/// The type that a conversion from `ty` to `after` forgets, and what is left: of `Box<Lamp>` and `Box<dyn Shape>` those in
+/// the `Box`. The first is `None` if a `*` was added, so that `ty` does not say it. A `dyn Shape` that gets another lifetime is
+/// an `Unsize` for rustc too, and forgets nothing.
+fn erased_by<'t>(typed: &'t Typed, after: &'t Shape) -> Option<(Option<&'t Shape>, &'t Shape)> {
+    if typed.steps.contains(&Step::Function) {
+        return Some((Some(&typed.ty), after));
+    }
+    let is_pointer = matches!(
+        (&typed.ty, after),
+        (Shape::Function(..), Shape::Function(..))
+    );
+    if typed.steps.contains(&Step::Pointer) && is_pointer {
+        return Some((Some(&typed.ty), after));
+    }
+    if !typed.steps.contains(&Step::Unsize) {
+        return None;
+    }
+    let inner = |ty: &'t Shape| match ty {
+        Shape::Reference(_, of) | Shape::Pointer(_, of) => Some(&**of),
+        Shape::Named(_, args) => args.first(),
+        _ => None,
+    };
+    let (mut own, mut left) = (Some(&typed.ty), after);
+    while !matches!(left, Shape::Object(_)) {
+        // At the end there is a slice, for which only the length of an array is forgotten.
+        left = inner(left)?;
+        own = own.and_then(inner);
+    }
+    // `&*x` of a reference has the same type inside.
+    let depth = typed.steps.iter().try_fold(0, |depth, step| match step {
+        Step::CallsDeref | Step::CallsDerefMut => None,
+        Step::Deref => Some(depth - 1),
+        Step::Reference | Step::Mutable | Step::Raw => Some(depth + 1),
+        _ => Some(depth),
+    });
+    let own = own.filter(|_| depth == Some(0));
+    (own != Some(left)).then_some((own, left))
+}
+
+/// What ploke says of the type that is forgotten, beside rustc. `None` if neither has one.
+fn judge_erased(typed: &Typed, said: &Said) -> Option<Judged> {
+    let wanted = typed
+        .after
+        .as_ref()
+        .and_then(|after| erased_by(typed, after));
+    let fits = |rustc: &Shape, ploke: &Shape| rustc.fit(ploke) != Fit::Wrong;
+    Some(match (wanted, &said.erased) {
+        (None, None) => return None,
+        (_, Some(None)) => Judged::Open,
+        (Some((from, to)), Some(Some((own, left)))) => {
+            match from.is_none_or(|from| fits(from, own)) && fits(to, left) {
+                true => Judged::Same,
+                false => Judged::Wrong,
+            }
+        }
+        (Some(_), None) | (None, Some(Some(_))) => Judged::Wrong,
+    })
 }
 
 /// The number of the body, and where the cause is in memory. Equal types share their causes.
@@ -401,8 +463,15 @@ pub fn add(
             is_first,
             derefs: Runs::default(),
             operator: None,
+            erased: None,
         }
     };
+    let erased = report.types.erased().map(|(place, types)| {
+        let types = types.ok();
+        let types = types.map(|own| (names.shape(&own.from), names.shape(&own.to)));
+        (place, types)
+    });
+    let erased: HashMap<_, _> = erased.collect();
     let mut runs = HashMap::new();
     for one in &report.uses {
         if matches!(one.kind, UseKind::Operator | UseKind::Deref) {
@@ -435,6 +504,10 @@ pub fn add(
                 is_first,
             );
             let sign = code.sign(id);
+            said.erased = match &code[id] {
+                Expr::Macro(_) => None,
+                _ => erased.get(&sign).cloned(),
+            };
             said.derefs = match &code[id] {
                 // What is added there is inside of it.
                 Expr::Macro(_) => Runs::default(),
@@ -588,6 +661,16 @@ pub fn compare(
                 found.wrong_runs.push((place.clone(), texts.0, texts.1));
             }
         }
+        if let Some(judged) = judge_erased(typed, said) {
+            *found.runs.entry(("forgotten type", judged)).or_default() += 1;
+            if judged == Judged::Wrong {
+                let own = match &said.erased {
+                    Some(Some((from, to))) => format!("{from} => {to}"),
+                    _ => "nothing forgotten".to_string(),
+                };
+                found.wrong_runs.push((place.clone(), line(typed).1, own));
+            }
+        }
         if said
             .gaps
             .first()
@@ -692,7 +775,40 @@ mod tests {
             is_first: true,
             derefs: Runs::default(),
             operator: None,
+            erased: None,
         }
+    }
+
+    #[test]
+    fn a_forgotten_type_is_judged() {
+        let conversion = |from: &str, steps: &[Step], to: &str| Typed {
+            steps: steps.to_vec(),
+            after: Some(Shape::read(to).unwrap()),
+            ..typed(from)
+        };
+        let judge = |typed: &Typed, erased: Option<Option<(&str, &str)>>| {
+            let read = |text| Shape::read(text).unwrap();
+            let mut own = said("call", "u8", &[]);
+            own.erased = erased.map(|own| own.map(|(from, to)| (read(from), read(to))));
+            judge_erased(typed, &own)
+        };
+        let boxed = conversion("Box<Lamp>", &[Step::Unsize], "Box<dyn Shape>");
+        let pair = Some(Some(("Lamp", "dyn Shape")));
+        assert_eq!(judge(&boxed, pair), Some(Judged::Same));
+        assert_eq!(judge(&boxed, None), Some(Judged::Wrong));
+        assert_eq!(judge(&boxed, Some(None)), Some(Judged::Open));
+        let other = Some(Some(("Bell", "dyn Shape")));
+        assert_eq!(judge(&boxed, other), Some(Judged::Wrong));
+        let again = [Step::Deref, Step::Reference, Step::Unsize];
+        let longer = conversion("&dyn Shape", &again, "&dyn Shape");
+        assert_eq!(judge(&longer, None), None);
+        assert_eq!(
+            judge(&conversion("&Lamp", &again, "&dyn Shape"), other),
+            Some(Judged::Wrong)
+        );
+        let slice = conversion("&[u8; 2]", &[Step::Unsize], "&[u8]");
+        assert_eq!(judge(&slice, None), None);
+        assert_eq!(judge(&slice, pair), Some(Judged::Wrong));
     }
 
     #[test]

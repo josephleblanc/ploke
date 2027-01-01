@@ -2243,7 +2243,7 @@ impl Goal {
     }
 
     /// Whether a type in it is such a one.
-    fn has(&self, is: &mut dyn FnMut(&Ty) -> bool) -> bool {
+    pub(super) fn has(&self, is: &mut dyn FnMut(&Ty) -> bool) -> bool {
         let in_trait = |of: &TraitRef, is: &mut dyn FnMut(&Ty) -> bool| {
             let mut args = of.args.iter();
             args.any(|arg| matches!(arg, Arg::Type(ty) if ty.any(is)))

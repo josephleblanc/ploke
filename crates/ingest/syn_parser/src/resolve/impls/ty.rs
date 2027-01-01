@@ -706,7 +706,7 @@ impl Ty {
     }
 
     /// Whether `is` holds for a type in this one, or for this one.
-    pub(super) fn any(&self, is: &mut dyn FnMut(&Ty) -> bool) -> bool {
+    pub(crate) fn any(&self, is: &mut dyn FnMut(&Ty) -> bool) -> bool {
         fn in_args(args: &[Arg], is: &mut dyn FnMut(&Ty) -> bool) -> bool {
             args.iter().any(|arg| match arg {
                 Arg::Type(ty) => ty.any(is),

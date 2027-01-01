@@ -660,7 +660,7 @@ impl<'a> Impls<'a> {
 
     /// The next one of the types in which rustc looks for something: `*x`, or the slice that an array is. `None` if there
     /// is no such step.
-    fn step_down(
+    pub(super) fn step_down(
         &self,
         solver: &mut Solver<'_, 'a>,
         of: &Ty,

@@ -12,6 +12,7 @@ mod attributes;
 mod body_captures;
 #[cfg(feature = "typed_type_graph")]
 #[cfg(feature = "body_uses")]
+mod body_erased;
 mod body_macros;
 mod body_names;
 mod body_sites;

@@ -393,7 +393,7 @@ impl<'a> Typing<'_, 'a, '_> {
     }
 
     /// `ty`, whose unknowns have the numbers of the body.
-    fn keyed(&mut self, ty: &Ty) -> TyAt {
+    pub(super) fn keyed(&mut self, ty: &Ty) -> TyAt {
         self.table.add(ty, &mut |table, id| match id {
             Some(OpenId::Code(number)) => table.unknown(number),
             _ => unreachable!("`fresh` gives each hole a number"),
@@ -791,7 +791,7 @@ impl<'a> Typing<'_, 'a, '_> {
     }
 
     /// Whether what the type is itself allows a conversion to another one.
-    fn is_convertible(&mut self, ty: TyAt) -> bool {
+    pub(super) fn is_convertible(&mut self, ty: TyAt) -> bool {
         match self.kind(ty) {
             Kind::Reference(_) | Kind::Pointer(_) | Kind::Never | Kind::Unknown(_) => true,
             Kind::Code(_) => true,
@@ -1134,7 +1134,14 @@ impl<'a> Typing<'_, 'a, '_> {
                 }
                 Same::Maybe => self.either(ty, found),
                 Same::No => match self.pointer_for(ty, found)? {
-                    Some(pointer) => pointer,
+                    Some(pointer) => {
+                        if let Some(turned) = self.turned_into(pointer) {
+                            for own in &all.values {
+                                self.turned.insert(*own, turned.clone());
+                            }
+                        }
+                        pointer
+                    }
                     None => {
                         self.not_converted(ty, found);
                         self.hole(TypeGap::Join)
@@ -1182,6 +1189,11 @@ impl<'a> Typing<'_, 'a, '_> {
             } else if before != Some(found) && found == ty {
                 // The others became what this one is.
                 self.turned.remove(&id);
+            } else if before != Some(found)
+                && let Some(turned) = self.turned_into(found)
+            {
+                // All of them became a pointer.
+                self.turned.insert(id, turned);
             }
         }
         Ok(())

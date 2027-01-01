@@ -13,7 +13,7 @@ use syn_parser::parser::bodies::UseKind;
 use syn_parser::parser::graph::{GraphAccess, ParsedCodeGraph};
 use syn_parser::parser::std_source::StdRecords;
 use syn_parser::parser::{KnownPackages, Unrecorded};
-use syn_parser::resolve::impls::{NoRecord, PackageRecords, RecordFolders};
+use syn_parser::resolve::impls::{NoRecord, PackageRecords, RecordFolders, Ty};
 use syn_parser::resolve::type_resolution_v2::bodies::{
     BodyCause, CodeReport, TypeGap, resolve_types_and_bodies,
 };
@@ -35,6 +35,10 @@ struct Calls {
     all: usize,
     complete: usize,
     types: Types,
+    /// How many conversions forget a type and say which, by what is left.
+    erased: BTreeMap<&'static str, usize>,
+    /// Why it is not known of others whether they do.
+    unclear: BTreeMap<String, usize>,
     /// The doubts, with the names that they are about.
     causes: BTreeMap<String, usize>,
     /// Code with types that contradict each other. Code that compiles has none of these, so each is a fault of ours.
@@ -59,6 +63,16 @@ impl Calls {
     fn add(&mut self, code: &CodeReport<'_>, graph: &ParsedCodeGraph, package: &str) {
         code.bodies.iter().for_each(|body| self.types.add(body));
         for body in &code.bodies {
+            for (_, types) in body.types.erased() {
+                match types.map(|types| types.to) {
+                    Ok(Ty::Object(_)) => *self.erased.entry("dyn").or_default() += 1,
+                    Ok(_) => *self.erased.entry("fn").or_default() += 1,
+                    Err(TypeGap::Doubt(text)) => {
+                        *self.unclear.entry(text.clone()).or_default() += 1;
+                    }
+                    Err(gap) => *self.unclear.entry(gap.label().to_string()).or_default() += 1,
+                }
+            }
             if let Some(fault) = body.types.fault() {
                 let node = graph.find_node_unique(body.owner.into());
                 let name = node.map_or("in an impl or trait", |node| node.name());
@@ -98,12 +112,23 @@ impl Calls {
             all,
             complete,
             types,
+            erased,
+            unclear,
             causes,
             faults,
         } = self;
         let share = *complete as f64 * 100.0 / (*all).max(1) as f64;
         println!("\nmethod calls {name}: {all}, complete {complete} ({share:.1}%)");
         types.print();
+        let known = erased
+            .iter()
+            .map(|(to, count)| format!("{count} to a {to}"));
+        println!(
+            "conversions that forget a type: {}, not known whether: {}",
+            known.format(", "),
+            unclear.values().sum::<usize>()
+        );
+        print(unclear);
         // What its macros make has the same names everywhere, so it shows whether names are followed.
         let of_tracing = causes.iter().filter(|(text, _)| text.contains("tracing"));
         let of_tracing: usize = of_tracing.map(|(_, count)| count).sum();

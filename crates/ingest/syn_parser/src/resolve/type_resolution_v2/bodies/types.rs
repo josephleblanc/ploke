@@ -18,8 +18,8 @@ use ploke_mbe::BuiltValue;
 
 use super::super::super::impls::{
     self, Arg, AssocOf, CallAsked, CallKind, Called, Candidates, CodeId, CodeSite, Const, ConstAt,
-    Doubt, FieldLookup, Head, Impls, Kind, MethodName, OpenId, Operation, Outcome, Part, Scheme,
-    SchemeOf, Table, Ty, TyAt, TypeKey, Types, VarKind,
+    Doubt, Erased, FieldLookup, Head, Impls, Kind, MethodName, OpenId, Operation, Outcome, Part,
+    Scheme, SchemeOf, Table, Ty, TyAt, TypeKey, Types, VarKind,
 };
 use super::names::Constructor;
 use super::*;
@@ -31,6 +31,7 @@ use crate::parser::code::{
 use captures::{Parts, Taking, Turned};
 use infer::{Closing, Joined, Unknowns};
 pub use infer::{Rule, Rules};
+use unwritten::ErasedAt;
 pub(super) use unwritten::{Unwritten, What};
 
 type Found<T> = Result<T, SynParserError>;
@@ -158,6 +159,7 @@ pub struct CodeTypes {
     /// What said it, besides what is written.
     rules: Box<[Rules]>,
     locals: Box<[TyAt]>,
+    erased: Box<[ErasedAt]>,
     /// The cause of each unknown.
     gaps: Vec<TypeGap>,
     /// Two types that have to be equal and are not. Then ploke has a fault, and no type here is known (R13).
@@ -185,6 +187,19 @@ impl CodeTypes {
         self.fault.as_deref()
     }
 
+    /// Each place where a type is forgotten, in the order of the text within each closure or body, and both types. If it is
+    /// not known whether one is, the cause stands there.
+    pub fn erased(&self) -> impl Iterator<Item = (BodyPlace, Result<Erased, &TypeGap>)> {
+        self.erased.iter().map(|own| {
+            let types = own.types.as_ref().map(|types| Erased {
+                from: self.table.tree(types.from),
+                to: self.table.tree(types.to),
+                is_borrowed: types.is_borrowed,
+            });
+            (own.place, types)
+        })
+    }
+
     /// The causes of the unknowns, by their numbers.
     pub(super) fn gaps(&self) -> &[TypeGap] {
         &self.gaps
@@ -210,7 +225,10 @@ pub(super) fn share<'t>(bodies: impl Iterator<Item = &'t mut CodeTypes>) {
     let mut table = Table::default();
     let moved = bodies.map(|own| {
         let mut known = FxHashMap::default();
-        for ty in own.exprs.iter_mut().chain(&mut own.locals) {
+        let erased = own.erased.iter_mut();
+        let erased = erased.filter_map(|own| own.types.as_mut().ok());
+        let erased = erased.flat_map(|types| [&mut types.from, &mut types.to]);
+        for ty in own.exprs.iter_mut().chain(&mut own.locals).chain(erased) {
             *ty = table.take(&own.table, *ty, &mut known);
         }
         own.table = Arc::default();
@@ -443,6 +461,7 @@ struct Typing<'w, 'a, 'g> {
     /// For each place on the left of `(a, b) = value` the type of what comes there.
     parts: FxHashMap<ExprId, TyAt>,
     unwritten: Vec<Unwritten>,
+    erased: Vec<ErasedAt>,
     /// The drops of values that go to the caller.
     given_away: Vec<Unwritten>,
     /// The expressions that [`Typing::note_runs`] has looked at.
@@ -501,6 +520,7 @@ pub(super) fn types_in<'a>(impls: &Impls<'a>, code: &Code, meant: &Meant<'a>) ->
         turned: FxHashMap::default(),
         parts: FxHashMap::default(),
         unwritten: Vec::new(),
+        erased: Vec::new(),
         given_away: Vec::new(),
         walked: vec![false; code.exprs.len()],
     };
@@ -552,11 +572,19 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         let locals = std::mem::take(&mut self.locals).into_iter();
         let locals = locals.map(|ty| closing.ty(&mut self, ty.unwrap_or(missed)).0);
         let locals = locals.collect();
+        let mut erased = std::mem::take(&mut self.erased);
+        for own in &mut erased {
+            if let Ok(types) = &mut own.types {
+                types.from = closing.ty(&mut self, types.from).0;
+                types.to = closing.ty(&mut self, types.to).0;
+            }
+        }
         Ok(Typed {
             types: CodeTypes {
                 exprs: exprs.into(),
                 rules: rules.into(),
                 locals,
+                erased: erased.into(),
                 table: Arc::new(self.table.closed()),
                 gaps: closing.gaps,
                 fault: None,
@@ -628,6 +656,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 exprs: vec![unknown; self.exprs.len()].into(),
                 rules: Box::default(),
                 locals: vec![unknown; self.locals.len()].into(),
+                erased: Box::default(),
                 table: Arc::new(self.table.closed()),
                 gaps: vec![TypeGap::Fault],
                 fault: Some(fault),
@@ -886,8 +915,13 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             }
             Expr::Cast { of, to } => {
                 let to = self.written(*to);
-                if let Kind::Reference(_) | Kind::Pointer(_) = self.kind(to) {
-                    self.turned.insert(*of, Turned::To(to));
+                let turned = match self.kind(to) {
+                    // `x as _` is looked at when all of the code is read (`deferred_cast_checks`).
+                    Kind::Unknown(_) if !self.is_withheld(to) => Some(Turned::To(to)),
+                    _ => self.turned_into(to),
+                };
+                if let Some(turned) = turned {
+                    self.turned.insert(*of, turned);
                 }
                 let of = self.expr(*of, Expected::Cast(to))?;
                 self.casts.push((of, to));

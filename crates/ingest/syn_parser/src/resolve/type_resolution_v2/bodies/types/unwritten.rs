@@ -6,7 +6,7 @@
 //! `x[i]` in it runs `deref_mut` and `index_mut` (`convert_place_derefs_to_mutable`, `place_op.rs`).
 
 use super::*;
-use crate::resolve::impls::{Adjust, Method};
+use crate::resolve::impls::{Adjust, Erased, Method};
 
 /// Something that runs at an expression.
 pub(in super::super) struct Unwritten {
@@ -25,6 +25,23 @@ pub(in super::super) enum What {
     Deref,
     /// The value is dropped, perhaps. Only if that can run something.
     Drop,
+}
+
+/// A place where a type is forgotten, with what was known before and what is left.
+#[derive(Debug, Clone)]
+pub(super) struct ErasedAt {
+    pub(super) place: BodyPlace,
+    /// Or why it is not known whether and what.
+    pub(super) types: Result<Erased<TyAt>, TypeGap>,
+}
+
+/// Whether code behind this type can be that of any value, or if nobody knows.
+fn can_be_erased(ty: &Ty) -> bool {
+    match ty {
+        Ty::Object(_) | Ty::Function { .. } => true,
+        Ty::Open(_) | Ty::Outside { .. } | Ty::Assoc(_) => true,
+        _ => false,
+    }
 }
 
 type Runs = Answer<Vec<Method>, Doubt>;
@@ -308,12 +325,28 @@ impl<'a> Walk<'_, '_, 'a, '_> {
 
     /// Notes each `*` that is added to the value of `id`, and returns whether the place that it is gets changed.
     fn turned(&mut self, id: ExprId, changed: Changed) -> Found<Changed> {
+        match self.typing.turned.get(&id) {
+            Some(Turned::To(to) | Turned::Whole(to)) => {
+                let to = *to;
+                let from = self.type_of(id);
+                self.erased(id, from, to)?;
+            }
+            Some(Turned::Unclear(gap)) => {
+                let gap = gap.clone();
+                let from = self.type_of(id);
+                if self.typing.is_convertible(from) {
+                    let hole = self.typing.hole(gap);
+                    self.erased(id, from, hole)?;
+                }
+            }
+            None | Some(Turned::By(_) | Turned::Steps(_)) => {}
+        }
         // Whatever the type of a `1` or `"a"` is, it has no `Deref`.
         if let Expr::Literal(_) = self.typing.code[id] {
             return Ok(changed);
         }
         match self.typing.turned.get(&id).cloned() {
-            None => Ok(changed),
+            None | Some(Turned::Whole(_)) => Ok(changed),
             Some(Turned::By(by)) => self.turned_by(id, &by, changed),
             Some(Turned::To(to)) => {
                 let from = self.type_of(id);
@@ -340,6 +373,38 @@ impl<'a> Walk<'_, '_, 'a, '_> {
                 })
             }
         }
+    }
+
+    /// Notes the type that is forgotten where a `from` becomes a `to`.
+    fn erased(&mut self, at: ExprId, from: TyAt, to: TyAt) -> Found<()> {
+        let (from, to) = (self.typing.deep(from), self.typing.deep(to));
+        if from == to {
+            return Ok(());
+        }
+        let (from, to) = (self.typing.tree(from), self.typing.tree(to));
+        // Nearly all types have no such part.
+        if !to.any(&mut can_be_erased) {
+            return Ok(());
+        }
+        let site = &self.typing.site;
+        let found = self.typing.impls.erased(site, &from, &to)?;
+        let types = match found {
+            Answer::All(None) => return Ok(()),
+            Answer::All(Some(own)) => {
+                let from = self.typing.keyed(&own.from);
+                let to = self.typing.keyed(&own.to);
+                let is_borrowed = own.is_borrowed;
+                Ok(Erased {
+                    from,
+                    to,
+                    is_borrowed,
+                })
+            }
+            Answer::AtLeast(some) => Err(self.typing.gap_from(some.gaps())),
+        };
+        let place = self.typing.code.sign(at);
+        self.typing.erased.push(ErasedAt { place, types });
+        Ok(())
     }
 
     fn turned_by(&mut self, id: ExprId, by: &[Adjust], changed: Changed) -> Found<Changed> {
@@ -627,6 +692,7 @@ impl<'a> Walk<'_, '_, 'a, '_> {
             return Ok(());
         };
         let to_ty = self.type_of(to);
+        self.erased(to, from, to_ty)?;
         let is_plain = match self.typing.kind(to_ty) {
             Kind::Reference(_) | Kind::Pointer(_) | Kind::Unknown(_) => false,
             _ => !self.typing.is_outside(to_ty),

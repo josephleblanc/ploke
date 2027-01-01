@@ -70,6 +70,7 @@ fn has_no_call(ty: &Ty) -> bool {
 
 mod ask;
 mod drops;
+mod erased;
 mod given;
 mod handed;
 mod in_code;
@@ -95,6 +96,7 @@ use super::builds::{Has, OfModules, has, not_in_all};
 use super::switched_off::{switched_off, undecided};
 use crate::parser::expand::Builds;
 pub use ask::{Holds, Reply, VarKind};
+pub use erased::Erased;
 pub use given::StdCall;
 use in_code::InCode;
 pub use in_code::{Within, take_codes};
