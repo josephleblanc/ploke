@@ -15,8 +15,8 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use ploke_mbe::{
-    Built, Context, Edition, ExpandError, PackageIndex, Rules, StandardCrate, StandardMacro,
-    StandardRules, Tokens, Toolchain,
+    Built, Builtin, Context, Edition, ExpandError, PackageIndex, Rules, StandardCrate,
+    StandardMacro, StandardRules, Tokens, Toolchain,
 };
 use rayon::prelude::*;
 
@@ -479,11 +479,15 @@ impl<'a> Body<'a> {
                 let mark = mark(None, Edition::E2024);
                 let lowering_now = RefCell::new(&mut *lowering);
                 let mut fresh = |inside| lowering_now.borrow_mut().context(mark(inside));
-                let mut eager = |tokens: &Tokens| {
+                let text = |tokens: &Tokens| {
                     let lowering = lowering_now.borrow();
-                    Ok(self.text_of(tokens, call.here, &**lowering, state, next.level))
+                    self.text_of(tokens, call.here, &**lowering, state, next.level)
                 };
-                match builtin.expand(&argument, &mut eager, &mut fresh) {
+                let is_format = |tokens: &Tokens| {
+                    let lowering = lowering_now.borrow();
+                    self.is_format(tokens, call.here, &**lowering, state)
+                };
+                match builtin.expand(&argument, &mut (text, is_format), &mut fresh) {
                     Ok(Built::Tokens(tokens)) => Ok(tokens),
                     Ok(Built::Value(value)) => {
                         lowering.put_value(call, value)?;
@@ -541,6 +545,62 @@ impl<'a> Body<'a> {
         if let Ok(text) = syn::parse_str::<syn::LitStr>(tokens.text()) {
             return Some(text.value());
         }
+        let (found, argument) = self.called(tokens, here, lowering, state)?;
+        let made = match found {
+            Found::Standard(standard) => standard
+                .rules
+                .expand(&argument, standard.package.index())
+                .ok()?,
+            Found::Rules {
+                definition,
+                home,
+                edition,
+            } => {
+                let rules = definition.rules(edition).ok()?;
+                rules.expand(&argument, home).ok()?
+            }
+            Found::Builtin(builtin) => {
+                let text = |tokens: &Tokens| self.text_of(tokens, here, lowering, state, level + 1);
+                let is_format = |tokens: &Tokens| self.is_format(tokens, here, lowering, state);
+                match builtin
+                    .expand(&argument, &mut (text, is_format), &mut |context| context)
+                    .ok()?
+                {
+                    Built::Tokens(tokens) => tokens,
+                    Built::Value(_) => return None,
+                }
+            }
+            Found::Own(_) | Found::Select => return None,
+        };
+        self.text_of(&made, here, lowering, state, level + 1)
+    }
+
+    /// Whether `tokens`, a macro call, is one of `format_args!`.
+    fn is_format(
+        &self,
+        tokens: &Tokens,
+        here: Link,
+        lowering: &Lowering,
+        state: &State<'a>,
+    ) -> bool {
+        let called = self.called(tokens, here, lowering, state);
+        matches!(
+            called,
+            Some((
+                Found::Builtin(Builtin::FormatArgs | Builtin::FormatArgsLine),
+                _
+            ))
+        )
+    }
+
+    /// The macro that `tokens` call, and the argument.
+    fn called(
+        &self,
+        tokens: &Tokens,
+        here: Link,
+        lowering: &Lowering,
+        state: &State<'a>,
+    ) -> Option<(Found, Tokens)> {
         let own: syn::Macro = syn::parse_str(tokens.text()).ok()?;
         let start = own.path.leading_colon.map(|_| String::new());
         let names = own.path.segments.iter().map(|one| one.ident.to_string());
@@ -555,33 +615,8 @@ impl<'a> Body<'a> {
             here,
         };
         let argument = tokens.part(crate::parser::visitor::inside(&own.delimiter));
-        let made = match self.look_up(&name, lowering.links(), state).ok()? {
-            Found::Standard(standard) => standard
-                .rules
-                .expand(&argument, standard.package.index())
-                .ok()?,
-            Found::Rules {
-                definition,
-                home,
-                edition,
-            } => {
-                let rules = definition.rules(edition).ok()?;
-                rules.expand(&argument, home).ok()?
-            }
-            Found::Builtin(builtin) => {
-                let mut eager =
-                    |tokens: &Tokens| Ok(self.text_of(tokens, here, lowering, state, level + 1));
-                match builtin
-                    .expand(&argument, &mut eager, &mut |context| context)
-                    .ok()?
-                {
-                    Built::Tokens(tokens) => tokens,
-                    Built::Value(_) => return None,
-                }
-            }
-            Found::Own(_) | Found::Select => return None,
-        };
-        self.text_of(&made, here, lowering, state, level + 1)
+        let found = self.look_up(&name, lowering.links(), state).ok()?;
+        Some((found, argument))
     }
 
     fn own_rules(&self, id: MacroRulesId, state: &mut State<'a>) -> Option<Arc<Rules>> {

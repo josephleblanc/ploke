@@ -73,6 +73,41 @@ The writer of a `Formatter` and the content of an `io::Error` are questions abou
 
 **What this does not show:** how much of it ploke reaches with its own types (the second half of step 1). The names of the two sources were matched by package, trait, type and method: 8,918 of 9,287 were found, and none of those not found had a call through a pointer. Before drops were counted, `io::Error` was missing from the list without a sign.
 
+## What ploke resolves with its own types (step 1, second half)
+
+2027-01-01, `cargo xtask with-std count-calls --std`, std of 1.101.0, 190 s. The bodies of the five packages of the record are resolved with the keys that the record has (`StdRecord::add_to_itself`), so `Vec` in its own code and `Vec` in ours are one type.
+
+| | Method calls with a complete answer | Known | Asks | Drops a `T` or `dyn` | Called value is a pointer or `dyn` | Open | All functions |
+|---|---|---|---|---|---|---|---|
+| core | 21,666 of 22,138 (97.9%) | 17,092 | 4,622 | 1,472 | 40 | 957 (4.0%) | 24,183 |
+| alloc | 6,045 of 6,256 (96.6%) | 1,455 | 445 | 928 | 1 | 107 (3.6%) | 2,936 |
+| libc | 60 of 60 | 464 | 27 | 0 | 0 | 5 (1.0%) | 496 |
+| hashbrown | 1,140 of 1,160 (98.3%) | 375 | 35 | 204 | 2 | 27 (4.2%) | 643 |
+| std | 5,689 of 5,961 (95.4%) | 2,455 | 264 | 823 | 12 | 171 (4.6%) | 3,725 |
+
+Each function stands under the worst of **its own** steps. What the functions that it calls do is not in these numbers.
+
+**The functions that ploke's own packages lead to**, matched by name: 1,204, of which 630 have known steps only, 62 ask, 421 drop something of the caller, 7 call a pointer or `dyn`, and **84 are open**. 205 more could not be matched. Nearly all of these are methods of traits (`Clone::clone`, `From::from`), where our call names the trait and not the impl. 70 are constructors and constants.
+
+**Why the 84 are open** (one function can have several causes):
+
+| Cause | Functions | Example |
+|---|---|---|
+| Generic functions and types declared inside of a function. They have no node, see [design-items-in-code](design-items-in-code.md), step 3 | about 40 | `fn check<T>(f: impl FnMut(T) -> bool) -> impl FnMut(..)` in `Iterator::all`; `DropGuard` in `Vec::retain_mut` |
+| The name of a called function that a macro made counted as a dropped value. Repaired after this run | 14 | `assert_eq!` in `ExactSizeIterator::len` |
+| The derive `ConstParamTy`, which only the compiler has and which stands on one enum of `core`. It counted as something that can give any type a method, also one known only as `T::Item`. Repaired after this run | 12 | `str::find`, `Peekable::peek`, `Iterator::cmp` |
+| A name in a `pub macro` means what it means where the macro is defined; ploke looks it up at the call | 5 | `const_eval_select!` in `f32::clamp` |
+| Types that only the compiler gives: `DiscriminantKind`, `Pointee` | 3 | `mem::discriminant` |
+| Intrinsics without a body | 3 | `mem::transmute` |
+| Packages without a record: `rustc_demangle`, `addr2line`, `object` | 3 | `Symbol::name` in a backtrace |
+
+**What follows for step 2:**
+
+- Types are not the obstacle. Most of the open ones have one cause, and it has a design.
+- An intrinsic without a body must be a line of the ground and never "has no steps".
+- The leads of our code have to name the impl of `std` and not only the trait's method, or a third of the calls cannot use the record.
+- Judged by nothing yet: rustc's MIR of `std` is the witness for it, in step 2.
+
 ## What is stored
 
 For each function one of: *steps*, *not read*, *has none* (foreign, intrinsic). A step is one of:
@@ -136,7 +171,7 @@ What rustc and rust-analyzer do, read in their source (rustc at the commit of 1.
 
 ## Weakest points
 
-- **How well ploke works out types inside `std` is not known.** `std` uses special impls, `unsafe` and nightly forms more than any package. Step 1 measures it.
+- **Special impls.** ploke's solver does not know that one impl can be more special than another. Where two of `std` fit, both have to count as steps.
 - The ground is judged by hand, and that `unsafe` in `std` does what it says is trusted.
 - All counts are for one program, one target, and a debug build with its extra checks.
 - What this settles of ploke's own functions is not known. The limit today is 686 of 3,734 in eight packages.

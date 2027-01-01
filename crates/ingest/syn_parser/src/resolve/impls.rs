@@ -1255,6 +1255,10 @@ impl<'a> Impls<'a> {
             if !matches!(call.outcome, CallOutcome::Gap(_)) || without.contains(&call.id.into()) {
                 continue;
             }
+            // `std_source::gaps` lists the calls that stay open there, and why none of them hides an impl or a method.
+            if known.is_for_itself() {
+                continue;
+            }
             // A derive or an attribute can put any item beside its own, just as `name!` can. That counts only for `Drop`, as code
             // compiles without one. For the rest see the programs in `KNOWN_HOLES` of `check-reach`.
             if let CallPlace::Derive { .. } | CallPlace::Attribute { .. } = call.place {

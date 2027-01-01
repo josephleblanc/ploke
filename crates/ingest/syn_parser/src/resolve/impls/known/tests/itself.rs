@@ -130,3 +130,28 @@ fn a_parameter_has_the_constants_of_its_trait() {
         Some("count_ones_of: One std::ours::Ones::count_ones_of")
     );
 }
+
+/// What stays open in `std` is a closed list, and none of it gives a type a method.
+#[test]
+fn a_derive_that_only_the_compiler_has_hides_no_method() {
+    let calls = calls_in(
+        0,
+        "#[rustc_builtin_macro]
+        pub macro ConstParamTy($item:item) {}
+        #[derive(ConstParamTy)]
+        pub enum Order { Relaxed }
+        pub trait Search { fn search(&mut self) -> u8; }
+        pub trait Pattern { type Searcher: Search; fn start(self) -> Self::Searcher; }
+        impl Search for u8 { fn search(&mut self) -> u8 { *self } }
+        impl Pattern for u8 { type Searcher = u8; fn start(self) -> u8 { self } }
+        pub fn find<P: Pattern>(of: P) -> u8 { of.start().search() }",
+    );
+    assert_eq!(
+        calls,
+        [
+            "iter: One std::primitive::slice::iter",
+            "start: AnyImpl std::ours::Pattern::start",
+            "search: AnyImpl std::ours::Search::search",
+        ]
+    );
+}
