@@ -8,6 +8,7 @@ mod binary;
 mod builds;
 mod closures;
 mod facts;
+mod judge;
 mod limits;
 mod listed;
 mod lists;

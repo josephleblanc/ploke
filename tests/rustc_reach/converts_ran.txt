@@ -1,5 +1,5 @@
-# Case, whether it runs the door, and its own functions that rustc compiles into it. Made by
-# `cargo xtask compare-rustc --record-reach`
+# Case, whether it runs the door, and the functions of its own packages that rustc compiles into it. Made by
+# `cargo xtask check-reach --programs --ask-rustc`
 quiet_convert_only	-	<Loud as Node>::kind; door; main; start; start::{closure#0}
 quiet_convert_and_give_back	-	<Loud as Node>::kind; door; main; start; start::{closure#0}
 quiet_convert_to_a_list	-	<Loud as Node>::kind; door; main; start; start::{closure#0}
@@ -8,13 +8,13 @@ convert_for_own_code	door	<Loud as Node>::kind; door; main; start; start::{closu
 convert_for_own_argument	door	<Loud as Node>::kind; door; main; start; start::{closure#0}; take
 convert_for_a_closure	door	<Loud as Node>::kind; door; main; start; start::{closure#0}; start::{closure#1}
 convert_for_find	door	<Loud as Node>::kind; door; main; start; start::{closure#0}; start::{closure#1}
-convert_far_away	door	<Loud as Node>::kind; <usize as std::slice::SliceIndex<[&dyn Node]>>::index; all; all::{closure#0}; door; main; start
+convert_far_away	door	<Loud as Node>::kind; all; all::{closure#0}; door; main; start
 convert_up	door	<Loud as Node>::kind; door; main; start; start::{closure#0}; start::{closure#1}
-convert_for_sort_by_key	door	<&Loud as core::slice::sort::shared::smallsort::StableSmallSortTypeImpl>::small_sort::<{closure@std::slice::<impl [&Loud]>::sort_by_key<&dyn Node, {closure@src/main.rs:4:86: 4:89}>::{closure#0}}>; <&Loud as core::slice::sort::shared::smallsort::StableSmallSortTypeImpl>::small_sort_threshold; <&Loud as core::slice::sort::stable::quicksort::IsFreeze>::is_freeze; <(dyn Node + 'static) as std::cmp::Ord>::cmp; <(dyn Node + 'static) as std::cmp::PartialOrd>::partial_cmp; <Loud as Node>::kind; <dyn Node as std::cmp::PartialOrd>::lt; door; main; start; start::{closure#0}
+convert_for_sort_by_key	door	<&Loud as core::slice::sort::shared::smallsort::StableSmallSortTypeImpl>::small_sort::<{closure@std::slice::<impl [&Loud]>::sort_by_key<&dyn Node, {closure@src/main.rs:4:86: 4:89}>::{closure#0}}>; <&Loud as core::slice::sort::shared::smallsort::StableSmallSortTypeImpl>::small_sort_threshold; <&Loud as core::slice::sort::stable::quicksort::IsFreeze>::is_freeze; <Loud as Node>::kind; <dyn Node as std::cmp::PartialOrd>::lt; door; main; start; start::{closure#0}
 convert_for_spawn	door	door; main; start; start::{closure#0}; start::{closure#0}::{closure#0}
 convert_for_for_each	door	door; main; start; start::{closure#0}; start::{closure#0}::{closure#0}
-convert_for_format	door	<&dyn std::fmt::Display as std::fmt::Display>::fmt; <L as std::fmt::Display>::fmt; door; main; start; start::{closure#0}
-convert_for_write	door	<&[u8] as alloc::io::copy::generic::BufferedReaderSpec>::buffer_priority; <&[u8] as alloc::io::copy::generic::BufferedReaderSpec>::copy_to::<dyn std::io::Write>; <&[u8] as alloc::io::copy::specialization::SpecCopyInner>::copy::<dyn std::io::Write>; <L as std::io::Write>::flush; <L as std::io::Write>::is_write_vectored; <L as std::io::Write>::write; <L as std::io::Write>::write_all; <L as std::io::Write>::write_all_vectored; <L as std::io::Write>::write_fmt; <L as std::io::Write>::write_vectored; <L as std::io::Write>::write_vectored::{closure#0}; <dyn std::io::Write as alloc::io::copy::generic::BufferedWriterSpec>::buffer_priority; <dyn std::io::Write as alloc::io::copy::generic::BufferedWriterSpec>::copy_from::<&[u8]>; door; main; start; start::{closure#0}
+convert_for_format	door	<L as std::fmt::Display>::fmt; door; main; start; start::{closure#0}
+convert_for_write	door	<L as std::io::Write>::flush; <L as std::io::Write>::is_write_vectored; <L as std::io::Write>::write; <L as std::io::Write>::write_all; <L as std::io::Write>::write_all_vectored; <L as std::io::Write>::write_fmt; <L as std::io::Write>::write_vectored; <L as std::io::Write>::write_vectored::{closure#0}; door; main; start; start::{closure#0}
 convert_for_collect	door	<L as std::iter::Iterator::advance_by::SpecAdvanceBy>::spec_advance_by; <L as std::iter::Iterator::advance_by::SpecAdvanceBy>::spec_advance_by::{closure#0}; <L as std::iter::Iterator>::advance_by; <L as std::iter::Iterator>::next; <L as std::iter::Iterator>::nth; <L as std::iter::Iterator>::size_hint; <L as std::iter::Iterator>::try_fold::<std::num::NonZero<usize>, {closure@<L as std::iter::Iterator::advance_by::SpecAdvanceBy>::spec_advance_by::{closure#0}}, std::option::Option<std::num::NonZero<usize>>>; door; main; start; start::{closure#0}
 convert_and_drop	door	<L as std::ops::Drop>::drop; door; main; start; start::{closure#0}
 convert_into_static	door	<Loud as Node>::kind; door; main; run; start; start::{closure#0}
@@ -40,8 +40,8 @@ plain_convert_into_field_of_argument	door	<Loud as Node>::kind; Shelf::run; door
 plain_convert_a_function	door	door; main; start; start::{closure#0}
 plain_convert_a_closure	door	door; main; start; start::{closure#0}; start::{closure#1}
 plain_convert_and_drop	door	<L as std::ops::Drop>::drop; door; main; start; start::{closure#0}
-plain_convert_for_sort_by_key	door	<&Loud as core::slice::sort::shared::smallsort::StableSmallSortTypeImpl>::small_sort::<{closure@std::slice::<impl [&Loud]>::sort_by_key<&dyn Node, {closure@src/main.rs:4:80: 4:83}>::{closure#0}}>; <&Loud as core::slice::sort::shared::smallsort::StableSmallSortTypeImpl>::small_sort_threshold; <&Loud as core::slice::sort::stable::quicksort::IsFreeze>::is_freeze; <(dyn Node + 'static) as std::cmp::Ord>::cmp; <(dyn Node + 'static) as std::cmp::PartialOrd>::partial_cmp; <Loud as Node>::kind; <dyn Node as std::cmp::PartialOrd>::lt; door; main; start; start::{closure#0}
-plain_convert_for_format	door	<L as std::fmt::Display>::fmt; <dyn std::fmt::Display as std::string::SpecToString>::spec_to_string; <dyn std::fmt::Display as std::string::ToString>::to_string; door; main; start; start::{closure#0}
+plain_convert_for_sort_by_key	door	<&Loud as core::slice::sort::shared::smallsort::StableSmallSortTypeImpl>::small_sort::<{closure@std::slice::<impl [&Loud]>::sort_by_key<&dyn Node, {closure@src/main.rs:4:80: 4:83}>::{closure#0}}>; <&Loud as core::slice::sort::shared::smallsort::StableSmallSortTypeImpl>::small_sort_threshold; <&Loud as core::slice::sort::stable::quicksort::IsFreeze>::is_freeze; <Loud as Node>::kind; <dyn Node as std::cmp::PartialOrd>::lt; door; main; start; start::{closure#0}
+plain_convert_for_format	door	<L as std::fmt::Display>::fmt; door; main; start; start::{closure#0}
 plain_convert_for_for_each	door	door; main; start; start::{closure#0}; start::{closure#1}
 plain_convert_for_package	door	<Loud as ext::Node>::kind; door; main; start; start::{closure#0}
 plain_convert_kept_by_package	door	<Loud as ext::Node>::kind; door; main; start; start::{closure#0}

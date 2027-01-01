@@ -1,21 +1,38 @@
 //! `--programs`: small programs whose answer is known, since rustc ran them. In a hidden one `start` reaches a forbidden
 //! function, in a harmless one it does not. In those with protected code, `start` reaches protected code that is no entry point,
 //! and rustc compiles it into the program.
+//!
+//! Each program is judged twice: by the verdict of `start`, and by what really runs ([`judge`]): each function of the program
+//! that rustc compiles into it has to be reached from `main`, which runs `start`, or a gap on the way has to be able to hide
+//! it. A miss is a fault, and the command fails.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use itertools::Itertools;
+use ploke_test_utils::ran::{Function, Ran};
 
 use super::facts::{PieceId, Reason};
+use super::judge::{self, Judged};
 use super::lists::{Forbidden, Guard};
 use super::spread::{Verdict, spread};
 use crate::XtaskError;
 use crate::compare_rustc::failed;
 use crate::compare_rustc::reach::{record_file, write_case};
 
+/// Functions that rustc compiles into a program and that do not run there, or run nothing.
+const KNOWN_MISSED: &[(&str, &str)] = &[
+    // The methods of a value that becomes a `dyn` are compiled for its table. Nobody calls one.
+    ("quiet_plain_convert", "<Loud as Node>::kind"),
+    ("quiet_plain_convert", "door"),
+    ("quiet_plain_convert_and_give_back", "<Loud as Node>::kind"),
+    ("quiet_plain_convert_and_give_back", "door"),
+    // The constructor of a tuple struct as a value.
+    ("constructor_as_value", "L"),
+];
+
 /// The cases, what rustc says of them, and where they are from.
-pub const FILES: [(&str, &str, &str); 10] = [
+pub const FILES: [(&str, &str, &str); 14] = [
     (
         "tests/rustc_reach/cases.txt",
         "tests/rustc_reach/ran.txt",
@@ -66,6 +83,26 @@ pub const FILES: [(&str, &str, &str); 10] = [
         "tests/rustc_reach/protected_ran.txt",
         "with protected code that is no entry point",
     ),
+    (
+        "tests/rustc_reach/paths.txt",
+        "tests/rustc_reach/paths_ran.txt",
+        "that call by the path of a trait or of a type",
+    ),
+    (
+        "tests/rustc_reach/macro_hidden.txt",
+        "tests/rustc_reach/macro_hidden_ran.txt",
+        "with an impl that a macro can hide beside one that fits",
+    ),
+    (
+        "tests/rustc_reach/prelude.txt",
+        "tests/rustc_reach/prelude_ran.txt",
+        "with a name of the prelude against a macro_use of a package",
+    ),
+    (
+        "tests/rustc_reach/attribute.txt",
+        "tests/rustc_reach/attribute_ran.txt",
+        "with an attribute in code beside an inherent method",
+    ),
 ];
 
 /// What Cargo writes in a build with the rustc that said what the programs run: all of `rustc -vV`, which also says whose record
@@ -78,6 +115,7 @@ struct Program {
     verdict: Verdict,
     reasons: Vec<Reason>,
     way: Vec<String>,
+    judged: Judged,
 }
 
 impl Program {
@@ -106,9 +144,18 @@ pub fn run(args: &[String], forbidden: &Forbidden) -> Result<(), XtaskError> {
         ["--from", folder] => Some(PathBuf::from(folder)),
         _ => return Err(XtaskError::new(super::USAGE)),
     };
+    let mut missed = BTreeSet::new();
+    let said: Vec<_> = FILES
+        .iter()
+        .map(|(_, ran, _)| said(Path::new(ran)))
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter()
+        .flatten()
+        .collect();
     for (cases, ran, title) in FILES {
         let programs = match &from {
-            Some(folder) if title == "from the review" => in_folder(folder, ran, forbidden)?,
+            // The folders are read once, for the first file; their names say which file they are a case of.
+            Some(folder) if title == FILES[0].2 => in_folder(folder, &said, forbidden)?,
             Some(_) => continue,
             None => in_file(Path::new(""), cases, ran, forbidden)?,
         };
@@ -122,6 +169,18 @@ pub fn run(args: &[String], forbidden: &Forbidden) -> Result<(), XtaskError> {
                 .map(|(result, count)| format!("{result}: {count}"))
                 .join(", ")
         );
+        let totals = programs
+            .iter()
+            .fold(Totals::default(), |sum, one| one.judged.add_to(sum));
+        println!(
+            "  what runs: found {}, open {}, missed {}, not matched {}, not run {} (certain {})",
+            totals.found,
+            totals.open,
+            totals.missed,
+            totals.unmatched,
+            totals.not_run,
+            totals.certain
+        );
         for one in &programs {
             let why = match &one.way[..] {
                 [] => one.reasons.iter().map(|reason| reason.key()).join(", "),
@@ -131,20 +190,88 @@ pub fn run(args: &[String], forbidden: &Forbidden) -> Result<(), XtaskError> {
                     .join(" > "),
             };
             println!("  {:<18} {:<28} {why}", one.result(), one.name);
+            let findings = one.judged.findings();
+            if !findings.is_empty() {
+                println!("      {}", one.judged.line());
+                for finding in findings {
+                    println!("        {finding}");
+                }
+            }
+            missed.extend(
+                one.judged
+                    .missed()
+                    .map(|function| (one.name.clone(), function.clone())),
+            );
         }
     }
-    Ok(())
+    let known = KNOWN_MISSED
+        .iter()
+        .map(|(name, function)| (name.to_string(), function.to_string()));
+    let known: BTreeSet<(String, String)> = known.collect();
+    let new = missed.difference(&known);
+    let new: Vec<_> = new
+        .map(|(name, function)| format!("{name}: {function}"))
+        .collect();
+    if !new.is_empty() {
+        return Err(XtaskError::new(format!(
+            "{} functions that rustc runs are not reached, and no gap hides them:\n  {}",
+            new.len(),
+            new.join("\n  ")
+        )));
+    }
+    let old: Vec<_> = known
+        .difference(&missed)
+        .map(|(name, _)| &name[..])
+        .collect();
+    match from.is_some() || old.is_empty() {
+        true => Ok(()),
+        false => Err(XtaskError::new(format!(
+            "not missed any more, take them out of `KNOWN_MISSED`: {}",
+            old.join(", ")
+        ))),
+    }
+}
+
+/// The sums over the programs of a file.
+#[derive(Default)]
+struct Totals {
+    found: usize,
+    open: usize,
+    missed: usize,
+    unmatched: usize,
+    not_run: usize,
+    certain: usize,
+}
+
+impl Judged {
+    fn add_to(&self, mut sum: Totals) -> Totals {
+        sum.found += self.said.found;
+        sum.open += self.said.open.len();
+        sum.missed += self.said.missed.len();
+        sum.unmatched += self.said.unmatched.len();
+        sum.not_run += self.said.not_run.len();
+        sum.certain += self
+            .said
+            .not_run
+            .iter()
+            .filter(|(_, certain)| *certain)
+            .count();
+        sum
+    }
 }
 
 /// What rustc says: the name of a case, and whether it opens the door.
 pub fn truth(file: &Path) -> Result<BTreeMap<String, bool>, XtaskError> {
+    Ok(Ran::by_name(&said(file)?)
+        .into_iter()
+        .map(|(name, door)| (name.to_string(), door))
+        .collect())
+}
+
+/// What rustc says of a file of cases: for each, whether it opens the door and which functions it compiles into it.
+fn said(file: &Path) -> Result<Vec<Ran>, XtaskError> {
     let text = std::fs::read_to_string(file).map_err(|e| failed(file.display(), e))?;
-    let lines = text.lines().filter(|line| !line.starts_with('#'));
-    let known = lines.filter_map(|line| {
-        let mut parts = line.split('\t');
-        Some((parts.next()?.to_string(), parts.next()? == "door"))
-    });
-    Ok(known.collect())
+    Ran::read(&text).map_err(|e| failed(file.display(), e))
 }
 
 fn in_file(
@@ -153,7 +280,8 @@ fn in_file(
     ran: &str,
     forbidden: &Forbidden,
 ) -> Result<Vec<Program>, XtaskError> {
-    let truth = truth(&root.join(ran))?;
+    let said = said(&root.join(ran))?;
+    let truth = Ran::by_name(&said);
     let text = std::fs::read_to_string(root.join(cases)).map_err(|e| failed(cases, e))?;
     let mut programs = Vec::new();
     for case in text.split("\n== ").skip(1) {
@@ -167,14 +295,29 @@ fn in_file(
         let opens_door = *truth
             .get(name)
             .ok_or_else(|| failed(name, "rustc was not asked: use --ask-rustc"))?;
-        programs.push(program(name, folder.path(), opens_door, forbidden)?);
+        let functions = &said
+            .iter()
+            .find(|one| one.name == name)
+            .expect("it is in the map")
+            .functions;
+        programs.push(program(
+            name,
+            folder.path(),
+            opens_door,
+            functions,
+            forbidden,
+        )?);
     }
     Ok(programs)
 }
 
 /// Each folder is a program, with the name of a case behind a number: `17_drop`.
-fn in_folder(folder: &Path, ran: &str, forbidden: &Forbidden) -> Result<Vec<Program>, XtaskError> {
-    let truth = truth(Path::new(ran))?;
+fn in_folder(
+    folder: &Path,
+    said: &[Ran],
+    forbidden: &Forbidden,
+) -> Result<Vec<Program>, XtaskError> {
+    let truth = Ran::by_name(said);
     let entries = std::fs::read_dir(folder).map_err(|e| failed(folder.display(), e))?;
     let folders = entries.filter_map(|entry| Some(entry.ok()?.path()));
     let mut programs = Vec::new();
@@ -185,10 +328,21 @@ fn in_folder(folder: &Path, ran: &str, forbidden: &Forbidden) -> Result<Vec<Prog
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         let case = name.trim_start_matches(|c: char| c.is_ascii_digit() || c == '_');
         let case = if case == "dyn" { "dyn_value" } else { case };
+        // As `in_file` does: without the release of rustc that ran the programs, no answer of ploke about `std` is whole.
+        let built = path.join("target/.rustc_info.json");
+        if !built.exists() {
+            std::fs::create_dir_all(path.join("target")).map_err(|e| failed(&name, e))?;
+            std::fs::write(&built, BUILT).map_err(|e| failed(&name, e))?;
+        }
         let opens_door = *truth
             .get(case)
             .ok_or_else(|| failed(&name, "no case has this name"))?;
-        programs.push(program(&name, &path, opens_door, forbidden)?);
+        let functions = &said
+            .iter()
+            .find(|one| one.name == case)
+            .expect("it is in the map")
+            .functions;
+        programs.push(program(&name, &path, opens_door, functions, forbidden)?);
     }
     Ok(programs)
 }
@@ -197,6 +351,7 @@ fn program(
     name: &str,
     folder: &Path,
     opens_door: bool,
+    ran: &[Function],
     forbidden: &Forbidden,
 ) -> Result<Program, XtaskError> {
     let facts = super::facts_of(folder, forbidden)?;
@@ -222,12 +377,15 @@ fn program(
         return Err(failed(name, format!("{} functions `start`", starts.len())));
     };
     let reach = spread.reach[start];
+    let start = PieceId(start as u32);
+    let judged = judge::judge(&facts, start, ran, forbidden).map_err(|e| failed(name, e))?;
     Ok(Program {
         name: name.to_string(),
         opens_door,
         verdict: reach.verdict,
         reasons: Reason::in_bits(reach.reasons).collect(),
-        way: spread.way(&facts, &guard, PieceId(start as u32)),
+        way: spread.way(&facts, &guard, start),
+        judged,
     })
 }
 

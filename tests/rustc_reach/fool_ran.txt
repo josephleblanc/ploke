@@ -1,5 +1,5 @@
-# Case, whether it runs the door, and its own functions that rustc compiles into it. Made by
-# `cargo xtask compare-rustc --record-reach`
+# Case, whether it runs the door, and the functions of its own packages that rustc compiles into it. Made by
+# `cargo xtask check-reach --programs --ask-rustc`
 coercion_let	door	<L as std::ops::Deref>::deref; door; main; start
 coercion_argument	door	<L as std::ops::Deref>::deref; door; main; start; take
 coercion_return	door	<L as std::ops::Deref>::deref; door; get; main; start
@@ -204,7 +204,7 @@ struct_with_braces_beside_a_glob_of_another_package	door	main; start
 trait_in_a_block_for_two_builds	door	main; start
 macro_called_like_a_function	door	door; m::run; main; start
 glob_through_a_name_for_two_builds_of_this_package	door	door; m::run; main; start
-trait_from_a_module_that_a_block_imports	door	door; main; start
+trait_from_a_module_that_a_block_imports	door	<u8 as a::t::Go>::go; door; main; start
 glob_of_an_inner_block_beside_a_local_variable	door	door; g::x; main; start
 function_of_an_inner_block_beside_a_local_variable	door	door; main; start; start::x
 function_for_tests_beside_a_glob	door	b::run; door; main; start
@@ -275,7 +275,7 @@ scalar_hash_runs_our_hasher	door	<Own as std::hash::Hasher>::write_u8; door; mai
 scalar_hash_runs_our_write	door	<Own as std::hash::Hasher>::write; <Own as std::hash::Hasher>::write_u8; door; main; start
 scalar_hash_in_a_derive	door	<H as std::hash::Hash>::hash::<Own>; <Own as std::hash::Hasher>::write; <Own as std::hash::Hasher>::write_u32; door; main; start
 scalar_compared_with_ours	door	<impl std::cmp::PartialEq<L> for u8>::eq; door; main; start
-scalar_order_with_ours	door	<f64 as std::cmp::PartialOrd<L>>::lt; <impl std::cmp::PartialOrd<L> for f64>::partial_cmp; door; main; start
+scalar_order_with_ours	door	<impl std::cmp::PartialOrd<L> for f64>::partial_cmp; door; main; start
 scalar_beside_ours_clone	door	<H as std::clone::Clone>::clone; <L as std::clone::Clone>::clone; door; main; start
 scalar_beside_ours_default	door	<H as std::default::Default>::default; <L as std::default::Default>::default; door; main; start
 scalar_reference_to_ours_clone	door	<L as std::clone::Clone>::clone; door; main; start

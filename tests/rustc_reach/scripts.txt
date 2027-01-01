@@ -3498,3 +3498,63 @@ pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 #![allow(warnings)]
 fn start() { cup::fill(); }
 fn main() { start(); }
+
+== own_script_prelude_constructor
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+#[cfg(loud)] fn Some(_: u8) { door() } pub fn fill() { let _ = Some(1u8); }
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== own_script_prelude_constructor_by_glob
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+pub mod mug { #[cfg(loud)] pub fn Some(_: u8) { crate::door() } } use mug::*; pub fn fill() { let _ = Some(1u8); }
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== own_script_prelude_constructor_as_value
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+#[cfg(loud)] fn Some(_: u8) -> Option<u8> { door(); None } fn hand(f: fn(u8) -> Option<u8>) { f(1); } pub fn fill() { let f = Some; let _ = f(1u8); }
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== own_script_prelude_type
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+#[cfg(loud)] pub struct String; #[cfg(loud)] impl String { pub fn new() -> Self { door(); String } } pub fn fill() { let _ = String::new(); }
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== own_script_own_method_beside_the_impl
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+pub trait Fill { fn fill(&self); } pub struct Cup; impl Fill for Cup { fn fill(&self) {} } impl Cup { #[cfg(loud)] pub fn fill(&self) { door() } } pub fn fill() { use crate::Fill; Cup.fill(); }
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== own_script_own_function_by_path
+--- build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- src/main.rs
+#![allow(warnings)]
+pub trait Fill { fn fill(); } pub struct Cup; impl Fill for Cup { fn fill() {} } impl Cup { #[cfg(loud)] pub fn fill() { door() } } pub fn fill() { use crate::Fill; Cup::fill(); }
+fn start() { crate::fill(); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }

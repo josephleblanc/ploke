@@ -1,0 +1,17 @@
+# Case, whether it runs the door, and the functions of its own packages that rustc compiles into it. Made by
+# `cargo xtask check-reach --programs --ask-rustc`
+hidden_impl_plus_macro	door	<L as G>::go; door; main; start
+hidden_method_plus_macro	door	<L as G>::go; door; main; start
+hidden_no_impl_macro_makes	door	door; hide::<impl G for M>::go; main; start
+hidden_blanket	door	<Of<L> as G>::go; door; main; start
+hidden_concrete_arg	door	<Of<u8> as G>::go; door; main; start
+hidden_other_arg	door	door; hide::<impl G for Of<u16>>::go; main; start
+hidden_in_code_impl	door	door; main; start; start::<impl G for L>::go
+hidden_cfg_off	-	<L as G>::go; main; start
+hidden_cfg_test	-	<L as G>::go; main; start
+hidden_generic_bound	door	<Of<L> as G>::go; door; f::<L>; main; start
+hidden_inherent_written	-	M::go; main; start
+hidden_inherent_by_macro	door	door; hide::<impl M>::hi; main; start
+hidden_trait_of_other_member	door	<L as lib::G>::go; door; main; start
+type_path_with_macro	door	<L as G>::go; door; main; start
+qualified_with_macro	door	<L as G>::go; door; main; start

@@ -1,0 +1,19 @@
+# Case, whether it runs the door, and the functions of its own packages that rustc compiles into it. Made by
+# `cargo xtask check-reach --programs --ask-rustc`
+prelude_explicit_use	door	<T as std::ops::Drop>::drop; door; main; start
+prelude_glob_attr	door	<T as std::ops::Drop>::drop; door; main; start
+prelude_extern_no_macro_use	-	main; start
+prelude_macro_use_list	door	<T as std::ops::Drop>::drop; door; main; start
+prelude_macro_use_read_with	door	main; start
+prelude_macro_use_read_without	-	main; start
+prelude_macro_use_list_without	-	main; start
+prelude_textual_before	door	door; main; start
+prelude_textual_after	door	door; main; start
+prelude_mod_macro_use_before	door	door; main; start
+prelude_mod_no_macro_use	-	main; start
+prelude_path_call	-	main; start
+prelude_export_before_mod	-	m::start; main
+prelude_export_path_root	door	door; m::start; main
+prelude_self_macro_use_after	-	main; start
+macro_use_on_extern_no_macros	-	main; start
+normal_reexports_derive_macro_use	door	<T as std::ops::Drop>::drop; door; main; start

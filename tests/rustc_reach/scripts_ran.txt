@@ -1,5 +1,5 @@
-# Case, whether it runs the door, and its own functions that rustc compiles into it. Made by
-# `cargo xtask compare-rustc --record-reach`
+# Case, whether it runs the door, and the functions of its own packages that rustc compiles into it. Made by
+# `cargo xtask check-reach --programs --ask-rustc`
 own_script_type	door	<Loud as std::ops::Drop>::drop; cup; door; main; start
 package_script_type	door	main; start
 own_script_struct	door	<Cup as std::ops::Drop>::drop; cup; door; main; start
@@ -114,7 +114,7 @@ outside_script_drop_impl	door	main; start
 outside_script_drop_body	door	main; start
 outside_script_trait_impl	door	main; start
 outside_script_own_method_wins	door	main; start
-outside_script_default_method	door	<cup::Cup as cup::Fill>::fill; main; start
+outside_script_default_method	door	main; start
 outside_script_function	door	main; start
 outside_script_module	door	main; start
 outside_script_module_or_use	door	main; start
@@ -129,7 +129,7 @@ outside_script_arm	door	main; start
 outside_script_item_in_body	door	main; start
 outside_script_cfg_macro	door	main; start
 outside_script_cfg_attr_path	door	main; start
-outside_script_cfg_attr_derive	door	<cup::Cup as std::default::Default>::default; main; start
+outside_script_cfg_attr_derive	door	main; start
 outside_script_cfg_attr_cfg	door	main; start
 outside_script_feature	door	main; start
 outside_script_value	door	main; start
@@ -168,3 +168,9 @@ quiet_package_script_says_no	-	main; start
 outside_script_select_items	door	main; start
 outside_script_select_in_body	door	main; start
 outside_script_select_by_path	door	main; start
+own_script_prelude_constructor	door	Some; door; fill; main; start
+own_script_prelude_constructor_by_glob	door	door; fill; main; mug::Some; start
+own_script_prelude_constructor_as_value	door	Some; door; fill; main; start
+own_script_prelude_type	door	String::new; door; fill; main; start
+own_script_own_method_beside_the_impl	door	Cup::fill; door; fill; main; start
+own_script_own_function_by_path	door	Cup::fill; door; fill; main; start

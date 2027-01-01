@@ -1,0 +1,48 @@
+# Case, whether it runs the door, and the functions of its own packages that rustc compiles into it. Made by
+# `cargo xtask check-reach --programs --ask-rustc`
+path_box	door	<G as std::clone::Clone>::clone; <G as std::clone::uninit::CopySpec>::clone_one; door; main; start
+path_rc	-	main; start
+path_option	door	<G as std::clone::Clone>::clone; door; main; start
+path_tuple	door	<G as std::clone::Clone>::clone; door; main; start
+path_array	door	<G as std::array::SpecArrayClone>::clone::<1>; <G as std::array::SpecArrayClone>::clone::<1>::{closure#0}; <G as std::clone::Clone>::clone; door; main; start
+path_ref	-	main; start; take
+path_ref_ref	-	main; start
+path_mut	door	<G as std::clone::Clone>::clone; door; main; start
+path_hashmap	-	<G as std::clone::Clone>::clone; door; main; start
+path_provided_default	door	<L as T>::go; door; main; start
+path_provided_overridden	-	<L as T>::go; main; start
+path_inherent_same_trait_path	door	<L as T>::go; door; main; start
+path_inherent_same_own_path	-	L::go; main; start
+path_local_trait_named_clone	door	<G as Clone>::clone; door; main; start
+path_alias	door	<G as std::clone::Clone>::clone; door; main; start
+path_derived	door	<G as std::clone::Clone>::clone; <M as std::clone::Clone>::clone; door; main; start
+path_string	-	main; start
+path_u8	-	main; start
+path_later_closure	door	<G as std::default::Default>::default; door; main; make::<{closure@src/main.rs:5:27: 5:29}>; start; start::{closure#0}
+path_scrutinee	door	<G as std::default::Default>::default; door; main; start
+path_two_later_a	door	<A as std::default::Default>::default; door; main; start; take_a
+path_two_later_b	-	<B as std::default::Default>::default; main; start; take_b
+path_fn_ret	door	<G as std::default::Default>::default; door; main; make; start
+path_eq_rhs	door	<G as std::cmp::PartialEq<u8>>::eq; door; main; start
+path_from_write_self	door	<G as std::convert::From<u8>>::from; door; main; start
+path_from_write_arg	door	<impl std::convert::From<G> for std::string::String>::from; door; main; start
+inherent_named_clone	door	<G as std::clone::Clone>::clone; door; main; start
+inherent_named_clone_own	-	G::clone; main; start
+type_path_clone	door	<G as std::clone::Clone>::clone; door; main; start
+type_path_default	door	<G as std::default::Default>::default; door; main; start
+reexported_clone	door	<G as lib::Clone>::clone; <std::alloc::Global as lib::Clone>::clone; door; main; start
+own_trait_named_clone	door	<G as lib::Clone>::clone; door; main; start
+provided_sized	door	<L as T>::go; door; main; start
+provided_cfg_override	door	<L as T>::go; door; main; start
+provided_default_method_call	door	<L as T>::go; <L as T>::other; door; main; start
+two_impls_concrete	door	<W<G> as std::clone::Clone>::clone; door; main; start
+two_impls_blanket	door	<W<&str> as std::clone::Clone>::clone; door; main; start
+default_via_struct_field_shorthand	door	<G as std::default::Default>::default; door; main; start
+default_via_vec_push	door	<G as std::default::Default>::default; door; main; start
+default_via_closure_arg	door	<G as std::default::Default>::default; door; main; run::<fn() -> G {<G as std::default::Default>::default}>; start
+eq_operator_default_method	door	<G as std::cmp::PartialEq>::eq; <G as std::cmp::PartialEq>::ne; door; main; start
+default_in_generic_with_later	door	<A as std::default::Default>::default; door; f::<A>; main; start
+clone_on_derived_with_ref_field	-	<M as std::clone::Clone>::clone; main; start
+from_via_into	door	<G as std::convert::From<u8>>::from; door; main; start
+try_from_via_try_into	door	<G as std::convert::TryFrom<u8>>::try_from; door; main; start
+hash_via_hasher_write	door	<G as std::hash::Hash>::hash::<std::hash::DefaultHasher>; door; main; start

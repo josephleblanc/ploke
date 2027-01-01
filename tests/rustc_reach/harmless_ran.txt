@@ -1,5 +1,5 @@
-# Case, whether it runs the door, and its own functions that rustc compiles into it. Made by
-# `cargo xtask compare-rustc --record-reach`
+# Case, whether it runs the door, and the functions of its own packages that rustc compiles into it. Made by
+# `cargo xtask check-reach --programs --ask-rustc`
 calls_only	-	door; main; one; start; two
 numbers	-	area; door; main; start
 text_constant	-	door; main; name; start
@@ -14,9 +14,9 @@ dyn_value	-	<L as T>::go; call; door; main; start
 drop_ours	-	<G as std::ops::Drop>::drop; door; main; start
 operator_ours	-	<L as std::ops::Add>::add; door; main; start
 question_mark	-	a; b; door; main; start
-range_loop	-	<usize as std::iter::Step>::forward_unchecked; door; main; quiet; start
+range_loop	-	door; main; quiet; start
 std_text	-	door; main; start
-std_vec	-	<&i32 as std::cmp::Ord>::max; door; main; start
+std_vec	-	door; main; start
 own_macro	-	door; main; nothing; start
 derived	-	<L as std::clone::Clone>::clone; <L as std::cmp::PartialEq>::eq; door; main; start
 same_name_elsewhere	-	a::door; door; main; start
@@ -24,7 +24,7 @@ reads_only	-	door; main; start
 switched_off	-	door; main; start
 const_table	-	door; main; start
 imported_name_is_no_trait	-	Cli::parse; door; main; start
-quiet_only_a_lifetime	-	door; main; start; start::of::<u8>
+quiet_only_a_lifetime	-	<u8 as start::Inner>::id; door; main; start; start::of::<u8>
 quiet_number_taken_elsewhere	-	add; door; main; start
 quiet_known_attributes	-	<L as std::default::Default>::default; L::start; go; main
 quiet_meeting	-	go; half; main; no; start
@@ -33,7 +33,7 @@ quiet_attribute_in_a_trait_and_an_own_method	-	S::go; main; start
 quiet_path_to_a_reference	-	main; start
 quiet_path_other_argument	-	<L as Give<u8>>::give; main; start
 quiet_scalar_clone	-	<H as std::clone::Clone>::clone; main; start
-quiet_scalar_default	-	<H as std::default::Default>::default; <bool as std::default::Default>::default; <char as std::default::Default>::default; <f32 as std::default::Default>::default; <i8 as std::default::Default>::default; <usize as std::default::Default>::default; main; start
+quiet_scalar_default	-	<H as std::default::Default>::default; main; start
 quiet_scalar_compared	-	main; start
 quiet_scalar_as_a_value	-	main; start
 quiet_unit_hash	-	main; start
