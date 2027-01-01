@@ -760,6 +760,14 @@ impl Rules<'_> {
         let dependency = self.as_dependency.as_ref();
         dependency.is_some_and(|dependency| dependency.only_root)
     }
+
+    /// Whether the build can have another version of the package, and with it other macros.
+    fn is_guess(&self, home: Home) -> bool {
+        match home {
+            Home::Own(_) => false,
+            Home::Package(number) => self.packages.is_guess(number),
+        }
+    }
 }
 
 /// Whether a module file can say `#![macro_use]`, which changes the macros of the text after its `mod` line.
@@ -1476,10 +1484,10 @@ impl Walk {
             Answer::Found(Meant::Macro {
                 definition,
                 is_sure,
-                ..
-            }) if Expanded::Rules(definition.clone()) == lookup.found => {
-                Some(Meaning::Same { is_sure })
-            }
+                home,
+            }) if Expanded::Rules(definition.clone()) == lookup.found => Some(Meaning::Same {
+                is_sure: is_sure && !rules.is_guess(home),
+            }),
             Answer::Found(Meant::BuiltIn(built_in))
                 if Expanded::BuiltIn(built_in) == lookup.found =>
             {
@@ -1813,13 +1821,14 @@ impl Walk {
                 home,
             }) => {
                 let made = self.expand(&call, &definition, home, file, rules, names);
-                let outcome = match home {
-                    _ if !is_sure => CallOutcome::ExpandedUnsure,
-                    Home::Package(number) if rules.packages.is_guess(number) => {
-                        CallOutcome::ExpandedVersionGuess
-                    }
-                    _ => CallOutcome::Expanded,
+                let is_guess = rules.is_guess(home);
+                let outcome = match (is_sure, is_guess) {
+                    (false, _) => CallOutcome::ExpandedUnsure,
+                    (true, true) => CallOutcome::ExpandedVersionGuess,
+                    (true, false) => CallOutcome::Expanded,
                 };
+                // A macro that it defines is another one in another version.
+                let is_sure = is_sure && !is_guess;
                 made.map(|made| (made, Expanded::Rules(definition), is_sure, outcome))
             }
             Ok(Meant::Elsewhere(_)) => unreachable!("`meaning_of` gives it as a gap"),
