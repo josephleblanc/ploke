@@ -630,7 +630,7 @@ fn open_or(lib: &str, expected: &[Option<bool>]) {
 
 /// A thread of a test has 2 MB of stack, and so has one of tokio.
 #[test]
-fn long_ways_end_in_a_doubt() {
+fn long_ways_come_to_an_end() {
     let nested = |depth: usize| format!("{}Lamp{}", "Gen<".repeat(depth), ">".repeat(depth));
     let lib = "pub struct Lamp; pub struct Gen<T>(T); pub trait Shine { type Out; } impl Shine for Lamp { type Out = u8; }
 impl<T: Shine> Shine for Gen<T> { type Out = T::Out; } pub trait Other {} impl<T: Shine<Out = u8>> Other for T {}";
@@ -639,9 +639,9 @@ impl<T: Shine> Shine for Gen<T> { type Out = T::Out; } pub trait Other {} impl<T
         format!("{near}: Shine"),
         format!("{near}: Other"),
         format!("{near}: Send"),
-        format!("?{far}: Shine"),
-        format!("?{far}: Other"),
-        format!("?{far}: Send"),
+        format!("{far}: Shine"),
+        format!("{far}: Other"),
+        format!("{far}: Send"),
     ];
     let asked: Vec<_> = asked.iter().map(String::as_str).collect();
     compare(lib, &asked);

@@ -24,15 +24,23 @@ use crate::{
 };
 
 /// How far a question may lead to others inside of each other. rustc stops at 128.
-const MAX_DEPTH: usize = 48;
+const MAX_DEPTH: usize = 127;
+
+/// So many of them fit into the 2 MB that a thread has, also without optimization. All further ones are on another thread
+/// with a stack of `MORE_STACK` bytes.
+const ON_OWN_STACK: usize = 24;
+const MORE_STACK: usize = 16 << 20;
 
 /// How many goals one question may have in all.
 const MAX_WORK: usize = 20_000;
 
+/// How often a value is put in for `T::Item` in one type. Each can have the next one in it.
+const MAX_ROUNDS: usize = 48;
+
 /// Where a question ends without an answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
-    /// At most 63.
+    /// At most 127.
     pub depth: usize,
     pub work: usize,
 }
@@ -168,12 +176,12 @@ pub(super) struct Mark {
 /// The open goals that an answer was found with, as it met them again. One bit for each place in `Solver::open`.
 #[derive(Clone, Copy, Default)]
 struct Circles {
-    to: u64,
+    to: u128,
     /// Those of `to` for which the answer also depends on which unknowns they are about.
-    bound: u64,
+    bound: u128,
 }
 
-const _: () = assert!(MAX_DEPTH < 64);
+const _: () = assert!(MAX_DEPTH < 128);
 
 impl Circles {
     fn add(&mut self, other: Circles) {
@@ -198,6 +206,8 @@ struct Kept {
     eval: Eval,
     /// It only holds as long as these goals are open (`ProvisionalEvaluationCache` of rustc).
     circles: Circles,
+    /// As in [`Settled`].
+    needs: usize,
     /// What each unknown of the goal turned out to be.
     values: Vec<Option<Arg>>,
     /// The kinds of the unknowns in `values` that are not in the goal.
@@ -232,21 +242,36 @@ pub(super) struct Solver<'s, 'a> {
     doubts: Vec<Doubt>,
     open: Vec<OpenGoal>,
     /// Goals without unknowns that are settled.
-    settled: HashMap<Goal, Eval>,
+    settled: HashMap<Goal, Settled<Eval>>,
     /// Goals with unknowns, in the form where these are numbered, and what only holds inside of an open goal.
     kept: HashMap<Goal, Kept>,
     /// The goals in `kept` that only hold for now.
     passing: Vec<Goal>,
     /// The same as `settled` for `<Lamp as Shape>::Unit`.
-    settled_assoc: HashMap<AssocOf, AssocValue>,
+    settled_assoc: HashMap<AssocOf, Settled<AssocValue>>,
     /// The circles met since the innermost open goal was asked. What is inside of a circle is only true there.
     circles: Circles,
     /// The associated types whose value is looked for, with what they are taken for if the way leads to them again.
     open_values: Vec<(AssocOf, AssocValue)>,
     /// Those of `open_values` that were met again, one bit for each. What follows is only true as long as they are open.
-    value_circles: u64,
+    value_circles: u128,
     depth: usize,
+    /// Whether this is the thread with more stack.
+    has_more_stack: bool,
+    /// The depth that was needed since the innermost question that is kept was asked. Above the limit if it was cut off.
+    needed: usize,
     pub(super) spent: Spent,
+}
+
+/// An answer, and how many goals inside of each other it takes to find it. It is only used where a question may still lead so
+/// far, as in the global cache of rustc (`required_depth`, `rustc_type_ir/src/search_graph/global_cache.rs`). Else a
+/// question would end too early or not by what was asked before, and bodies are done in parallel. `Limits::work` has the
+/// same problem: a question can get to an end with fewer goals if others are answered already. No question in ploke takes
+/// so many.
+#[derive(Clone)]
+struct Settled<T> {
+    found: T,
+    needs: usize,
 }
 
 /// Answers that hold in all code: about types without parameters. Bodies are done in parallel, and ask the same again. An
@@ -257,8 +282,8 @@ pub(super) struct Shared([Answers; 4]);
 
 #[derive(Default)]
 struct Answers {
-    settled: RwLock<HashMap<Goal, Eval>>,
-    assoc: RwLock<HashMap<AssocOf, AssocValue>>,
+    settled: RwLock<HashMap<Goal, Settled<Eval>>>,
+    assoc: RwLock<HashMap<AssocOf, Settled<AssocValue>>>,
 }
 
 /// Whether a number that is written without its type can have this one.
@@ -321,6 +346,8 @@ impl<'s, 'a> Solver<'s, 'a> {
             open_values: Vec::new(),
             value_circles: 0,
             depth: 0,
+            has_more_stack: false,
+            needed: 0,
             spent: Spent::default(),
         }
     }
@@ -504,7 +531,7 @@ impl<'s, 'a> Solver<'s, 'a> {
                 // The value can have the same associated type in it: `type Out = <T as Shape>::Out`.
                 AssocValue::Known(ty) => {
                     self.depth += 1;
-                    let is_same = self.unify(&ty, other);
+                    let is_same = self.with_stack(|solver| solver.unify(&ty, other));
                     self.depth -= 1;
                     is_same?
                 }
@@ -798,13 +825,59 @@ impl<'s, 'a> Solver<'s, 'a> {
         self.spent.work += 1;
         self.spent.depth = self.spent.depth.max(self.depth);
         let limits = self.impls.limits;
-        self.depth < limits.depth && self.spent.work < limits.work
+        let may_go_on = self.depth < limits.depth && self.spent.work < limits.work;
+        self.needed = self.needed.max(match may_go_on {
+            true => self.depth + 1,
+            false => limits.depth + 1,
+        });
+        may_go_on
+    }
+
+    /// Whether an answer may be used here that takes so many goals inside of each other.
+    fn may_use(&mut self, needs: usize) -> bool {
+        let needed = self.depth + needs;
+        if needed > self.impls.limits.depth {
+            return false;
+        }
+        self.needed = self.needed.max(needed);
+        true
+    }
+
+    /// What the question took that is asked at `depth`, if it was not cut off. `outer` was needed before it.
+    fn needs_since(&mut self, depth: usize, outer: usize) -> Option<usize> {
+        let needed = self.needed;
+        self.needed = outer.max(needed);
+        (needed <= self.impls.limits.depth).then(|| needed - depth)
+    }
+
+    /// What `ask` says, on a larger stack if this one is used up (`ensure_sufficient_stack` of rustc). Few questions go so
+    /// deep.
+    fn with_stack<T: Send>(
+        &mut self,
+        ask: impl FnOnce(&mut Self) -> Solved<T> + Send,
+    ) -> Solved<T> {
+        if self.has_more_stack || self.depth < ON_OWN_STACK {
+            return ask(self);
+        }
+        self.has_more_stack = true;
+        let found = std::thread::scope(|scope| {
+            let thread = std::thread::Builder::new().stack_size(MORE_STACK);
+            let found = thread.spawn_scoped(scope, || ask(self));
+            let found = found.expect("the system gives a thread").join();
+            found.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+        });
+        self.has_more_stack = false;
+        found
     }
 
     fn prove_one(&mut self, goal: &Goal) -> Solved<Eval> {
         if !self.has_steps() {
             return Ok(Eval::Maybe(vec![Doubt::TooDeep]));
         }
+        self.with_stack(|solver| solver.prove_inside(goal))
+    }
+
+    fn prove_inside(&mut self, goal: &Goal) -> Solved<Eval> {
         self.depth += 1;
         let found = match goal {
             Goal::Has(ty, of_trait) => self.prove_trait(ty, of_trait),
@@ -840,8 +913,10 @@ impl<'s, 'a> Solver<'s, 'a> {
     fn prove_trait(&mut self, ty: &Ty, of_trait: &TraitRef) -> Solved<Eval> {
         let (ty, of_trait) = self.settled(ty, of_trait)?;
         let goal = ty.clone().has(of_trait.clone());
-        if let Some(known) = self.settled.get(&goal) {
-            return Ok(known.clone());
+        if let Some(known) = self.settled.get(&goal).cloned()
+            && self.may_use(known.needs)
+        {
+            return Ok(known.found);
         }
         let is_shared = self.is_general && self.of_vars.is_empty() && {
             !goal.has(&mut |part| !is_same_everywhere(part))
@@ -852,8 +927,12 @@ impl<'s, 'a> Solver<'s, 'a> {
         };
         if is_shared {
             let settled = self.shared().settled.read().expect("no panic");
-            if let Some(known) = settled.get(&goal) {
-                return Ok(known.clone());
+            let known = settled.get(&goal).cloned();
+            drop(settled);
+            if let Some(known) = known
+                && self.may_use(known.needs)
+            {
+                return Ok(known.found);
             }
         }
         if ty.size() > MAX_SIZE {
@@ -864,7 +943,7 @@ impl<'s, 'a> Solver<'s, 'a> {
         if let Some(at) = circle {
             self.circles.add(Circles {
                 to: 1 << at,
-                bound: (goal.has_vars() as u64) << at,
+                bound: (goal.has_vars() as u128) << at,
             });
             // Two types that nobody knows can be different ones.
             if goal.has(&mut |ty| matches!(ty, Ty::Open(None | Some(OpenId::Unread)))) {
@@ -888,7 +967,10 @@ impl<'s, 'a> Solver<'s, 'a> {
         }
         // A number can be less than another unknown can.
         let is_kept = self.of_vars.is_empty() && self.numbers.is_empty();
-        if is_kept && let Some(kept) = self.kept.get(&numbered).cloned() {
+        if is_kept
+            && let Some(kept) = self.kept.get(&numbered).cloned()
+            && self.may_use(kept.needs)
+        {
             self.circles.add(kept.circles);
             return Ok(self.answer(kept, vars));
         }
@@ -906,6 +988,7 @@ impl<'s, 'a> Solver<'s, 'a> {
         });
         let outer = std::mem::take(&mut self.circles);
         let outer_values = std::mem::take(&mut self.value_circles);
+        let outer_needed = std::mem::replace(&mut self.needed, self.depth);
         let found = match self.choose_among(&ty, &of_trait)? {
             Choice::Found {
                 eval: Some(eval), ..
@@ -915,6 +998,7 @@ impl<'s, 'a> Solver<'s, 'a> {
             Choice::Maybe(doubts) => Eval::Maybe(doubts),
         };
         self.open.pop();
+        let needs = self.needs_since(self.depth, outer_needed);
         let found = self.without_inner(found, &vars);
         let at = self.open.len();
         let kept = &mut self.kept;
@@ -931,20 +1015,26 @@ impl<'s, 'a> Solver<'s, 'a> {
         let is_passing = self.value_circles != 0;
         self.value_circles |= outer_values;
         let has_end = !matches!(&found, Eval::Maybe(doubts) if !has_end(doubts));
+        let Some(needs) = needs else {
+            return Ok(found);
+        };
         if !is_kept || !has_end || circles.bound != 0 || is_passing {
             return Ok(found);
         }
         if circles.to != 0 || goal.has_vars() {
-            let kept = self.keep(&found, vars, circles);
-            if circles.to != 0 {
-                self.passing.push(numbered.clone());
+            let kept = self.keep(&found, vars, (circles, needs));
+            let before = self.kept.insert(numbered.clone(), kept);
+            // It can be there already, with an answer that goes too deep for here.
+            if circles.to != 0 && before.is_none_or(|before| before.circles.to == 0) {
+                self.passing.push(numbered);
             }
-            self.kept.insert(numbered, kept);
         } else if is_shared {
             let mut settled = self.shared().settled.write().expect("no panic");
-            settled.insert(goal, found.clone());
+            let found = found.clone();
+            settled.insert(goal, Settled { found, needs });
         } else {
-            self.settled.insert(goal, found.clone());
+            let found = found.clone();
+            self.settled.insert(goal, Settled { found, needs });
         }
         Ok(found)
     }
@@ -983,7 +1073,7 @@ impl<'s, 'a> Solver<'s, 'a> {
     }
 
     /// `eval` and what is known by now of the unknowns `vars` of the goal.
-    fn keep(&self, eval: &Eval, mut vars: Vec<Arg>, circles: Circles) -> Kept {
+    fn keep(&self, eval: &Eval, mut vars: Vec<Arg>, (circles, needs): (Circles, usize)) -> Kept {
         let own = vars.clone();
         let values = own.iter().map(|var| {
             let value = self.resolve_arg(var);
@@ -998,6 +1088,7 @@ impl<'s, 'a> Solver<'s, 'a> {
         Kept {
             eval,
             circles,
+            needs,
             values,
             made,
         }
@@ -1037,7 +1128,7 @@ impl<'s, 'a> Solver<'s, 'a> {
     /// `ty` with the value of each associated type in it that has one.
     pub(super) fn normal(&mut self, ty: &Ty) -> Solved<Ty> {
         let mut ty = self.resolve(ty);
-        for _ in 0..MAX_DEPTH {
+        for _ in 0..MAX_ROUNDS {
             let mut found = Vec::new();
             ty.any(&mut |part| {
                 if let Ty::Assoc(of) = part
@@ -1143,7 +1234,7 @@ impl<'s, 'a> Solver<'s, 'a> {
     }
 
     /// Compares the question with the bounds in scope. This is a function of its own so that what it needs is gone from the
-    /// stack before the impls are asked, which can ask the next question: up to `MAX_DEPTH` of them have to fit into 2 MB.
+    /// stack before the impls are asked, which can ask the next question: `ON_OWN_STACK` of them have to fit into 2 MB.
     fn among_bounds(&mut self, ty: &Ty, of_trait: &TraitRef) -> Solved<AmongBounds> {
         let goal = ty.clone().has(of_trait.clone());
         if !self.of_vars.is_empty() && {
@@ -1778,13 +1869,20 @@ impl<'s, 'a> Solver<'s, 'a> {
         if !self.has_steps() {
             return Ok(AssocValue::Unknown(vec![Doubt::TooDeep]));
         }
+        self.with_stack(|solver| solver.value_on_stack(of))
+    }
+
+    fn value_on_stack(&mut self, of: &AssocOf) -> Solved<AssocValue> {
         let Ty::Assoc(whole) = self.resolve(&Ty::Assoc(Box::new(of.clone()))) else {
             unreachable!("an associated type stays one");
         };
         let is_closed = self.of_vars.is_empty() && !Ty::Assoc(whole.clone()).any(&mut is_var);
         let of = &*whole;
-        if is_closed && let Some(known) = self.settled_assoc.get(of) {
-            return Ok(known.clone());
+        if is_closed
+            && let Some(known) = self.settled_assoc.get(of).cloned()
+            && self.may_use(known.needs)
+        {
+            return Ok(known.found);
         }
         // `<T::Out as Shape>::Unit = u8` in scope: to know whether that is about a `T`, `T::Out` has to be known.
         let mut open = self.open_values.iter();
@@ -1804,10 +1902,15 @@ impl<'s, 'a> Solver<'s, 'a> {
         };
         if is_shared {
             let assoc = self.shared().assoc.read().expect("no panic");
-            if let Some(known) = assoc.get(of) {
-                return Ok(known.clone());
+            let known = assoc.get(of).cloned();
+            drop(assoc);
+            if let Some(known) = known
+                && self.may_use(known.needs)
+            {
+                return Ok(known.found);
             }
         }
+        let outer_needed = std::mem::replace(&mut self.needed, self.depth);
         self.depth += 1;
         let outer = std::mem::take(&mut self.circles);
         let outer_values = std::mem::take(&mut self.value_circles);
@@ -1834,6 +1937,7 @@ impl<'s, 'a> Solver<'s, 'a> {
             self.value_circles &= !(1 << at);
         }
         self.depth -= 1;
+        let needs = self.needs_since(self.depth, outer_needed);
         let is_whole = self.circles.to == 0 && self.value_circles == 0;
         self.circles.add(outer);
         self.value_circles |= outer_values;
@@ -1846,12 +1950,21 @@ impl<'s, 'a> Solver<'s, 'a> {
         };
         let has_vars = matches!(&found, AssocValue::Known(ty) if ty.any(&mut is_var));
         let is_final = !matches!(&found, AssocValue::Unknown(doubts) if !has_end(doubts));
-        if is_closed && !has_vars && is_whole && is_final {
+        if let Some(needs) = needs
+            && is_closed
+            && !has_vars
+            && is_whole
+            && is_final
+        {
+            let settled = Settled {
+                found: found.clone(),
+                needs,
+            };
             if is_shared {
                 let mut assoc = self.shared().assoc.write().expect("no panic");
-                assoc.insert(of.clone(), found.clone());
+                assoc.insert(of.clone(), settled);
             } else {
-                self.settled_assoc.insert(of.clone(), found.clone());
+                self.settled_assoc.insert(of.clone(), settled);
             }
         }
         Ok(found)

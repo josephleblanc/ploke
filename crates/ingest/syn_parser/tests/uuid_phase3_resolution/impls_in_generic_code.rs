@@ -143,6 +143,24 @@ fn compare_with(http: &str, lib: &str, params: &str, predicates: &str, asked: &[
         }
     }
 
+    // Also where a question ends too early, that does not depend on what was asked before.
+    for depth in [2, 4, 8, 12] {
+        let limits = Limits {
+            depth,
+            ..Limits::default()
+        };
+        let new = || impls(&graph, &trees).with_limits(limits);
+        let ask = |impls: &Impls<'_>, at: usize| answer(impls, nodes[at].0, nodes[at].1);
+        let alone: Vec<_> = (0..nodes.len()).map(|at| ask(&new(), at)).collect();
+        let all = new();
+        let after: Vec<_> = (0..nodes.len()).map(|at| ask(&all, at)).collect();
+        assert_eq!(alone, after, "one after the other, at most {depth} deep");
+        let all = new();
+        let mut after: Vec<_> = (0..nodes.len()).rev().map(|at| ask(&all, at)).collect();
+        after.reverse();
+        assert_eq!(alone, after, "the last one first, at most {depth} deep");
+    }
+
     let dir = tempfile::tempdir().expect("temporary folder");
     let file = dir.path().join("lib.rs");
     std::fs::write(&file, &judged).expect("source");
@@ -798,6 +816,65 @@ fn what_a_trait_outside_promises() {
             "?<T as http::Service>::Body: Iterator",
             "<O as Own>::Error: Sized",
             "<O as Own>::Error: Clone",
+        ],
+    );
+}
+
+/// As far as rustc goes, which is more than one stack has space for: each struct has the one before it as its field.
+#[test]
+fn a_question_goes_as_deep_as_in_rustc() {
+    let chain = |count: usize| {
+        let all = (1..=count).map(|at| {
+            let before = at - 1;
+            format!(
+                "pub struct S{at}(pub S{before}); impl Shape for S{at} where S{before}: Shape {{}}\n"
+            )
+        });
+        let first = "pub trait Shape {} pub struct S0(pub u8); impl Shape for S0 {}\n";
+        std::iter::once(first.to_string())
+            .chain(all)
+            .collect::<String>()
+    };
+    let asked = ["S100: Shape", "S100: Send", "S40: Shape", "S100: Copy"];
+    compare(&chain(100), "", "", &asked);
+    // For rustc this is an error.
+    let lib = chain(140) + "pub struct Ask0(S140, dyn Shape); pub struct Ask1(S140, dyn Send);";
+    let (graph, trees) = parse(&lib);
+    let impls = impls(&graph, &trees);
+    for node in graph.defined_types() {
+        if let TypeDefNode::Struct(node) = node
+            && node.name.starts_with("Ask")
+        {
+            assert_eq!(answer(&impls, node, false), "open", "{}", node.name);
+        }
+    }
+}
+
+/// Each of these leads to the one before it. With a small limit the later ones end too early, and have to do so also if the
+/// answer about the earlier ones is there already.
+#[test]
+fn an_answer_that_is_there_does_not_make_a_question_shorter() {
+    compare(
+        "pub trait Shape {} pub trait Every { type Out; } pub struct Wrap<T>(pub T); pub struct Pair<T, U>(pub T, pub U);
+         impl Shape for u8 {} impl<T: Shape> Shape for Wrap<T> {}
+         impl<T: Shape, U: Shape> Shape for Pair<T, U> {}
+         impl Every for u8 { type Out = u16; } impl<T: Every> Every for Wrap<T> { type Out = Wrap<T::Out>; }",
+        "T",
+        "T: Shape",
+        &[
+            "Wrap<u8>: Shape",
+            "Wrap<Wrap<u8>>: Shape",
+            "Wrap<Wrap<Wrap<u8>>>: Shape",
+            "Wrap<Wrap<Wrap<Wrap<u8>>>>: Shape",
+            "Wrap<Wrap<Wrap<Wrap<Wrap<Wrap<u8>>>>>>: Shape",
+            "Wrap<Wrap<Wrap<Wrap<Wrap<Wrap<Wrap<Wrap<Wrap<u8>>>>>>>>>: Shape",
+            "Pair<Wrap<Wrap<Wrap<u8>>>, Wrap<Wrap<Wrap<Wrap<u8>>>>>: Shape",
+            "Wrap<Wrap<T>>: Shape",
+            "Wrap<Wrap<Wrap<Wrap<T>>>>: Shape",
+            "Wrap<Wrap<Wrap<Wrap<u16>>>>: Shape",
+            "<Wrap<Wrap<u8>> as Every>::Out = Wrap<Wrap<u16>>",
+            "<Wrap<Wrap<Wrap<Wrap<u8>>>> as Every>::Out = Wrap<Wrap<Wrap<Wrap<u16>>>>",
+            "<Wrap<Wrap<Wrap<Wrap<Wrap<Wrap<u8>>>>>> as Every>::Out = Wrap<Wrap<Wrap<Wrap<Wrap<Wrap<u16>>>>>>",
         ],
     );
 }
