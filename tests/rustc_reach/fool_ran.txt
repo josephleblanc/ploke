@@ -258,3 +258,12 @@ macro_of_another_version_of_a_package	door	main; start
 allocator_of_a_package	door	main; start
 package_that_nobody_names	door	main; start
 package_that_is_only_named	door	main; start
+path_argument_of_the_trait	door	<L as Give<u16>>::give; door; main; start
+path_type_from_a_later_use	door	<Cup as std::default::Default>::default; <L as std::default::Default>::default; door; main; start; take
+path_to_a_provided_method	door	<L as std::cmp::PartialEq>::eq; <L as std::cmp::PartialEq>::ne; door; main; start
+path_to_an_impl_of_std	door	<<T as std::slice::<impl [T]>::to_vec_in::ConvertVec>::to_vec::DropGuard<'_, L, std::alloc::Global> as std::ops::Drop>::drop; <L as std::clone::Clone>::clone; <L as std::slice::<impl [T]>::to_vec_in::ConvertVec>::to_vec::<std::alloc::Global>; door; main; start
+path_behind_a_deref	door	<Cup as std::ops::Deref>::deref; <L as std::clone::Clone>::clone; door; main; start
+path_to_a_const	door	door; main; start
+path_for_a_type_parameter	door	<L as std::clone::Clone>::clone; door; main; run::<L>; start
+path_as_a_value	door	<L as std::clone::Clone>::clone; door; main; start
+path_to_a_trait_of_a_member	door	<L as ext::Shine>::glow; door; main; start

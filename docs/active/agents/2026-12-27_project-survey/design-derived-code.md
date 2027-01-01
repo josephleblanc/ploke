@@ -104,7 +104,7 @@ Whether the last build was with it is one yes or no, and that is in `inputs_hash
 - **Open, with a cause:** derives of packages; `fmt` until `calls`; which impl is meant, until `calls`; derives in functions, until `bodymacros`; `#[derive_const]`; default values of fields (nightly).
 - **Missed:** none known.
 
-**In steps** (1 to 4 are done): (1) the gap for derives in functions, and the test for package derives; (2) bodies in `ploke-mbe` with the comparison; (3) let them through, `FORMATS` gets a line; (4) `check-reach` reads them (2027-01-01, next section); (5) `fmt` and local types: open, see the next section, and the calls of a trait by its path.
+**In steps** (1 to 4 are done): (1) the gap for derives in functions, and the test for package derives; (2) bodies in `ploke-mbe` with the comparison; (3) let them through, `FORMATS` gets a line; (4) `check-reach` reads them (2027-01-01, next section); (5) `fmt` and local types: open, see the next section.
 
 ## Step 4: `check-reach` reads them (2027-01-01)
 
@@ -112,7 +112,7 @@ Whether the last build was with it is one yes or no, and that is in `inputs_hash
 
 What comes out, by the rules that written code gets:
 - `PartialEq` compares the fields with `==`, an operator that is resolved by its type. A door behind the `eq` of a field is found.
-- `Clone`, `Default`, `Hash`, `Ord` and `PartialOrd` call the trait by its path, as rustc writes them: `::core::clone::Clone::clone(&self.g)`. ploke answers that with "any impl of the trait" (`leads_outside` in `bodies/names.rs`), in written code too, so the method is `can't tell` with `trait-item`, and `drop` since what the call gives is not known. rustc probes such a call with the type of its first argument, as `x.clone()` (`rustc_hir_typeck/src/method/path.rs`). Until the solver does the same, a door behind a hand-written `clone`, `cmp`, `hash` or `default` of a field is **not found** by the derived method; it is `can't tell`, never `clear`.
+- `Clone`, `Default`, `Hash`, `Ord` and `PartialOrd` call the trait by its path, as rustc writes them: `::core::clone::Clone::clone(&self.g)`. Since 2027-01-01 this is what the type of the field has (section 7 of [design-inference](design-inference.md)), in written code too, so a door behind a hand-written `clone`, `cmp`, `hash` or `default` of a field is found. It needs the record of the standard library: without it ploke does not know what `clone` takes, and the method is `can't tell` with `trait-item` and `drop`. Where the field is of `std` (`u8`, `String`, `Vec<Lamp>`), the impl is one of `std`, which is not read: that stays `trait-item`, as `x.clone()` does.
 - `*self` (a `Copy` type beside `Clone` in the same or an earlier `#[derive]`, unions) and a type without fields run nothing: clear.
 - A field of `std` or of a package, as `String`: its method is `std` or `package`, not read.
 - A type parameter: as the caller says, `trait-item`, as in written code.
@@ -120,6 +120,8 @@ What comes out, by the rules that written code gets:
 
 On ploke, written code without tests, `with-std check-reach --pieces` at the start of 2027-01-01 and after: 17,361 derived methods went from 0 clear, 0 forbidden, 17,361 can't tell to 1,860 clear, 24 forbidden (all by the rule for protected code that is no entry point), 15,477 can't tell. Of the 16,877 pieces whose only reason was `derived`, 1,894 are clear and 14,947 can't tell: 8,398 name a derived method that is still not read (`Debug`, and `Serialize`, `Display`, `Error` and others of packages), 2,396 have only `trait-item` (the call by its path), 2,067 `drop` and `trait-item`, the rest `deref`, `drop`, `operator` and `std` from `PartialEq` and `PartialOrd` on enums (`discriminant_value`).
 
+With calls of a trait by its path (same day, same command, code of 7876d08c1): clear derived methods go from 1,863 to 1,887. Of all 73,436 pieces, tests included, those whose only reason is `trait-item` go from 7,194 to 6,802. Few become clear, because most such paths lead to an impl of `std` (`String`, `usize`, `Option<String>`), which is not read.
+
 Tests: `the_code_of_a_derive_of_std_is_read`, `a_derive_inside_of_a_function_stays_a_gap` and `the_derive_of_a_package_is_not_read` in `xtask/src/reach/listed.rs`. The 19 programs of `tests/rustc_reach/derives.txt`: 1 found (`field_eq`), 1 cleared, 17 can't tell or not cleared, none missed.
 
-**Open after step 4:** the call of a trait item by its path with a known argument (above); `fmt`, whose text is rustc's but whose body is not read, since each field is handed over as `&dyn Debug` and `check-reach` does not follow that (`Impls::in_table` says what stands in the table and is used nowhere yet).
+**Open after step 4:** what the impls of `std` run (above); `fmt`, whose text is rustc's but whose body is not read, since each field is handed over as `&dyn Debug` and `check-reach` does not follow that (`Impls::in_table` says what stands in the table and is used nowhere yet).

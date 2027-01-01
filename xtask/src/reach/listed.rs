@@ -551,10 +551,11 @@ pub mod tests {
     }
 
     /// The code that a derive of `std` makes is read as written code is, and what it runs decides by the same rules. rustc
-    /// writes `Clone::clone(&self.g)`, `Ord::cmp(..)` and `Default::default()` as calls of a trait by its path: ploke answers
-    /// "any impl of the trait" to those, in written code too (`leads_outside` in `bodies/names.rs`), so they are `can't tell`.
-    /// An operator, as `==` of `PartialEq`, is resolved by its type, so the door behind it is found. `*self` runs nothing.
-    /// `Debug` hands its fields over as `&dyn Debug`, which is not followed: it stays a gap.
+    /// writes `Clone::clone(&self.g)`, `Ord::cmp(..)` and `Default::default()` as calls of a trait by its path, which run what the
+    /// type of the field has. Here only `default` has its types: without the record of the standard library ploke does not know
+    /// what `clone` and the others take, so they are `can't tell`. An operator, as `==` of `PartialEq`, is resolved by its type,
+    /// so the door behind it is found. `*self` runs nothing. `Debug` hands its fields over as `&dyn Debug`, which is not
+    /// followed: it stays a gap.
     #[test]
     fn the_code_of_a_derive_of_std_is_read() {
         let app = "#![allow(dead_code)]
@@ -597,7 +598,7 @@ pub mod tests {
             fn open_partial_cmp() { let _ = Less(G).partial_cmp(&Less(G)); }
             fn open_cmp() { let _ = Ordered(OrdG).cmp(&Ordered(OrdG)); }
             fn open_hash(h: std::collections::hash_map::DefaultHasher) { use std::hash::Hash; Hashed(G).hash(&mut h); }
-            fn open_default() { let _ = Made::default(); }
+            fn door_default() { let _ = Made::default(); }
             fn open_recursive() { let _ = Recursive { _next: None, g: G }.clone(); }
             fn under_cfg_attr() { let _ = Under { g: G }.clone(); }
             fn quiet_beside() { let _ = Beside { _g: G }.clone(); }
@@ -611,7 +612,7 @@ pub mod tests {
         let (facts, forbidden) = facts("[tasks]\nfar::door", &[far], app).expect("the facts");
         let found = judge(&facts, &forbidden);
         let is = |path: &str| found.get(path).unwrap_or_else(|| panic!("no piece {path}"));
-        for name in ["door_eq", "door_eq_named", "door_eq_enum"] {
+        for name in ["door_eq", "door_eq_named", "door_eq_enum", "door_default"] {
             assert_eq!(*is(&format!("app::{name}")), Verdict::Forbidden, "{name}");
         }
         for name in [
@@ -622,7 +623,6 @@ pub mod tests {
             "open_partial_cmp",
             "open_cmp",
             "open_hash",
-            "open_default",
             "open_recursive",
             "open_debug",
             "open_param",
@@ -634,11 +634,12 @@ pub mod tests {
         for name in ["quiet_beside", "quiet_union", "quiet_default_enum"] {
             assert_eq!(*is(&format!("app::{name}")), Verdict::Clear, "{name}");
         }
-        // The derived methods themselves: found behind an operator, open behind a path, nothing in `*self`.
+        // The derived methods themselves: found behind an operator and `default`, nothing in `*self`.
         for path in [
             "<app::Equal as PartialEq>::eq",
             "<app::EqualNamed as PartialEq>::eq",
             "<app::EqualEnum as PartialEq>::eq",
+            "<app::Made as Default>::default",
         ] {
             assert_eq!(*is(path), Verdict::Forbidden, "{path}");
         }
@@ -650,7 +651,6 @@ pub mod tests {
             "<app::Less as PartialOrd>::partial_cmp",
             "<app::Ordered as Ord>::cmp",
             "<app::Hashed as Hash>::hash",
-            "<app::Made as Default>::default",
             "<app::Recursive as Clone>::clone",
         ] {
             assert_eq!(*is(path), Verdict::CannotTell, "{path}");
@@ -679,7 +679,7 @@ pub mod tests {
                 .collect()
         };
         assert_eq!(reasons("<app::Shown as Debug>::fmt"), ["derived"]);
-        // The call by its path is "any impl", and what it gives is not known, so it can be dropped.
+        // What `clone` takes is not known, so neither is the impl, nor what it gives, which can be dropped.
         assert_eq!(
             reasons("<app::Named as Clone>::clone"),
             ["trait-item", "drop"]

@@ -1125,6 +1125,120 @@ fn a_function_of_a_trait_as_a_value_is_that_of_its_type() {
     }
 }
 
+/// The same for a call, whose arguments and result say the type. Each answer that is not open is what the real compiler ran.
+#[test]
+fn a_call_by_the_path_of_a_trait_is_that_of_its_type() {
+    let more = "\
+pub trait Make: Sized { fn make() -> Self; fn give<T>(_: T) -> Self; const TOP: Self; const ALL: [Self; 2]; fn or() -> Self { loop {} } }
+impl Make for Shell { fn make() -> Self { Shell } fn give<T>(_: T) -> Self { Shell } const TOP: Self = Shell; const ALL: [Self; 2] = [Shell, Shell]; }
+impl Make for Pipe { fn make() -> Self { Pipe } fn give<T>(_: T) -> Self { Pipe } const TOP: Self = Pipe; const ALL: [Self; 2] = [Pipe, Pipe]; }
+impl<T: Make> Make for Vec<T> { fn make() -> Self { loop {} } fn give<U>(_: U) -> Self { loop {} } const TOP: Self = Vec::new(); const ALL: [Self; 2] = [Vec::new(), Vec::new()]; }
+pub struct Holds { shell: Shell, wrap: Wrap<u8> }
+impl std::ops::Deref for Wrap<u8> { type Target = Shell; fn deref(&self) -> &Shell { &Shell } }
+pub fn take(_: Shell) {}
+pub trait Glow { fn glow(&self); }
+impl Glow for Shell { fn glow(&self) {} }
+";
+    let mut wrong = Vec::new();
+    for (code, name, wanted) in [
+        // `Self` comes from what stands for `self`: a place, a field, a reference of either kind.
+        ("Run::run(&Shell);", "Run::run", "Method@7"),
+        ("Run::run(&holds.shell);", "Run::run", "Method@7"),
+        (
+            "let mut s = Shell; Run::run(&mut s);",
+            "Run::run",
+            "Method@7",
+        ),
+        // No `*` is added to make a type fit: `Wrap` has the trait itself, and a `*` that is written counts.
+        ("Run::run(&holds.wrap);", "Run::run", "Method@16"),
+        ("Run::run(&*holds.wrap);", "Run::run", "Method@7"),
+        ("Run::with(&Shell, 1);", "Run::with", "Method@8"),
+        ("Run::run(&Pipe);", "Run::run", "Method@2"),
+        // ... or from what is expected: a `let`, a field, a parameter, what the function gives, the type around.
+        ("let _: Shell = Make::make();", "Make::make", "Method@24"),
+        (
+            "Holds { shell: Make::make(), ..holds };",
+            "Make::make",
+            "Method@24",
+        ),
+        ("take(Make::make());", "Make::make", "Method@24"),
+        ("let _: Pipe = Make::give(1);", "Make::give", "Method@25"),
+        (
+            "let _: Vec<Shell> = Make::make();",
+            "Make::make",
+            "Method@26",
+        ),
+        ("let _: Shell = Make::or();", "Make::or", "Method@23"),
+        // ... or from later code.
+        ("let s = Make::make(); take(s);", "Make::make", "Method@24"),
+        (
+            "let (mut s, p) = (Make::make(), Pipe); s = p;",
+            "Make::make",
+            "Method@25",
+        ),
+        // The arguments of the trait choose the impl too, whether they are written or not.
+        ("Give::give(&Pipe, 1u16);", "Give::give", "Method@14"),
+        ("Give::give(&Pipe, 1u8);", "Give::give", "Method@12"),
+        (
+            "Give::<u16>::give(&Pipe, 1);",
+            "Give::<u16>::give",
+            "Method@14",
+        ),
+        (
+            "Give::<_>::give(&Pipe, 1u16);",
+            "Give::<_>::give",
+            "Method@14",
+        ),
+        (
+            "keep(Pipe, |p| Give::give(p, 1u16));",
+            "Give::give",
+            "Method@14",
+        ),
+        // A const has its type from what is expected.
+        ("let _: Shell = Make::TOP;", "Make::TOP", "AssocConst@24"),
+        (
+            "let _: [Pipe; 2] = Make::ALL;",
+            "Make::ALL",
+            "AssocConst@25",
+        ),
+        // What the caller chose, or what the type does not say.
+        ("Run::run(&t);", "Run::run", "any Method@2"),
+        ("let _: T = Make::make();", "Make::make", "any Method@23"),
+        ("let _: T = Make::TOP;", "Make::TOP", "any AssocConst@23"),
+        (
+            "let d: &dyn Glow = &Shell; Glow::glow(d);",
+            "Glow::glow",
+            "any Method@30",
+        ),
+        // Of a type or argument that ploke does not know it says nothing.
+        ("Run::run(&missing());", "Run::run", "any Method@2"),
+        ("Run::run(&Wrap(missing()));", "Run::run", "any Method@2"),
+        (
+            "Give::give(&Pipe, missing());",
+            "Give::give",
+            "any Method@12",
+        ),
+        ("let _ = Make::make();", "Make::make", "any Method@23"),
+    ] {
+        let text = format!("{RUNS}{more}fn go<T: Run + Make>(t: T, holds: Holds) {{ {code} }}\n");
+        let found = uses_of("2021", &text, |kind| {
+            matches!(kind, UseKind::Call | UseKind::Value)
+        });
+        let found: Vec<_> = found
+            .iter()
+            .filter(|line| line.starts_with(&format!("{name} ")))
+            .collect();
+        let kind = match wanted.contains("Const") {
+            true => "Value",
+            false => "Call",
+        };
+        if found != [&format!("{name} {kind} {wanted}")] {
+            wrong.push(format!("{code} {found:?}, not {wanted}"));
+        }
+    }
+    assert_eq!(wrong, Vec::<String>::new());
+}
+
 /// `print::<Lamp>` is another value than `print::<Cup>`. Each argument that is not known says so by itself.
 #[test]
 fn a_function_as_a_value_has_its_arguments() {

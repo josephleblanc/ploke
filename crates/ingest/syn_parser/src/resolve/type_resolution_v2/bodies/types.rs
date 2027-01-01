@@ -192,8 +192,11 @@ impl CodeTypes {
             Kind::Code(own) if matches!(own.of, CodeOf::Function { .. }) => own.first_type(),
             _ => return Vec::new(),
         };
-        let args = self.table.parts(at)[..count].iter();
-        let args = args.map(|part| match part {
+        self.answers(&self.table.parts(at)[..count])
+    }
+
+    pub(super) fn answers(&self, args: &[Part]) -> Vec<Answer<Arg, &TypeGap>> {
+        let args = args.iter().map(|part| match part {
             Part::Type(ty) => match self.answer(*ty) {
                 Answer::All(ty) => Answer::All(Arg::Type(ty)),
                 Answer::AtLeast(more) => {
@@ -316,6 +319,8 @@ pub(super) struct ItemAt(pub(super) BlockId, pub(super) usize);
 /// A function, method or constant that has a declaration.
 pub(super) struct OfItem {
     pub(super) scheme: Arc<Scheme>,
+    /// `Shape::<..>::f`
+    pub(super) of_trait: Vec<Arg>,
     /// `f::<..>`
     pub(super) args: Vec<Arg>,
     /// The type before the name, with the arguments of the trait. `None` if it can be any: `Default::default()`.
@@ -342,6 +347,14 @@ pub(super) struct Meant<'a> {
     pub(super) held: CodeValues,
     /// Of arrays like `[0; N]`.
     pub(super) lengths: HashMap<ExprId, Const>,
+    /// Items of traits whose path does not say which impl has them: `Clone::clone(x)`. Their leads come with the types.
+    pub(super) of_traits: HashMap<PathId, OfTrait<'a>>,
+}
+
+pub(super) struct OfTrait<'a> {
+    /// The number of its use.
+    pub(super) at: usize,
+    pub(super) site: Rc<CodeSite<'a>>,
 }
 
 impl Meant<'_> {
@@ -499,6 +512,8 @@ struct Typing<'w, 'a, 'g> {
     inside: Vec<(TyAt, TyAt)>,
     /// Those that are used as values. The place here is the number in their types.
     functions: Vec<FunctionOf>,
+    /// What each of [`Meant::of_traits`] is used with.
+    of_traits: Vec<(PathId, Vec<Part>)>,
     /// How many closures, and `async` blocks in closures, are around the code that is read now.
     taking: usize,
     /// Whether the code that is read now can have an `.await`.
@@ -535,6 +550,8 @@ pub(super) struct Typed {
     pub(super) types: CodeTypes,
     pub(super) methods: Vec<(MethodCallId, Answer<Candidates, Doubt>)>,
     pub(super) unwritten: Vec<Unwritten>,
+    /// What the items of traits are used with, as their [`Scheme`]s have the parameters.
+    pub(super) of_traits: Vec<(PathId, Vec<Part>)>,
 }
 
 pub(super) fn types_in<'a>(impls: &Impls<'a>, code: &Code, meant: &Meant<'a>) -> Found<Typed> {
@@ -543,6 +560,7 @@ pub(super) fn types_in<'a>(impls: &Impls<'a>, code: &Code, meant: &Meant<'a>) ->
             types: CodeTypes::default(),
             methods: Vec::new(),
             unwritten: Vec::new(),
+            of_traits: Vec::new(),
         });
     };
     let mut table = Table::default();
@@ -565,6 +583,7 @@ pub(super) fn types_in<'a>(impls: &Impls<'a>, code: &Code, meant: &Meant<'a>) ->
         casts: Vec::new(),
         inside: Vec::new(),
         functions: Vec::new(),
+        of_traits: Vec::new(),
         taking: 0,
         waits: false,
         bound: Vec::new(),
@@ -632,6 +651,12 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 types.to = closing.ty(&mut self, types.to).0;
             }
         }
+        let mut of_traits = std::mem::take(&mut self.of_traits);
+        for (_, args) in &mut of_traits {
+            for part in args {
+                *part = closing.part(&mut self, *part).0;
+            }
+        }
         let mut value_calls = std::mem::take(&mut self.value_calls);
         for own in &mut value_calls {
             if let Ok(call) = &mut own.call {
@@ -651,6 +676,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             },
             methods,
             unwritten,
+            of_traits,
         })
     }
 
@@ -711,6 +737,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             ..own
         });
         Typed {
+            of_traits: Vec::new(),
             unwritten: unwritten.collect(),
             types: CodeTypes {
                 exprs: vec![unknown; self.exprs.len()].into(),
@@ -1301,6 +1328,9 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             }
             Named::Item(own) => {
                 let callee = self.callee_of(own);
+                if meant.of_traits.contains_key(&path) {
+                    self.of_traits.push((path, callee.args.clone()));
+                }
                 let Scheme {
                     of, head, types, ..
                 } = &*own.scheme;

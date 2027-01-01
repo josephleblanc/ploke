@@ -3,7 +3,13 @@
 use std::{collections::BTreeSet, path::Path};
 
 use super::{super::PackageRecords, *};
-use crate::parser::{KnownPackages, Unrecorded};
+use crate::{
+    parser::{KnownPackages, Unrecorded, bodies::UseKind},
+    resolve::{
+        module_tree::ModuleTree,
+        type_resolution_v2::bodies::{BodyTargetId, How, Lead, LeadTo, resolve_types_and_bodies},
+    },
+};
 
 const BASE: &str = "
     pub struct Lamp;
@@ -106,13 +112,11 @@ fn with_packages(library: &str, types: &[&str], ask: impl FnOnce(&Impls<'_>, &[T
     with_packages_called(["noisy", "still"], library, types, ask);
 }
 
-/// `called`: the names of `noisy` and `still`.
-fn with_packages_called(
+/// A package with this text that depends on all of these. `called`: the names of `noisy` and `still`.
+fn parsed_with_packages(
     [noisy, still]: [&str; 2],
-    library: &str,
-    types: &[&str],
-    ask: impl FnOnce(&Impls<'_>, &[Ty]),
-) {
+    text: &str,
+) -> (ParsedCodeGraph, Vec<ModuleTree>) {
     let folder = tempfile::tempdir().expect("a folder");
     let folder = folder.path();
     write(folder, "base", &[], BASE);
@@ -125,14 +129,11 @@ fn with_packages_called(
         "#[proc_macro_derive(Make)] pub fn make() {}",
     );
     let manifest = folder.join("maker/Cargo.toml");
-    let text = std::fs::read_to_string(&manifest).expect("a file");
-    std::fs::write(manifest, text + "[lib]\nproc-macro = true\n").expect("a file");
+    let known = std::fs::read_to_string(&manifest).expect("a file");
+    std::fs::write(manifest, known + "[lib]\nproc-macro = true\n").expect("a file");
     write(folder, "middle", &["lights = base", "maker"], MIDDLE);
     write(folder, noisy, &[], NOISY);
     write(folder, still, &[], STILL);
-    let asks = types.iter().enumerate();
-    let asks = asks.map(|(at, ty)| format!("fn ask{at}(x: {ty}) {{}}\n"));
-    let text = format!("{library}\n{}", asks.collect::<String>());
     write(folder, "murky", &["base"], MURKY);
     write(folder, "above", &["base"], ABOVE);
     write(folder, "aside", &["base"], ASIDE);
@@ -141,7 +142,7 @@ fn with_packages_called(
     let uses = [
         "above", "aside", "base", "beyond", "idle", "middle", "murky", noisy, still,
     ];
-    write(folder, "top", &uses, &text);
+    write(folder, "top", &uses, text);
     // Its tests use a package that depends on it.
     write(
         folder,
@@ -169,7 +170,19 @@ fn with_packages_called(
     let made: Vec<_> = records.counts().map(|(name, ..)| name).collect();
     // `top` twice: only the tests need `helper`, and that needs `top` too.
     assert_eq!(made.len(), 13, "{made:?}");
+    (graph, trees)
+}
 
+fn with_packages_called(
+    called: [&str; 2],
+    library: &str,
+    types: &[&str],
+    ask: impl FnOnce(&Impls<'_>, &[Ty]),
+) {
+    let asks = types.iter().enumerate();
+    let asks = asks.map(|(at, ty)| format!("fn ask{at}(x: {ty}) {{}}\n"));
+    let text = format!("{library}\n{}", asks.collect::<String>());
+    let (graph, trees) = parsed_with_packages(called, &text);
     let member = Member::read(&graph, &trees, OutsideLinks::default()).expect("a package");
     let impls = member.impls(&[]).expect("impls").remove(0);
     let types = (0..types.len()).map(|at| {
@@ -216,6 +229,61 @@ fn a_type_is_the_same_by_each_name() {
         // It can come from `gone`, so nobody knows it.
         assert!(matches!(types[7], Ty::Outside { .. }));
     });
+}
+
+/// `base::Glow::glow(&Mine)` runs our impl. Where the package itself has the function, it stays that of any impl.
+#[test]
+fn a_call_by_the_path_of_a_trait_of_a_package_is_that_of_our_impl() {
+    let text = "
+        pub struct Mine;
+        impl base::Glow for Mine { fn glow(&self) -> u8 { 2 } }
+        impl base::Make<u16> for Mine { fn make(&self) -> u16 { 2 } }
+        impl base::Make<u8> for Mine { fn make(&self) -> u8 { 3 } }
+        pub struct Plain;
+        impl base::Glow for Plain {}
+        fn go() {
+            base::Glow::glow(&Mine);
+            let _: u16 = base::Make::make(&Mine);
+            base::Make::<u8>::make(&Mine);
+            base::Glow::glow(&Plain);
+            base::Glow::glow(&base::Lamp);
+        }";
+    let (graph, trees) = parsed_with_packages(["noisy", "still"], text);
+    let (_, all) = resolve_types_and_bodies(&graph, &trees).expect("the code");
+    let uses = all.bodies.iter().flat_map(|body| &body.uses);
+    let calls = uses.filter(|one| one.kind == UseKind::Call);
+    let found = calls.map(|one| match &one.leads {
+        Answer::All(leads) => match &leads[..] {
+            [
+                Lead {
+                    how: How::AnyImpl,
+                    to: LeadTo::Outside(path),
+                },
+            ] => path.join("::"),
+            [
+                Lead {
+                    how: How::One,
+                    to: LeadTo::Item(BodyTargetId::Method(id)),
+                },
+            ] => {
+                let of = graph
+                    .impls()
+                    .iter()
+                    .position(|node| node.methods.iter().any(|own| own.id == *id));
+                format!("impl {}", of.expect("its impl"))
+            }
+            other => format!("{other:?}"),
+        },
+        open => format!("{open:?}"),
+    });
+    let wanted = [
+        "impl 0",
+        "impl 1",
+        "impl 2",
+        "base::Glow::glow",
+        "base::Glow::glow",
+    ];
+    assert_eq!(found.collect::<Vec<_>>(), wanted);
 }
 
 /// `$crate` is the package of the macro, also where that name means another version of it.

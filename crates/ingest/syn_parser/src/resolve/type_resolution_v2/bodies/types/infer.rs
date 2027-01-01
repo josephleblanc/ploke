@@ -443,9 +443,12 @@ impl<'a> Typing<'_, 'a, '_> {
         }
     }
 
-    /// What a function declares, with an unknown for each parameter that `written` does not say.
-    /// What `scheme` declares with new unknowns for its parameters, and these.
-    pub(super) fn declared(&mut self, scheme: &Scheme, written: &[Arg]) -> (Declares, Vec<Arg>) {
+    /// What a function declares, and the values of its parameters: new unknowns where `written` does not say them.
+    fn declared<'t>(
+        &mut self,
+        scheme: &Scheme,
+        written: impl Iterator<Item = (usize, &'t Arg)>,
+    ) -> (Declares, Vec<Arg>) {
         let values = scheme.params.iter().map(|param| match param {
             Arg::Type(_) => {
                 let number = self.add_unknown(VarKind::Any, TypeGap::Later);
@@ -457,7 +460,7 @@ impl<'a> Typing<'_, 'a, '_> {
             }
         });
         let mut values: Vec<_> = values.collect();
-        for (at, arg) in scheme.own.clone().zip(written) {
+        for (at, arg) in written {
             values[at] = self.fresh_arg(arg, &TypeGap::Later);
         }
         let mut found = scheme.with(&values);
@@ -1514,7 +1517,8 @@ impl<'a> Typing<'_, 'a, '_> {
                     let Arg::Type(on) = on else {
                         unreachable!("a type gives a type");
                     };
-                    Some(self.callee(&scheme, args, Some((on, args_of)), false))
+                    let written = scheme.own.clone().zip(args);
+                    Some(self.callee(&scheme, written, Some((on, args_of)), false))
                 }
                 None => None,
             },
@@ -1524,10 +1528,10 @@ impl<'a> Typing<'_, 'a, '_> {
     }
 
     /// `on`: the type of the impl or, for `x.name()`, that of `self`, with the arguments of the trait.
-    pub(super) fn callee(
+    fn callee<'t>(
         &mut self,
         scheme: &Scheme,
-        written: &[Arg],
+        written: impl Iterator<Item = (usize, &'t Arg)>,
         on: Option<(Ty, Vec<Arg>)>,
         is_path: bool,
     ) -> Callee {
@@ -1585,7 +1589,11 @@ impl<'a> Typing<'_, 'a, '_> {
             let args = args.map(|arg| self.answered(arg, &mut question)).collect();
             (ty, args)
         });
-        self.callee(&named.scheme, &named.args, on, true)
+        let scheme = &*named.scheme;
+        // The type that has the trait is the first parameter.
+        let of_trait = (1..scheme.own.start).zip(&named.of_trait);
+        let written = of_trait.chain(scheme.own.clone().zip(&named.args));
+        self.callee(scheme, written, on, true)
     }
 
     /// Why nobody knows it: the first doubt, or the cause of the unknown that it is about.
@@ -1752,27 +1760,33 @@ impl Closing {
                 let parts = typing.table.parts(ty).clone();
                 let mut new = Vec::new();
                 for part in parts.iter() {
-                    new.push(match part {
-                        Part::Type(ty) => {
-                            let (ty, more) = self.ty(typing, *ty);
-                            rules.add(more);
-                            Part::Type(ty)
-                        }
-                        Part::Const(at) => {
-                            let at = typing.head_const(*at);
-                            let is_open = matches!(typing.table.length(at), Const::Var(_));
-                            Part::Const(match is_open {
-                                true => typing.table.add_const(&Const::Written("_".to_string())),
-                                false => at,
-                            })
-                        }
-                    });
+                    let (part, more) = self.part(typing, *part);
+                    rules.add(more);
+                    new.push(part);
                 }
                 typing.table.with_parts(ty, &new)
             }
         };
         self.known.insert(ty, (own, rules));
         (own, rules)
+    }
+
+    pub(super) fn part(&mut self, typing: &mut Typing<'_, '_, '_>, part: Part) -> (Part, Rules) {
+        match part {
+            Part::Type(ty) => {
+                let (ty, rules) = self.ty(typing, ty);
+                (Part::Type(ty), rules)
+            }
+            Part::Const(at) => {
+                let at = typing.head_const(at);
+                let is_open = matches!(typing.table.length(at), Const::Var(_));
+                let at = match is_open {
+                    true => typing.table.add_const(&Const::Written("_".to_string())),
+                    false => at,
+                };
+                (Part::Const(at), Rules::default())
+            }
+        }
     }
 
     pub(super) fn answer<T>(

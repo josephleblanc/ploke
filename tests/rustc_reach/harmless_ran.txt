@@ -30,3 +30,5 @@ quiet_known_attributes	-	<L as std::default::Default>::default; L::start; go; ma
 quiet_meeting	-	go; half; main; no; start
 quiet_attribute_in_the_trait_of_another	-	S::go; main; start
 quiet_attribute_in_a_trait_and_an_own_method	-	S::go; main; start
+quiet_path_to_a_reference	-	main; start
+quiet_path_other_argument	-	<L as Give<u8>>::give; main; start
