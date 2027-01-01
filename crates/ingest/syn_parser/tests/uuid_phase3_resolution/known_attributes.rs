@@ -1,0 +1,175 @@
+//! What others see of a function under an attribute macro that is known: `KnownMacro::keeps_signature`.
+
+use syn_parser::parser::bodies::UseKind;
+use syn_parser::{KnownPackages, parse_crate_with_packages};
+
+use super::body_names::{pin, uses_of_parsed};
+use super::dependency_macros::write_files;
+
+const TRACING: &str = "tracing-attributes 0.1.31";
+
+/// Whether all method calls are certain in an app with this code. The macros are those of four packages of crates.io, where
+/// `tracing` is the name and version of the one with `instrument`.
+fn is_certain(tracing: &str, code: &str) -> bool {
+    let dir = tempfile::tempdir().expect("a folder");
+    let attributes = |names: &[&str]| {
+        let one = |name: &&str| {
+            format!("#[proc_macro_attribute] pub fn {name}(_: T, _: T) -> T {{ panic!() }}\n")
+        };
+        names.iter().map(one).collect::<String>()
+    };
+    let packages = [
+        (tracing, attributes(&["instrument", "other"])),
+        ("tokio-macros 2.7.0", attributes(&["main", "test"])),
+        ("async-trait 0.1.88", attributes(&["async_trait"])),
+    ];
+    let mut needs = Vec::new();
+    let mut manifest = "app 2021\n[dependencies]\n".to_string();
+    let mut lock = String::new();
+    for (package, macros) in &packages {
+        let (name, version) = package.split_once(' ').expect("a version");
+        needs.push(format!("\"{name}\""));
+        manifest += &format!("{name} = \"{version}\"\n");
+        lock += &format!(
+            "[[package]]\nname = \"{name}\"\nversion = \"{version}\"\n\
+             source = \"registry+https://github.com/rust-lang/crates.io-index\"\n"
+        );
+        let folder = format!("home/registry/src/index.crates.io-1/{name}-{version}");
+        let own = format!("{name}@{version} 2021\n[lib]\nproc-macro = true\n");
+        let files = [
+            (&*format!("{folder}/Cargo.toml"), &*own),
+            (&*format!("{folder}/src/lib.rs"), macros),
+            (&*format!("{folder}/.cargo-ok"), "{\"v\":1}"),
+        ];
+        write_files(dir.path(), &files);
+    }
+    let needs = needs.join(", ");
+    let lock = format!(
+        "version = 4\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\ndependencies = [{needs}]\n{lock}"
+    );
+    let files = [
+        ("app/Cargo.toml", &*manifest),
+        ("app/Cargo.lock", &lock),
+        ("app/src/lib.rs", code),
+    ];
+    write_files(dir.path(), &files);
+    let app = dir.path().join("app");
+    pin("1.101.0")(&app);
+    let known = KnownPackages::in_home(dir.path().join("home"));
+    let output = parse_crate_with_packages(&app, &known).expect("parses");
+    let found = uses_of_parsed(&output, code, |kind| kind == UseKind::MethodCall);
+    assert_eq!(found.len(), 8, "{found:?}");
+    found.iter().all(|one| !one.contains('?'))
+}
+
+/// `around` stands on a module, `places` on the five functions in it, and `rest` on the items around those.
+fn app(around: &str, places: [&str; 5], rest: [&str; 3]) -> String {
+    let [free, own, default, given, taken] = places;
+    let [of_type, of_trait, of_impl] = rest;
+    format!(
+        "{around} pub mod all {{\n\
+         pub struct Lamp;\n\
+         pub struct Cup;\n\
+         impl Cup {{ pub fn glow(&self) {{}} }}\n\
+         {free} pub fn cup() -> Cup {{ Cup }}\n\
+         {of_type} impl Lamp {{\n\
+         {own} pub fn cup(&self) -> Cup {{ Cup }}\n\
+         {taken} pub fn of<T: Clone>(self: Box<Self>, _: T) -> T {{ loop {{}} }}\n\
+         }}\n\
+         {of_trait} pub trait Give {{\n\
+         {default} fn give(&self) -> Cup {{ Cup }}\n\
+         fn more(&self) -> Cup;\n\
+         }}\n\
+         {of_impl} impl Give for Lamp {{\n\
+         {given} fn more(&self) -> Cup {{ Cup }}\n\
+         }}\n\
+         }}\n\
+         use all::*;\n\
+         fn go(lamp: Lamp, other: Box<Lamp>) {{\n\
+         cup().glow(); lamp.cup().glow(); lamp.give().glow(); lamp.more().glow(); other.of(1u8);\n\
+         }}\n"
+    )
+}
+
+/// The same attribute at each place alone: a free function, a method of a type, one that a trait gives, one of an impl of the
+/// trait, and one with parameters.
+fn at_each_place(tracing: &str, attribute: &str) -> Vec<bool> {
+    let one = |at: usize| {
+        let mut places = [""; 5];
+        places[at] = attribute;
+        is_certain(tracing, &app("", places, [""; 3]))
+    };
+    (0..5).map(one).collect()
+}
+
+/// `instrument` writes all but the code in the braces again as it was: `gen_function` in `expand.rs` of `tracing-attributes`.
+/// `ploke-mbe/tests/all/known.rs` compares it with what rustc makes.
+#[test]
+fn a_function_under_instrument_is_what_is_written() {
+    assert!(is_certain(TRACING, &app("", [""; 5], [""; 3])));
+    for attribute in [
+        "#[tracing_attributes::instrument]",
+        "#[tracing_attributes::instrument(skip_all, fields(size = 1, name = %{ let a = 1; a }), err)]",
+        "#[inline] #[tracing_attributes::instrument] #[allow(unused)]",
+        "#[tracing_attributes::instrument] #[tracing_attributes::instrument]",
+    ] {
+        let found = at_each_place(TRACING, attribute);
+        assert_eq!(found, [true; 5], "{attribute}");
+    }
+}
+
+#[test]
+fn a_function_under_another_attribute_is_open() {
+    let instrument = "#[tracing_attributes::instrument]";
+    for (tracing, attribute) in [
+        // Another macro of the package, also beside the known one
+        (TRACING, "#[tracing_attributes::other]"),
+        (
+            TRACING,
+            "#[tracing_attributes::other] #[tracing_attributes::instrument]",
+        ),
+        (
+            TRACING,
+            "#[tracing_attributes::instrument] #[tracing_attributes::other]",
+        ),
+        // What the user writes in the brackets
+        (
+            TRACING,
+            "#[tracing_attributes::instrument(fields(a = { impl Cup { fn glow(&self) {} } 1 }))]",
+        ),
+        // A version that was not compared
+        ("tracing-attributes 0.1.30", instrument),
+        ("tracing-attributes 0.1.32", instrument),
+    ] {
+        let found = at_each_place(tracing, attribute);
+        assert_eq!(found, [false; 5], "{tracing}: {attribute}");
+    }
+}
+
+/// These two are known, but write another signature. For the last two places that changes nothing: what the impl of a trait gives
+/// is what the trait says, and there is no other `of` that the call could mean.
+#[test]
+fn a_known_attribute_that_changes_the_signature_leaves_it_open() {
+    for attribute in ["#[tokio_macros::main]", "#[async_trait::async_trait]"] {
+        let found = at_each_place(TRACING, attribute);
+        assert_eq!(found[..3], [false; 3], "{attribute}");
+    }
+}
+
+/// On anything but a function `instrument` is an error of rustc, so nothing is said about it. And what stands around the
+/// function can still change it.
+#[test]
+fn instrument_says_nothing_about_what_is_around_the_function() {
+    let instrument = "#[tracing_attributes::instrument]";
+    let other = "#[tracing_attributes::other]";
+    let is_certain =
+        |around: &str, rest: [&str; 3]| is_certain(TRACING, &app(around, [instrument; 5], rest));
+    assert!(is_certain("", [""; 3]));
+    for around in [instrument, other] {
+        assert!(!is_certain(around, [""; 3]), "{around}");
+        assert!(!is_certain("", [around, "", ""]), "{around}");
+        assert!(!is_certain("", ["", around, ""]), "{around}");
+    }
+    assert!(!is_certain("", ["", "", other]));
+    assert!(!is_certain("", ["", "#[async_trait::async_trait]", ""]));
+}

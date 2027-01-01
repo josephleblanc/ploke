@@ -13,6 +13,9 @@ pub struct KnownMacro {
     pub name: &'static str,
     /// The last names of the traits, as the macro writes them.
     pub traits: &'static [&'static str],
+    /// The function or method that it is on keeps all but the code in its braces, word for word: its other attributes, its
+    /// visibility and its signature. So whoever calls it gets what is written.
+    pub keeps_signature: bool,
 }
 
 const fn known(
@@ -24,6 +27,7 @@ const fn known(
         package,
         name,
         traits,
+        keeps_signature: false,
     }
 }
 
@@ -53,7 +57,10 @@ impl KnownMacro {
         known("clap_derive 4.5.49", "ValueEnum", &["ValueEnum"]),
         known("tokio-macros 2.7.0", "main", &[]),
         known("tokio-macros 2.7.0", "test", &[]),
-        known("tracing-attributes 0.1.31", "instrument", &[]),
+        KnownMacro {
+            keeps_signature: true,
+            ..known("tracing-attributes 0.1.31", "instrument", &[])
+        },
     ];
 
     /// `package`: name and version, such as `clap_derive 4.5.49`.

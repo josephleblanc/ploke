@@ -162,6 +162,20 @@ impl MacroCall {
         KnownMacro::find(package, name)
     }
 
+    /// Whether it is on a function or method that others see as it is written: the macro only changes the code in the braces, and
+    /// makes nothing beside it.
+    pub fn keeps_signature(&self) -> bool {
+        let on = self.place.attribute_on();
+        let is_on_code = matches!(
+            on,
+            Some(AttributeInputId::Function(_) | AttributeInputId::Method(_))
+        );
+        is_on_code
+            && self
+                .known_macro()
+                .is_some_and(|known| known.keeps_signature)
+    }
+
     /// Of a derive whose impls ploke makes by rules: whether the user may have written another one into its attributes. The rules
     /// leave out the code there.
     pub fn leaves_out_impl(&self) -> bool {

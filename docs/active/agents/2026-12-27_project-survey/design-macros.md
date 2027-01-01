@@ -265,6 +265,8 @@ After any change there, also of a comment, what the macro makes is open at once,
 
 The rules give all that the macro writes: the second struct (`ExpectedLamp`, `LampInfo`), the impls of the built-in derives for it, and the impls for the item and for `Vec<Item>`. Code in the functions is not read, as for `serde`. `#[derive(Debug, Clone, PartialEq)]` in what a macro writes means what it means beside the item; if that is not the derive of `std`, the macro stays open. An `impl` that the user writes into an attribute is open too, for `serde` and `thiserror` as well (`MacroCall::leaves_out_impl`).
 
+**A function under `instrument`** is for its callers what is written: the macro changes the code in the braces and nothing else (`KnownMacro::keeps_signature`, compared word for word with what rustc has after it). That holds for a function or method only, and only if no other attribute macro stands on it or around it. Its own code stays unknown, as the macro adds calls that depend on who listens to `tracing`.
+
 **In the database** a package is stored with what the macro made then. So an edit of the macro, or of the lock file, makes its users outdated (`Database::crates_with_other_macros`).
 
 **Not chosen:** a line by hand without a hash, since it would be wrong after the next edit. Running the macro, which is question 23 of the owner. Reading the code of the macro to see what it can make: what `quote!` gets is known at run time only, and a wrong "cannot make an impl" would be a wrong "clear".

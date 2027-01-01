@@ -167,7 +167,8 @@ pub(super) struct Links<'a> {
     /// The fields that only one of two builds has.
     pub(super) in_one: HashSet<FieldNodeId>,
     /// What attribute macros get, with all that is in it. rustc hands the macro the tokens of the item and forgets them
-    /// (`rustc_expand/src/expand.rs`), so nobody else knows what the item says.
+    /// (`rustc_expand/src/expand.rs`), so nobody else knows what the item says. Not those
+    /// of a macro that is known to keep it: [`MacroCall::keeps_signature`](crate::parser::nodes::MacroCall::keeps_signature).
     pub(super) changed: HashMap<AnyNodeId, MacroCallNodeId>,
     /// Paths in other packages that are used as types.
     pub(super) types_outside: HashSet<Vec<String>>,
