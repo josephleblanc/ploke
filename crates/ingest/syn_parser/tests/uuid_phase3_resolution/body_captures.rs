@@ -46,6 +46,10 @@ impl<T> std::ops::DerefMut for Case<T> { fn deref_mut(&mut self) -> &mut T { &mu
 pub trait Long { fn long(&self) -> u8; fn cut(&mut self) {} }
 impl Long for [Text] { fn long(&self) -> u8 { 1 } }
 pub fn eat<T>(x: T) {}
+pub struct List<T>(T);
+pub fn listed<T>(x: &Vec<T>) -> List<T> { loop {} } pub fn empty<T>() -> List<T> { loop {} }
+pub fn put<T>(x: &mut List<T>, y: T) {} pub fn alike<T>(x: List<T>, y: (T,)) {}
+pub fn read() -> (&'static Text,) { loop {} } pub fn all() -> (&'static mut Text,) { loop {} }
 pub fn view(x: &Text) {}
 pub fn edit(x: &mut Text) {}
 pub fn lamp() -> Lamp { loop {} }
@@ -57,6 +61,12 @@ pub fn mode() -> Mode { loop {} }
 /// `? cause = Fn(&u8)` where ploke does not know it.
 #[track_caller]
 fn check(edition: &str, head: &str, body: &str) {
+    check_beside(edition, "", head, body);
+}
+
+/// The same with items that only rustc sees, such as a `mod other` that is a package for ploke, which nobody has read.
+#[track_caller]
+fn check_beside(edition: &str, unread: &str, head: &str, body: &str) {
     let text = format!("#![allow(warnings)]\n{ITEMS}pub fn go{head} {{\n{body}\n}}\n");
     let output = parse_in(edition, &text);
     let graph = output.merged_graph.as_ref().expect("a graph");
@@ -95,7 +105,7 @@ fn check(edition: &str, head: &str, body: &str) {
 
     let dir = tempfile::tempdir().expect("temporary folder");
     let file = dir.path().join("lib.rs");
-    std::fs::write(&file, &text).expect("source");
+    std::fs::write(&file, text.clone() + unread).expect("source");
     let run = |args: &[&str]| {
         let mut rustc = Command::new("rustc");
         rustc.args([&format!("--edition={edition}"), "--crate-type=lib"]);
@@ -386,5 +396,24 @@ let t03 = || eat(a); // FnOnce(&mut Text,)
 let t04 = move || b.push('x'); // FnMut(&mut Text,)
 let t05 = || { let x = c; }; // FnOnce(&mut Text,)
 let t06 = || { let x = &mut *d; x.push('x') }; // FnMut(&mut Text,)",
+    );
+}
+
+/// If only later code says to what a `&mut` is converted, nobody knows whether rustc did know it there: then the `&mut` is a
+/// new one, and else the old one is moved.
+#[test]
+fn what_a_reference_becomes_can_be_known_later() {
+    let other = "pub mod other { use super::*; \
+        pub fn all() -> Vec<&'static mut Text> { loop {} } pub fn read() -> Vec<&'static Text> { loop {} } }";
+    check_beside(
+        "2021",
+        other,
+        "<'a>(a: &'a mut Text, b: &'a mut Text, c: &'a mut Text, d: &'a mut Smart, e: &'a mut Text)",
+        "\
+let t01 = || { let mut x = listed(&other::read()); put(&mut x, a); alike(x, read()); }; // Fn(&Text,)
+let t02 = || { let mut x = listed(&other::all()); put(&mut x, b); alike(x, all()); }; // ? not found = FnMut(&mut Text,)
+let t03 = || { let mut x = empty(); put(&mut x, c); alike(x, all()); }; // FnOnce(&mut Text,)
+let t04 = || { let mut x = listed(&other::all()); put(&mut x, d); alike(x, all()); }; // FnMut(&mut Smart,)
+let t05 = || { let mut x = listed(&other::all()); put(&mut x, e); }; // ? not found = FnMut(&mut Text,)",
     );
 }
