@@ -2,6 +2,7 @@
 
 2026-12-31. Covers **I4** (refuse `unsafe` outside of the protected places) and **I6** (nearly every function can be judged).
 **Built:** a measuring tool with the three answers (`cargo xtask check-reach`). It blocks nothing. **Not built:** the refusal of `unsafe`; several facts that "clear" needs (table in section 4).
+Since 2027-01-01 the rule of section 4 for protected code that is no entry point is built too: a certain step to it from outside is `forbidden`, and the way is named ([design-check-reach](design-check-reach.md)).
 The other half, who asks, about which files, and what happens after a "no", is in [design-gate.md](design-gate.md).
 
 Words: a **door** is a function on the forbidden list. A **piece** is anything with code that can run: function, method, closure, const, static. A **protected place** is code that may use doors, and an **entry point** is a function there that others may call. **Editable** is all other code of ours. **Outside** code is that of packages and of the standard library.

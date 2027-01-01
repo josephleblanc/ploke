@@ -28,6 +28,7 @@ use serde_json::json;
 use syn_parser::{ParseWorkspaceConfig, parse_workspace_with_packages};
 
 use self::facts::Facts;
+pub(crate) use self::lists::is_below;
 use self::lists::{Forbidden, Guard};
 use self::report::Run;
 use self::stored::Trees;

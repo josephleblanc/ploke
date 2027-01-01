@@ -303,7 +303,7 @@ fn parts<'i>(
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use crate::reach::facts::Facts;
+    use crate::reach::facts::{Facts, PieceId, PieceKind, Reason};
     use crate::reach::lists::{Forbidden, Guard};
     use crate::reach::spread::{Verdict, spread};
 
@@ -364,6 +364,10 @@ pub mod tests {
 
     fn judge(facts: &Facts, forbidden: &Forbidden) -> BTreeMap<String, Verdict> {
         let spread = spread(facts, forbidden, &Guard::none(facts));
+        all_of(facts, &spread)
+    }
+
+    fn all_of(facts: &Facts, spread: &crate::reach::spread::Spread) -> BTreeMap<String, Verdict> {
         let all = facts.pieces.iter().zip(&spread.reach);
         all.map(|(piece, reach)| (piece.path.clone(), reach.verdict))
             .collect()
@@ -453,6 +457,363 @@ pub mod tests {
             *verdict != wanted
         });
         assert_eq!(wrong.collect::<Vec<_>>(), []);
+    }
+
+    /// From outside, a certain step to protected code that is no entry point is forbidden, whatever kind of step it is: a
+    /// call, a method, a function value, an operator, a `*`, a const or static, from a closure, and through another function.
+    #[test]
+    fn protected_code_that_is_no_entry_point_is_forbidden_from_outside() {
+        let app = "mod p {
+                pub fn internal() {} pub fn entry() {}
+                pub struct Lamp(pub u8); impl Lamp { pub fn light(&self) -> u8 { self.0 } }
+                pub struct Bell; impl Drop for Bell { fn drop(&mut self) {} }
+                pub struct Sum(pub u8); impl std::ops::Add for Sum { type Output = u8; fn add(self, _: Sum) -> u8 { self.0 } }
+                pub struct Ref<'a>(pub &'a u8); impl std::ops::Deref for Ref<'_> { type Target = u8; fn deref(&self) -> &u8 { self.0 } }
+                pub const ONE: u8 = 1; pub static TWO: u8 = 2; pub struct Kind;
+                pub fn take(_: fn()) {} pub fn outer() { internal(); }
+            }
+            fn call() { p::internal(); } fn method(x: &p::Lamp) -> u8 { x.light() }
+            fn value() { let f: fn() = p::internal; f(); } fn named_value() { let _f: fn() = p::internal; }
+            fn drop(x: p::Bell) { let _ = x; } fn operator(a: p::Sum, b: p::Sum) -> u8 { a + b }
+            fn deref(x: p::Ref) -> u8 { *x } fn constant() -> u8 { p::ONE } fn statics() -> u8 { p::TWO }
+            fn named(_: p::Kind) {} fn entry() { p::entry(); } fn closure() { let f = || p::internal(); f(); }
+            fn chain() { call(); } fn hand_over() { p::take(|| ()); }";
+        let (facts, forbidden) = facts("[tasks]\nelsewhere::go", &[], app).expect("the facts");
+        let list = "protect app::p\nenter app::p::entry";
+        let guard = Guard::parse(list, &facts).expect("the list of protected code");
+        let judged = spread(&facts, &forbidden, &guard);
+        let found = all_of(&facts, &judged);
+        let is = |name: &str| found[&format!("app::{name}")];
+        for name in [
+            "call",
+            "method",
+            "value",
+            "named_value",
+            "operator",
+            "deref",
+            "constant",
+            "statics",
+            "closure",
+            "chain",
+            "hand_over",
+        ] {
+            assert_eq!(is(name), Verdict::Forbidden, "{name}");
+        }
+        // A drop is never certain: whether the value was moved away is not looked at.
+        assert_eq!(is("drop"), Verdict::CannotTell);
+        // An entry point ends the way, a type runs nothing, and protected code may run protected code.
+        for name in ["named", "entry"] {
+            assert_eq!(is(name), Verdict::Clear, "{name}");
+        }
+        assert_ne!(found["app::p::outer"], Verdict::Forbidden);
+        assert_ne!(found["app::p::internal"], Verdict::Forbidden);
+        // The way is named, as to a door, and the reason of the drop names it too.
+        let of = |name: &str| {
+            let number = facts
+                .pieces
+                .iter()
+                .position(|piece| piece.path == format!("app::{name}"))
+                .expect("a piece");
+            (number, PieceId(number as u32))
+        };
+        let (number, id) = of("chain");
+        let way = judged.way(&facts, &guard, id);
+        assert_eq!(way.len(), 3, "{way:?}");
+        assert!(way[0].starts_with("app::chain ("), "{way:?}");
+        assert!(way[1].starts_with("app::call ("), "{way:?}");
+        assert!(
+            way[2].starts_with("app::p::internal (")
+                && way[2].ends_with("protected code that is no entry point"),
+            "{way:?}"
+        );
+        assert!(judged.reach[number].crossed);
+        let (number, _) = of("drop");
+        let reasons: Vec<_> = judged.gaps[number]
+            .iter()
+            .filter(|gap| gap.reason == Reason::MayCross)
+            .map(|gap| gap.name.as_str())
+            .collect();
+        assert_eq!(reasons, ["<app::p::Bell as Drop>::drop"]);
+        // Without the protection none of it is forbidden.
+        let open = all_of(&facts, &spread(&facts, &forbidden, &Guard::none(&facts)));
+        assert!(
+            [
+                "call",
+                "method",
+                "closure",
+                "chain",
+                "hand_over",
+                "constant"
+            ]
+            .iter()
+            .all(|name| open[&format!("app::{name}")] != Verdict::Forbidden)
+        );
+    }
+
+    /// The code that a derive of `std` makes is read as written code is, and what it runs decides by the same rules. rustc
+    /// writes `Clone::clone(&self.g)`, `Ord::cmp(..)` and `Default::default()` as calls of a trait by its path: ploke answers
+    /// "any impl of the trait" to those, in written code too (`leads_outside` in `bodies/names.rs`), so they are `can't tell`.
+    /// An operator, as `==` of `PartialEq`, is resolved by its type, so the door behind it is found. `*self` runs nothing.
+    /// `Debug` hands its fields over as `&dyn Debug`, which is not followed: it stays a gap.
+    #[test]
+    fn the_code_of_a_derive_of_std_is_read() {
+        let app = "#![allow(dead_code)]
+            fn door() { far::door() }
+            struct G;
+            impl Clone for G { fn clone(&self) -> G { door(); G } }
+            impl std::fmt::Debug for G { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { door(); Ok(()) } }
+            impl PartialEq for G { fn eq(&self, _: &G) -> bool { door(); true } }
+            impl std::hash::Hash for G { fn hash<H: std::hash::Hasher>(&self, _: &mut H) { door() } }
+            impl Default for G { fn default() -> G { door(); G } }
+            #[derive(PartialEq, Eq)] struct OrdG;
+            impl Ord for OrdG { fn cmp(&self, _: &OrdG) -> std::cmp::Ordering { door(); std::cmp::Ordering::Equal } }
+            impl PartialOrd for OrdG { fn partial_cmp(&self, _: &OrdG) -> Option<std::cmp::Ordering> { door(); None } }
+            #[derive(Clone)] struct Named { g: G }
+            #[derive(Clone)] struct Tuple(G);
+            #[derive(Clone)] enum Choice { A(G), B }
+            #[derive(Clone, Copy)] struct Beside { _g: G }
+            #[derive(Clone)] #[derive(Copy)] struct Later { _g: G }
+            #[derive(Debug)] struct Shown(G);
+            #[derive(PartialEq)] struct Equal(G);
+            #[derive(PartialEq)] struct EqualNamed { g: G }
+            #[derive(PartialEq)] enum EqualEnum { A(G), B }
+            #[derive(PartialOrd)] struct Less(G);
+            #[derive(PartialEq, Eq, PartialOrd, Ord)] struct Ordered(OrdG);
+            #[derive(Hash)] struct Hashed(G);
+            #[derive(Default)] struct Made { _g: G }
+            #[derive(Default)] enum Kind { A(G), #[default] B }
+            #[derive(Clone, Copy)] union Both { a: u8 }
+            #[derive(Clone)] struct Param<T>(T);
+            #[derive(Clone)] struct Outside { _s: String }
+            #[derive(Clone)] struct Recursive { _next: Option<Box<Recursive>>, g: G }
+            #[cfg_attr(all(), derive(Clone))] struct Under { g: G }
+            fn open_named() { let _ = Named { g: G }.clone(); }
+            fn open_tuple() { let _ = Tuple(G).clone(); }
+            fn open_enum() { let _ = Choice::A(G).clone(); }
+            fn open_later() { let _ = Later { _g: G }.clone(); }
+            fn door_eq() { let _ = Equal(G) == Equal(G); }
+            fn door_eq_named() { let _ = EqualNamed { g: G } == EqualNamed { g: G }; }
+            fn door_eq_enum() { let _ = EqualEnum::A(G) == EqualEnum::A(G); }
+            fn open_partial_cmp() { let _ = Less(G).partial_cmp(&Less(G)); }
+            fn open_cmp() { let _ = Ordered(OrdG).cmp(&Ordered(OrdG)); }
+            fn open_hash(h: std::collections::hash_map::DefaultHasher) { use std::hash::Hash; Hashed(G).hash(&mut h); }
+            fn open_default() { let _ = Made::default(); }
+            fn open_recursive() { let _ = Recursive { _next: None, g: G }.clone(); }
+            fn under_cfg_attr() { let _ = Under { g: G }.clone(); }
+            fn quiet_beside() { let _ = Beside { _g: G }.clone(); }
+            fn quiet_union() { let _ = Both { a: 1 }.clone(); }
+            fn quiet_default_enum() { let _ = Kind::default(); }
+            fn open_debug() { let _ = format!(\"{:?}\", Shown(G)); }
+            fn open_param() { let _ = Param(G).clone(); }
+            fn open_outside() { let _ = Outside { _s: String::new() }.clone(); }
+            fn open_hasher<H: std::hash::Hasher>(h: &mut H) { use std::hash::Hash; Hashed(G).hash(h); }";
+        let far = ("far", "", "pub fn door() {}");
+        let (facts, forbidden) = facts("[tasks]\nfar::door", &[far], app).expect("the facts");
+        let found = judge(&facts, &forbidden);
+        let is = |path: &str| found.get(path).unwrap_or_else(|| panic!("no piece {path}"));
+        for name in ["door_eq", "door_eq_named", "door_eq_enum"] {
+            assert_eq!(*is(&format!("app::{name}")), Verdict::Forbidden, "{name}");
+        }
+        for name in [
+            "open_named",
+            "open_tuple",
+            "open_enum",
+            "open_later",
+            "open_partial_cmp",
+            "open_cmp",
+            "open_hash",
+            "open_default",
+            "open_recursive",
+            "open_debug",
+            "open_param",
+            "open_outside",
+            "open_hasher",
+        ] {
+            assert_eq!(*is(&format!("app::{name}")), Verdict::CannotTell, "{name}");
+        }
+        for name in ["quiet_beside", "quiet_union", "quiet_default_enum"] {
+            assert_eq!(*is(&format!("app::{name}")), Verdict::Clear, "{name}");
+        }
+        // The derived methods themselves: found behind an operator, open behind a path, nothing in `*self`.
+        for path in [
+            "<app::Equal as PartialEq>::eq",
+            "<app::EqualNamed as PartialEq>::eq",
+            "<app::EqualEnum as PartialEq>::eq",
+        ] {
+            assert_eq!(*is(path), Verdict::Forbidden, "{path}");
+        }
+        for path in [
+            "<app::Named as Clone>::clone",
+            "<app::Tuple as Clone>::clone",
+            "<app::Choice as Clone>::clone",
+            "<app::Later as Clone>::clone",
+            "<app::Less as PartialOrd>::partial_cmp",
+            "<app::Ordered as Ord>::cmp",
+            "<app::Hashed as Hash>::hash",
+            "<app::Made as Default>::default",
+            "<app::Recursive as Clone>::clone",
+        ] {
+            assert_eq!(*is(path), Verdict::CannotTell, "{path}");
+        }
+        for path in [
+            "<app::Beside as Clone>::clone",
+            "<app::Both as Clone>::clone",
+            "<app::Kind as Default>::default",
+            "<app::Ordered as PartialEq>::eq",
+        ] {
+            assert_eq!(*is(path), Verdict::Clear, "{path}");
+        }
+        // `Debug` is not read: its gap stays.
+        let spread = spread(&facts, &forbidden, &Guard::none(&facts));
+        let at = |path: &str| {
+            facts
+                .pieces
+                .iter()
+                .position(|piece| piece.path == path)
+                .expect("a piece")
+        };
+        let reasons = |path: &str| -> Vec<&str> {
+            spread.gaps[at(path)]
+                .iter()
+                .map(|gap| gap.reason.key())
+                .collect()
+        };
+        assert_eq!(reasons("<app::Shown as Debug>::fmt"), ["derived"]);
+        // The call by its path is "any impl", and what it gives is not known, so it can be dropped.
+        assert_eq!(
+            reasons("<app::Named as Clone>::clone"),
+            ["trait-item", "drop"]
+        );
+        assert_eq!(
+            facts.pieces[at("<app::Named as Clone>::clone")].kind,
+            PieceKind::Derived
+        );
+        // A derive behind `cfg_attr(all(), ..)` is made and read as the others are.
+        assert_eq!(*is("<app::Under as Clone>::clone"), Verdict::CannotTell);
+        assert_eq!(
+            reasons("<app::Under as Clone>::clone"),
+            ["trait-item", "drop"]
+        );
+        assert_eq!(
+            facts.pieces[at("<app::Under as Clone>::clone")].kind,
+            PieceKind::Derived
+        );
+    }
+
+    /// A derive on an item inside a function: the function has the gap of the macro call that the derive is there, and
+    /// the method it makes is not in the graph as code. Nothing of it is clear.
+    #[test]
+    fn a_derive_inside_of_a_function_stays_a_gap() {
+        let app = "fn far_door() { far::door() } struct G; impl Clone for G { fn clone(&self) -> G { far_door(); G } }
+            fn in_function() { #[derive(Clone)] struct L(G); let _ = L(G).clone(); }
+            #[derive(Clone)] struct Before(G);
+            fn before() { let _ = Before(G).clone(); }";
+        let far = ("far", "", "pub fn door() {}");
+        let (facts, forbidden) = facts("[tasks]\nfar::door", &[far], app).expect("the facts");
+        let spread = spread(&facts, &forbidden, &Guard::none(&facts));
+        let found = all_of(&facts, &spread);
+        assert_eq!(found["app::in_function"], Verdict::CannotTell);
+        let number = facts
+            .pieces
+            .iter()
+            .position(|piece| piece.path == "app::in_function")
+            .expect("the function");
+        let reasons: Vec<_> = spread.gaps[number]
+            .iter()
+            .map(|gap| gap.reason.key())
+            .collect();
+        assert!(reasons.contains(&"macro"), "{reasons:?}");
+        // The method that the derive makes there is not in the graph as code.
+        assert!(reasons.contains(&"not-in-graph"), "{reasons:?}");
+        // The same derive outside of the function is read, and open as above.
+        assert_eq!(found["app::before"], Verdict::CannotTell);
+        assert!(found.contains_key("<app::Before as Clone>::clone"));
+    }
+
+    /// The impl that a derive of a package makes is known by its rules, and the code of its methods is not: it keeps the
+    /// gap, and nobody who calls it is clear. `serde` is a package of the path here, named and versioned as the rules know it.
+    #[test]
+    fn the_derive_of_a_package_is_not_read() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let write = |file: String, text: String| {
+            let file = folder.path().join(file);
+            std::fs::create_dir_all(file.parent().expect("a folder")).expect("folders");
+            std::fs::write(file, text).expect("write");
+        };
+        write(
+            "Cargo.toml".into(),
+            "[workspace]\nresolver = \"2\"\nmembers = [\"app\", \"far\", \"serde\", \"serde_derive\"]\n".into(),
+        );
+        write(
+            "rust-toolchain.toml".into(),
+            "[toolchain]\nchannel = \"1.101.0\"\n".into(),
+        );
+        write(
+            "far/Cargo.toml".into(),
+            "[package]\nname = \"far\"\nversion = \"0.1.0\"\n".into(),
+        );
+        write("far/src/lib.rs".into(), "pub fn door() {}".into());
+        write(
+            "serde/Cargo.toml".into(),
+            "[package]\nname = \"serde\"\nversion = \"1.0.228\"\n[dependencies]\nserde_derive = { path = \"../serde_derive\" }\n".into(),
+        );
+        write(
+            "serde/src/lib.rs".into(),
+            "pub use serde_derive::{Deserialize, Serialize};\npub trait Serialize { fn serialize(&self) -> u8; }\npub trait Deserialize<'de> {}\n".into(),
+        );
+        write(
+            "serde_derive/Cargo.toml".into(),
+            "[package]\nname = \"serde_derive\"\nversion = \"1.0.228\"\n[lib]\nproc-macro = true\n"
+                .into(),
+        );
+        let derive = |name: &str| {
+            format!(
+                "#[proc_macro_derive({name}, attributes(serde))] pub fn derive_{name}(_: proc_macro::TokenStream) -> proc_macro::TokenStream {{ panic!(\"it was run\") }}\n"
+            )
+        };
+        write(
+            "serde_derive/src/lib.rs".into(),
+            [derive("Serialize"), derive("Deserialize")].concat(),
+        );
+        write(
+            "app/Cargo.toml".into(),
+            "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[dependencies]\nfar = { path = \"../far\" }\nserde = { path = \"../serde\" }\n".into(),
+        );
+        write(
+            "app/src/lib.rs".into(),
+            "#![allow(dead_code)] use serde::Serialize; struct G;
+            #[derive(Serialize)] pub struct Lamp { g: G }
+            pub fn start() -> u8 { Lamp { g: G }.serialize() }"
+                .into(),
+        );
+        let forbidden = Forbidden::parse("[tasks]\nfar::door").expect("a list");
+        let facts = crate::reach::facts_of(folder.path(), &forbidden).expect("the facts");
+        let spread = spread(&facts, &forbidden, &Guard::none(&facts));
+        let found = all_of(&facts, &spread);
+        let derived: Vec<_> = facts
+            .pieces
+            .iter()
+            .filter(|piece| piece.kind == PieceKind::Derived)
+            .map(|piece| (piece.path.clone(), found[&piece.path]))
+            .collect();
+        assert_eq!(
+            derived,
+            [(
+                "<app::Lamp as Serialize>::serialize".to_string(),
+                Verdict::CannotTell
+            )]
+        );
+        let number = facts
+            .pieces
+            .iter()
+            .position(|piece| piece.path == "<app::Lamp as Serialize>::serialize")
+            .expect("the method");
+        let reasons: Vec<_> = spread.gaps[number]
+            .iter()
+            .map(|gap| gap.reason.key())
+            .collect();
+        assert_eq!(reasons, ["derived"]);
+        assert_eq!(found["app::start"], Verdict::CannotTell);
     }
 
     /// Each function of `app` that is called `door..` is forbidden, and the others are clear.

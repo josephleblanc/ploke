@@ -555,9 +555,15 @@ impl Graph {
         })
     }
 
-    /// Whether its code is looked at: not that of a derive, nor of a foreign function or a method of a trait without a default.
-    fn is_read(&self, owner: &Owner) -> bool {
-        owner.has_code && !self.is_derived(owner)
+    /// Whether its code is looked at. Not that of a foreign function or a method of a trait without a default. A method that a
+    /// derive of `std` made has no written body: it is read when its code is in the graph, which only is so when rustc's own
+    /// text is known (`DerivedCode::Known`). One of `Debug`, of another compiler, or of a package has no tree, and stays a gap.
+    fn is_read(&self, owner: &Owner, tree: Option<&Tree>) -> bool {
+        match (owner.has_code, self.is_derived(owner)) {
+            (true, _) => true,
+            (false, true) => tree.is_some(),
+            (false, false) => false,
+        }
     }
 
     fn is_derived(&self, owner: &Owner) -> bool {
@@ -623,7 +629,7 @@ impl Graph {
         if let Some(line) = list.listed.line_of(&owner.id) {
             draft.steps.push((To::Outside(line.to_string()), 0, true));
         }
-        if !self.is_read(owner) {
+        if !self.is_read(owner, tree) {
             let reason = if self.is_derived(owner) {
                 Reason::Derived
             } else {

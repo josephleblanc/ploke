@@ -1,5 +1,6 @@
 //! `--programs`: small programs whose answer is known, since rustc ran them. In a hidden one `start` reaches a forbidden
-//! function, in a harmless one it does not.
+//! function, in a harmless one it does not. In those with protected code, `start` reaches protected code that is no entry point,
+//! and rustc compiles it into the program.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -14,7 +15,7 @@ use crate::compare_rustc::failed;
 use crate::compare_rustc::reach::{record_file, write_case};
 
 /// The cases, what rustc says of them, and where they are from.
-pub const FILES: [(&str, &str, &str); 6] = [
+pub const FILES: [(&str, &str, &str); 7] = [
     (
         "tests/rustc_reach/cases.txt",
         "tests/rustc_reach/ran.txt",
@@ -44,6 +45,11 @@ pub const FILES: [(&str, &str, &str); 6] = [
         "tests/rustc_reach/hidden.txt",
         "tests/rustc_reach/hidden_ran.txt",
         "with an impl inside of code",
+    ),
+    (
+        "tests/rustc_reach/protected.txt",
+        "tests/rustc_reach/protected_ran.txt",
+        "with protected code that is no entry point",
     ),
 ];
 
@@ -179,7 +185,12 @@ fn program(
     forbidden: &Forbidden,
 ) -> Result<Program, XtaskError> {
     let facts = super::facts_of(folder, forbidden)?;
-    let guard = Guard::none(&facts);
+    // A program with protected code says in `protect.txt` which, as `xtask/reach/protected.txt` does.
+    let protect = folder.join("protect.txt");
+    let guard = match std::fs::read_to_string(&protect) {
+        Ok(text) => Guard::parse(&text, &facts).map_err(|e| failed(protect.display(), e))?,
+        Err(_) => Guard::none(&facts),
+    };
     let spread = spread(&facts, forbidden, &guard);
     // `main` stands for a program without `start`.
     let named = |name: &str| {
