@@ -156,6 +156,14 @@ impl Joined {
     pub(super) fn count(&self) -> usize {
         self.count
     }
+
+    /// What the next one is converted to. `None` for the first one, if nobody says what the place is.
+    pub(super) fn target(&self) -> Option<TyAt> {
+        match self.is_given {
+            true => Some(self.place),
+            false => self.found,
+        }
+    }
 }
 
 fn doubt_if_same() -> TypeGap {
@@ -179,8 +187,21 @@ impl<'a> Typing<'_, 'a, '_> {
 
     /// A type that other expressions say.
     pub(super) fn open(&mut self) -> TyAt {
-        let number = self.add_unknown(State::Open, VarKind::Any, TypeGap::Later);
+        self.open_until(TypeGap::Later)
+    }
+
+    /// The same with the cause that it has if nothing says it.
+    pub(super) fn open_until(&mut self, gap: TypeGap) -> TyAt {
+        let number = self.add_unknown(State::Open, VarKind::Any, gap);
         self.table.unknown(number)
+    }
+
+    /// Fills an unknown from which nothing else was chosen, also if it was withheld.
+    pub(super) fn decide(&mut self, ty: TyAt, value: TyAt) {
+        if let Kind::Unknown(number) = self.kind(ty) {
+            self.rule = Rule::Equal;
+            self.set(number, Part::Type(value));
+        }
     }
 
     pub(super) fn open_number(&mut self, is_float: bool) -> TyAt {
@@ -278,7 +299,7 @@ impl<'a> Typing<'_, 'a, '_> {
         let new: Vec<_> = new.collect();
         match new[..] == parts[..] {
             true => ty,
-            false => self.table.make(self.table.kind(ty), &new),
+            false => self.table.with_parts(ty, &new),
         }
     }
 
@@ -947,7 +968,16 @@ impl<'a> Typing<'_, 'a, '_> {
             return Ok(Some(self.converted_as(own, wanted)));
         }
         if self.is_object(wanted) {
-            return Ok((!self.is_object(own)).then_some(Same::Yes));
+            if self.is_object(own) {
+                return Ok(None);
+            }
+            // `async { 1 }` as a `dyn Future<Output = u8>` (`coerce_unsized`)
+            if !self.unknowns_in(own).is_empty() || !self.unknowns_in(wanted).is_empty() {
+                let (own, wanted) = (self.tree(own), self.tree(wanted));
+                let goals = self.impls.goals_as_object(&wanted, &own);
+                goals.into_iter().for_each(|goal| self.add_goal(goal));
+            }
+            return Ok(Some(Same::Yes));
         }
         match (self.table.kind(own), self.table.kind(wanted)) {
             (Kind::Item(a), Kind::Item(b)) if a == b => self.unsize_struct(own, wanted),
@@ -1191,6 +1221,45 @@ impl<'a> Typing<'_, 'a, '_> {
         Ok(matches!(asked, Asks::Holds))
     }
 
+    /// What `f()` asks and gives if a trait says it: `f` is a type parameter, a `dyn Fn()`, or a `Box` with one. Each of the
+    /// three traits asks for `FnOnce`, so the first step that has this one counts (`try_overloaded_call_step`).
+    pub(super) fn called_by_trait(&mut self, ty: TyAt, count: usize) -> Found<Callee> {
+        let of = self.tree(ty);
+        let (steps, end) = match self.impls.steps(&self.site, &of)? {
+            Answer::All(steps) => (steps, TypeGap::Value),
+            Answer::AtLeast(some) => {
+                let gap = self.gap_from(some.gaps());
+                (some.found, gap)
+            }
+        };
+        for step in steps {
+            let inputs: Vec<_> = (0..count).map(|_| self.open()).collect();
+            let input = self.table.tuple(inputs.clone());
+            let own = self.take(&step, &TypeGap::Later);
+            let args = vec![Arg::Type(self.tree(input))];
+            let goal = self.impls.goal_of_std(step, "ops::FnOnce", args);
+            let (goal, question) = self.numbered_goal(&goal);
+            match self.impls.ask(&self.site, &goal, &question.vars)?.holds {
+                Holds::No => continue,
+                Holds::Maybe {
+                    doubts,
+                    is_early: false,
+                } => {
+                    let gap = self.gap_from(&doubts);
+                    return Ok(Callee::unknown(self.hole(gap)));
+                }
+                Holds::Yes | Holds::Maybe { .. } => {}
+            }
+            let output = self.given_by(own, ("ops::FnOnce", Some(input)), "Output");
+            self.settle()?;
+            return Ok(Callee {
+                inputs: Some(inputs),
+                ..Callee::unknown(output)
+            });
+        }
+        Ok(Callee::unknown(self.hole(end)))
+    }
+
     /// The head of `ty`. If it is open, first the goals are asked, as rustc does where it needs a type.
     pub(super) fn known(&mut self, ty: TyAt) -> Found<TyAt> {
         if self.is_open(ty) {
@@ -1238,7 +1307,7 @@ impl<'a> Typing<'_, 'a, '_> {
     }
 
     /// Asks the goals until nothing more follows.
-    fn settle(&mut self) -> Found<()> {
+    pub(super) fn settle(&mut self) -> Found<()> {
         while std::mem::take(&mut self.unknowns.has_news) {
             for goal in std::mem::take(&mut self.unknowns.waiting) {
                 if let Asks::Again(goal) = self.ask(goal)? {
@@ -1322,6 +1391,10 @@ impl<'a> Typing<'_, 'a, '_> {
                 if self.unknowns.fault.is_none() {
                     self.unknowns.fault = Some(self.impls.text_of_goal(&goal));
                 }
+                return Ok(Asks::Nothing);
+            }
+            // What an `async` block keeps says nothing of the unknowns.
+            Holds::Maybe { doubts, .. } if doubts.iter().all(|own| *own == Doubt::Kept) => {
                 return Ok(Asks::Nothing);
             }
             Holds::Maybe { doubts, is_early } => {
@@ -1714,6 +1787,7 @@ impl<'a> Typing<'_, 'a, '_> {
             }
         }
         self.settle()?;
+        self.take_captures()?;
         self.unknowns.waiting.clear();
         self.unknowns.first = self.unknowns.all.len();
         Ok(())
@@ -1756,7 +1830,7 @@ impl Closing {
                     typing.table.unknown(number)
                 }
             },
-            kind => {
+            _ => {
                 let parts = typing.table.parts(ty).clone();
                 let mut new = Vec::new();
                 for part in parts.iter() {
@@ -1776,7 +1850,7 @@ impl Closing {
                         }
                     });
                 }
-                typing.table.make(kind, &new)
+                typing.table.with_parts(ty, &new)
             }
         };
         self.known.insert(ty, (own, rules));

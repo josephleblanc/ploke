@@ -192,13 +192,17 @@ impl<'i, 'a> Names<'i, 'a> {
             Ty::Never => Shape::Never,
             Ty::Object(_) => Shape::read(&self.impls.text(ty)).unwrap_or(Shape::Hole),
             Ty::Opaque(..) => Shape::Hidden(Hidden::Opaque, String::new()),
-            Ty::Code(own) => {
-                let of = match own.id.of {
-                    CodeOf::Closure => Hidden::Closure,
-                    CodeOf::Function { .. } => Hidden::Item,
-                };
-                Shape::Hidden(of, String::new())
-            }
+            Ty::Code(own) => match (own.id.of, &self.args(&own.args)[..]) {
+                (CodeOf::Closure, [kind, captures]) => {
+                    Shape::Closure(kind.clone().into(), captures.clone().into())
+                }
+                (CodeOf::Async { .. }, [captures]) => {
+                    let output = self.shape(&own.output);
+                    Shape::Async(output.into(), captures.clone().into())
+                }
+                (CodeOf::Closure | CodeOf::Async { .. }, _) => unreachable!("it has these parts"),
+                (CodeOf::Function { .. }, _) => Shape::Hidden(Hidden::Item, String::new()),
+            },
             Ty::Assoc(of) => {
                 let of_trait = Ty::Assoc(of.clone());
                 let text = self.impls.text(&of_trait);

@@ -160,7 +160,7 @@ Files: `types.rs` and `types/infer.rs` in `crates/ingest/syn_parser/src/resolve/
 | R3 Conversions | Built if both heads are known, with `mut` and with several values in one place. A conversion that no rule allows is a contradiction and counted. Nothing waits (D5). What the compiler does with the value (*steps*) is not recorded |
 | R7 Values that never come | Not built (D10) |
 | R9 Late round | Only for `x.name()`, and its result fills nothing (D9) |
-| R10 Closures | Not built. It has a page of its own: [design-closures](design-closures.md) |
+| R10 Closures | Built, with captures, kinds and async blocks. It has a page of its own: [design-closures](design-closures.md) |
 | R14 Left over at the end | Counted by the tools, not explained |
 
 The pass of section 2 is replaced (step 2 of section 5). The border to the solver is as in section 4.

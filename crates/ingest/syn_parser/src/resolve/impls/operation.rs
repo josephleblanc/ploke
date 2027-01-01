@@ -806,8 +806,10 @@ impl<'a> Impls<'a> {
         );
         let (mut running, future, given) = self.turned(solver, of, into)?;
         match &future {
-            // Whoever calls an `async fn` counts as running its code, and only who calls it has this type.
+            // Whoever calls an `async fn` counts as running its code, and only who calls it has this type. The code of an
+            // `async` block counts as run where it stands.
             Ty::Opaque(OpaqueId::Async(_), _) | Ty::Open(_) => {}
+            Ty::Code(own) if own.id.is_async() => {}
             future => {
                 let poll = ("future::Future", "poll");
                 let _ = self.asked(solver, future, poll, None, &mut running)?;

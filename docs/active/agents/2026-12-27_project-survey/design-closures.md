@@ -2,7 +2,7 @@
 
 2026-12-31. Boxes **D11** (types of a closure's parameters), **D12** (what it returns, and a closure in a variable), **D13** (what it captures, so `Fn`, `FnMut` or `FnOnce`), **D14** (a function used as a value), **D15** (an async block).
 
-**State, 1 Jan: steps 1 to 3 of section 8 are built** (D11, D12, D14). Step 4, captures and kinds, is in work. What is still open: what a closure captures, and its kind if the place does not ask for one; `async` closures and blocks; types written as `dyn ..` or `fn(..)` in code, which are a gap of their own ("written type"). The form in section 5 came out a little different, see there.
+**State, 1 Jan: all five steps of section 8 are built** (D11 to D15). Still open: `async` closures; `Send` and `Sync` of an async block that can wait; types written as `dyn Fn(..)` or `fn(..)` in code, which are a gap of their own ("written type"). The form in section 5 came out a little different, see there.
 
 It continues rule R10 of [design-inference](design-inference.md). Words from there: an unknown type is *open* if rustc does not know it at that place either, and *withheld* if rustc may know it and ploke does not. A *consequence* must be true because the code compiles. A *choice* depends on what rustc knew at that place.
 
@@ -111,7 +111,7 @@ Kind::Async(ExprId)    // parts: parameters of the function around it, captures,
 - **Which places are captured** (`self.lamp`, by borrow) goes into a list beside the types of the body, one for each closure. Drops (box F5) read it.
 - The trait solver gets the same three forms in `Ty`, next to `Ty::Function`, which stays for pointers.
 
-**As built:** closures and functions are one form, `Kind::Code(CodeId)` and `Ty::Code`, since they answer the same questions. `CodeId` says which closure or function it is. Its parts are the arguments (of a closure: kind and captures; of a function: what it is used with), the result and the inputs.
+**As built:** closures, functions and async blocks are one form, `Kind::Code(CodeId)` and `Ty::Code`, since they answer the same questions. `CodeId` says which one it is, and of an async block also whether there can be an `.await` in it. Its parts are the arguments (of a closure: kind and captures; of an async block: captures; of a function: what it is used with), the result and the inputs. Captures are found in `bodies/types/captures.rs`, whose functions have the names of those in rustc's `upvar.rs` and `expr_use_visitor.rs`.
 
 **Order in one body:** names; signatures of what is called; the code, with closures last in each call; late round; numbers to `i32`; casts; **captures and kinds, inner closures first; waiting questions again**; then what nobody wrote (operators, drops).
 
@@ -146,7 +146,7 @@ The judge of all steps is `compare-rustc --types` on 13 packages. rustc prints a
 | 4 | Captures and kinds (C7), checked against rustc for each closure | D13 | A closure that moves a `String` is not `Fn`; one that moves a `u8` is |
 | 5 | Async blocks (C9) | D15 | `async { 1u8 }.await` is `u8`; the program of row 12 leaves `x` open |
 
-The 25 programs of section 3 become tests, each with its step. Those that rustc refuses are kept as notes for the rule, not as tests: ploke reads code that compiles.
+The 25 programs of section 3 become tests, each with its step. Those that rustc refuses are kept as notes for the rule, not as tests: ploke reads code that compiles. The program of row 12 is one of these, so step 5 has no test that only that rule passes.
 
 **What each step needs from others:** 1 and 2 need the signatures of `std` (B2) for the large gain, and those of other packages (B4) for the rest. A closure with several ends needs D5 (section 8 of design-inference) where one of them is not known yet. For functions of our own, step 1 needs nothing.
 
@@ -155,6 +155,8 @@ After step 1 I measure again before going on. **I do not know how many of the 22
 ## 9. Cost
 
 **Measured on 1 Jan, steps 1 to 3 together,** on one state of the source, with the records of all packages: 69.2 s and 1,820 MB, against 69.0 s and 1,821 MB without them. So there is no cost that can be seen. Complete method calls: 208,503 of 244,971 (85.1%), against 187,842 of 244,850 (76.7%).
+
+**Steps 4 and 5 (captures and `async` blocks), measured on 1 Jan:** 66.4 s and 1,826 MB, so again no cost that can be seen. Complete method calls: 209,569 of 245,763 (85.3%).
 
 What was guessed before:
 - **Memory:** about 2 MB for all of ploke: 22,383 closures with some 80 bytes each. One body holds only its own.

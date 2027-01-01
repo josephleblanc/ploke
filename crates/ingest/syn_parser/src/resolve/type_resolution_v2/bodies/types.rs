@@ -4,6 +4,7 @@
 //! what is written. What only other expressions say, such as the `T` of `Vec::new()`, is an unknown, which [`infer`] fills.
 //! Each that is left has its cause ([`TypeGap`]).
 
+mod captures;
 mod infer;
 
 use std::collections::HashMap;
@@ -26,6 +27,7 @@ use crate::parser::code::{
     MacroCallId, MathOp, MethodCallId, Name, NotExpanded, OperatorId, OperatorKind, Param, Pat,
     PatId, PathId, Statement, StatementEnd, TypeRefId,
 };
+use captures::{Parts, Taking, Turned};
 use infer::{Closing, Joined, Unknowns};
 pub use infer::{Rule, Rules};
 
@@ -422,6 +424,16 @@ struct Typing<'w, 'a, 'g> {
     inside: Vec<(TyAt, TyAt)>,
     /// Those that are used as values. The place here is the number in their types.
     functions: Vec<FunctionOf>,
+    /// How many closures, and `async` blocks in closures, are around the code that is read now.
+    taking: usize,
+    /// Whether the code that is read now can have an `.await`.
+    waits: bool,
+    /// The names that the code of these makes.
+    bound: Vec<LocalId>,
+    /// Those that are read, the inner ones first. What they take is found in the end.
+    closures: Vec<Taking<'a>>,
+    /// For places in them.
+    turned: FxHashMap<ExprId, Turned>,
 }
 
 /// The lookup of an `x.name()`.
@@ -467,6 +479,11 @@ pub(super) fn types_in<'a>(impls: &Impls<'a>, code: &Code, meant: &Meant<'a>) ->
         casts: Vec::new(),
         inside: Vec::new(),
         functions: Vec::new(),
+        taking: 0,
+        waits: false,
+        bound: Vec::new(),
+        closures: Vec::new(),
+        turned: FxHashMap::default(),
     };
     for start in &meant.roots {
         typing.start(start)?;
@@ -503,19 +520,13 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             let found = match is_final {
                 true => found,
                 false => {
-                    let of = self.tree(of);
-                    let name = self.code.text(self.code[id].name);
-                    let args = self.meant.args.get(&id);
-                    let args = args.map_or(&[][..], |args| &args[..]);
-                    let asked = MethodName {
-                        text: name,
-                        edition: self.code[id].edition,
-                    };
-                    let later = self.impls.method(&site, &of, asked, args)?;
+                    let later = self.asked_again(id, &site, of)?;
                     if let (Answer::All(own), Answer::All(later)) = (&found, &later)
                         && let (Some(own), Some(later)) = (own.meant(), later.meant())
                         && own.declared != later.declared
                     {
+                        let name = self.code.text(self.code[id].name);
+                        let of = self.tree(of);
                         let fault = format!("`{name}` of {}", self.impls.text(&of));
                         return Ok(self.finish_with(fault));
                     }
@@ -554,6 +565,23 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             },
             methods,
         })
+    }
+
+    /// What `x.name()` means, with all that is known of `x` by now.
+    fn asked_again(
+        &mut self,
+        id: MethodCallId,
+        site: &CodeSite<'a>,
+        of: TyAt,
+    ) -> Found<Answer<Candidates, Doubt>> {
+        let of = self.tree(of);
+        let args = self.meant.args.get(&id);
+        let args = args.map_or(&[][..], |args| &args[..]);
+        let asked = MethodName {
+            text: self.code.text(self.code[id].name),
+            edition: self.code[id].edition,
+        };
+        self.impls.method(site, &of, asked, args)
     }
 
     /// With a fault, nothing is sure that came from another type.
@@ -665,6 +693,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
     /// The value is converted to `ty`.
     fn expr_as(&mut self, id: ExprId, ty: TyAt) -> Found<TyAt> {
         let own = self.expr(id, Expected::Is(ty))?;
+        self.note_target(id, ty)?;
         self.coerce(own, ty)?;
         Ok(own)
     }
@@ -688,7 +717,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 },
             },
             Expr::Literal(literal) => self.literal(*literal, expected)?,
-            Expr::Block(kind, block) => self.block_as(*kind, *block, expected)?,
+            Expr::Block(kind, block) => self.block_as(id, *kind, *block, expected)?,
             Expr::If {
                 condition,
                 then,
@@ -759,15 +788,20 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             Expr::Struct { path, fields, rest } => {
                 self.literal_of(*path, fields, *rest, expected)?
             }
-            Expr::Field { of, name } => {
-                let of = self.free(*of)?;
+            Expr::Field { of: whole, name } => {
+                let of = self.free(*whole)?;
                 let of = self.known_deep(of)?;
                 if self.is_unknown(of) {
                     return Ok(self.hole_like(of));
                 }
                 let of = self.tree(of);
                 match self.impls.field(&self.site, &of, code.text(*name))? {
-                    FieldLookup::One { ty, .. } => self.take(&ty, &TypeGap::Written),
+                    FieldLookup::One { ty, by } => {
+                        if self.taking > 0 && !by.is_empty() {
+                            self.turned.insert(*whole, Turned::By(by));
+                        }
+                        self.take(&ty, &TypeGap::Written)
+                    }
                     FieldLookup::Unknown(doubts) => {
                         let gap = self.gap_from(&doubts);
                         self.hole(gap)
@@ -810,6 +844,9 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             }
             Expr::Cast { of, to } => {
                 let to = self.written(*to);
+                if self.taking > 0 && self.is_place(*of) {
+                    self.turned.insert(*of, Turned::To(to));
+                }
                 let of = self.expr(*of, Expected::Cast(to))?;
                 self.casts.push((of, to));
                 to
@@ -844,6 +881,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 let part = types.place();
                 for id in parts {
                     let ty = self.expr(*id, Expected::Is(part))?;
+                    self.note_joined(*id, &types)?;
                     self.join(&mut types, ty)?;
                 }
                 let ty = self.joined(types);
@@ -895,6 +933,9 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 };
                 if let Some(at) = own {
                     let mut values = self.loops[at].values;
+                    if let Some(value) = value {
+                        self.note_joined(*value, &values)?;
+                    }
                     self.join(&mut values, ty)?;
                     self.loops[at].values = values;
                 }
@@ -912,11 +953,15 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 Expanded::Expr(made) => self.expr(made, expected)?,
                 // They are among the statements of the block.
                 Expanded::Statements => unit,
-                made => self.not_made(*call, made),
+                made => {
+                    self.waits = true;
+                    self.not_made(*call, made)
+                }
             },
             // The place of a value that is dropped: `_ = f();`
             Expr::Underscore => self.open(),
             Expr::Unread => {
+                self.waits = true;
                 self.withhold_locals(&TypeGap::Unread);
                 self.hole(TypeGap::Unread)
             }
@@ -1268,6 +1313,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 self.expr_as(*condition, self.basic.bool)?;
             }
             let ty = self.expr(*value, expected)?;
+            self.note_joined(*value, &types)?;
             self.join(&mut types, ty)?;
             ends = ends.min(self.ends);
         }
@@ -1405,6 +1451,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                     // `Box::new(Lamp)` for a `Box<dyn Shape>` takes a `Lamp`.
                     Some(true) => {
                         let own = self.expr(*arg, Expected::Unsized(wanted))?;
+                        self.note_target(*arg, inputs[at])?;
                         self.coerce(own, inputs[at])?;
                     }
                     Some(false) => {
@@ -1430,13 +1477,13 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 self.exprs[self.code.number_of(call.callee)] = Some(ty);
                 match self.value(*path)? {
                     Ok(Value::Called(called, ..)) => called,
-                    Ok(Value::Is(ty)) => self.called(ty)?,
+                    Ok(Value::Is(ty)) => self.called(ty, call.args.len())?,
                     Err(gap) => Callee::unknown(self.hole(gap)),
                 }
             }
             _ => {
                 let ty = self.free(call.callee)?;
-                self.called(ty)?
+                self.called(ty, call.args.len())?
             }
         };
         self.args(&call.args, &callee, expected)?;
@@ -1444,7 +1491,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
     }
 
     /// What the call of a value gives.
-    fn called(&mut self, ty: TyAt) -> Found<Callee> {
+    fn called(&mut self, ty: TyAt, count: usize) -> Found<Callee> {
         let mut ty = self.known(ty)?;
         while let Kind::Reference(_) = self.kind(ty) {
             ty = self.known(self.inner(ty))?;
@@ -1460,7 +1507,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 (Some(inputs), output)
             }
             Kind::Unknown(_) => (None, self.hole_like(ty)),
-            _ => (None, self.hole(TypeGap::Value)),
+            _ => return self.called_by_trait(ty, count),
         };
         Ok(Callee {
             inputs,
@@ -1604,6 +1651,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 return self.operation(of, Operation::Try { given: &given });
             }
             OperatorKind::Await => {
+                self.waits = true;
                 let of = self.known(of)?;
                 return Ok(self.given_later(of, ("future::IntoFuture", None), "Output"));
             }
@@ -1657,8 +1705,11 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         let bare_left = bare(self, left);
         let is_scalar = self.is_number(bare_left);
         let right = self.open();
-        // The trait can say what the right side has to be.
-        let asked = match is_scalar {
+        // The trait can say what the right side has to be. For `&u8 < x` it says that `x` is a reference, and by that `x` is
+        // converted to one.
+        let is_compared = matches!(own.kind, OperatorKind::Equal(_) | OperatorKind::Order(_));
+        let is_number = is_scalar && !(is_compared && bare_left != left);
+        let asked = match is_number {
             true => None,
             false => Some(self.ask_operator(left, (of_trait, right), name)),
         };
@@ -1772,7 +1823,34 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
 
     // ---- Blocks ----
 
-    fn block_as(&mut self, kind: BlockKind, id: BlockId, expected: Expected) -> Found<TyAt> {
+    /// Reads the code of a closure or `async` block, which is `id`, and notes that what it takes has to be found.
+    fn take_in(
+        &mut self,
+        id: ExprId,
+        parts: Parts,
+        read: impl FnOnce(&mut Self) -> Found<()>,
+    ) -> Found<()> {
+        let (start, site) = (self.bound.len(), self.site.clone());
+        self.taking += 1;
+        read(self)?;
+        self.taking -= 1;
+        self.closures.push(Taking {
+            id,
+            site,
+            inside: self.bound[start..].to_vec(),
+            parts,
+        });
+        Ok(())
+    }
+
+    /// `of`: the expression that the block is.
+    fn block_as(
+        &mut self,
+        of: ExprId,
+        kind: BlockKind,
+        id: BlockId,
+        expected: Expected,
+    ) -> Found<TyAt> {
         Ok(match kind {
             BlockKind::Plain | BlockKind::Unsafe | BlockKind::Const => self.block(id, expected)?,
             BlockKind::Labeled(label) => {
@@ -1797,14 +1875,32 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 self.join(&mut own.values, ty)?;
                 self.joined(own.values)
             }
-            BlockKind::Async { .. } | BlockKind::Try => {
+            BlockKind::Async { .. } => {
+                // What the place asks of it says nothing of its code (`deduce_sig_from_projection`).
+                let (given, captures) = (self.open(), self.open_until(TypeGap::Captures));
+                let parts = Parts {
+                    kind: None,
+                    captures,
+                };
+                let waits = std::mem::take(&mut self.waits);
+                self.take_in(of, parts, |typing| typing.block_apart(id, given))?;
+                let waits = std::mem::replace(&mut self.waits, waits);
+                let own = CodeId::async_block(self.code.number_of(of), waits);
+                let parts = [captures, given].map(Part::Type);
+                self.table.make(Kind::Code(own), &parts)
+            }
+            BlockKind::Try => {
                 let given = self.hole(TypeGap::Async);
-                self.apart(given, |typing| {
-                    let ty = typing.block(id, Expected::Is(given))?;
-                    typing.coerce(ty, given)
-                })?;
+                self.block_apart(id, given)?;
                 self.hole(TypeGap::Async)
             }
+        })
+    }
+
+    fn block_apart(&mut self, id: BlockId, given: TyAt) -> Found<()> {
+        self.apart(given, |typing| {
+            let ty = typing.block(id, Expected::Is(given))?;
+            typing.coerce(ty, given)
         })
     }
 
@@ -1910,28 +2006,41 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             Some(place) => self.asked_at(place)?,
             None => (CallAsked::NOTHING, None),
         };
-        let inputs = asked.inputs.as_ref();
-        let inputs = inputs.filter(|inputs| inputs.len() == params.len());
-        let mut types = Vec::new();
-        for (at, Param { pat, ty }) in params.iter().enumerate() {
-            let asked = inputs.map(|inputs| &inputs[at]);
-            let ty = self.said(*ty, asked, &gap);
-            self.pat(*pat, ty, Taken::Moved)?;
-            types.push(ty);
-        }
-        let given = self.said(*output, asked.output.as_ref(), &gap);
-        self.apart(given, |typing| typing.expr_as(*body, given))?;
-        if *is_async {
-            return Ok(self.hole(TypeGap::Closure));
-        }
-        let kind = match (asked.kind, gap) {
+        let kind = match (asked.kind, &gap) {
             // Nothing can ask for more.
             (Some(kind @ CallKind::Fn), _) | (Some(kind), None) => {
                 self.table.builtin(kind.builtin())
             }
-            _ => self.hole(TypeGap::Captures),
+            (_, Some(gap)) => self.hole(gap.clone()),
+            // What its code does decides it.
+            (None, None) => self.open_until(TypeGap::Captures),
         };
-        let captures = self.hole(TypeGap::Captures);
+        let captures = self.open_until(TypeGap::Captures);
+        let parts = Parts {
+            // What is withheld stays so, whatever the code does.
+            kind: self.is_open(kind).then_some(kind),
+            captures,
+        };
+        let inputs = asked.inputs.as_ref();
+        let inputs = inputs.filter(|inputs| inputs.len() == params.len());
+        let mut types = Vec::new();
+        let given = self.said(*output, asked.output.as_ref(), &gap);
+        let mut read = |typing: &mut Self| {
+            for (at, Param { pat, ty }) in params.iter().enumerate() {
+                let asked = inputs.map(|inputs| &inputs[at]);
+                let ty = typing.said(*ty, asked, &gap);
+                typing.pat(*pat, ty, Taken::Moved)?;
+                types.push(ty);
+            }
+            typing.apart(given, |typing| typing.expr_as(*body, given).map(|_| ()))
+        };
+        if *is_async {
+            read(self)?;
+            return Ok(self.hole(TypeGap::Closure));
+        }
+        let waits = self.waits;
+        self.take_in(id, parts, read)?;
+        self.waits = waits;
         let parts = [kind, captures, given].into_iter().chain(types);
         let parts: Vec<_> = parts.map(Part::Type).collect();
         let own = CodeId::closure(self.code.number_of(id), &asked);
@@ -1979,6 +2088,9 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                     Taken::Borrowed { is_mut } if !own.is_mut => self.table.reference(is_mut, ty),
                     Taken::Borrowed { .. } | Taken::Moved => ty,
                 };
+                if self.taking > 0 {
+                    self.bound.push(*local);
+                }
                 // `A(x) | B(x)`
                 let before = self.locals[code.number_of(*local)];
                 self.locals[code.number_of(*local)] = Some(ty_of_name);

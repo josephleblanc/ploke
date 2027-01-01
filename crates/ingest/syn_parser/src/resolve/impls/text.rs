@@ -83,6 +83,7 @@ impl Text<'_> {
                 let (inputs, output) = (self.types(&own.inputs), self.given(&own.output));
                 let of = match own.id.of {
                     CodeOf::Closure => "closure",
+                    CodeOf::Async { .. } => return format!("{{async{output}}}"),
                     CodeOf::Function { .. } => "fn",
                 };
                 format!("{{{of}({inputs}){output}}}")

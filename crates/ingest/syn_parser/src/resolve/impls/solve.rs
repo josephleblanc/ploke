@@ -14,8 +14,8 @@ use super::{
     ImplDef, ImplKey, Impls, VarKind,
     lives::Lives,
     ty::{
-        Arg, AssocOf, CallKind, CodeTy, Const, Doubt, Goal, Leaf, OpaqueId, OpenId, ParamKey,
-        PutIn, TraitKey, TraitRef, Ty, TypeKey,
+        Arg, AssocOf, CallKind, CodeOf, CodeTy, Const, Doubt, Goal, Leaf, OpaqueId, OpenId,
+        ParamKey, PutIn, TraitKey, TraitRef, Ty, TypeKey,
     },
 };
 use crate::{
@@ -1519,9 +1519,11 @@ impl<'s, 'a> Solver<'s, 'a> {
             },
             ("clone::Clone" | "marker::Copy", Ty::Tuple(parts)) => all_have(parts),
             ("clone::Clone" | "marker::Copy", Ty::Function { .. }) => all_have(&[]),
-            ("clone::Clone" | "marker::Copy", Ty::Code(own)) => {
-                all_have(own.held().map_or(&[], std::slice::from_ref))
-            }
+            ("clone::Clone" | "marker::Copy", Ty::Code(own)) => match own.id.of {
+                CodeOf::Async { .. } => Some(Choice::No),
+                _ => all_have(own.held().map_or(&[], std::slice::from_ref)),
+            },
+            ("future::Future", Ty::Code(own)) if own.id.is_async() => all_have(&[]),
             (path, Ty::Code(own)) if let Some(asked) = CallKind::of_path(path) => {
                 Some(self.code_has(own, of_trait, asked)?)
             }
@@ -1736,7 +1738,16 @@ impl<'s, 'a> Solver<'s, 'a> {
             | Ty::Slice(inner)
             | Ty::Array(inner, _) => vec![(**inner).clone()],
             Ty::Tuple(parts) => parts.clone(),
-            Ty::Code(own) => own.held().into_iter().cloned().collect(),
+            Ty::Code(own) => {
+                let held = own.held().into_iter().cloned().collect();
+                match own.id.of {
+                    CodeOf::Async { .. } if impls.links.known.is_unpin(&of_trait.key) => {
+                        return Ok(Choice::No);
+                    }
+                    CodeOf::Async { waits: true } => return self.kept(held, of_trait),
+                    _ => held,
+                }
+            }
             Ty::Builtin(_) | Ty::Function { .. } | Ty::Never => Vec::new(),
             Ty::Outside { path, .. } => {
                 return Ok(Choice::Maybe(vec![Doubt::ForeignType(path.clone())]));
@@ -1748,6 +1759,16 @@ impl<'s, 'a> Solver<'s, 'a> {
         };
         let goals = parts.into_iter().map(|part| part.has(of_trait.clone()));
         Ok(by_language(By::Language, goals.collect()))
+    }
+
+    /// The same for what waits in the middle. It also keeps what its code still needs then, and nobody has looked at that.
+    fn kept(&mut self, held: Vec<Ty>, of_trait: &TraitRef) -> Solved<Choice> {
+        for part in held {
+            if let Choice::No = self.choose(&part, of_trait)? {
+                return Ok(Choice::No);
+            }
+        }
+        Ok(Choice::Maybe(vec![Doubt::Kept]))
     }
 
     // ---- Associated types ----
@@ -1904,7 +1925,7 @@ impl<'s, 'a> Solver<'s, 'a> {
             _ => None,
         };
         if let (Some((output, can_give)), "Output") = (called, of.name.as_str())
-            && self.impls.links.known.is_function_trait(&of_trait.key)
+            && self.impls.links.known.is_called_by(&of_trait.key, &subject)
         {
             return Ok(match self.choose_among(&subject, &of_trait)? {
                 Choice::Found { .. } if !can_give => AssocValue::Unknown(vec![Doubt::Lifetimes]),

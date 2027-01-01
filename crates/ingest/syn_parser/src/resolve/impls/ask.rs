@@ -296,6 +296,26 @@ impl<'a> Impls<'a> {
         ty.has(self.known_trait(of_trait, args))
     }
 
+    /// What has to hold of `ty` if it becomes this `dyn Shape`. From an auto trait nothing is learned.
+    pub fn goals_as_object(&self, object: &Ty, ty: &Ty) -> Vec<Goal> {
+        let Ty::Object(bounds) = object else {
+            return Vec::new();
+        };
+        let put = |leaf: Leaf<'_>| match leaf {
+            Leaf::Param(ParamKey::Object) => Some(Arg::Type(ty.clone())),
+            _ => None,
+        };
+        let is_auto = |goal: &&Goal| match goal {
+            Goal::Has(_, of_trait) => match of_trait.key {
+                TraitKey::Std(id) => self.links.known.trait_of(id).is_auto,
+                _ => false,
+            },
+            _ => false,
+        };
+        let bounds = bounds.iter().filter(|goal| !is_auto(goal));
+        bounds.map(|goal| goal.replace(&put)).collect()
+    }
+
     /// `<ty as Trait>::name == value`
     pub fn given_by_std(&self, ty: Ty, of_trait: (&str, Vec<Arg>), name: &str, value: Ty) -> Goal {
         let of = AssocOf {

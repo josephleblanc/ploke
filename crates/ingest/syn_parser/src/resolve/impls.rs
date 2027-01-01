@@ -80,6 +80,7 @@ mod methods;
 mod named;
 mod not_in_library;
 mod operation;
+mod places;
 mod scheme;
 mod scopes;
 mod signature;
@@ -111,6 +112,7 @@ pub use methods::{
 };
 use not_in_library::not_in_library;
 pub use operation::{Operation, Outcome, math, math_assign};
+pub use places::PlaceKind;
 pub use scheme::{Declares, Scheme, SchemeOf};
 use solve::{By, Choice, Eval, Numbers, Solver};
 pub use solve::{Limits, Spent};
@@ -1959,6 +1961,7 @@ impl<'a> Impls<'a> {
             Doubt::If(_) => "open type".to_string(),
             Doubt::Several => "several impls".to_string(),
             Doubt::Hidden(_) => "what is behind `impl Trait`".to_string(),
+            Doubt::Kept => "what an async block keeps while it waits".to_string(),
             Doubt::Names(path) => format!("methods of {}", path.join("::")),
             Doubt::Local(name) => format!("an impl or trait inside of code has `{name}`"),
 

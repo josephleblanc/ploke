@@ -131,29 +131,31 @@ pub struct CodeTy {
     pub id: CodeId,
     /// Of a closure two, as in `ClosureArgs` (`rustc_type_ir/src/ty_kind/closure.rs`): how it can be called, as
     /// [`CallKind::builtin`], and a tuple of the types that it takes from the code around it. Of a function those that it is
-    /// used with.
+    /// used with. Of an `async` block the second one of a closure.
     pub args: Vec<Arg>,
     pub output: Ty,
     pub inputs: Vec<Ty>,
 }
 
 impl CodeTy {
-    /// As [`CallKind::builtin`]. `None` for an `unsafe fn`, which has none of these traits.
+    /// As [`CallKind::builtin`]. `None` for an `unsafe fn` and an `async` block, which have none of these traits.
     pub(super) fn kind(&self) -> Option<Ty> {
         match (self.id.of, &self.args[..]) {
             (CodeOf::Closure, [Arg::Type(kind), _]) => Some(kind.clone()),
             (CodeOf::Closure, _) => unreachable!("a closure has these parts"),
+            (CodeOf::Async { .. }, _) => None,
             (CodeOf::Function { is_safe, .. }, _) => {
                 is_safe.then(|| Ty::Builtin(CallKind::Fn.builtin()))
             }
         }
     }
 
-    /// What is in a value of this type: what a closure has captured.
+    /// What is in a value of this type: what a closure or `async` block takes from around it.
     pub(super) fn held(&self) -> Option<&Ty> {
         match (self.id.of, &self.args[..]) {
-            (CodeOf::Closure, [_, Arg::Type(captures)]) => Some(captures),
-            (CodeOf::Closure, _) => unreachable!("a closure has these parts"),
+            (CodeOf::Closure, [_, Arg::Type(captures)])
+            | (CodeOf::Async { .. }, [Arg::Type(captures)]) => Some(captures),
+            (CodeOf::Closure | CodeOf::Async { .. }, _) => unreachable!("it has these parts"),
             (CodeOf::Function { .. }, _) => None,
         }
     }
@@ -162,7 +164,7 @@ impl CodeTy {
     pub(crate) fn pointer(&self) -> Option<Ty> {
         let is_unsafe = match self.id.of {
             CodeOf::Closure => false,
-            CodeOf::Function { is_rust: false, .. } => return None,
+            CodeOf::Async { .. } | CodeOf::Function { is_rust: false, .. } => return None,
             CodeOf::Function { is_safe, .. } => !is_safe,
         };
         Some(Ty::Function {
@@ -191,6 +193,11 @@ pub struct CodeId {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CodeOf {
     Closure,
+    /// An `async` block.
+    Async {
+        /// Whether it can have an `.await`. Then it keeps more than what it takes from around it.
+        waits: bool,
+    },
     Function {
         is_safe: bool,
         /// Whether it is known to have the ABI of Rust.
@@ -212,6 +219,15 @@ impl CodeId {
         }
     }
 
+    pub fn async_block(number: usize, waits: bool) -> Self {
+        Self {
+            of: CodeOf::Async { waits },
+            number: small(number),
+            args: 1,
+            lives: Lives::NONE,
+        }
+    }
+
     pub fn function(number: usize, args: usize, head: Head) -> Self {
         let Head {
             is_safe,
@@ -224,6 +240,10 @@ impl CodeId {
             args: small(args),
             lives,
         }
+    }
+
+    pub(crate) fn is_async(self) -> bool {
+        matches!(self.of, CodeOf::Async { .. })
     }
 
     /// The types behind the arguments: what it gives, then what it takes.
@@ -412,6 +432,8 @@ pub enum Doubt {
     Several,
     /// Whether what is behind `impl Shape` is `Send`. Only the code says that.
     Hidden(OpaqueId),
+    /// The same of an `async` block: what it keeps while it waits.
+    Kept,
     /// Whether this name from another package is a trait with such a method.
     Names(Vec<String>),
     /// Whether the trait that is written here has such a method. Which one it is, is not known. See [`TraitKey::Unnamed`].
@@ -526,8 +548,16 @@ impl Ty {
             Ty::Var(var) => put(Leaf::Var(*var)),
             _ => None,
         };
-        match known {
-            Some(Arg::Type(known)) => known,
+        match (known, self) {
+            (Some(Arg::Type(known)), _) => known,
+            // In `dyn FnMut(&dyn Shape)`, each `dyn` means itself.
+            (_, Ty::Object(_)) => {
+                let put = |leaf: Leaf<'_>| match leaf {
+                    Leaf::Param(ParamKey::Object) => None,
+                    leaf => put(leaf),
+                };
+                putting(&put, |parts| self.rebuild(parts))
+            }
             _ => putting(put, |parts| self.rebuild(parts)),
         }
     }
@@ -543,6 +573,7 @@ impl Ty {
                 Const::Var(_) => Const::Written("_".to_string()),
                 value => value.clone(),
             },
+            is_same: false,
         })
     }
 
@@ -551,6 +582,7 @@ impl Ty {
         self.rebuild(&Parts {
             ty: change,
             value: &Const::clone,
+            is_same: false,
         })
     }
 
@@ -584,7 +616,8 @@ impl Ty {
                     parts.map(Ty::count_with_lives).sum::<usize>()
                 };
                 // `fn(T)` with `&'a u8` for `T`: a lifetime of somebody else.
-                let has_more = count(&parameters_now, &output_now) > count(parameters, output);
+                let has_more = !parts.is_same
+                    && count(&parameters_now, &output_now) > count(parameters, output);
                 Ty::Function {
                     parameters: parameters_now,
                     output: output_now,
@@ -717,6 +750,7 @@ fn putting<T>(put: PutIn<'_>, change: impl FnOnce(&Parts<'_>) -> T) -> T {
     change(&Parts {
         ty: &|ty| ty.replace(put),
         value: &|value| value.replace(put),
+        is_same: false,
     })
 }
 
@@ -727,6 +761,7 @@ fn with_parts<T>(put: PutPart<'_>, change: impl FnOnce(&Parts<'_>) -> T) -> T {
             Some(Arg::Const(known)) => known,
             _ => value.clone(),
         },
+        is_same: false,
     })
 }
 
@@ -734,6 +769,8 @@ fn with_parts<T>(put: PutPart<'_>, change: impl FnOnce(&Parts<'_>) -> T) -> T {
 pub(super) struct Parts<'f> {
     pub(super) ty: &'f dyn Fn(&Ty) -> Ty,
     pub(super) value: &'f dyn Fn(&Const) -> Const,
+    /// It is the same type after it, in another form. So no lifetime of somebody else comes in.
+    pub(super) is_same: bool,
 }
 
 /// A part that whoever asks can know better.
@@ -830,7 +867,15 @@ impl TraitRef {
     }
 
     fn rebuild(&self, parts: &Parts<'_>) -> TraitRef {
-        self.with_args(parts.args(&self.args))
+        let args = parts.args(&self.args);
+        match parts.is_same {
+            true => TraitRef {
+                key: self.key.clone(),
+                args,
+                lives: self.lives,
+            },
+            false => self.with_args(args),
+        }
     }
 
     /// The same trait, where more is known of its arguments.
@@ -906,6 +951,7 @@ impl Goal {
         self.rebuild(&Parts {
             ty: change,
             value: &Const::clone,
+            is_same: false,
         })
     }
 

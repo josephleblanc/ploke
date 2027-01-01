@@ -453,7 +453,7 @@ fn names_in_code_have_the_types_of_the_record() {
         "e: [f32; 2]",
         "tried: std::result::Result<usize, std::num::TryFromIntError>",
         "n: &u64",
-        "small: [Captures]",
+        "small: std::iter::Map<std::slice::Iter<u64>, {closure(&u64) -> std::option::Option<usize>}>",
         "name: &std::string::String",
         "len: &usize",
         "most: std::option::Option<usize>",

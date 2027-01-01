@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use fxhash::FxHashMap;
 
-use super::ty::{Arg, CodeId, CodeTy, Const, Leaf, OpenId, Parts, Ty, TypeKey};
+use super::ty::{Arg, CodeId, CodeTy, Const, OpenId, Parts, Ty, TypeKey};
 
 /// A type, by its place in a [`Table`]. In one table two types are the same only if their keys are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -100,6 +100,7 @@ impl Ty {
         let rest = self.rebuild(&Parts {
             ty: &|ty| Ty::Var(add(Arg::Type(ty.clone()))),
             value: &|value| Const::Var(add(Arg::Const(value.clone()))),
+            is_same: true,
         });
         (rest, parts.into_inner())
     }
@@ -173,11 +174,23 @@ impl Types {
             },
             Kind::Other(rest) => {
                 let parts = self.parts(ty);
-                self.rest(rest).replace(&|leaf| match leaf {
-                    Leaf::Var(at) | Leaf::ConstVar(at) => {
-                        parts.get(at as usize).map(|part| self.arg(*part, known))
-                    }
-                    Leaf::Param(_) => None,
+                let part = |at: u32| self.arg(parts[at as usize], known);
+                self.rest(rest).rebuild(&Parts {
+                    ty: &|own| match own {
+                        Ty::Var(at) => match part(*at) {
+                            Arg::Type(ty) => ty,
+                            Arg::Const(_) => unreachable!("a type was taken out there"),
+                        },
+                        own => unreachable!("a part that was not taken out: {own:?}"),
+                    },
+                    value: &|own| match own {
+                        Const::Var(at) => match part(*at) {
+                            Arg::Const(value) => value,
+                            Arg::Type(_) => unreachable!("a value was taken out there"),
+                        },
+                        own => unreachable!("a part that was not taken out: {own:?}"),
+                    },
+                    is_same: true,
                 })
             }
         }
@@ -228,6 +241,29 @@ impl Table {
         };
         let form = Form { kind, parts };
         TyAt(number(&mut self.types.forms, &mut self.forms, form))
+    }
+
+    /// `ty` with other parts, where more is known. `dyn Fn(T)` with `&'a u8` for `T` has a lifetime of somebody else.
+    pub fn with_parts(&mut self, ty: TyAt, new: &[Part]) -> TyAt {
+        let Kind::Other(_) = self.kind(ty) else {
+            return self.make(self.kind(ty), new);
+        };
+        let at = std::cell::Cell::new(0);
+        let next = || self.arg(new[at.replace(at.get() + 1)], &|_| None);
+        let whole = self.tree(ty).rebuild(&Parts {
+            ty: &|_| match next() {
+                Arg::Type(ty) => ty,
+                Arg::Const(_) => unreachable!("the parts are in the same order"),
+            },
+            value: &|_| match next() {
+                Arg::Const(value) => value,
+                Arg::Type(_) => unreachable!("the parts are in the same order"),
+            },
+            is_same: false,
+        });
+        let (rest, _) = whole.taken_apart();
+        let rest = RestAt(self.add_rest(rest.into()));
+        self.make(Kind::Other(rest), new)
     }
 
     pub fn add_const(&mut self, value: &Const) -> ConstAt {

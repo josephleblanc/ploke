@@ -728,6 +728,10 @@ impl KnownType {
         self.alias.is_none() && self.variants.is_empty() && !self.is_union
     }
 
+    pub(super) fn has_one_variant(&self) -> bool {
+        self.variants.len() == 1
+    }
+
     pub(super) fn is_alias(&self) -> bool {
         self.alias.is_some()
     }
@@ -1600,6 +1604,20 @@ impl Known {
             .iter()
             .any(|first| module.starts_with(first));
         !is_other && !OTHERS.contains(&name)
+    }
+
+    /// Whether the `Output` of the trait is what the code of `ty` gives.
+    pub(super) fn is_called_by(&self, key: &TraitKey, ty: &Ty) -> bool {
+        match (key, ty) {
+            (TraitKey::Std(id), Ty::Code(own)) if own.id.is_async() => {
+                self.trait_of(*id).std_path() == "future::Future"
+            }
+            _ => self.is_function_trait(key),
+        }
+    }
+
+    pub(super) fn is_unpin(&self, key: &TraitKey) -> bool {
+        matches!(key, TraitKey::Std(id) if self.trait_of(*id).std_path() == "marker::Unpin")
     }
 
     pub(super) fn is_function_trait(&self, key: &TraitKey) -> bool {

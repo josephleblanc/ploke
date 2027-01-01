@@ -21,6 +21,10 @@ pub enum Shape {
     Assoc(Box<Shape>, Box<Shape>, String),
     /// Something without a name in Rust, and the item that makes it.
     Hidden(Hidden, String),
+    /// The type of a closure: how it can be called as rustc says it (`i8`, `i16`, `i32`), and the types of what it takes.
+    Closure(Box<Shape>, Box<Shape>),
+    /// That of an `async` block: what its code gives, and the types of what it takes.
+    Async(Box<Shape>, Box<Shape>),
     /// A type of ploke that belongs to another package, whose path says only a name.
     Outside(String, Vec<Shape>),
     /// ploke does not know it.
@@ -29,8 +33,8 @@ pub enum Shape {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hidden {
+    /// An `async` closure.
     Closure,
-    Async,
     /// `impl Shape`
     Opaque,
     /// A function itself, before it becomes a pointer.
@@ -38,9 +42,8 @@ pub enum Hidden {
 }
 
 impl Hidden {
-    const ALL: [(Self, &str); 4] = [
+    const ALL: [(Self, &str); 3] = [
         (Self::Closure, "closure"),
-        (Self::Async, "async"),
         (Self::Opaque, "impl"),
         (Self::Item, "item"),
     ];
@@ -82,6 +85,8 @@ impl fmt::Display for Shape {
             Self::Object(all) => write!(f, "dyn [{}]", list(all)),
             Self::Assoc(of, of_trait, name) => write!(f, "<{of} as {of_trait}>::{name}"),
             Self::Hidden(kind, path) => write!(f, "{}@{path}", kind.word()),
+            Self::Closure(kind, captures) => write!(f, "closure<{kind}, {captures}>"),
+            Self::Async(output, captures) => write!(f, "async<{output}, {captures}>"),
             Self::Hole => write!(f, "_"),
         }
     }
@@ -306,10 +311,41 @@ impl<'t> Reader<'t> {
             return (kind == "Projection")
                 .then(|| Shape::Assoc(of.into(), of_trait.into(), name.to_string()));
         }
+        if self.eats("Coroutine(") {
+            let mut inside = Reader {
+                text: self.inside()?,
+            };
+            inside.id()?;
+            inside.eat(", [")?;
+            // `CoroutineArgsParts`: of the code around it, kind, what resumes it, what it yields, output, captures
+            let mut args = inside.list("]")?;
+            let captures = args.pop()?;
+            return Some(Shape::Async(args.pop()?.into(), captures.into()));
+        }
+        if self.eats("async<") {
+            let mut args = self.list(">")?;
+            let captures = args.pop()?;
+            return Some(Shape::Async(args.pop()?.into(), captures.into()));
+        }
+        if self.eats("Closure(") {
+            let mut inside = Reader {
+                text: self.inside()?,
+            };
+            inside.id()?;
+            inside.eat(", [")?;
+            // Before them are those of the code around it. The third last is its signature.
+            let mut args = inside.list("]")?;
+            let captures = args.pop()?;
+            args.pop()?;
+            return Some(Shape::Closure(args.pop()?.into(), captures.into()));
+        }
+        if self.eats("closure<") {
+            let mut args = self.list(">")?;
+            let captures = args.pop()?;
+            return Some(Shape::Closure(args.pop()?.into(), captures.into()));
+        }
         for (start, kind) in [
-            ("Closure(", Hidden::Closure),
             ("CoroutineClosure(", Hidden::Closure),
-            ("Coroutine(", Hidden::Async),
             ("FnDef(", Hidden::Item),
         ] {
             if self.eats(start) {
@@ -537,6 +573,11 @@ impl Shape {
                 params.iter_mut().for_each(|part| part.rename(called));
                 output.rename(called);
             }
+            Self::Closure(_, captures) => captures.rename(called),
+            Self::Async(output, captures) => {
+                output.rename(called);
+                captures.rename(called);
+            }
             Self::Never | Self::Hidden(..) | Self::Hole => {}
         }
     }
@@ -618,6 +659,10 @@ impl Shape {
                 when(name == item, one(own, other).max(traits))
             }
             (Self::Hidden(own, _), Self::Hidden(other, _)) => when(own == other, Fit::Same),
+            (Self::Closure(own, taken), Self::Closure(other, captures))
+            | (Self::Async(own, taken), Self::Async(other, captures)) => {
+                one(own, other).max(one(taken, captures))
+            }
             _ => Fit::Wrong,
         }
     }
@@ -666,7 +711,11 @@ mod tests {
             ),
             (
                 "Closure(DefId(0:31 ~ b[abd5]::f::{closure#1}), [T/#0, i8, Binder { value: extern \"RustCall\" fn(()) -> i32, bound_vars: [] }, ()])",
-                "closure@crate::f::{closure#1}",
+                "closure<i8, ()>",
+            ),
+            (
+                "Closure(DefId(0:31 ~ b[abd5]::f::{closure#1}), [i16, Binder { value: extern \"RustCall\" fn((&'^0 u8,)) -> i32, bound_vars: [Region(BrAnon)] }, (&'{erased} mut u8, std::string::String)])",
+                "closure<i16, (&mut u8, std::string::String)>",
             ),
         ] {
             let shape = read(rustc);
@@ -722,6 +771,10 @@ mod tests {
             ("a::Lamp", "<_ as Shape>::Unit", Fit::Partly),
             ("a::Lamp", "<T as Shape>::Unit", Fit::Wrong),
             ("&str", "str", Fit::Wrong),
+            ("closure<i8, (&u8,)>", "closure<_, _>", Fit::Partly),
+            ("closure<i8, (&u8,)>", "closure<i8, (&u8,)>", Fit::Same),
+            ("closure<i8, (&u8,)>", "closure<i16, (&u8,)>", Fit::Wrong),
+            ("closure<i8, (&u8,)>", "closure<i8, (u8,)>", Fit::Wrong),
             (
                 "std::collections::HashMap<u8, u8, S>",
                 "std::collections::hash::map::HashMap<u8, u8>",

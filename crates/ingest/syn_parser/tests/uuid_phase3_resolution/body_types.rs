@@ -60,7 +60,7 @@ macro_rules! seven { () => { 7u8 } }
 ";
 
 /// `Vec<u8>` for `std::vec::Vec<u8>`.
-fn short(text: &str) -> String {
+pub(super) fn short(text: &str) -> String {
     let mut short = String::new();
     for part in text.split_inclusive("::") {
         let is_name = |own: char| own.is_alphanumeric() || own == '_' || own == ':';
@@ -800,7 +800,7 @@ fn go<F: FnOnce() + Send>(f: F) { let made = Job::new(|| f()); }";
     let output = parse_in("2021", text);
     assert_eq!(
         types_of(&output, text, "Job::new(|| f())"),
-        ["? what a closure captures"]
+        ["Box<Job<{closure()}>>"]
     );
 }
 
@@ -1406,7 +1406,7 @@ fn six<'a>(own: Pin<&'a mut Lamp>) -> Pin<&'a mut dyn Shape> { own }";
         ("two", "counted(Lamp)", "Rc<RefCell<Lamp>>"),
         ("three", "Own(2, Lamp)", "Own<u16, Lamp>"),
         ("four", "pinned(Lamp)", "Pin<Box<Lamp>>"),
-        ("five", "pinned(async { 1 })", "? async block"),
+        ("five", "pinned(async { 1 })", "Pin<Box<{async -> u8}>>"),
     ];
     check_types(text, &expected);
 }
@@ -1970,5 +1970,115 @@ let f = lamp().keep(|x| true).each(|y| { // y: String
 1u16 }).keep(|z| { // z: &u16
 *z == 1 }).each(|own| { // own: u16
 own == 1 }).step(); // f: Option<bool>",
+    );
+}
+
+/// What the call of a type parameter, of a `dyn Fn()` or of a pointer to one gives.
+#[test]
+fn calls_of_values_by_their_traits() {
+    check_in(
+        "\
+pub struct Lamp(u8);
+pub trait Shape {}
+pub type Handler = dyn Fn(Box<dyn Shape + Send>) -> u16 + Send + Sync;
+pub fn lamp() -> Lamp { loop {} }
+pub fn any<T>() -> T { loop {} }
+pub fn go<F: Fn(u8) -> Lamp, G: FnMut(&Lamp) -> u16, H>(f: F, by: &F, mut g: G, h: H, boxed: Box<dyn Fn(u8, char) -> u32>,
+to: &dyn Fn() -> Lamp, handler: Box<Handler>, shape: Box<dyn Shape + Send>, mut each: impl FnMut(&dyn Shape) -> bool,
+one: &dyn Shape) where H: FnOnce() -> char",
+        "\
+let a = f(1); // a: Lamp
+let b = by(1); // b: Lamp
+let c = g(&a); // c: u16
+let d = h(); // d: char
+let e = boxed(1, 'a'); // e: u32
+let i = to(); // i: Lamp
+let j = handler(shape); // j: u16
+let k = each(one); // k: bool
+let l = any(); // l: u8
+f(l);",
+    );
+}
+
+/// `dyn FnMut(&dyn Shape)` has two that are not each other.
+#[test]
+fn a_dyn_inside_of_a_dyn_is_its_own() {
+    check_in(
+        "\
+pub trait Shape { fn size(&self) -> u8; }
+pub trait Each { fn each(&self, by: &mut dyn FnMut(&dyn Shape) -> u16) -> u32; }
+pub fn go(each: &dyn Each, by: &mut dyn FnMut(&dyn Shape) -> u16, one: &dyn Shape)",
+        "\
+let a = by(one); // a: u16
+let b = each.each(by); // b: u32
+let c = each.each(&mut |own| own.size() as u16); // c: u32",
+    );
+}
+
+/// What becomes a `dyn` learns from it.
+#[test]
+fn a_dyn_says_what_is_open_in_the_type_behind_it() {
+    check_in(
+        "\
+pub struct Lamp;
+pub trait Give { type Out; }
+pub struct Own<T>(T);
+impl<T> Give for Own<T> { type Out = T; }
+pub fn take(x: &dyn Fn() -> u8) {}
+pub fn wide(x: &dyn Give<Out = u16>) {}
+pub fn any<T>() -> T { loop {} }
+pub fn go()",
+        "\
+let a = || 1; // a: {closure() -> u8} = _
+take(&a);
+let c = a(); // c: u8
+let d = || any(); // d: {closure() -> u8} = _
+take(&d);
+let e = d(); // e: u8
+let x = 1; // x: u16
+let f = Own(x); // f: Own<u16>
+wide(&f);",
+    );
+}
+
+/// An `async` block is never `Clone` or `Unpin`. What it keeps while it waits can be anything, so then `Send` is open.
+#[test]
+fn traits_of_async_blocks() {
+    check_in(
+        "\
+pub trait Pinned { fn own(self) -> Self; }
+impl<T: Unpin> Pinned for T { fn own(self) -> Self { self } }
+pub trait Sent { fn sent(self) -> Self; }
+impl<T: Send> Sent for T { fn sent(self) -> Self { self } }
+pub async fn wait() {}
+pub fn go(x: u8)",
+        "\
+let a = async move { x }; // a: {async -> u8} = _
+let c = (&a).own(); // c: &{async -> u8} = _
+let d = a.sent(); // d: {async -> u8} = _
+let e = async { wait().await; 'a' }; // e: {async -> char} = _
+let f = e.sent(); // f: ? doubt about a type = _",
+    );
+}
+
+/// What an `async` block gives is what its code gives.
+#[test]
+fn async_blocks() {
+    check_in(
+        "\
+pub struct Lamp(u8);
+pub fn lamp() -> Lamp { loop {} }
+pub struct Fault;
+pub fn run<F: std::future::Future>(f: F) -> F::Output { loop {} }
+pub async fn go(ok: bool, name: &str)",
+        "\
+let a = async { lamp() }.await; // a: Lamp
+let b = async { let x = lamp(); if ok { return 1u8; } 2 }.await; // b: u8
+let c = async { a.0 as u16 }; // c: {async -> u16} = _
+let d = c.await; // d: u16
+let e = run(async { async { name } }); // e: {async -> &str} = _
+let f = e.await; // f: &str
+let g = async { let x = 1; async { x }.await; 'a' }.await; // g: char
+let h = run(async { if ok { Err(Fault)?; } Ok::<u8, Fault>(1) }); // h: Result<u8, Fault>",
     );
 }

@@ -216,8 +216,8 @@ ptr::Ref<C>
 A
 B
 alloc::boxed::Box<E, alloc::alloc::Global>
-closure@crate::ensure::{impl#3}::write_str::{closure#0}
-closure@crate::error::{impl#8}::backtrace::{closure#0}
+closure<i16, ()>
+closure<i32, (&ptr::Ref<error::ErrorImpl<()>>,)>
 context::Quoted<&C>
 context::Quoted<C>
 core::fmt::DebugStruct
