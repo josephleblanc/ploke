@@ -796,7 +796,10 @@ mod tests {
             ("#[cfg_attr(loud, path = \"b.rs\")] mod a;", true),
             ("#[cfg_attr(loud, inline)] fn a() {}", false),
             ("cfg_select! { loud => { fn a() {} } _ => {} }", true),
-            ("fn a() { core::cfg_select! { not(loud) => {} _ => { b() } } }", true),
+            (
+                "fn a() { core::cfg_select! { not(loud) => {} _ => { b() } } }",
+                true,
+            ),
             ("include!(concat!(env!(\"OUT_DIR\"), \"/a.rs\"));", true),
             ("include!(\"a.rs\");", false),
             ("macro_rules! m { () => { #[cfg(loud)] fn a() {} } }", true),
