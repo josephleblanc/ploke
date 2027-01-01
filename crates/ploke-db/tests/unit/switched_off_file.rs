@@ -68,7 +68,8 @@ fn rows(db: &Database, script: &str) -> Vec<Vec<cozo::DataValue>> {
     db.raw_query(script).expect("rows").rows
 }
 
-/// What the calls in the function lead to: the docs of each target and at how many places, or what is open.
+/// What the calls in the function lead to: the docs of each target and at how many places, or what is open. What is dropped
+/// there is open too, as the values have the types in question, and is left out here.
 fn calls(db: &Database, name: &str) -> Answer<Vec<(String, usize)>, Gap> {
     let found = rows(
         db,
@@ -102,6 +103,7 @@ fn calls(db: &Database, name: &str) -> Answer<Vec<(String, usize)>, Gap> {
             let mut gaps: Vec<_> = some
                 .gaps()
                 .iter()
+                .filter(|gap| gap.kind != Some(UseKind::Drop))
                 .map(|gap| (gap.kind, gap.cause.clone(), gap.path.clone()))
                 .collect();
             gaps.sort();
