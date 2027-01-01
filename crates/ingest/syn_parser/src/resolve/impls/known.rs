@@ -1954,11 +1954,6 @@ impl Known {
         }
     }
 
-    /// What is known of its body. `None` for a const.
-    pub(super) fn code_of(&self, item: StdItem) -> Option<Code> {
-        self.function(item).ok().map(|of| of.code)
-    }
-
     /// Whether the code of `name` in this impl runs nothing else. What the impl leaves out is that of the trait, which is not
     /// looked at.
     pub(super) fn is_quiet(&self, of: StdId, name: &str) -> bool {

@@ -169,6 +169,73 @@ What rustc and rust-analyzer do, read in their source (rustc at the commit of 1.
 
 This is the first answer of step 2. The later kinds of steps take the place of "not read" and leave `Quiet` as it is.
 
+## What more of `std` is worth, and what box H3 is worth (2027-01-01)
+
+Measured with `check-reach` on ploke itself, at 36e29c019. For each piece of code, all doubts on all its ways were written down, each with the type: `String: Clone`. The clone of an `Option<String>` counts as two, `Option: Clone` and `String: Clone`. 55,898 pieces are "can't tell". **17,095 of them have no other reason than `trait-item` and `std`**; the rest of this section is about these. 2,485 of them are tests.
+
+| What is known of `std` | Ends in | Settled | More |
+|---|---|---|---|
+| **Group a**: code that can be read as it is | `match`, fields, calls of other such code and of ours | **803** | |
+| and numbers, slices, reading a `String`, `Vec`, `BTreeMap` | intrinsics, `unsafe` on pointers | 7,320 | 6,517 |
+| and making, cloning, dropping these | the allocator | 13,674 | 6,354 |
+| and `Arc`, atomic numbers | atomics | 14,330 | 656 |
+| and `HashMap`, `HashSet` | the same, and random numbers for `RandomState` | 14,738 | 408 |
+| and locks, `Once`, time, environment, `Formatter`, files | the system, or a pointer that hides what it calls | 15,359 | 621 |
+| and traits of other packages, or of ours with an open type | not `std` | 17,095 | 1,736 |
+
+**So H3 is worth 13,935 pieces (the four lines after group a), and everything below it 803.** 9,669 of the 13,935 need nothing of group a. Without an answer to H3, 95% of these doubts stay, however well `std` is read.
+
+These are upper limits. A group counts as known for all types; where our own `Hash` or a closure with a door is behind it, the piece becomes "forbidden" or stays open. Each function was sorted by its path and not followed by a tool: of group a I read `Option` and `Result` in the source, the others I know by what they do. Pieces that also have `drop`, `deref` or `operator` as a reason are not counted here, and H3 takes `std` away from those too.
+
+**Group a in order of gain.** "Alone": only this one is missing. "Together": with all lines above it.
+
+| | Pieces with it | Alone | Together |
+|---|---|---|---|
+| `Option::as_ref` | 563 | 165 | 165 |
+| `Option::as_deref`. For a `String` inside it needs H3 | 317 | 82 | 247 |
+| `Into::into` with an impl of ours | 183 | 77 | 324 |
+| `Option::is_some` | 201 | 72 | 396 |
+| `Option::map` | 636 | 31 | 439 |
+| `Option: Clone` | 1,704 | 39 | 478 |
+| `Option::is_none` | 125 | 34 | 516 |
+| `Option: PartialEq` | 475 | 32 | 551 |
+| `PhantomData: Clone`, `: PartialEq` | 79, 55 | 34, 33 | 618 |
+| `Option: Default` | 185 | 30 | 649 |
+| `unwrap_or`, `and_then`, `is_some_and` of `Option` | 327, 291, 206 | 5, 3, 6 | 701 |
+| The others, at most 10 more each | | | 803 |
+
+**What needs H3, in order of gain, with group a known.** The first 25 of about 820 lines:
+
+| | Needs | Pieces with it | Alone | Together |
+|---|---|---|---|---|
+| `Vec: Drop` with its memory (so `String`, `PathBuf` too) | allocator | 7,369 | 469 | 573 |
+| `String: Clone` | allocator | 2,955 | 10 | 1,679 |
+| `String: PartialEq` | pointers | 1,586 | 668 | 2,469 |
+| `String: Deref`, `as_str` | pointers | 2,043 | 416 | 2,930 |
+| `slice::contains` | pointers | 1,246 | 418 | 3,832 |
+| `Vec: Clone` | allocator | 1,265 | 0 | 4,358 |
+| `PathBuf: Clone` | allocator | 985 | 3 | 5,047 |
+| `str: ToString` | allocator | 1,183 | 21 | 5,621 |
+| `Vec: Deref` | pointers | 1,443 | 174 | 5,832 |
+| `slice::iter` | pointers | 1,355 | 4 | 6,090 |
+| `str: PartialEq` | pointers | 524 | 110 | 6,272 |
+| `str::contains` | pointers | 342 | 71 | 6,465 |
+| `BTreeMap: Drop` | allocator | 870 | 13 | 6,591 |
+| `PathBuf: PartialEq` | pointers | 323 | 81 | 6,766 |
+| `Arc: Drop` | atomics | 785 | 6 | 6,887 |
+| `String: Ord` | pointers | 247 | 149 | 7,055 |
+| `Arc: Clone` | atomics | 278 | 0 | 7,222 |
+| `Vec: PartialEq` | pointers | 217 | 2 | 7,387 |
+| `Box: Drop` | allocator | 638 | 0 | 7,506 |
+| `Vec::len` | intrinsic | 346 | 113 | 7,637 |
+| `PathBuf: Deref` | pointers | 580 | 76 | 7,716 |
+| `OsStr::to_str` | pointers | 181 | 114 | 7,830 |
+| `Vec: Index` | pointers | 296 | 72 | 7,939 |
+| `Arc: Deref` | pointers | 257 | 49 | 8,049 |
+| `HashMap::get` | pointers, and calls `Hash` and `Hasher` | 232 | 39 | 8,154 |
+
+The list is long and flat after that: what H3 has to answer is the kinds of the bottom (may a call of the allocator, an intrinsic, a raw pointer in `std` count as running nothing of ours?), and not single functions.
+
 ## The bottom: what a second tool does (2027-01-01)
 
 The check of another agent that is built on rustc ("The deny list through rustc: dependency graph", a Claude doc; its code is not on our GitHub, this is from its text) has such a list, `bottom.txt`, in use. For box H3, which still waits for the owner:
