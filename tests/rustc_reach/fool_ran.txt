@@ -285,6 +285,7 @@ package_named_in_code_door_eq	door	main; start
 package_named_in_code_cfg_off	-	main; start
 package_named_in_code_cfg_test	-	main; start
 package_named_in_code_library	door	main; start
+package_named_in_code_cfg_test_library	-	main; start
 package_named_in_code_library_unused	-	main; start
 package_named_in_code_by_the_binary_alone	-	main; names
 package_named_in_code_member	door	main; start

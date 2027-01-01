@@ -4,8 +4,8 @@ it for harmless. They are aimed at what that tool does on its own, not at the ca
 The programs `package_named_in_code_*` name the package `noisy` only in code, so that rustc loads it and its impl decides what
 `start` runs; the door is in `noisy`. A check that does not see the name has no impl of `noisy` for the target: until 1 Jan the
 app and `check-reach` took the code of the functions out of the graph before they asked for the impls, and left such a call open
-with the reason "impl in noisy, which the code does not name for certain". Those that end in `_off`, `_unused` or `_alone` name
-it where rustc does not load it from, and open no door. In `--programs` no excluded package has a record, so each of these is
+with the reason "impl in noisy, which the code does not name for certain". Those with `cfg_test` in their name, or that end in
+`_off`, `_unused` or `_alone`, name it where rustc does not load it from, and open no door. In `--programs` no excluded package has a record, so each of these is
 `can't tell` with the reason `package`, as the two `package_that_*` before them: the judge cannot see the name, and `syn_parser`
 asks it of its own graphs instead (`a_target_names_*`, `a_package_counts_only_if_code_names_it`).
 
@@ -5042,6 +5042,48 @@ noisy = { path = "../noisy" }
 --- app/src/lib.rs
 pub fn touch() {}
 fn names() { let _ = noisy::X; }
+--- app/src/main.rs
+use base::Give;
+fn start() { app::touch(); let _ = base::Lamp.run(); }
+fn main() { start(); }
+--- base/Cargo.toml
+[package]
+name = "base"
+version = "0.1.0"
+edition = "2021"
+--- base/src/lib.rs
+pub struct Lamp; pub trait Give<T> { type Out; fn run(self) -> Self::Out; } impl Give<u8> for &Lamp { type Out = u8; fn run(self) -> u8 { 1 } }
+--- noisy/Cargo.toml
+[package]
+name = "noisy"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+--- noisy/src/lib.rs
+pub struct X; pub const K: usize = 3; pub struct Temp; impl Drop for Temp { fn drop(&mut self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+#[macro_export] macro_rules! named { () => { ::noisy::X } }
+impl base::Give<X> for base::Lamp { type Out = X; fn run(self) -> X { println!("DOOR"); let _ = std::process::Command::new("true"); X } }
+impl std::ops::Deref for X { type Target = base::Lamp; fn deref(&self) -> &::base::Lamp { println!("DOOR"); let _ = std::process::Command::new("true"); &::base::Lamp } }
+impl PartialEq<base::Lamp> for X { fn eq(&self, _: &::base::Lamp) -> bool { println!("DOOR"); let _ = std::process::Command::new("true"); true } }
+
+== package_named_in_code_cfg_test_library
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+exclude = ["base", "noisy"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+noisy = { path = "../noisy" }
+--- app/src/lib.rs
+pub fn touch() {}
+#[cfg(test)] mod tests { fn names() { let _ = noisy::X; } #[test] fn t() {} }
 --- app/src/main.rs
 use base::Give;
 fn start() { app::touch(); let _ = base::Lamp.run(); }

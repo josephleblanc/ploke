@@ -1062,6 +1062,8 @@ impl<'a> Impls<'a> {
         // The builds of the code that asks, and those of what not all of them have.
         let mut asks = None;
         let mut some: HashMap<AnyNodeId, Builds> = HashMap::new();
+        // What only the tests of the target have. It names no package for certain: the build without tests does not load it.
+        let mut test_only: HashSet<AnyNodeId> = HashSet::new();
         // Of the target that is asked about, and of the library beside it.
         let mut words: Vec<HashSet<String>> = Vec::new();
         // The packages that the other members name.
@@ -1085,6 +1087,9 @@ impl<'a> Impls<'a> {
                     match has(builds, asks) {
                         Has::Yes => {}
                         Has::OneOfTwo => {
+                            if !builds.normal {
+                                test_only.insert(id);
+                            }
                             some.insert(id, builds);
                         }
                         Has::No => {
@@ -1102,7 +1107,10 @@ impl<'a> Impls<'a> {
                 let modules = undecided(member.graph, tree);
                 open.extend(contained(tree, &|id| modules.contains_key(id)));
                 let own = named::items_of(tree, &without);
-                let mut found = named::first_words(member.graph, tree, &own, &without);
+                let mut not_naming = without.clone();
+                not_naming.extend(test_only.iter().copied());
+                let own_words = named::items_of(tree, &not_naming);
+                let mut found = named::first_words(member.graph, tree, &own_words, &not_naming);
                 if !std::ptr::eq(member.graph, parts[0].0.graph) {
                     named.extend(member.known().named_by_words(&found));
                 } else {

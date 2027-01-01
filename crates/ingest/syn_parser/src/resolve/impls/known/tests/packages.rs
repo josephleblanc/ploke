@@ -1170,3 +1170,49 @@ fn unread_code_beside_a_type_of_another_package_leaves_auto_traits_open() {
         },
     );
 }
+
+/// What only the tests of the target have names no package for certain: the build without tests does not load it, as rustc
+/// does not with `--cfg test` off. rustc 1.101.0 ran `package_named_in_code_cfg_test_library` in `tests/rustc_reach/fool.txt`:
+/// no door in the program, the door under `cargo test`. Read with the code and without it.
+#[test]
+fn code_that_only_tests_have_names_no_package() {
+    let reasons = |take: bool, library: &str| {
+        let mut reasons = String::new();
+        let ask = |impls: &Impls<'_>, types: &[Ty]| {
+            let mut nodes = impls.functions.values();
+            let node = nodes.find(|node| node.name == "go").expect("a function");
+            let site = impls.site(CodeOwner::Function(node.id)).expect("a site");
+            let found = impls.method(&site, &types[0], "give", &[]);
+            if let Answer::AtLeast(some) = found.expect("an answer") {
+                let gaps = some.gaps().iter().map(|gap| impls.reason(gap));
+                reasons = gaps.collect::<Vec<_>>().join(", ");
+            }
+        };
+        with_packages_taken(
+            (["noisy", "still"], &SMALL),
+            library,
+            &["base::Lamp"],
+            take,
+            ask,
+        );
+        reasons
+    };
+    let unnamed = "impl in aside, which the code does not name for certain";
+    for take in [false, true] {
+        for library in [
+            "use base::Give; #[cfg(test)] mod tests { fn names() { aside::Pier; } #[test] fn t() {} } fn go(x: base::Lamp) {}",
+            "use base::Give; #[cfg(test)] fn names() { aside::Pier; } fn go(x: base::Lamp) {}",
+            // A `use` that only tests have counted for the normal code before.
+            "use base::Give; #[cfg(test)] use aside::Pier; fn go(x: base::Lamp) {}",
+        ] {
+            let found = reasons(take, library);
+            assert!(found.contains(unnamed), "take {take}, {library}: {found}");
+        }
+        // A module that both builds have names it.
+        let found = reasons(
+            take,
+            "use base::Give; mod tests { fn names() { aside::Pier; } } fn go(x: base::Lamp) {}",
+        );
+        assert!(!found.contains(unnamed), "take {take}: {found}");
+    }
+}
