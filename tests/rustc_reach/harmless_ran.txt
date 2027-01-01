@@ -38,3 +38,34 @@ quiet_scalar_compared	-	main; start
 quiet_scalar_as_a_value	-	main; start
 quiet_unit_hash	-	main; start
 quiet_method_beside_own_impl	-	main; start
+quiet_inside_option_clone	-	<C as std::clone::Clone>::clone; main; start
+quiet_inside_option_cloned	-	<C as std::clone::Clone>::clone; main; start
+quiet_inside_option_clone_from	-	<C as std::clone::Clone>::clone; <C as std::clone::Clone>::clone_from; main; start
+quiet_inside_option_clone_as_value	-	<C as std::clone::Clone>::clone; main; start
+quiet_inside_result_clone	-	<C as std::clone::Clone>::clone; main; start
+quiet_inside_tuple_clone	-	<C as std::clone::Clone>::clone; main; start
+quiet_inside_nested_clone	-	<C as std::clone::Clone>::clone; main; start
+quiet_inside_option_eq	-	<C as std::cmp::PartialEq>::eq; main; start
+quiet_inside_option_ne	-	<C as std::cmp::PartialEq>::eq; main; start
+quiet_inside_result_eq	-	<C as std::cmp::PartialEq>::eq; main; start
+quiet_inside_tuple_eq	-	<C as std::cmp::PartialEq>::eq; main; start
+quiet_inside_reference_eq	-	<C as std::cmp::PartialEq>::eq; main; start
+quiet_inside_option_cmp	-	<C as std::cmp::Ord>::cmp; main; start
+quiet_inside_tuple_partial_cmp	-	<C as std::cmp::Ord>::cmp; <C as std::cmp::PartialOrd>::partial_cmp; main; start
+quiet_inside_reference_cmp	-	<C as std::cmp::Ord>::cmp; main; start
+quiet_inside_less_by_cmp	-	<C as std::cmp::Ord>::cmp; <C as std::cmp::PartialOrd>::partial_cmp; main; start
+quiet_inside_max_by_cmp	-	<C as std::cmp::Ord>::cmp; <C as std::cmp::Ord>::max; <C as std::cmp::PartialOrd>::lt; <C as std::cmp::PartialOrd>::partial_cmp; main; start
+quiet_inside_option_hash	-	<C as std::hash::Hash>::hash::<std::hash::DefaultHasher>; main; start
+quiet_inside_reference_hash	-	<C as std::hash::Hash>::hash::<std::hash::DefaultHasher>; main; start
+quiet_inside_tuple_default	-	<C as std::default::Default>::default; main; start
+quiet_inside_unwrap_or_default	-	<C as std::default::Default>::default; main; start
+quiet_inside_result_dropped	-	<C as std::ops::Drop>::drop; main; start
+quiet_inside_option_dropped	-	<C as std::ops::Drop>::drop; main; start
+quiet_inside_into	-	<C as std::convert::From<u8>>::from; main; start
+quiet_inside_closure	-	main; start; start::{closure#0}
+quiet_inside_function	-	calm; main; start
+quiet_inside_ordering_then	-	main; start; start::{closure#0}
+quiet_inside_function_pointer	-	go; main; start; start::{closure#0}
+quiet_inside_parameter	-	<L as std::clone::Clone>::clone; go::<L>; main; start
+quiet_inside_hasher	-	<L as std::hash::Hasher>::write; <L as std::hash::Hasher>::write_isize; <L as std::hash::Hasher>::write_u8; <L as std::hash::Hasher>::write_usize; main; start
+quiet_inside_allocator	-	main; start

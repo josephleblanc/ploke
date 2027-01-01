@@ -309,3 +309,34 @@ package_named_in_code_library_unused	-	main; start
 package_named_in_code_by_the_binary_alone	-	main; names
 package_named_in_code_member	door	main; start
 package_named_in_code_member_unused	-	main; start
+inside_option_clone	door	<L as std::clone::Clone>::clone; door; main; start
+inside_option_cloned	door	<L as std::clone::Clone>::clone; door; main; start
+inside_option_clone_from	door	<L as std::clone::Clone>::clone; <L as std::clone::Clone>::clone_from; door; main; start
+inside_option_clone_as_value	door	<L as std::clone::Clone>::clone; door; main; start
+inside_result_clone	door	<L as std::clone::Clone>::clone; door; main; start
+inside_tuple_clone	door	<L as std::clone::Clone>::clone; door; main; start
+inside_nested_clone	door	<L as std::clone::Clone>::clone; door; main; start
+inside_option_eq	door	<L as std::cmp::PartialEq>::eq; door; main; start
+inside_option_ne	door	<L as std::cmp::PartialEq>::eq; door; main; start
+inside_result_eq	door	<L as std::cmp::PartialEq>::eq; door; main; start
+inside_tuple_eq	door	<L as std::cmp::PartialEq>::eq; door; main; start
+inside_reference_eq	door	<L as std::cmp::PartialEq>::eq; door; main; start
+inside_option_cmp	door	<L as std::cmp::Ord>::cmp; door; main; start
+inside_tuple_partial_cmp	door	<L as std::cmp::Ord>::cmp; <L as std::cmp::PartialOrd>::partial_cmp; door; main; start
+inside_reference_cmp	door	<L as std::cmp::Ord>::cmp; door; main; start
+inside_less_by_cmp	door	<L as std::cmp::Ord>::cmp; <L as std::cmp::PartialOrd>::partial_cmp; door; main; start
+inside_max_by_cmp	door	<L as std::cmp::Ord>::cmp; <L as std::cmp::Ord>::max; <L as std::cmp::PartialOrd>::lt; <L as std::cmp::PartialOrd>::partial_cmp; door; main; start
+inside_option_hash	door	<L as std::hash::Hash>::hash::<std::hash::DefaultHasher>; door; main; start
+inside_reference_hash	door	<L as std::hash::Hash>::hash::<std::hash::DefaultHasher>; door; main; start
+inside_tuple_default	door	<L as std::default::Default>::default; door; main; start
+inside_unwrap_or_default	door	<L as std::default::Default>::default; door; main; start
+inside_result_dropped	door	<L as std::ops::Drop>::drop; door; main; start
+inside_option_dropped	door	<L as std::ops::Drop>::drop; door; main; start
+inside_into	door	<L as std::convert::From<u8>>::from; door; main; start
+inside_closure	door	door; main; start; start::{closure#0}
+inside_function	door	door; loud; main; start
+inside_ordering_then	door	door; main; start; start::{closure#0}
+inside_function_pointer	door	door; go; main; start; start::{closure#0}
+inside_parameter	door	<L as std::clone::Clone>::clone; door; go::<L>; main; start
+inside_hasher	door	<L as std::hash::Hasher>::write; <L as std::hash::Hasher>::write_isize; <L as std::hash::Hasher>::write_u8; <L as std::hash::Hasher>::write_usize; door; main; start
+inside_allocator	door	<A as std::alloc::GlobalAlloc>::alloc; <A as std::alloc::GlobalAlloc>::alloc_zeroed; <A as std::alloc::GlobalAlloc>::dealloc; <A as std::alloc::GlobalAlloc>::realloc; _::__rust_alloc; _::__rust_alloc_zeroed; _::__rust_dealloc; _::__rust_realloc; door; main; start
