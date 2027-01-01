@@ -53,6 +53,9 @@ pub mod ops {
         type Target: ?Sized;
         fn deref(&self) -> &Self::Target;
     }
+    pub trait DerefMut: Deref {
+        fn deref_mut(&mut self) -> &mut Self::Target;
+    }
     impl<T: ?Sized> Deref for &T {
         type Target = T;
         fn deref(&self) -> &T { *self }

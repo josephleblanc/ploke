@@ -13,7 +13,7 @@ use proc_macro2::{Group, TokenStream, TokenTree};
 use quote::ToTokens;
 
 use super::{
-    ImplDef, ImplKey, Missing,
+    AssocId, ImplDef, ImplKey, Missing,
     in_code::{Header, Of},
     lives::Lives,
     ty::{
@@ -22,7 +22,7 @@ use super::{
     },
 };
 use crate::{
-    parser::nodes::TraitNodeId,
+    parser::nodes::{OrdinaryTypeDefId, TraitNodeId},
     resolve::unresolved::{BUILTIN_TYPES, Importable, outside::OutsideGlob},
 };
 
@@ -232,14 +232,36 @@ pub(super) struct Given<'k> {
 }
 
 /// What is known of the body of a function.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Code {
     /// There is one, and what it calls is not known. That is not the same as "nothing".
     NotRead,
     /// It has none: a method that each impl has to give, a function of the system, or one of the compiler.
     None,
-    /// It calls nothing, drops nothing and cannot panic.
-    Quiet,
+    /// It was read, and does these things and nothing else. None: it calls nothing, drops nothing and cannot panic.
+    Steps(Vec<Step>),
+}
+
+/// Something that the code of a function of `std` does. The types are as its author sees them, with the parameters of the
+/// function and of the impl or trait around it. So a step is a question, and the types of a call answer it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Step {
+    /// Calls this one, with these for the parameters of its [`Scheme`](super::Scheme). Of a trait it is the method of
+    /// whatever impl the types choose.
+    Call(StdItem, Vec<StepArg>),
+    /// Calls a value of this type.
+    Value(Ty),
+    /// Can drop a value of this type.
+    Drop(Ty),
+    /// The same for a value that it gives to its caller: see `CodeValues::given`.
+    DropGiven(Ty),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(super) enum StepArg {
+    Is(Arg),
+    /// The type of a function that is named there as a value. What it runs is a step of its own.
+    Function,
 }
 
 struct KnownConst {
@@ -376,6 +398,21 @@ pub(super) struct Known {
     by_own_trait: HashMap<TraitNodeId, ByHead<StdId>>,
     /// The packages that are the library, if some of their items are not in `ours`.
     itself: Vec<PackageId>,
+    /// While the code of the packages is read that the first record was made of: see [`Keys`].
+    keys: Option<Arc<Keys>>,
+}
+
+/// The items in the graph of a package that has a record already, by the keys that they have in it. Each type is then that of
+/// the record however the code names it: as `Option`, `crate::option::Option` or `core::option::Option`, and by what
+/// `core::prelude::v1::Some` makes.
+#[derive(Debug, Default)]
+pub(super) struct Keys {
+    pub(super) types: HashMap<OrdinaryTypeDefId, StdId>,
+    /// The same the other way round.
+    pub(super) nodes: HashMap<StdId, OrdinaryTypeDefId>,
+    pub(super) traits: HashMap<TraitNodeId, StdId>,
+    /// What is in an impl without a trait and not public. Only the code of the package itself can name these, and not all of it.
+    pub(super) private: HashMap<StdItem, AssocId>,
 }
 
 /// A package and all that it depends on. Only these can it name.
@@ -511,6 +548,28 @@ pub fn items_of_std_traits(module: &[String], name: &str) -> Option<Vec<Vec<Stri
         path
     });
     Some(paths.collect())
+}
+
+impl Record {
+    /// Lets [`Index::items`] find also what is not public. Whoever asks has to know who can name it.
+    fn offer_private(&mut self) {
+        let names = self.index.names.as_ref().map(|names| names.all_names());
+        let names = names.unwrap_or_default();
+        self.index.items = Index::items_by(&names, &self.impls, &self.items, |_| true);
+    }
+
+    /// While the table is made.
+    fn note_code(&mut self, item: StdItem, code: Code) {
+        let of = match item {
+            StdItem::Function(id) => &mut self.functions[id.at()].2,
+            StdItem::OfTrait(id, at) => &mut self.traits[id.at()].methods[at as usize],
+            StdItem::OfImpl(id, at) => &mut self.items[id.at()].methods[at as usize],
+            StdItem::Const(_) | StdItem::ConstOfTrait(..) | StdItem::ConstOfImpl(..) => {
+                unreachable!("a const has no steps")
+            }
+        };
+        of.code = code;
+    }
 }
 
 /// What the source of the standard library says, for one toolchain and target. From [`PackageRecords`] it also has the other
@@ -771,6 +830,47 @@ impl Known {
             ours: None,
             by_own_trait: HashMap::new(),
             itself: Vec::new(),
+            keys: None,
+        }
+    }
+
+    /// The same for the code that `record` was made of.
+    fn of_source(record: Record, keys: Keys) -> Self {
+        Self {
+            keys: Some(Arc::new(keys)),
+            ..Self::of_std(record)
+        }
+    }
+
+    /// Whether code of the package itself is read: see [`Keys`].
+    pub(super) fn is_of_source(&self) -> bool {
+        self.keys.is_some()
+    }
+
+    /// The node of an item that is not public: who can name it, its visibility says. `None` if everyone can.
+    pub(super) fn private_node(&self, item: StdItem) -> Option<AssocId> {
+        self.keys.as_ref()?.private.get(&item).copied()
+    }
+
+    /// The key of a type of the graph.
+    pub(super) fn key_of_type(&self, id: OrdinaryTypeDefId) -> TypeKey {
+        let keys = self.keys.as_ref();
+        let at = keys.and_then(|keys| keys.types.get(&id));
+        at.map_or(TypeKey::Own(id), |at| TypeKey::Std(*at))
+    }
+
+    /// The key of a trait of the graph.
+    pub(super) fn key_of_trait(&self, id: TraitNodeId) -> TraitKey {
+        let keys = self.keys.as_ref();
+        let at = keys.and_then(|keys| keys.traits.get(&id));
+        at.map_or(TraitKey::Own(id), |at| TraitKey::Std(*at))
+    }
+
+    /// The type of the graph that has this key.
+    pub(super) fn node_of_type(&self, key: TypeKey) -> Option<OrdinaryTypeDefId> {
+        match key {
+            TypeKey::Own(id) => Some(id),
+            TypeKey::Std(id) => self.keys.as_ref()?.nodes.get(&id).copied(),
         }
     }
 
@@ -1954,19 +2054,43 @@ impl Known {
         }
     }
 
-    /// What is known of its body. `None` for a const.
-    pub(super) fn code_of(&self, item: StdItem) -> Option<Code> {
-        self.function(item).ok().map(|of| of.code)
+    /// The method `name` that this impl has itself.
+    pub(super) fn method_of_impl(&self, of: StdId, name: &str) -> Option<StdItem> {
+        // The table that is written by hand has no items.
+        let items = &self.record(of).items;
+        let items = (of.at() < items.len()).then(|| &items[of.at()])?;
+        let at = items.methods.iter().position(|own| own.name == name)?;
+        Some(StdItem::OfImpl(of, at as u32))
     }
 
     /// Whether the code of `name` in this impl runs nothing else. What the impl leaves out is that of the trait, which is not
     /// looked at.
     pub(super) fn is_quiet(&self, of: StdId, name: &str) -> bool {
-        // The table that is written by hand has no items.
-        let items = &self.record(of).items;
-        let items = (of.at() < items.len()).then(|| &items[of.at()]);
-        let mut methods = items.into_iter().flat_map(|items| &items.methods);
-        methods.any(|own| own.name == name && own.code == Code::Quiet)
+        let own = self.method_of_impl(of, name);
+        own.is_some_and(|own| self.steps_of(own).is_some_and(<[Step]>::is_empty))
+    }
+
+    /// What its code does. `None` if nobody has read it.
+    pub(super) fn steps_of(&self, item: StdItem) -> Option<&[Step]> {
+        match &self.function(item).ok()?.code {
+            Code::Steps(steps) => Some(steps),
+            Code::NotRead | Code::None => None,
+        }
+    }
+
+    /// Whether the code of this item is known, or that of a method in an impl of its trait.
+    pub(super) fn can_have_steps(&self, item: StdItem) -> bool {
+        match item {
+            StdItem::OfTrait(..) => self.is_whole(),
+            StdItem::Function(_) | StdItem::OfImpl(..) => self.steps_of(item).is_some(),
+            StdItem::Const(_) | StdItem::ConstOfTrait(..) | StdItem::ConstOfImpl(..) => false,
+        }
+    }
+
+    /// The path of a function that no type has.
+    pub(super) fn path_of_function(&self, id: StdId) -> Vec<String> {
+        let (home, path, _) = &self.record(id).functions[id.at()];
+        full(id.package == PackageId::STD, home, path)
     }
 
     /// The parameters of the item itself.
@@ -2009,6 +2133,14 @@ impl Known {
         is_open.then(|| field.ty.replace(&put))
     }
 
+    /// The type of a field of a struct or union by its place, public or not.
+    pub(super) fn field_at(&self, id: StdId, args: &[Arg], at: usize) -> Option<Ty> {
+        let of = self.type_of(id);
+        let put = |leaf: Leaf<'_>| put_in(&of.params, args, &leaf);
+        let field = of.fields.get(at).filter(|field| field.variant.is_none())?;
+        Some(field.ty.replace(&put))
+    }
+
     /// All fields of the type, or of one variant of it. `None` if they are not known, or if others may not see them all.
     pub(super) fn fields_with(
         &self,
@@ -2027,7 +2159,8 @@ impl Known {
         let put = |leaf: Leaf<'_>| put_in(&of.params, args, &leaf);
         let fields = of.fields.iter().filter(|field| field.variant == number);
         let fields = fields.map(|field| {
-            let is_open = variant.is_some() || field.is_public;
+            // Code of `std` that names all of them may do so (E0451).
+            let is_open = variant.is_some() || field.is_public || self.is_of_source();
             is_open.then(|| (field.name.clone(), field.ty.replace(&put)))
         });
         let is_whole = self.record(id).is_whole;

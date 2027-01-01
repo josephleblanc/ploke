@@ -22,7 +22,7 @@ use super::{
         },
     },
     AssocType, Code, Field, Gap, Home, Index, Items, Known, KnownConst, KnownFn, KnownTrait,
-    KnownType, Param, Record, StdItem,
+    KnownType, Param, Record, StdItem, Step, StepArg,
     tree::{Module, NamedItem, Tree},
 };
 use crate::{
@@ -94,6 +94,11 @@ impl Bytes {
     fn name(&self, number: usize) -> &str {
         let bytes = &self.all[self.entry(self.names, number)];
         std::str::from_utf8(bytes).expect("a name")
+    }
+
+    pub(super) fn all_names(&self) -> Vec<String> {
+        let names = (0..self.names.len).map(|number| self.name(number).to_string());
+        names.collect()
     }
 
     pub(super) fn number_of(&self, name: &str) -> Option<usize> {
@@ -429,7 +434,7 @@ impl Record {
         start(out);
         index.put(out);
         start(out);
-        Index::items_by(names, impls, items).put(out);
+        Index::items_by(names, impls, items, |is_public| is_public).put(out);
         assert_eq!(section, SECTIONS);
     }
 
@@ -907,7 +912,9 @@ stored!(enum Arg { 0 = Type(ty), 1 = Const(value) });
 stored!(enum Const { 0 = Param(key), 1 = Var(number), 2 = Written(text) });
 stored!(enum Goal { 0 = Has(ty, of_trait), 1 = Equal(of, ty), 2 = Unknown(doubt) });
 stored!(enum Home { 0 = Public(library), 1 = Private(library) });
-stored!(enum Code { 0 = NotRead, 1 = None, 2 = Quiet });
+stored!(enum Code { 0 = NotRead, 1 = None, 2 = Steps(steps) });
+stored!(enum Step { 0 = Call(item, args), 1 = Value(ty), 2 = Drop(ty), 3 = DropGiven(ty) });
+stored!(enum StepArg { 0 = Is(arg), 1 = Function });
 stored!(struct Param { key, is_const, default });
 stored!(struct Field { variant, name, ty, is_public });
 stored!(struct AssocType { bounds, default });

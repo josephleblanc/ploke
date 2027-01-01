@@ -810,8 +810,16 @@ fn a_file_that_is_not_read_can_hold_anything() {
         ("mod lost { #[cfg(windows)] mod off; }", Ok(false)),
     ] {
         with_packages(&format!("{line}{code}"), &[], |impls, _| {
-            for name in ["own", "std"] {
-                assert_eq!(answer_of(impls, name), expected, "{name}: {line}");
+            assert_eq!(answer_of(impls, "own"), expected, "{line}");
+            // In the file can also be a `Clone` that comes before that of the prelude. rustc takes it.
+            let of_std = answer_of(impls, "std");
+            match (&of_std, &expected) {
+                (Err(found), Err(own)) => {
+                    let (other, same) = found.rsplit_once(", ").expect("two reasons");
+                    assert!(other.contains("\"Clone\", \"macro?\""), "{other}");
+                    assert_eq!(same, own);
+                }
+                _ => assert_eq!(of_std, expected, "{line}"),
             }
         });
     }

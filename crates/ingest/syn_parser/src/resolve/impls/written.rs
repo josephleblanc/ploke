@@ -30,6 +30,14 @@ impl Missing {
 }
 
 impl<'a> Impls<'a> {
+    /// The item of the graph that the type is.
+    pub fn def_of(&self, ty: &Ty) -> Option<OrdinaryTypeDefId> {
+        match ty {
+            Ty::Item(key, _) => self.links.known.node_of_type(*key),
+            _ => None,
+        }
+    }
+
     /// `id` with `args`. An alias gives the type behind it.
     pub fn item_type(
         &self,
@@ -47,7 +55,7 @@ impl<'a> Impls<'a> {
         let links = &self.links;
         let args = links.with_missing(None, params, args, &inside, None, missing)?;
         let TypeDefNode::TypeAlias(node) = node else {
-            return Ok(Ty::Item(TypeKey::Own(id), args));
+            return Ok(Ty::Item(links.known.key_of_type(id), args));
         };
         let args = by_param(params, &args);
         let ty = links.lower(node.type_id, &inside)?;
@@ -86,7 +94,7 @@ impl<'a> Impls<'a> {
         let links = &self.links;
         let args = links.with_missing(None, params, args, &inside, subject, missing)?;
         Ok(TraitRef {
-            key: TraitKey::Own(id),
+            key: links.known.key_of_trait(id),
             args,
             lives: Lives::NONE,
         })

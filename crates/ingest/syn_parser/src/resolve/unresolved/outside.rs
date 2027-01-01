@@ -269,7 +269,7 @@ impl<'a> ModuleNames<'a> {
         open: &mut FxHashSet<ImportNodeId>,
     ) -> Result<Vec<OutsidePath>, SynParserError> {
         let user = match is_use {
-            true => user.of_use(),
+            true => user.asking(AskedBy::Use),
             false => user,
         };
         let mut place = user;

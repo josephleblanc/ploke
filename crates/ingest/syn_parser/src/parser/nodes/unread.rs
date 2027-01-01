@@ -1,9 +1,10 @@
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
+use syn::ext::IdentExt as _;
 
 use super::{ItemSpan, MacroCallOwner, ModuleNodeId};
-use crate::parser::visitor::{attribute_processing::unclear_attribute, rustversion::Decided};
+use crate::parser::visitor::attribute_processing::can_be_macro;
 
 /// Code in the place of an item for which the graph has no node, or not all of what it stands for.
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
@@ -58,8 +59,8 @@ impl UnreadItem {
             // `ImplItem::Macro`, `ImplItem::Verbatim`, and what a later version of `syn` knows
             _ => return None,
         };
-        let is_changed = unclear_attribute(&attributes, &Decided::default()).is_some();
-        (!is_changed).then(|| name.to_string())
+        let is_changed = attributes.iter().any(|own| can_be_macro(&own.meta));
+        (!is_changed).then(|| name.unraw().to_string())
     }
 
     /// `trait Name = Bounds;` makes no impl and no value. It is a name for the bounds, and nobody can implement it.

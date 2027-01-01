@@ -696,7 +696,7 @@ impl Targets {
             _ => Target::Other,
         };
         match &call.leads {
-            Answer::All(found) => Some(found.iter().map(target).collect()),
+            Answer::All(found) => Some(Lead::named_in(found).iter().map(target).collect()),
             // "There is no such method" is an answer too, and in code that compiles a wrong one.
             Answer::AtLeast(more) if more.gaps().contains(&BodyCause::NoSuchItem) => {
                 Some(Vec::new())
@@ -1020,8 +1020,7 @@ impl<'g> Library<'g> {
             }
             for one in report.uses {
                 if made.contains(&one.place) {
-                    let is_link =
-                        matches!(&one.leads, Answer::All(found) if only_item(found).is_ok());
+                    let is_link = matches!(&one.leads, Answer::All(found) if only_item(Lead::named_in(found)).is_ok());
                     code.made += usize::from(is_link);
                     continue;
                 }
@@ -1061,7 +1060,7 @@ impl<'g> Library<'g> {
                     LeadTo::Outside(_) => Said::Outside(None),
                     LeadTo::InCode | LeadTo::Foreign(_) => Said::Gap("in the code"),
                 };
-                let said_of_all = |found: &[Lead]| match found {
+                let said_of_all = |found: &[Lead]| match Lead::named_in(found) {
                     [lead] => said_of(lead),
                     all => Said::OneOf(all.iter().map(said_of).collect()),
                 };
@@ -1083,7 +1082,7 @@ impl<'g> Library<'g> {
                 code.made += usize::from(place.is_none() && matches!(said, Said::Link { .. }));
                 if one.kind == UseKind::MethodCall {
                     let path = match &one.leads {
-                        Answer::All(found) => match &found[..] {
+                        Answer::All(found) => match Lead::named_in(found) {
                             [
                                 Lead {
                                     to: LeadTo::Outside(path),

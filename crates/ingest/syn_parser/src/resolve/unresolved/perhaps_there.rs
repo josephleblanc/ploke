@@ -6,32 +6,26 @@
 //! here first. Of an item that only the build script could bring, the text says which names it has. Of a macro call that is not
 //! expanded, or a file that is not there, nobody knows any.
 
-use syn::{ForeignItem, Item, Meta, UseTree, punctuated::Punctuated};
+use syn::{ForeignItem, Item, UseTree, ext::IdentExt as _};
 
 use super::*;
-use crate::parser::{
-    nodes::UnreadItem,
-    visitor::{attribute_processing::unclear_attribute, rustversion::Decided},
-};
+use crate::parser::{nodes::UnreadItem, visitor::attribute_processing::can_be_macro};
 
-/// The derives of the standard library. Each makes only impls.
-const STD_DERIVES: [&str; 9] = [
-    "Clone",
-    "Copy",
-    "Debug",
-    "Default",
-    "Eq",
-    "Hash",
-    "Ord",
-    "PartialEq",
-    "PartialOrd",
-];
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum PerhapsNamed {
+    /// Without `r#`.
+    One(String),
+    /// A file that is missing, or an item that cannot be read.
+    Any,
+    /// Any, by a macro call that is not expanded.
+    Made,
+    /// What the module at this path has: `use path::*`.
+    Glob(Vec<String>),
+}
 
-/// A name that can be there, or any name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct PerhapsThere {
-    /// `None` for any.
-    pub(super) name: Option<String>,
+    pub(super) name: PerhapsNamed,
     pub(super) namespaces: Namespaces,
     pub(super) visibility: VisibilityKind,
     /// An `extern crate` line. In the root it is a name for the whole crate.
@@ -44,7 +38,7 @@ pub(super) struct PerhapsThere {
 impl PerhapsThere {
     fn named(name: String, namespaces: Namespaces, visibility: &syn::Visibility) -> Self {
         Self {
-            name: Some(name),
+            name: PerhapsNamed::One(name),
             namespaces,
             visibility: seen_by(visibility),
             is_package: false,
@@ -53,9 +47,9 @@ impl PerhapsThere {
         }
     }
 
-    pub(super) fn any(why: Why) -> Self {
+    pub(super) fn any(name: PerhapsNamed, why: Why) -> Self {
         Self {
-            name: None,
+            name,
             namespaces: Namespaces::ALL,
             visibility: VisibilityKind::Public,
             is_package: false,
@@ -65,7 +59,12 @@ impl PerhapsThere {
     }
 
     pub(super) fn can_be(&self, name: &str, namespace: Namespace) -> bool {
-        self.namespaces.has(namespace) && self.name.as_ref().is_none_or(|own| own == name)
+        let name = name.trim_start_matches("r#");
+        self.namespaces.has(namespace)
+            && match &self.name {
+                PerhapsNamed::One(own) => own == name,
+                PerhapsNamed::Any | PerhapsNamed::Made | PerhapsNamed::Glob(_) => true,
+            }
     }
 
     /// What `item` can be called in the place where it stands.
@@ -73,26 +72,26 @@ impl PerhapsThere {
         let parsed = syn::parse_str::<Item>(&item.text);
         match (item.cause, parsed) {
             // The name of the module has a node. Nobody knows what is in it.
-            (UnreadCause::NoFile(_), _) => vec![Self::any(Why::Unread)],
+            (UnreadCause::NoFile(_), _) => vec![Self::any(PerhapsNamed::Any, Why::Unread)],
             (UnreadCause::Syntax, Ok(Item::TraitAlias(item))) => {
-                let name = item.ident.to_string();
+                let name = item.ident.unraw().to_string();
                 let named = Self::named(name, Namespaces::TYPES, &item.vis);
                 vec![Self {
                     why: Why::Unread,
                     ..named
                 }]
             }
-            (UnreadCause::Syntax, _) => vec![Self::any(Why::Unread)],
+            (UnreadCause::Syntax, _) => vec![Self::any(PerhapsNamed::Any, Why::Unread)],
             (UnreadCause::Script, Ok(item)) => of_left_out(&item),
-            (UnreadCause::Script, Err(_)) => vec![Self::any(Why::ByScript)],
+            (UnreadCause::Script, Err(_)) => vec![Self::any(PerhapsNamed::Any, Why::ByScript)],
         }
     }
 }
 
 fn of_left_out(item: &Item) -> Vec<PerhapsThere> {
-    let any = || vec![PerhapsThere::any(Why::ByScript)];
+    let any = || vec![PerhapsThere::any(PerhapsNamed::Any, Why::ByScript)];
     let named = |name: &syn::Ident, namespaces, visibility| {
-        let named = PerhapsThere::named(name.to_string(), namespaces, visibility);
+        let named = PerhapsThere::named(name.unraw().to_string(), namespaces, visibility);
         // `const _: () = ..;` and `extern crate lamp as _;` have no name.
         match name == "_" {
             true => Vec::new(),
@@ -166,71 +165,58 @@ fn of_left_out(item: &Item) -> Vec<PerhapsThere> {
         }
         Item::Use(item) => {
             let mut found = Vec::new();
-            add_used(&item.tree, None, &item.vis, &mut found);
+            let start = item.leading_colon.map(|_| String::new());
+            let start: Vec<_> = start.into_iter().collect();
+            add_used(&item.tree, &start, &item.vis, &mut found);
             (&item.attrs, found)
         }
         // `Item::Verbatim`, and what a later version of `syn` knows
         _ => return any(),
     };
-    match can_make_items(attributes) {
+    match attributes.iter().any(|own| can_be_macro(&own.meta)) {
         true => any(),
         false => found,
     }
 }
 
-/// `around`: the name before `::`, which `self` stands for.
+/// `around`: the names before `::`, with an empty one in front for `::a`. `self` stands for the last of them.
 fn add_used(
     tree: &UseTree,
-    around: Option<&syn::Ident>,
+    around: &[String],
     visibility: &syn::Visibility,
     found: &mut Vec<PerhapsThere>,
 ) {
-    let mut add = |name: &syn::Ident, namespaces| {
+    let mut add = |name: String, namespaces| {
         if name != "_" {
-            found.push(PerhapsThere::named(
-                name.to_string(),
-                namespaces,
-                visibility,
-            ));
+            found.push(PerhapsThere::named(name, namespaces, visibility));
         }
     };
+    let of = |name: &syn::Ident| name.unraw().to_string();
     match tree {
-        UseTree::Path(path) => add_used(&path.tree, Some(&path.ident), visibility, found),
+        UseTree::Path(path) => {
+            let around = [around, &[path.ident.to_string()]].concat();
+            add_used(&path.tree, &around, visibility, found);
+        }
         UseTree::Group(group) => {
             let trees = group.items.iter();
             trees.for_each(|tree| add_used(tree, around, visibility, found));
         }
         UseTree::Name(own) if own.ident == "self" => {
-            if let Some(around) = around {
-                add(around, Namespaces::TYPES);
+            if let Some(name) = around.last() {
+                add(name.trim_start_matches("r#").to_string(), Namespaces::TYPES);
             }
         }
-        UseTree::Name(own) => add(&own.ident, Namespaces::ALL),
-        UseTree::Rename(own) if own.ident == "self" => add(&own.rename, Namespaces::TYPES),
-        UseTree::Rename(own) => add(&own.rename, Namespaces::ALL),
-        UseTree::Glob(_) => found.push(PerhapsThere {
-            visibility: seen_by(visibility),
-            ..PerhapsThere::any(Why::ByScript)
-        }),
-    }
-}
-
-/// Whether one of the attributes is a macro that can make other items, or this one with another name.
-fn can_make_items(attributes: &[syn::Attribute]) -> bool {
-    let is_of_std = |path: &syn::Path| {
-        let name = path.get_ident();
-        name.is_some_and(|name| STD_DERIVES.iter().any(|own| name == own))
-    };
-    let makes_impls = |attribute: &syn::Attribute| match &attribute.meta {
-        Meta::List(list) if list.path.is_ident("derive") => {
-            let paths =
-                list.parse_args_with(Punctuated::<syn::Path, syn::Token![,]>::parse_terminated);
-            paths.is_ok_and(|paths| paths.iter().all(is_of_std))
+        UseTree::Name(own) => add(of(&own.ident), Namespaces::ALL),
+        UseTree::Rename(own) if own.ident == "self" => add(of(&own.rename), Namespaces::TYPES),
+        UseTree::Rename(own) => add(of(&own.rename), Namespaces::ALL),
+        UseTree::Glob(_) => {
+            let glob = PerhapsNamed::Glob(around.to_vec());
+            found.push(PerhapsThere {
+                visibility: seen_by(visibility),
+                ..PerhapsThere::any(glob, Why::ByScript)
+            });
         }
-        _ => !attribute.path().is_ident("derive"),
-    };
-    unclear_attribute(attributes, &Decided::default()).is_some()
-        || !attributes.iter().all(makes_impls)
+    }
 }
 
 fn seen_by(visibility: &syn::Visibility) -> VisibilityKind {
@@ -242,5 +228,79 @@ fn seen_by(visibility: &syn::Visibility) -> VisibilityKind {
             VisibilityKind::Restricted(names.map(|name| name.ident.to_string()).collect())
         }
         syn::Visibility::Inherited => VisibilityKind::Inherited,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each name with the namespaces that it is in: `t`, `v` and `m`.
+    fn names_of(text: &str) -> Option<String> {
+        let all = of_left_out(&syn::parse_str(text).expect("an item"));
+        let names = all.iter().map(|own| match &own.name {
+            PerhapsNamed::One(name) => {
+                let Namespaces {
+                    types,
+                    values,
+                    macros,
+                } = own.namespaces;
+                let kinds = [(types, "t"), (values, "v"), (macros, "m")];
+                let kinds = kinds.iter().filter(|(is_in, _)| *is_in);
+                let kinds: String = kinds.map(|(_, kind)| *kind).collect();
+                Some(format!("{name}:{kinds}"))
+            }
+            PerhapsNamed::Glob(path) => Some(format!("{}::*", path.join("::"))),
+            PerhapsNamed::Any | PerhapsNamed::Made => None,
+        });
+        let names: Option<Vec<_>> = names.collect();
+        names.map(|names| names.join(" "))
+    }
+
+    #[test]
+    fn the_names_of_every_kind_of_item() {
+        for (text, names) in [
+            ("const a: u8 = 1;", "a:v"),
+            ("const _: u8 = 1;", ""),
+            ("enum a { B }", "a:t"),
+            ("fn r#a() {}", "a:v"),
+            ("#[cfg(loud)] #[inline] fn a() {}", "a:v"),
+            ("mod a { fn b() {} }", "a:t"),
+            ("static a: u8 = 1;", "a:v"),
+            ("struct a { b: u8 }", "a:t"),
+            ("struct a(u8);", "a:tv"),
+            ("struct a;", "a:tv"),
+            ("trait a { fn b(); }", "a:t"),
+            ("trait a = Send;", "a:t"),
+            ("type a = u8;", "a:t"),
+            ("union a { b: u8 }", "a:t"),
+            ("extern crate a;", "a:t"),
+            ("extern crate b as a;", "a:t"),
+            ("extern crate b as _;", ""),
+            (
+                "extern \"C\" { fn a(); static b: u8; type c; }",
+                "a:v b:v c:t",
+            ),
+            (
+                "use b::{a, c as d, e::{self, f}, g::*, self as h, i as _};",
+                "a:tvm d:tvm e:t f:tvm b::g::* h:t",
+            ),
+            ("use ::b::*;", "::b::*"),
+            ("impl a { fn b() {} }", ""),
+            ("macro_rules! a { () => {} }", "a:m"),
+        ] {
+            assert_eq!(names_of(text).as_deref(), Some(names), "{text}");
+        }
+        // Any name.
+        for text in [
+            "#[make] fn a() {}",
+            "#[derive(Make)] struct a;",
+            "#[cfg_attr(unix, make)] fn a() {}",
+            "a!();",
+            "extern \"C\" { a!(); }",
+            "pub macro a() {}",
+        ] {
+            assert_eq!(names_of(text), None, "{text}");
+        }
     }
 }

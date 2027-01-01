@@ -8,6 +8,7 @@ use ploke_core::Answer;
 use super::{
     Adjust, AssocId, CodeSite, ImplKey, Impls, VarKind,
     handed::{Running, method_of_std},
+    known::{StdItem, StepArg},
     lives::Lives,
     methods::{Method, Runs},
     solve::{AssocValue, By, Choice, Eval, Solver},
@@ -89,6 +90,8 @@ pub struct Outcome {
     /// What is called, and what that can run in turn if it is of `std`: `a != b` calls `ne` of `std`, which calls our `eq`.
     /// Nothing for what the language does itself, such as `1 + 2`.
     pub runs: Answer<Vec<Method>, Doubt>,
+    /// What can be dropped in that.
+    pub dropped: Vec<Method>,
     /// Open if it is not known.
     pub ty: Answer<Ty, Doubt>,
 }
@@ -109,6 +112,7 @@ impl Outcome {
     fn new(running: Running, (ty, gaps): Given) -> Self {
         Self {
             runs: Answer::new(running.methods, running.gaps),
+            dropped: running.dropped.unwrap_or_default(),
             ty: Answer::new(ty, gaps),
         }
     }
@@ -259,7 +263,7 @@ impl<'a> Impls<'a> {
     ) -> Found<Outcome> {
         let mut solver = Solver::new(self, site.known());
         solver.is_in_code = true;
-        let Outcome { runs, ty } = self.operation_in(&mut solver, of, operation)?;
+        let Outcome { runs, dropped, ty } = self.operation_in(&mut solver, of, operation)?;
         let (methods, gaps) = opened(runs);
         let methods = methods.into_iter().map(without_vars).collect();
         let runs = self.as_far_as_known(Answer::new(methods, gaps));
@@ -268,7 +272,7 @@ impl<'a> Impls<'a> {
             gaps.push(Doubt::Type(None));
         }
         let ty = self.as_far_as_known(Answer::new(ty.without_vars(), gaps));
-        Ok(Outcome { runs, ty })
+        Ok(Outcome { runs, dropped, ty })
     }
 
     /// The same among the unknowns of `solver`, which can be in `of` and in what comes out. What the operation says of them
@@ -368,17 +372,29 @@ impl<'a> Impls<'a> {
     ) -> Found<Answer<Vec<Method>, Doubt>> {
         let mut solver = Solver::new(self, site.known());
         let solver = &mut solver;
-        let of = solver.normal(of)?;
-        let into = if is_loop { INTO_ITER } else { INTO_FUTURE };
-        let (_, made, (item, _)) = self.turned(solver, &of, into)?;
         let mut running = Running::default();
-        for ty in [Some(made), is_loop.then_some(item)].into_iter().flatten() {
+        for ty in self.types_turned(solver, of, is_loop)? {
             let (methods, gaps) = opened(self.drops_in(solver, &ty)?);
             running.add(methods);
             running.doubt(gaps);
         }
         let methods = running.methods.into_iter().map(without_vars).collect();
         Ok(self.as_far_as_known(Answer::new(methods, running.gaps)))
+    }
+
+    /// The types of these values.
+    pub fn types_of_turned(&self, site: &CodeSite<'a>, of: &Ty, is_loop: bool) -> Found<Vec<Ty>> {
+        let mut solver = Solver::new(self, site.known());
+        let types = self.types_turned(&mut solver, of, is_loop)?;
+        Ok(types.iter().map(|ty| solver.resolve(ty)).collect())
+    }
+
+    fn types_turned(&self, solver: &mut Solver<'_, 'a>, of: &Ty, is_loop: bool) -> Found<Vec<Ty>> {
+        let of = solver.normal(of)?;
+        let into = if is_loop { INTO_ITER } else { INTO_FUTURE };
+        let (_, made, (item, _)) = self.turned(solver, &of, into)?;
+        let types = [Some(made), is_loop.then_some(item)];
+        Ok(types.into_iter().flatten().collect())
     }
 
     /// What `x[i]` runs: first each `*` that the compiler adds to `x`, then the `index`.
@@ -614,6 +630,30 @@ impl<'a> Impls<'a> {
         if let Some(at) = known.method(id, name) {
             let (_, _, output) = known.method_with(id, at, &of_trait.args, of);
             (method.output, _) = given_as(solver, &output)?;
+            let item = StdItem::OfTrait(id, at as u32);
+            if known.is_of_source() {
+                // The question is kept, and the types of a call answer it: see [`Step`](super::known::Step).
+                method.of_std = Some(item);
+                method.on = solver.resolve(of);
+                method.of_trait = Some(of_trait.replace(&|leaf| solver.known_of(leaf)));
+                running.add([method]);
+                return Ok(());
+            }
+            let is_of_std = match by {
+                By::Impl(ImplKey::Std(_)) | By::Language => true,
+                By::Impl(ImplKey::Own(id)) => self.given_by(*id, name).is_none(),
+                By::Bound => false,
+            };
+            if is_of_std && let Some(ran) = self.read(solver, item, (of, of_trait), running)? {
+                method.runs = Runs::Nothing;
+                // `eq` of an `Option<Own>` is that of `Own` too, which has the same path.
+                let is_other =
+                    |own: &Method| (&own.declared, &own.runs) != (&method.declared, &method.runs);
+                let others: Vec<_> = ran.into_iter().filter(is_other).collect();
+                running.add([method]);
+                running.add(others);
+                return Ok(());
+            }
         }
         let further = match by {
             By::Bound => {
@@ -628,10 +668,6 @@ impl<'a> Impls<'a> {
                 });
                 let asked = || of.clone().has(of_trait.clone());
                 is_left_out.then(asked).into_iter().collect()
-            }
-            By::Impl(ImplKey::Std(id)) if known.is_quiet(*id, name) => {
-                method.runs = Runs::Nothing;
-                more
             }
             By::Impl(ImplKey::Std(_)) | By::Language => more,
             By::Impl(ImplKey::Own(id)) => {
@@ -648,6 +684,27 @@ impl<'a> Impls<'a> {
         };
         running.add([method]);
         self.through(solver, further, running)
+    }
+
+    /// What a method of a trait of `std` runs, with itself. `None` if that is not all known, or if nobody takes what it drops.
+    fn read(
+        &self,
+        solver: &mut Solver<'_, 'a>,
+        item: StdItem,
+        (of, of_trait): (&Ty, &TraitRef),
+        running: &mut Running,
+    ) -> Found<Option<Vec<Method>>> {
+        let args = std::iter::once(Arg::Type(of.clone())).chain(of_trait.args.clone());
+        let args = args.map(|arg| Some(StepArg::Is(solver.resolve_arg(&arg))));
+        let Some(ran) = self.ran_by_steps(solver.goals(), item, args.collect())? else {
+            return Ok(None);
+        };
+        match &mut running.dropped {
+            Some(dropped) => dropped.extend(ran.dropped),
+            None if ran.dropped.is_empty() => {}
+            None => return Ok(None),
+        }
+        Ok(Some(ran.methods))
     }
 
     // ---- `*` ----
@@ -947,7 +1004,10 @@ impl<'a> Impls<'a> {
             },
             _ => return Ok(Outcome::unknown(self.no_try(of))),
         };
-        let mut running = Running::default();
+        let mut running = Running {
+            dropped: Some(Vec::new()),
+            ..Running::default()
+        };
         match (error, error.map(|_| self.error_of(given))) {
             (Some(error), Some(Ok(wanted))) => {
                 let (error, wanted) = (solver.normal(error)?, solver.normal(wanted)?);
@@ -1014,13 +1074,25 @@ impl<'a> Impls<'a> {
         of: &Ty,
         (named, made, item): Turning,
     ) -> Found<(Running, Ty, Given)> {
-        let mut running = Running::default();
+        let mut running = Running {
+            dropped: Some(Vec::new()),
+            ..Running::default()
+        };
         let of_trait = self.trait_for(named.0, None, of);
         let (made, gaps) = self.given(solver, of, &of_trait, made)?;
-        if made == *of {
+        if made == *of && !self.reads_source() {
             // `impl<I: Iterator> IntoIterator for I` gives the value as it is.
             let mut method = method_of_std(named.0, named.1, Runs::Outside);
             method.output = made.clone();
+            let id = self.links.known.trait_named(named.0);
+            if let Some(at) = self.links.known.method(id, named.1)
+                && let item = StdItem::OfTrait(id, at as u32)
+                && self
+                    .read(solver, item, (of, &of_trait), &mut running)?
+                    .is_some()
+            {
+                method.runs = Runs::Nothing;
+            }
             running.add([method]);
         } else {
             let _ = self.asked(solver, of, named, None, &mut running)?;

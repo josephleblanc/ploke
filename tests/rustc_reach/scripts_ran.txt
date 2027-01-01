@@ -174,3 +174,10 @@ own_script_prelude_constructor_as_value	door	Some; door; fill; main; start
 own_script_prelude_type	door	String::new; door; fill; main; start
 own_script_own_method_beside_the_impl	door	Cup::fill; door; fill; main; start
 own_script_own_function_by_path	door	Cup::fill; door; fill; main; start
+own_script_prelude_type_of_a_let	door	<Option<u8> as std::default::Default>::default; door; main; start
+own_script_primitive_of_a_let	door	<u16 as std::default::Default>::default; door; main; start
+own_script_prelude_type_in_a_signature	door	<Option<u8> as std::default::Default>::default; Option::<u8>::is_some; door; look; main; other::go; start
+own_script_prelude_type_of_a_field	door	<Cup as std::default::Default>::default; <Option<u8> as std::default::Default>::default; Option::<u8>::is_some; door; look; main; other::go; start
+own_script_primitive_in_a_signature	door	<u16 as std::clone::Clone>::clone; <u16 as std::default::Default>::default; door; look; main; other::go; start
+own_script_package_in_a_signature	door	door; look; main; other::go; start
+quiet_own_script_another_name	-	look; main; start
