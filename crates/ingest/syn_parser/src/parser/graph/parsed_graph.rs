@@ -316,7 +316,14 @@ impl ParsedCodeGraph {
                 Some(format!("`{name}`: {gap}. {missing}"))
             }
             BuildScript::Ran(run) => match &run.doubt {
-                Some(doubt @ ScriptDoubt::ScriptChanged(_)) => Some(format!(
+                // `Disagrees` is about the features alone, which are read apart.
+                Some(
+                    doubt @ (ScriptDoubt::ScriptChanged(_)
+                    | ScriptDoubt::InputChanged(_)
+                    | ScriptDoubt::EnvChanged(_)
+                    | ScriptDoubt::ManifestChanged(_)
+                    | ScriptDoubt::DependencyChanged(_)),
+                ) => Some(format!(
                     "`{name}`: {doubt}. What it gave then still counts. `cargo check` runs it again"
                 )),
                 _ => None,
