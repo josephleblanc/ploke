@@ -6,7 +6,7 @@
 //! file of its package is another one than when it ran. What cannot be read is stale too: the result of the script
 //! counts as missing, not as fresh.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -148,6 +148,8 @@ pub(super) struct Question<'a> {
     packages: HashMap<PathBuf, Option<Package>>,
     /// By the name of the package: where a package that is not a `path` dependency has its source.
     sources: HashMap<String, Option<PathBuf>>,
+    /// The units that were found fresh, so that one that many need is read once.
+    fresh: HashSet<PathBuf>,
 }
 
 impl<'a> Question<'a> {
@@ -169,6 +171,7 @@ impl<'a> Question<'a> {
             units: HashMap::new(),
             packages: HashMap::new(),
             sources: HashMap::new(),
+            fresh: HashSet::new(),
         }
     }
 
@@ -195,6 +198,9 @@ impl<'a> Question<'a> {
         package: &Package,
         when: SystemTime,
     ) -> Option<ScriptDoubt> {
+        if !self.fresh.insert(unit.records.clone()) {
+            return None;
+        }
         for (_, name, _, number) in &record.deps {
             let Some((other, other_package)) = self.unit_of(package, *number) else {
                 return Some(ScriptDoubt::DependencyChanged(name.clone()));
@@ -450,6 +456,9 @@ fn decode(bytes: &[u8]) -> Option<DepInfo> {
     let mut files = Vec::new();
     for _ in 0..rest.usize()? {
         let kind = rest.u8()?;
+        if kind > 2 {
+            return None;
+        }
         let path = PathBuf::from(String::from_utf8_lossy(rest.bytes()?).into_owned());
         if rest.u8()? != 0 {
             // A checksum of the file, which is not read here: Cargo compares times.
