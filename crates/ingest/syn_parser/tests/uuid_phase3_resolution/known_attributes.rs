@@ -22,6 +22,12 @@ fn is_certain(tracing: &str, code: &str) -> bool {
         (tracing, attributes(&["instrument", "other"])),
         ("tokio-macros 2.7.0", attributes(&["main", "test"])),
         ("async-trait 0.1.88", attributes(&["async_trait"])),
+        (
+            "serde_derive 1.0.228",
+            "#[proc_macro_derive(Serialize, attributes(serde))] pub fn serialize(_: T) -> T { panic!() }\n\
+             #[proc_macro_derive(Other)] pub fn other(_: T) -> T { panic!() }\n"
+                .to_string(),
+        ),
     ];
     let mut needs = Vec::new();
     let mut manifest = "app 2021\n[dependencies]\n".to_string();
@@ -58,7 +64,7 @@ fn is_certain(tracing: &str, code: &str) -> bool {
     let known = KnownPackages::in_home(dir.path().join("home"));
     let output = parse_crate_with_packages(&app, &known).expect("parses");
     let found = uses_of_parsed(&output, code, |kind| kind == UseKind::MethodCall);
-    assert_eq!(found.len(), 8, "{found:?}");
+    assert!(!found.is_empty(), "{code}");
     found.iter().all(|one| !one.contains('?'))
 }
 
@@ -172,4 +178,31 @@ fn instrument_says_nothing_about_what_is_around_the_function() {
     }
     assert!(!is_certain("", ["", "", other]));
     assert!(!is_certain("", ["", "#[async_trait::async_trait]", ""]));
+}
+
+/// A trait that a macro makes in a function is in scope for the code beside it, as is one that it gives more items. One that is
+/// known makes neither.
+#[test]
+fn a_known_macro_makes_no_trait_for_the_code_beside_it() {
+    for (item, expected) in [
+        ("struct Z;", true),
+        (
+            "#[derive(serde_derive::Serialize)] #[serde(default)] struct Z { #[serde(skip)] a: u8 }",
+            true,
+        ),
+        ("#[tracing_attributes::instrument] fn z() {}", true),
+        ("#[tokio_macros::main] async fn z() {}", true),
+        ("#[async_trait::async_trait] trait Z { async fn z(&self); }", true),
+        ("#[tracing_attributes::other] fn z() {}", false),
+        ("trait Z { #[tracing_attributes::other] fn z(&self); }", false),
+        ("#[derive(serde_derive::Other)] struct Z;", false),
+        // Only nightly Rust has it, and nothing here says what it makes.
+        ("#[derive_const(Clone)] struct Z;", false),
+    ] {
+        let code = format!(
+            "pub struct Cup; pub trait Glow {{ fn glow(&self) {{}} }} impl Glow for Cup {{}}\n\
+             fn go(cup: Cup) {{ {item} cup.glow(); }}\n"
+        );
+        assert_eq!(is_certain(TRACING, &code), expected, "{item}");
+    }
 }

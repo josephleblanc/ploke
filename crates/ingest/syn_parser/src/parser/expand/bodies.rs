@@ -378,7 +378,9 @@ impl<'a> Body<'a> {
                 state: &state,
             };
             match self.harmless(&makers, &place) {
-                Ok(all) => all.into_iter().for_each(|one| lowering.is_harmless(one)),
+                Ok(all) => all
+                    .into_iter()
+                    .for_each(|(one, is_known)| lowering.is_harmless(one, is_known)),
                 Err(more) => state.needed.extend(more),
             }
         }

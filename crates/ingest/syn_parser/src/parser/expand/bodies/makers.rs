@@ -29,12 +29,13 @@ pub(super) struct InText<'t, 'a> {
 }
 
 impl Body<'_> {
-    /// Gives the numbers of the attributes that make no impl for another type.
+    /// Gives the numbers of the attributes that make no impl for another type, and whether it is certain that they make no trait:
+    /// each derive that is known, each attribute that such a one reads, and each macro of a package that is known.
     pub(super) fn harmless(
         &self,
         makers: &OpenMakers,
         place: &InText,
-    ) -> Result<Vec<usize>, Vec<Needed>> {
+    ) -> Result<Vec<(usize, bool)>, Vec<Needed>> {
         let (mut harmless, mut helpers) = (Vec::new(), Vec::new());
         let mut others = Vec::new();
         for maker in &makers.all {
@@ -53,7 +54,7 @@ impl Body<'_> {
                     Maker::BuiltIn => {}
                 }
             }
-            harmless.extend(is_known.then_some(maker.attribute));
+            harmless.extend(is_known.then_some((maker.attribute, true)));
         }
         for maker in others {
             let OpenMaker {
@@ -64,13 +65,17 @@ impl Body<'_> {
             } = maker;
             let is_helper =
                 matches!(&path[..], [name] if helpers.iter().any(|own| own == plain(name)));
-            let is_harmless = is_helper
-                || match self.maker((path, *start), NameKind::Attribute, makers.here, place)? {
-                    Maker::Unknown => false,
-                    Maker::Known(_) => !has_impl,
-                    Maker::BuiltIn => true,
-                };
-            harmless.extend(is_harmless.then_some(*attribute));
+            let makes_no_trait = match is_helper {
+                true => Some(true),
+                false => {
+                    match self.maker((path, *start), NameKind::Attribute, makers.here, place)? {
+                        Maker::Unknown => None,
+                        Maker::Known(_) => (!has_impl).then_some(true),
+                        Maker::BuiltIn => Some(false),
+                    }
+                }
+            };
+            harmless.extend(makes_no_trait.map(|is_known| (*attribute, is_known)));
         }
         Ok(harmless)
     }

@@ -338,7 +338,9 @@ impl<'a> Lowering<'a> {
             // rustc looks at each `cfg` before it calls a macro. In this build nothing in the item is there
             let item = self.at(item.span());
             for one in &mut self.code.attributes[self.first_attribute..] {
-                one.can_make_impl &= one.place.start < item.start || item.end < one.place.end;
+                let is_there = one.place.start < item.start || item.end < one.place.end;
+                one.can_make_impl &= is_there;
+                one.can_make_trait &= is_there;
             }
             return;
         }
@@ -377,9 +379,11 @@ impl<'a> Lowering<'a> {
         }
     }
 
-    /// What the attribute calls is known to make no impl for another type.
-    pub(in crate::parser) fn is_harmless(&mut self, attribute: usize) {
-        self.code.attributes[attribute].can_make_impl = false;
+    /// What the attribute calls is known to make no impl for another type, and no trait if it `makes_no_trait`.
+    pub(in crate::parser) fn is_harmless(&mut self, attribute: usize, makes_no_trait: bool) {
+        let attribute = &mut self.code.attributes[attribute];
+        attribute.can_make_impl = false;
+        attribute.can_make_trait &= !makes_no_trait;
     }
 
     fn path_start(&self, path: &syn::Path) -> usize {

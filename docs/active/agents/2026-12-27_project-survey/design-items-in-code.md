@@ -107,6 +107,8 @@ A new `debug!` above others moves their `__CALLSITE#n`. The number of the block 
 
 On a field, a variant, a parameter or an arm rustc calls no macro ("expected non-macro attribute, found attribute macro"), so an attribute there is none.
 
+A macro that makes no impl can still make a *trait*, which the code beside it has in scope (`Attribute::can_make_trait`). That is a doubt for this code alone: rustc has no path to a trait in a body from outside of it. A macro that is known makes none, and neither does an attribute on a part of an item. An attribute of nightly Rust stays open.
+
 ## The judge
 
 - `compare-rustc` leaves these items out: the saved lists do not have them. They are made from rustc's expanded source, which does, so reading bodies too is enough. The lists have to be recorded again for the pinned packages, with a mark for "in a body", so today's numbers stay comparable. That source has no numbers for equal names; they follow from the order.
