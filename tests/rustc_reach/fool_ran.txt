@@ -267,3 +267,25 @@ path_to_a_const	door	door; main; start
 path_for_a_type_parameter	door	<L as std::clone::Clone>::clone; door; main; run::<L>; start
 path_as_a_value	door	<L as std::clone::Clone>::clone; door; main; start
 path_to_a_trait_of_a_member	door	<L as ext::Shine>::glow; door; main; start
+package_named_in_code_path	door	main; start
+package_named_in_code_use	door	main; start
+package_named_in_code_use_as	door	main; start
+package_named_in_code_macro	door	main; start
+package_named_in_code_extern_crate	door	main; start
+package_named_in_code_let	door	main; start
+package_named_in_code_closure	door	main; start
+package_named_in_code_const	door	main; start
+package_named_in_code_macro_rules	door	main; start
+package_named_in_code_pattern	door	main; start
+package_named_in_code_door_bound	door	generic::<base::Lamp>; main; start
+package_named_in_code_door_assoc_type	door	main; start
+package_named_in_code_door_drop	door	main; start
+package_named_in_code_door_deref	door	main; start
+package_named_in_code_door_eq	door	main; start
+package_named_in_code_cfg_off	-	main; start
+package_named_in_code_cfg_test	-	main; start
+package_named_in_code_library	door	main; start
+package_named_in_code_library_unused	-	main; start
+package_named_in_code_by_the_binary_alone	-	main; names
+package_named_in_code_member	door	main; start
+package_named_in_code_member_unused	-	main; start

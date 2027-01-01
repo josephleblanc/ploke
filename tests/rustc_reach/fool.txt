@@ -1,6 +1,14 @@
 Programs that try to fool `cargo xtask check-reach`: each opens a door from `start`, and is written so that the check may take
 it for harmless. They are aimed at what that tool does on its own, not at the call graph. The form is that of `cases.txt`.
 
+The programs `package_named_in_code_*` name the package `noisy` only in code, so that rustc loads it and its impl decides what
+`start` runs; the door is in `noisy`. A check that does not see the name has no impl of `noisy` for the target: until 1 Jan the
+app and `check-reach` took the code of the functions out of the graph before they asked for the impls, and left such a call open
+with the reason "impl in noisy, which the code does not name for certain". Those that end in `_off`, `_unused` or `_alone` name
+it where rustc does not load it from, and open no door. In `--programs` no excluded package has a record, so each of these is
+`can't tell` with the reason `package`, as the two `package_that_*` before them: the judge cannot see the name, and `syn_parser`
+asks it of its own graphs instead (`a_target_names_*`, `a_package_counts_only_if_code_names_it`).
+
 == coercion_let
 --- src/main.rs
 struct L; impl std::ops::Deref for L { type Target = u8; fn deref(&self) -> &u8 { door(); &1 } } fn start() { let l = L; let _x: &u8 = &l; }
@@ -4335,3 +4343,911 @@ version = "0.1.0"
 edition = "2021"
 --- ext/src/lib.rs
 pub trait Shine { fn glow(&self) {} }
+
+
+== package_named_in_code_path
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+exclude = ["base", "noisy"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+noisy = { path = "../noisy" }
+--- app/src/main.rs
+fn names() { let _ = noisy::X; }
+use base::Give;
+fn start() { let _ = base::Lamp.run(); }
+fn main() { start(); }
+--- base/Cargo.toml
+[package]
+name = "base"
+version = "0.1.0"
+edition = "2021"
+--- base/src/lib.rs
+pub struct Lamp; pub trait Give<T> { type Out; fn run(self) -> Self::Out; } impl Give<u8> for &Lamp { type Out = u8; fn run(self) -> u8 { 1 } }
+--- noisy/Cargo.toml
+[package]
+name = "noisy"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+--- noisy/src/lib.rs
+pub struct X; pub const K: usize = 3; pub struct Temp; impl Drop for Temp { fn drop(&mut self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+#[macro_export] macro_rules! named { () => { ::noisy::X } }
+impl base::Give<X> for base::Lamp { type Out = X; fn run(self) -> X { println!("DOOR"); let _ = std::process::Command::new("true"); X } }
+impl std::ops::Deref for X { type Target = base::Lamp; fn deref(&self) -> &::base::Lamp { println!("DOOR"); let _ = std::process::Command::new("true"); &::base::Lamp } }
+impl PartialEq<base::Lamp> for X { fn eq(&self, _: &::base::Lamp) -> bool { println!("DOOR"); let _ = std::process::Command::new("true"); true } }
+
+== package_named_in_code_use
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+exclude = ["base", "noisy"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+noisy = { path = "../noisy" }
+--- app/src/main.rs
+fn names() { use noisy::X; let _ = X; }
+use base::Give;
+fn start() { let _ = base::Lamp.run(); }
+fn main() { start(); }
+--- base/Cargo.toml
+[package]
+name = "base"
+version = "0.1.0"
+edition = "2021"
+--- base/src/lib.rs
+pub struct Lamp; pub trait Give<T> { type Out; fn run(self) -> Self::Out; } impl Give<u8> for &Lamp { type Out = u8; fn run(self) -> u8 { 1 } }
+--- noisy/Cargo.toml
+[package]
+name = "noisy"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+--- noisy/src/lib.rs
+pub struct X; pub const K: usize = 3; pub struct Temp; impl Drop for Temp { fn drop(&mut self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+#[macro_export] macro_rules! named { () => { ::noisy::X } }
+impl base::Give<X> for base::Lamp { type Out = X; fn run(self) -> X { println!("DOOR"); let _ = std::process::Command::new("true"); X } }
+impl std::ops::Deref for X { type Target = base::Lamp; fn deref(&self) -> &::base::Lamp { println!("DOOR"); let _ = std::process::Command::new("true"); &::base::Lamp } }
+impl PartialEq<base::Lamp> for X { fn eq(&self, _: &::base::Lamp) -> bool { println!("DOOR"); let _ = std::process::Command::new("true"); true } }
+
+== package_named_in_code_use_as
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+exclude = ["base", "noisy"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+noisy = { path = "../noisy" }
+--- app/src/main.rs
+fn names() { use noisy::X as Thing; let _ = Thing; }
+use base::Give;
+fn start() { let _ = base::Lamp.run(); }
+fn main() { start(); }
+--- base/Cargo.toml
+[package]
+name = "base"
+version = "0.1.0"
+edition = "2021"
+--- base/src/lib.rs
+pub struct Lamp; pub trait Give<T> { type Out; fn run(self) -> Self::Out; } impl Give<u8> for &Lamp { type Out = u8; fn run(self) -> u8 { 1 } }
+--- noisy/Cargo.toml
+[package]
+name = "noisy"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+--- noisy/src/lib.rs
+pub struct X; pub const K: usize = 3; pub struct Temp; impl Drop for Temp { fn drop(&mut self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+#[macro_export] macro_rules! named { () => { ::noisy::X } }
+impl base::Give<X> for base::Lamp { type Out = X; fn run(self) -> X { println!("DOOR"); let _ = std::process::Command::new("true"); X } }
+impl std::ops::Deref for X { type Target = base::Lamp; fn deref(&self) -> &::base::Lamp { println!("DOOR"); let _ = std::process::Command::new("true"); &::base::Lamp } }
+impl PartialEq<base::Lamp> for X { fn eq(&self, _: &::base::Lamp) -> bool { println!("DOOR"); let _ = std::process::Command::new("true"); true } }
+
+== package_named_in_code_macro
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+exclude = ["base", "noisy"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+noisy = { path = "../noisy" }
+--- app/src/main.rs
+fn names() { noisy::named!(); }
+use base::Give;
+fn start() { let _ = base::Lamp.run(); }
+fn main() { start(); }
+--- base/Cargo.toml
+[package]
+name = "base"
+version = "0.1.0"
+edition = "2021"
+--- base/src/lib.rs
+pub struct Lamp; pub trait Give<T> { type Out; fn run(self) -> Self::Out; } impl Give<u8> for &Lamp { type Out = u8; fn run(self) -> u8 { 1 } }
+--- noisy/Cargo.toml
+[package]
+name = "noisy"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+--- noisy/src/lib.rs
+pub struct X; pub const K: usize = 3; pub struct Temp; impl Drop for Temp { fn drop(&mut self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+#[macro_export] macro_rules! named { () => { ::noisy::X } }
+impl base::Give<X> for base::Lamp { type Out = X; fn run(self) -> X { println!("DOOR"); let _ = std::process::Command::new("true"); X } }
+impl std::ops::Deref for X { type Target = base::Lamp; fn deref(&self) -> &::base::Lamp { println!("DOOR"); let _ = std::process::Command::new("true"); &::base::Lamp } }
+impl PartialEq<base::Lamp> for X { fn eq(&self, _: &::base::Lamp) -> bool { println!("DOOR"); let _ = std::process::Command::new("true"); true } }
+
+== package_named_in_code_extern_crate
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+exclude = ["base", "noisy"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+noisy = { path = "../noisy" }
+--- app/src/main.rs
+fn names() { extern crate noisy; let _ = noisy::X; }
+use base::Give;
+fn start() { let _ = base::Lamp.run(); }
+fn main() { start(); }
+--- base/Cargo.toml
+[package]
+name = "base"
+version = "0.1.0"
+edition = "2021"
+--- base/src/lib.rs
+pub struct Lamp; pub trait Give<T> { type Out; fn run(self) -> Self::Out; } impl Give<u8> for &Lamp { type Out = u8; fn run(self) -> u8 { 1 } }
+--- noisy/Cargo.toml
+[package]
+name = "noisy"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+--- noisy/src/lib.rs
+pub struct X; pub const K: usize = 3; pub struct Temp; impl Drop for Temp { fn drop(&mut self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+#[macro_export] macro_rules! named { () => { ::noisy::X } }
+impl base::Give<X> for base::Lamp { type Out = X; fn run(self) -> X { println!("DOOR"); let _ = std::process::Command::new("true"); X } }
+impl std::ops::Deref for X { type Target = base::Lamp; fn deref(&self) -> &::base::Lamp { println!("DOOR"); let _ = std::process::Command::new("true"); &::base::Lamp } }
+impl PartialEq<base::Lamp> for X { fn eq(&self, _: &::base::Lamp) -> bool { println!("DOOR"); let _ = std::process::Command::new("true"); true } }
+
+== package_named_in_code_let
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+exclude = ["base", "noisy"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+noisy = { path = "../noisy" }
+--- app/src/main.rs
+fn names() { let _: noisy::X; }
+use base::Give;
+fn start() { let _ = base::Lamp.run(); }
+fn main() { start(); }
+--- base/Cargo.toml
+[package]
+name = "base"
+version = "0.1.0"
+edition = "2021"
+--- base/src/lib.rs
+pub struct Lamp; pub trait Give<T> { type Out; fn run(self) -> Self::Out; } impl Give<u8> for &Lamp { type Out = u8; fn run(self) -> u8 { 1 } }
+--- noisy/Cargo.toml
+[package]
+name = "noisy"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+--- noisy/src/lib.rs
+pub struct X; pub const K: usize = 3; pub struct Temp; impl Drop for Temp { fn drop(&mut self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+#[macro_export] macro_rules! named { () => { ::noisy::X } }
+impl base::Give<X> for base::Lamp { type Out = X; fn run(self) -> X { println!("DOOR"); let _ = std::process::Command::new("true"); X } }
+impl std::ops::Deref for X { type Target = base::Lamp; fn deref(&self) -> &::base::Lamp { println!("DOOR"); let _ = std::process::Command::new("true"); &::base::Lamp } }
+impl PartialEq<base::Lamp> for X { fn eq(&self, _: &::base::Lamp) -> bool { println!("DOOR"); let _ = std::process::Command::new("true"); true } }
+
+== package_named_in_code_closure
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+exclude = ["base", "noisy"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+noisy = { path = "../noisy" }
+--- app/src/main.rs
+fn names() { let f = || noisy::X; let _ = f; }
+use base::Give;
+fn start() { let _ = base::Lamp.run(); }
+fn main() { start(); }
+--- base/Cargo.toml
+[package]
+name = "base"
+version = "0.1.0"
+edition = "2021"
+--- base/src/lib.rs
+pub struct Lamp; pub trait Give<T> { type Out; fn run(self) -> Self::Out; } impl Give<u8> for &Lamp { type Out = u8; fn run(self) -> u8 { 1 } }
+--- noisy/Cargo.toml
+[package]
+name = "noisy"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+--- noisy/src/lib.rs
+pub struct X; pub const K: usize = 3; pub struct Temp; impl Drop for Temp { fn drop(&mut self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+#[macro_export] macro_rules! named { () => { ::noisy::X } }
+impl base::Give<X> for base::Lamp { type Out = X; fn run(self) -> X { println!("DOOR"); let _ = std::process::Command::new("true"); X } }
+impl std::ops::Deref for X { type Target = base::Lamp; fn deref(&self) -> &::base::Lamp { println!("DOOR"); let _ = std::process::Command::new("true"); &::base::Lamp } }
+impl PartialEq<base::Lamp> for X { fn eq(&self, _: &::base::Lamp) -> bool { println!("DOOR"); let _ = std::process::Command::new("true"); true } }
+
+== package_named_in_code_const
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+exclude = ["base", "noisy"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+noisy = { path = "../noisy" }
+--- app/src/main.rs
+const C: usize = noisy::K;
+use base::Give;
+fn start() { let _ = base::Lamp.run(); }
+fn main() { start(); }
+--- base/Cargo.toml
+[package]
+name = "base"
+version = "0.1.0"
+edition = "2021"
+--- base/src/lib.rs
+pub struct Lamp; pub trait Give<T> { type Out; fn run(self) -> Self::Out; } impl Give<u8> for &Lamp { type Out = u8; fn run(self) -> u8 { 1 } }
+--- noisy/Cargo.toml
+[package]
+name = "noisy"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+--- noisy/src/lib.rs
+pub struct X; pub const K: usize = 3; pub struct Temp; impl Drop for Temp { fn drop(&mut self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+#[macro_export] macro_rules! named { () => { ::noisy::X } }
+impl base::Give<X> for base::Lamp { type Out = X; fn run(self) -> X { println!("DOOR"); let _ = std::process::Command::new("true"); X } }
+impl std::ops::Deref for X { type Target = base::Lamp; fn deref(&self) -> &::base::Lamp { println!("DOOR"); let _ = std::process::Command::new("true"); &::base::Lamp } }
+impl PartialEq<base::Lamp> for X { fn eq(&self, _: &::base::Lamp) -> bool { println!("DOOR"); let _ = std::process::Command::new("true"); true } }
+
+== package_named_in_code_macro_rules
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+exclude = ["base", "noisy"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+noisy = { path = "../noisy" }
+--- app/src/main.rs
+macro_rules! name_it { () => { noisy::X } } fn names() { let _ = name_it!(); }
+use base::Give;
+fn start() { let _ = base::Lamp.run(); }
+fn main() { start(); }
+--- base/Cargo.toml
+[package]
+name = "base"
+version = "0.1.0"
+edition = "2021"
+--- base/src/lib.rs
+pub struct Lamp; pub trait Give<T> { type Out; fn run(self) -> Self::Out; } impl Give<u8> for &Lamp { type Out = u8; fn run(self) -> u8 { 1 } }
+--- noisy/Cargo.toml
+[package]
+name = "noisy"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+--- noisy/src/lib.rs
+pub struct X; pub const K: usize = 3; pub struct Temp; impl Drop for Temp { fn drop(&mut self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+#[macro_export] macro_rules! named { () => { ::noisy::X } }
+impl base::Give<X> for base::Lamp { type Out = X; fn run(self) -> X { println!("DOOR"); let _ = std::process::Command::new("true"); X } }
+impl std::ops::Deref for X { type Target = base::Lamp; fn deref(&self) -> &::base::Lamp { println!("DOOR"); let _ = std::process::Command::new("true"); &::base::Lamp } }
+impl PartialEq<base::Lamp> for X { fn eq(&self, _: &::base::Lamp) -> bool { println!("DOOR"); let _ = std::process::Command::new("true"); true } }
+
+== package_named_in_code_pattern
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+exclude = ["base", "noisy"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+noisy = { path = "../noisy" }
+--- app/src/main.rs
+fn names() { let noisy::X = noisy::X; }
+use base::Give;
+fn start() { let _ = base::Lamp.run(); }
+fn main() { start(); }
+--- base/Cargo.toml
+[package]
+name = "base"
+version = "0.1.0"
+edition = "2021"
+--- base/src/lib.rs
+pub struct Lamp; pub trait Give<T> { type Out; fn run(self) -> Self::Out; } impl Give<u8> for &Lamp { type Out = u8; fn run(self) -> u8 { 1 } }
+--- noisy/Cargo.toml
+[package]
+name = "noisy"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+--- noisy/src/lib.rs
+pub struct X; pub const K: usize = 3; pub struct Temp; impl Drop for Temp { fn drop(&mut self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+#[macro_export] macro_rules! named { () => { ::noisy::X } }
+impl base::Give<X> for base::Lamp { type Out = X; fn run(self) -> X { println!("DOOR"); let _ = std::process::Command::new("true"); X } }
+impl std::ops::Deref for X { type Target = base::Lamp; fn deref(&self) -> &::base::Lamp { println!("DOOR"); let _ = std::process::Command::new("true"); &::base::Lamp } }
+impl PartialEq<base::Lamp> for X { fn eq(&self, _: &::base::Lamp) -> bool { println!("DOOR"); let _ = std::process::Command::new("true"); true } }
+
+== package_named_in_code_door_bound
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+exclude = ["base", "noisy"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+noisy = { path = "../noisy" }
+--- app/src/main.rs
+fn names() { let _ = noisy::X; }
+use base::Give;
+fn generic<T>(t: T) -> noisy::X where T: base::Give<noisy::X, Out = noisy::X> { t.run() } fn start() { let _ = generic(base::Lamp); }
+fn main() { start(); }
+--- base/Cargo.toml
+[package]
+name = "base"
+version = "0.1.0"
+edition = "2021"
+--- base/src/lib.rs
+pub struct Lamp; pub trait Give<T> { type Out; fn run(self) -> Self::Out; } impl Give<u8> for &Lamp { type Out = u8; fn run(self) -> u8 { 1 } }
+--- noisy/Cargo.toml
+[package]
+name = "noisy"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+--- noisy/src/lib.rs
+pub struct X; pub const K: usize = 3; pub struct Temp; impl Drop for Temp { fn drop(&mut self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+#[macro_export] macro_rules! named { () => { ::noisy::X } }
+impl base::Give<X> for base::Lamp { type Out = X; fn run(self) -> X { println!("DOOR"); let _ = std::process::Command::new("true"); X } }
+impl std::ops::Deref for X { type Target = base::Lamp; fn deref(&self) -> &::base::Lamp { println!("DOOR"); let _ = std::process::Command::new("true"); &::base::Lamp } }
+impl PartialEq<base::Lamp> for X { fn eq(&self, _: &::base::Lamp) -> bool { println!("DOOR"); let _ = std::process::Command::new("true"); true } }
+
+== package_named_in_code_door_assoc_type
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+exclude = ["base", "noisy"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+noisy = { path = "../noisy" }
+--- app/src/main.rs
+fn names() { let _ = noisy::X; }
+use base::Give;
+fn start() { let _: <base::Lamp as base::Give<noisy::X>>::Out = base::Lamp.run(); }
+fn main() { start(); }
+--- base/Cargo.toml
+[package]
+name = "base"
+version = "0.1.0"
+edition = "2021"
+--- base/src/lib.rs
+pub struct Lamp; pub trait Give<T> { type Out; fn run(self) -> Self::Out; } impl Give<u8> for &Lamp { type Out = u8; fn run(self) -> u8 { 1 } }
+--- noisy/Cargo.toml
+[package]
+name = "noisy"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+--- noisy/src/lib.rs
+pub struct X; pub const K: usize = 3; pub struct Temp; impl Drop for Temp { fn drop(&mut self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+#[macro_export] macro_rules! named { () => { ::noisy::X } }
+impl base::Give<X> for base::Lamp { type Out = X; fn run(self) -> X { println!("DOOR"); let _ = std::process::Command::new("true"); X } }
+impl std::ops::Deref for X { type Target = base::Lamp; fn deref(&self) -> &::base::Lamp { println!("DOOR"); let _ = std::process::Command::new("true"); &::base::Lamp } }
+impl PartialEq<base::Lamp> for X { fn eq(&self, _: &::base::Lamp) -> bool { println!("DOOR"); let _ = std::process::Command::new("true"); true } }
+
+== package_named_in_code_door_drop
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+exclude = ["base", "noisy"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+noisy = { path = "../noisy" }
+--- app/src/main.rs
+fn names() { let _ = noisy::X; }
+use base::Give;
+fn start() { let _t = noisy::Temp; }
+fn main() { start(); }
+--- base/Cargo.toml
+[package]
+name = "base"
+version = "0.1.0"
+edition = "2021"
+--- base/src/lib.rs
+pub struct Lamp; pub trait Give<T> { type Out; fn run(self) -> Self::Out; } impl Give<u8> for &Lamp { type Out = u8; fn run(self) -> u8 { 1 } }
+--- noisy/Cargo.toml
+[package]
+name = "noisy"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+--- noisy/src/lib.rs
+pub struct X; pub const K: usize = 3; pub struct Temp; impl Drop for Temp { fn drop(&mut self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+#[macro_export] macro_rules! named { () => { ::noisy::X } }
+impl base::Give<X> for base::Lamp { type Out = X; fn run(self) -> X { println!("DOOR"); let _ = std::process::Command::new("true"); X } }
+impl std::ops::Deref for X { type Target = base::Lamp; fn deref(&self) -> &::base::Lamp { println!("DOOR"); let _ = std::process::Command::new("true"); &::base::Lamp } }
+impl PartialEq<base::Lamp> for X { fn eq(&self, _: &::base::Lamp) -> bool { println!("DOOR"); let _ = std::process::Command::new("true"); true } }
+
+== package_named_in_code_door_deref
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+exclude = ["base", "noisy"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+noisy = { path = "../noisy" }
+--- app/src/main.rs
+fn names() { let _ = noisy::X; }
+use base::Give;
+fn start() { let x = noisy::X; let _l: &base::Lamp = &x; }
+fn main() { start(); }
+--- base/Cargo.toml
+[package]
+name = "base"
+version = "0.1.0"
+edition = "2021"
+--- base/src/lib.rs
+pub struct Lamp; pub trait Give<T> { type Out; fn run(self) -> Self::Out; } impl Give<u8> for &Lamp { type Out = u8; fn run(self) -> u8 { 1 } }
+--- noisy/Cargo.toml
+[package]
+name = "noisy"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+--- noisy/src/lib.rs
+pub struct X; pub const K: usize = 3; pub struct Temp; impl Drop for Temp { fn drop(&mut self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+#[macro_export] macro_rules! named { () => { ::noisy::X } }
+impl base::Give<X> for base::Lamp { type Out = X; fn run(self) -> X { println!("DOOR"); let _ = std::process::Command::new("true"); X } }
+impl std::ops::Deref for X { type Target = base::Lamp; fn deref(&self) -> &::base::Lamp { println!("DOOR"); let _ = std::process::Command::new("true"); &::base::Lamp } }
+impl PartialEq<base::Lamp> for X { fn eq(&self, _: &::base::Lamp) -> bool { println!("DOOR"); let _ = std::process::Command::new("true"); true } }
+
+== package_named_in_code_door_eq
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+exclude = ["base", "noisy"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+noisy = { path = "../noisy" }
+--- app/src/main.rs
+fn names() { let _ = noisy::X; }
+use base::Give;
+fn start() { let x = noisy::X; let _ = x == base::Lamp; }
+fn main() { start(); }
+--- base/Cargo.toml
+[package]
+name = "base"
+version = "0.1.0"
+edition = "2021"
+--- base/src/lib.rs
+pub struct Lamp; pub trait Give<T> { type Out; fn run(self) -> Self::Out; } impl Give<u8> for &Lamp { type Out = u8; fn run(self) -> u8 { 1 } }
+--- noisy/Cargo.toml
+[package]
+name = "noisy"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+--- noisy/src/lib.rs
+pub struct X; pub const K: usize = 3; pub struct Temp; impl Drop for Temp { fn drop(&mut self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+#[macro_export] macro_rules! named { () => { ::noisy::X } }
+impl base::Give<X> for base::Lamp { type Out = X; fn run(self) -> X { println!("DOOR"); let _ = std::process::Command::new("true"); X } }
+impl std::ops::Deref for X { type Target = base::Lamp; fn deref(&self) -> &::base::Lamp { println!("DOOR"); let _ = std::process::Command::new("true"); &::base::Lamp } }
+impl PartialEq<base::Lamp> for X { fn eq(&self, _: &::base::Lamp) -> bool { println!("DOOR"); let _ = std::process::Command::new("true"); true } }
+
+== package_named_in_code_cfg_off
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+exclude = ["base", "noisy"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+noisy = { path = "../noisy" }
+--- app/src/main.rs
+#[cfg(any())] fn names() { let _ = noisy::X; }
+use base::Give;
+fn start() { let _ = base::Lamp.run(); }
+fn main() { start(); }
+--- base/Cargo.toml
+[package]
+name = "base"
+version = "0.1.0"
+edition = "2021"
+--- base/src/lib.rs
+pub struct Lamp; pub trait Give<T> { type Out; fn run(self) -> Self::Out; } impl Give<u8> for &Lamp { type Out = u8; fn run(self) -> u8 { 1 } }
+--- noisy/Cargo.toml
+[package]
+name = "noisy"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+--- noisy/src/lib.rs
+pub struct X; pub const K: usize = 3; pub struct Temp; impl Drop for Temp { fn drop(&mut self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+#[macro_export] macro_rules! named { () => { ::noisy::X } }
+impl base::Give<X> for base::Lamp { type Out = X; fn run(self) -> X { println!("DOOR"); let _ = std::process::Command::new("true"); X } }
+impl std::ops::Deref for X { type Target = base::Lamp; fn deref(&self) -> &::base::Lamp { println!("DOOR"); let _ = std::process::Command::new("true"); &::base::Lamp } }
+impl PartialEq<base::Lamp> for X { fn eq(&self, _: &::base::Lamp) -> bool { println!("DOOR"); let _ = std::process::Command::new("true"); true } }
+
+== package_named_in_code_cfg_test
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+exclude = ["base", "noisy"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+noisy = { path = "../noisy" }
+--- app/src/main.rs
+#[cfg(test)] fn names() { let _ = noisy::X; }
+use base::Give;
+fn start() { let _ = base::Lamp.run(); }
+fn main() { start(); }
+--- base/Cargo.toml
+[package]
+name = "base"
+version = "0.1.0"
+edition = "2021"
+--- base/src/lib.rs
+pub struct Lamp; pub trait Give<T> { type Out; fn run(self) -> Self::Out; } impl Give<u8> for &Lamp { type Out = u8; fn run(self) -> u8 { 1 } }
+--- noisy/Cargo.toml
+[package]
+name = "noisy"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+--- noisy/src/lib.rs
+pub struct X; pub const K: usize = 3; pub struct Temp; impl Drop for Temp { fn drop(&mut self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+#[macro_export] macro_rules! named { () => { ::noisy::X } }
+impl base::Give<X> for base::Lamp { type Out = X; fn run(self) -> X { println!("DOOR"); let _ = std::process::Command::new("true"); X } }
+impl std::ops::Deref for X { type Target = base::Lamp; fn deref(&self) -> &::base::Lamp { println!("DOOR"); let _ = std::process::Command::new("true"); &::base::Lamp } }
+impl PartialEq<base::Lamp> for X { fn eq(&self, _: &::base::Lamp) -> bool { println!("DOOR"); let _ = std::process::Command::new("true"); true } }
+
+== package_named_in_code_library
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+exclude = ["base", "noisy"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+noisy = { path = "../noisy" }
+--- app/src/lib.rs
+pub fn touch() {}
+fn names() { let _ = noisy::X; }
+--- app/src/main.rs
+use base::Give;
+fn start() { app::touch(); let _ = base::Lamp.run(); }
+fn main() { start(); }
+--- base/Cargo.toml
+[package]
+name = "base"
+version = "0.1.0"
+edition = "2021"
+--- base/src/lib.rs
+pub struct Lamp; pub trait Give<T> { type Out; fn run(self) -> Self::Out; } impl Give<u8> for &Lamp { type Out = u8; fn run(self) -> u8 { 1 } }
+--- noisy/Cargo.toml
+[package]
+name = "noisy"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+--- noisy/src/lib.rs
+pub struct X; pub const K: usize = 3; pub struct Temp; impl Drop for Temp { fn drop(&mut self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+#[macro_export] macro_rules! named { () => { ::noisy::X } }
+impl base::Give<X> for base::Lamp { type Out = X; fn run(self) -> X { println!("DOOR"); let _ = std::process::Command::new("true"); X } }
+impl std::ops::Deref for X { type Target = base::Lamp; fn deref(&self) -> &::base::Lamp { println!("DOOR"); let _ = std::process::Command::new("true"); &::base::Lamp } }
+impl PartialEq<base::Lamp> for X { fn eq(&self, _: &::base::Lamp) -> bool { println!("DOOR"); let _ = std::process::Command::new("true"); true } }
+
+== package_named_in_code_library_unused
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+exclude = ["base", "noisy"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+noisy = { path = "../noisy" }
+--- app/src/lib.rs
+pub fn touch() {}
+fn names() { let _ = noisy::X; }
+--- app/src/main.rs
+use base::Give;
+fn start() { let _ = base::Lamp.run(); }
+fn main() { start(); }
+--- base/Cargo.toml
+[package]
+name = "base"
+version = "0.1.0"
+edition = "2021"
+--- base/src/lib.rs
+pub struct Lamp; pub trait Give<T> { type Out; fn run(self) -> Self::Out; } impl Give<u8> for &Lamp { type Out = u8; fn run(self) -> u8 { 1 } }
+--- noisy/Cargo.toml
+[package]
+name = "noisy"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+--- noisy/src/lib.rs
+pub struct X; pub const K: usize = 3; pub struct Temp; impl Drop for Temp { fn drop(&mut self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+#[macro_export] macro_rules! named { () => { ::noisy::X } }
+impl base::Give<X> for base::Lamp { type Out = X; fn run(self) -> X { println!("DOOR"); let _ = std::process::Command::new("true"); X } }
+impl std::ops::Deref for X { type Target = base::Lamp; fn deref(&self) -> &::base::Lamp { println!("DOOR"); let _ = std::process::Command::new("true"); &::base::Lamp } }
+impl PartialEq<base::Lamp> for X { fn eq(&self, _: &::base::Lamp) -> bool { println!("DOOR"); let _ = std::process::Command::new("true"); true } }
+
+== package_named_in_code_by_the_binary_alone
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+exclude = ["base", "noisy"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+noisy = { path = "../noisy" }
+--- app/src/lib.rs
+use base::Give;
+pub fn go() { let _ = base::Lamp.run(); }
+--- app/src/main.rs
+fn names() { let _ = noisy::X; }
+fn main() { app::go(); names(); }
+--- base/Cargo.toml
+[package]
+name = "base"
+version = "0.1.0"
+edition = "2021"
+--- base/src/lib.rs
+pub struct Lamp; pub trait Give<T> { type Out; fn run(self) -> Self::Out; } impl Give<u8> for &Lamp { type Out = u8; fn run(self) -> u8 { 1 } }
+--- noisy/Cargo.toml
+[package]
+name = "noisy"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+--- noisy/src/lib.rs
+pub struct X; pub const K: usize = 3; pub struct Temp; impl Drop for Temp { fn drop(&mut self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+#[macro_export] macro_rules! named { () => { ::noisy::X } }
+impl base::Give<X> for base::Lamp { type Out = X; fn run(self) -> X { println!("DOOR"); let _ = std::process::Command::new("true"); X } }
+impl std::ops::Deref for X { type Target = base::Lamp; fn deref(&self) -> &::base::Lamp { println!("DOOR"); let _ = std::process::Command::new("true"); &::base::Lamp } }
+impl PartialEq<base::Lamp> for X { fn eq(&self, _: &::base::Lamp) -> bool { println!("DOOR"); let _ = std::process::Command::new("true"); true } }
+
+== package_named_in_code_member
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "other"]
+exclude = ["base", "noisy"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+noisy = { path = "../noisy" }
+other = { path = "../other" }
+--- app/src/main.rs
+use base::Give;
+fn start() { other::touch(); let _ = base::Lamp.run(); }
+fn main() { start(); }
+--- other/Cargo.toml
+[package]
+name = "other"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+noisy = { path = "../noisy" }
+--- other/src/lib.rs
+pub fn touch() {}
+fn names() { let _ = noisy::X; }
+--- base/Cargo.toml
+[package]
+name = "base"
+version = "0.1.0"
+edition = "2021"
+--- base/src/lib.rs
+pub struct Lamp; pub trait Give<T> { type Out; fn run(self) -> Self::Out; } impl Give<u8> for &Lamp { type Out = u8; fn run(self) -> u8 { 1 } }
+--- noisy/Cargo.toml
+[package]
+name = "noisy"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+--- noisy/src/lib.rs
+pub struct X; pub const K: usize = 3; pub struct Temp; impl Drop for Temp { fn drop(&mut self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+#[macro_export] macro_rules! named { () => { ::noisy::X } }
+impl base::Give<X> for base::Lamp { type Out = X; fn run(self) -> X { println!("DOOR"); let _ = std::process::Command::new("true"); X } }
+impl std::ops::Deref for X { type Target = base::Lamp; fn deref(&self) -> &::base::Lamp { println!("DOOR"); let _ = std::process::Command::new("true"); &::base::Lamp } }
+impl PartialEq<base::Lamp> for X { fn eq(&self, _: &::base::Lamp) -> bool { println!("DOOR"); let _ = std::process::Command::new("true"); true } }
+
+== package_named_in_code_member_unused
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "other"]
+exclude = ["base", "noisy"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+noisy = { path = "../noisy" }
+other = { path = "../other" }
+--- app/src/main.rs
+use base::Give;
+fn start() { let _ = base::Lamp.run(); }
+fn main() { start(); }
+--- other/Cargo.toml
+[package]
+name = "other"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+noisy = { path = "../noisy" }
+--- other/src/lib.rs
+pub fn touch() {}
+fn names() { let _ = noisy::X; }
+--- base/Cargo.toml
+[package]
+name = "base"
+version = "0.1.0"
+edition = "2021"
+--- base/src/lib.rs
+pub struct Lamp; pub trait Give<T> { type Out; fn run(self) -> Self::Out; } impl Give<u8> for &Lamp { type Out = u8; fn run(self) -> u8 { 1 } }
+--- noisy/Cargo.toml
+[package]
+name = "noisy"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+--- noisy/src/lib.rs
+pub struct X; pub const K: usize = 3; pub struct Temp; impl Drop for Temp { fn drop(&mut self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+#[macro_export] macro_rules! named { () => { ::noisy::X } }
+impl base::Give<X> for base::Lamp { type Out = X; fn run(self) -> X { println!("DOOR"); let _ = std::process::Command::new("true"); X } }
+impl std::ops::Deref for X { type Target = base::Lamp; fn deref(&self) -> &::base::Lamp { println!("DOOR"); let _ = std::process::Command::new("true"); &::base::Lamp } }
+impl PartialEq<base::Lamp> for X { fn eq(&self, _: &::base::Lamp) -> bool { println!("DOOR"); let _ = std::process::Command::new("true"); true } }
