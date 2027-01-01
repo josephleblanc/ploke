@@ -50,7 +50,7 @@ Order of rustc, checked in its source: `rustc_hir_typeck/src/lib.rs` (`typeck_wi
 |---|---|---|---|
 | 0 | `?`, `for`, `.await` are calls of `std` traits | only the syntax (`rustc_ast_lowering`) | before types |
 | 1 | `*x`; the steps of `*` in `x.f`, `x.go()`, `x[i]` | the type of `x`, at this place | in order, at the expression |
-| 2 | A value is converted (`&String` for `&str`) | its type **and** the expected one, *as known at this place* | in order. If one is still unknown, rustc makes them equal and nothing runs, also if it is known later |
+| 2 | A value is converted (`&String` for `&str`) | its type **and** the expected one, *as known at this place* | in order. If rustc did not know one of them at this place, it makes them equal and nothing runs, also if it is known later. If only ploke does not know it yet, the conversion waits until both are known (R3 in [design-inference](design-inference.md)) |
 | 3 | `a + b`: what the right side has to be | the left type; then the trait with an unknown right side; if one impl is left, it gives the expected type | in order: left, trait, right (converted, row 2), result |
 | 4 | Is the place written to: `deref` or `deref_mut`, `index` or `index_mut` | what stands around it: `&mut`, `=`, a method with `&mut self` | when that is decided, going back into the place |
 | 5 | Numbers without a type | everything above | end of the body |

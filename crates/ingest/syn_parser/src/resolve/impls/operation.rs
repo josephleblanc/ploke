@@ -41,6 +41,20 @@ enum HasIndex {
     Perhaps(Vec<Doubt>),
 }
 
+/// The type of which `x[i]` takes the `Index`.
+struct IndexEnd {
+    of: Ty,
+    /// Why it is not certain that this type has one. If it has none, it is a type further on.
+    doubts: Vec<Doubt>,
+}
+
+impl IndexEnd {
+    fn certain(of: Ty) -> Self {
+        let doubts = Vec::new();
+        Self { of, doubts }
+    }
+}
+
 /// What is done with a value, and the types that it depends on besides that of the value.
 #[derive(Debug, Clone, Copy)]
 pub enum Operation<'t> {
@@ -384,8 +398,11 @@ impl<'a> Impls<'a> {
                 gaps,
                 ..Running::default()
             },
-            Ok(Ty::Array(..) | Ty::Slice(_)) if at == Ty::Builtin("usize") => Running::default(),
-            Ok(of) => {
+            Ok(IndexEnd {
+                of: Ty::Array(..) | Ty::Slice(_),
+                ..
+            }) if at == Ty::Builtin("usize") => Running::default(),
+            Ok(IndexEnd { of, .. }) => {
                 let found = self.index_of(solver, &of, &at, is_written, Running::default())?;
                 let (methods, gaps) = opened(found.runs);
                 Running {
@@ -693,7 +710,8 @@ impl<'a> Impls<'a> {
     ) -> Found<Outcome> {
         let (running, end) = self.index_end(solver, of, at, is_written)?;
         let of = match end {
-            Ok(of) => of,
+            // `running` has its doubts.
+            Ok(end) => end.of,
             Err(doubts) => return Ok(Outcome::new(running, (Ty::Open(None), doubts))),
         };
         if let (Ty::Array(inner, _) | Ty::Slice(inner), Ty::Builtin("usize")) = (&of, at) {
@@ -704,6 +722,7 @@ impl<'a> Impls<'a> {
 
     /// Of which type `x[i]` takes the `Index`: the first of `x`, `*x`, .. that may have one, whatever it wants for `i`
     /// (`try_index_step` in `rustc_hir_typeck/src/place_op.rs`). For the types of a body, where parts of `at` can be open.
+    /// The doubts are about the step: with an impl for `&Lamp` that nobody has read, `x` is not taken apart.
     pub fn index_step(
         &self,
         site: &CodeSite<'a>,
@@ -715,7 +734,10 @@ impl<'a> Impls<'a> {
         solver.add_vars(vars);
         let of = solver.normal(of)?;
         let (_, end) = self.index_end(&mut solver, &of, at, false)?;
-        Ok(end)
+        Ok(end.and_then(|end| match end.doubts.is_empty() {
+            true => Ok(end.of),
+            false => Err(end.doubts),
+        }))
     }
 
     /// The same, with what runs on the way.
@@ -725,18 +747,18 @@ impl<'a> Impls<'a> {
         of: &Ty,
         at: &Ty,
         is_written: bool,
-    ) -> Found<(Running, Result<Ty, Vec<Doubt>>)> {
+    ) -> Found<(Running, Result<IndexEnd, Vec<Doubt>>)> {
         let mut running = Running::default();
         let is_number = matches!(at, Ty::Var(_)) && solver.is_open_number(at);
         let mut of = of.clone();
         for _ in 0..MAX_STEPS {
             let is_list = matches!(of, Ty::Array(..) | Ty::Slice(_));
             if is_list && (is_number || matches!(at, Ty::Builtin("usize"))) {
-                return Ok((running, Ok(of)));
+                return Ok((running, Ok(IndexEnd::certain(of))));
             }
-            let is_end = match self.has_index(solver, &of)? {
-                HasIndex::Yes => true,
-                HasIndex::No => false,
+            match self.has_index(solver, &of)? {
+                HasIndex::Yes => return Ok((running, Ok(IndexEnd::certain(of)))),
+                HasIndex::No => {}
                 // Rule I1 of `design-trait-resolution.md`: as rustc takes the code, an impl that nobody has read and that
                 // does not fit is not there.
                 HasIndex::Perhaps(doubts) => {
@@ -745,20 +767,25 @@ impl<'a> Impls<'a> {
                     let mark = solver.mark();
                     let choice = solver.choose(&of, &exact)?;
                     solver.undo(mark);
-                    let is_none = matches!(choice, Choice::No);
-                    if is_none && !is_fixed {
-                        running.doubt(doubts.iter().cloned());
-                        return Ok((running, Err(doubts)));
+                    match choice {
+                        Choice::Found { .. } => {
+                            return Ok((running, Ok(IndexEnd::certain(of))));
+                        }
+                        Choice::No if is_fixed => {}
+                        Choice::No => {
+                            running.doubt(doubts.iter().cloned());
+                            return Ok((running, Err(doubts)));
+                        }
+                        // If it is not this type, there are more `*`.
+                        Choice::Maybe(mut doubts) => {
+                            running.doubt(doubts.iter().cloned());
+                            if self.surely_has_index(solver, &of)? {
+                                doubts.clear();
+                            }
+                            return Ok((running, Ok(IndexEnd { of, doubts })));
+                        }
                     }
-                    // If it is not this type, there are more `*`.
-                    if let Choice::Maybe(doubts) = &choice {
-                        running.doubt(doubts.iter().cloned());
-                    }
-                    !is_none
                 }
-            };
-            if is_end {
-                return Ok((running, Ok(of)));
             }
             let Some(step) = self.step_down(solver, &of, is_written)? else {
                 running.doubt([Doubt::NothingFits]);
@@ -778,12 +805,52 @@ impl<'a> Impls<'a> {
         Ok((running, Err(vec![Doubt::TooDeep])))
     }
 
-    fn has_index(&self, solver: &mut Solver<'_, 'a>, of: &Ty) -> Found<HasIndex> {
-        let any = TraitRef {
+    /// `Index<?>`
+    fn any_index(&self, solver: &mut Solver<'_, 'a>) -> TraitRef {
+        TraitRef {
             key: TraitKey::Std(self.links.known.trait_named("ops::Index")),
             args: vec![solver.new_var_for(&Arg::Type(Ty::Open(None)))],
             lives: Lives::NONE,
-        };
+        }
+    }
+
+    /// Whether there is an `Index` for `of` whatever else nobody has read, though it can be open which one is taken. rustc asks
+    /// no more of this type (`lookup_method_for_operator`, `rustc_hir_typeck/src/method/mod.rs`).
+    fn surely_has_index(&self, solver: &mut Solver<'_, 'a>, of: &Ty) -> Found<bool> {
+        if matches!(self.of_std(of), Some((path, _)) if INDEXED.contains(&path)) {
+            return Ok(true);
+        }
+        let any = self.any_index(solver);
+        let mark = solver.mark();
+        let choice = solver.choose(of, &any)?;
+        solver.undo(mark);
+        match choice {
+            Choice::Found { .. } => return Ok(true),
+            Choice::No => return Ok(false),
+            Choice::Maybe(doubts) if doubts.iter().all(Doubt::is_early) => return Ok(true),
+            Choice::Maybe(_) => {}
+        }
+        for def in self.of_trait(&any.key, of) {
+            let mark = solver.mark();
+            let fits = solver.fit(def, of, &any)?;
+            let has = match fits {
+                Some((_, more)) if solver.is_sure_since(mark) => match solver.prove(more)? {
+                    Eval::Yes => true,
+                    Eval::Maybe(doubts) => doubts.iter().all(Doubt::is_early),
+                    Eval::No => false,
+                },
+                _ => false,
+            };
+            solver.undo(mark);
+            if has && !def.is_negative {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    fn has_index(&self, solver: &mut Solver<'_, 'a>, of: &Ty) -> Found<HasIndex> {
+        let any = self.any_index(solver);
         let mark = solver.mark();
         let choice = solver.choose(of, &any)?;
         solver.undo(mark);

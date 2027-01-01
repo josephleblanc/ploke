@@ -1,6 +1,6 @@
 # Design: types inside a body
 
-2026-12-30, last changed 2026-12-31. Built: the table of types, waiting questions, and most rules; section 7 has the state of each. It continues [design-types-in-code](design-types-in-code.md), whose rule of three kinds of types stays.
+2026-12-30, last changed 2027-01-01. Built: the table of types, waiting questions, and most rules; section 7 has the state of each. It continues [design-types-in-code](design-types-in-code.md), whose rule of three kinds of types stays.
 Signatures (`calls`, `std`), method lookup and the trait solver (`solver-judge`) belong to others; section 4 says where the border is.
 
 **In short**
@@ -60,7 +60,7 @@ So: the present form does not carry it. About 1,000 of the 1,420 lines of `bodie
 
 ## 3. What is certain, and when
 
-A variable is **open** (rustc does not know it yet either) or **withheld** (rustc may know it, ploke does not), with the cause. *Withheld* is a mark on the variable, and passes to every variable that is made equal to it.
+A variable is **open** (rustc does not know it yet either) or **withheld** (rustc may know it, ploke does not), with the cause. *Withheld* means that something that can have decided it is still open (section 7), and holds for every variable that is made equal to it.
 It is **not a type of its own**: in rustc's new solver the error type counts as `Copy` and `Sized` (`rustc_next_trait_solver/src/solve/assembly/structural_traits.rs:144`, `203`), so ploke would prove things about a type
 that it does not know.
 
@@ -157,7 +157,8 @@ Files: `types.rs` and `types/infer.rs` in `crates/ingest/syn_parser/src/resolve/
 | Rule | State |
 |---|---|
 | R1, R2, R4, R5, R6, R8, R11, R12, R13 | Built. R8 asks more of `x` in `x[i]` than rustc does (D7). Of R6, conversions do not yet link a number to something withheld |
-| R3 Conversions | Built if both heads are known, with `mut` and with several values in one place. A conversion that no rule allows is a contradiction and counted. Nothing waits (D5). What the compiler does with the value (*steps*) is not recorded |
+| R1 as an edge (M1) | Built: `types/infer/waiting.rs` has the one list and the gaps. Goals, conversions and joins are in it. Methods, fields, indexes, calls of values and patterns are not yet (M4), so what they can have decided stays withheld |
+| R3 Conversions | Built, with `mut` and with several values in one place. They wait until both types are known (D5). A conversion that no rule allows is a contradiction and counted. What the compiler does with the value is known at each place (`Turned`), and compared by `--between` |
 | R7 Values that never come | Not built (D10) |
 | R9 Late round | Only for `x.name()`, and its result fills nothing (D9) |
 | R10 Closures | Built, with captures, kinds and async blocks. It has a page of its own: [design-closures](design-closures.md) |
@@ -169,6 +170,17 @@ The pass of section 2 is replaced (step 2 of section 5). The border to the solve
 withheld too (R1, `a_number_in_a_call_that_is_not_known_has_no_default`). `(a, b) = value` is a `let` without a type, then one
 assignment for each place (`lower_expr_assign`, `what_an_assignment_takes_apart_is_not_what_the_value_has_to_be`).
 
+**What a closure takes of `x` in `x[i]` (2027-01-01).** `compare-rustc --between` found 10 wrong types, such as `|at| &self[at]`
+with `&&List` where rustc takes `&List`. The cause was older than the commit that showed it. `Impls::index_step` gave the first type
+that *can* have an `Index`, and dropped the doubt whether it has one. Since 6cd02281a ("Let an unknown macro make any impl") a derive
+that nobody has read can make an `impl Index<usize> for &List`, so the doubt was there for each `&List` of the package, and `&List`
+was taken as the answer. Now the doubt is the answer, unless the type has an `Index` whatever else there is. Before 6cd02281a the
+answer was right because the derive was not counted. It stays open now: with such an impl rustc does take `&&List`
+(`an_index_that_nobody_has_read_can_take_the_reference`). A conversion `&T` to `&U` had the same fault, where a step of `*` is not
+known. **Still wrong:** `&T` to the same `&T` adds no `&*` if both have the same lifetime (`coerce_to_ref`, `coercion.rs:519`), and
+then a closure takes `&&T`. ploke has no lifetimes here and always says `&T`, so `|e| Fault { phase, e }` is wrong for
+`phase: &'static str`.
+
 **What "0 wrong" does not cover.** `compare-rustc --types` does not compare code that a macro made. A fault there shows only as a contradiction, which is counted over whole bodies.
 
 ## 8. The parts that several rules share
@@ -179,7 +191,14 @@ Checked against `rustc_hir_typeck`. Each part is built once, in a form that clos
 - Each entry has the unknowns that it waits for, and is asked again when one of them changes. Each is also a **gap**, and closes when it is answered.
 - **Contact is an edge from an unknown to a gap, not a mark.** "Withheld" means that an open gap can be reached. So a late answer releases by itself what it had touched. A gap without an entry never closes: a macro that is not expanded, code that is not read.
 - An unknown that only follows from a withheld one needs an entry of its own. Otherwise it would count as open once the first gap closes.
-- *Today:* the list holds only goals (`Waiting`), and withheld is a state (`State::Withheld`). The first stays and gets more kinds, the second goes. Most of `hole_like` becomes entries.
+- *Built (2027-01-01)* for goals, conversions and joins. What was added to the plan on the way:
+  - **A gap is final unless somebody asks there again.** What was chosen by a withheld type, such as the type of a `1` in `1 as other::Size`, is no consequence of it. It has a final gap with the same cause, so it is not open once the type is known.
+  - **A goal can only hand on.** If all its doubts are about withheld types, its gap is a link: it is open as long as one of these is withheld by something else than links. Otherwise two goals that name each other would stay open for ever. The same while
+    a goal is asked: what comes only from its own gap, also through a link, counts as open. Otherwise a doubt of ploke itself would be taken for a link, and the circle would close on it.
+  - **Order.** Goals are consequences, so all of them are asked until nothing more follows, and only then one choice is made again, the earliest first. A choice never sees a type that a goal could still say.
+  - **Its own gap is no reason against an answer.** When an entry is asked, what it has touched itself counts as open.
+  - **What a late answer cannot say:** if a `&mut T` was converted to a type that turns out to be `&mut T`, it was moved if rustc had the type open there, and is a new `&mut *x` if not. Both are right Rust. This is `Turned::Again`, a gap for what a closure takes.
+  - Not built: two choices that wait only for each other. The earlier one could be made, as the later one came after it.
 
 **M2. What is expected:** nothing, *is this*, *is cast to it*, *is behind a `&` that is made unsized*. The type in it is known, open or withheld like any other, so there is no third state to add.
 - One function decides what goes on into a branch (`arms`), and each other expression says so at one place.
@@ -188,7 +207,12 @@ Checked against `rustc_hir_typeck`. Each part is built once, in a form that clos
 **M3. One conversion, and one join on top of it.** The conversion answers yes, no, or not yet, and records its steps. The join is rustc's `CoerceMany`.
 - `if`, `match`, arrays, `break`, `return` and closures that meet all use the join. They differ only in what each value is expected to be. In an array or for `break`, all share one unknown, so the first value fills it. For `if` and `match` an open type is dropped (M2).
 - "Not yet" makes an entry of M1. It keeps whether the target was *open* at that place: then nothing but `!` is converted, and it waits for the source only. A join that waits keeps the values that are left, in their order.
-- *Today:* `convert`, `join`, `Joined` are built, without "not yet" and without steps. Both stay.
+- **Behind a pointer an open target needs no waiting:** `&x` for a `&_`, or a `Box<T>` for a `Box<_>`, makes both equal whatever `x` is. `T: Unsize<_>` is ambiguous, which ends the unsizing, and then the first step of `*` fits
+  (`coerce_unsized_old_solver`, `coerce_to_ref`). Not for the number in `&1`, which only some of the steps fit. Tried with rustc.
+- **Of several values, one of a type without conversions decides for all,** in every order: nothing but a `!` becomes a `u8`, a tuple or a struct without `CoerceUnsized`, and these become nothing else. Each value that is withheld
+  stays an entry of its own, since it can say what is open in that type: `[x, 1]` is no `[i32; 2]` while nobody knows `x`.
+- **A number whose kind is known waits for nothing:** it is no `!` and has no conversion, so it is made equal at once, withheld or not.
+- *Built*, with "not yet". A value that goes into an open type and is withheld says nothing of itself later: it can be a `!`.
 
 **M4. One walk along `*`.** `x.name()`, `x.f`, `x[i]`, `f()`, patterns and conversions all go from a type to what it dereferences to (`autoderef.rs`). It answers with the steps, and with the unknown where it stopped. That unknown is what the entry of M1 waits for.
 - *Today:* `Impls::steps` for conversions, a search of its own in `methods.rs`, `field` and `index_step`, and a loop over `&` in `called`. To become one.
@@ -227,8 +251,8 @@ What is reached (`Ends`) belongs to the walk. A late `!` does not change it afte
 
 | Box | Program | Expected |
 |---|---|---|
-| D5, a conversion that waits | `let a = other::thing(); let s: &str = a; same(&a, &name);` | `a` is `&String`, and the step at `s` is a `Deref`. If nobody ever says `a`: a gap, never "nothing runs" |
-| D5, into an open type | `let a = other::thing(); let mut v = Vec::new(); v.push(a); same(&a, &name);` | `Vec<&String>` |
+| D5, a conversion that waits (the function that says `a` must not convert: for `&name` a `&&str` would do too, so it takes a tuple with one) | `let a = other::thing(); let s: &str = a; same(&a, names);` | `a` is `&String`, and the step at `s` is a `Deref`. If nobody ever says `a`: a gap, never "nothing runs" |
+| D5, into an open type | `let a = other::thing(); let mut v = Vec::new(); v.push(a); same(&a, names);` | `Vec<&String>` |
 | D7, `x[i]` | `let a = open(); let i = &a[0]; same(&a, 1u16);` with `Index` for `Own<u8>` giving `bool` and for `Own<u16>` giving `char`. Tried, also with an open index and with `a[0] = v` | `char`. The same for `-a` and `a + b`, but not for `*a`: there rustc needs the type at once |
 | D9, a late method | `let v = other::list(); let n = v.first(); same(&v, &names); n.unwrap().len();` | `len` is that of `String`. A second one where only the first late method makes the next one possible |
 | D9, release | `let n = 1; bag.gap(n);` with `gap` found late | `n` is `i32` |
@@ -249,9 +273,9 @@ Of [reviews/design-inference](reviews/design-inference.md). *Tests* are in `body
 | 3 | Right | Built: `a_conversion_never_makes_a_mut` |
 | 4 | Right | Built: `the_condition_of_an_arm_comes_after_the_code_of_the_one_before`; table M5 |
 | 5 | Right | Built: `a_cast_says_nothing_to_the_arms`, `an_expected_type_that_is_not_known_decides_nothing`; R8 |
-| 6 | Right | M3, not built |
+| 6 | Right | Built: `into_an_open_type_only_a_never_is_converted` |
 | 7 | Right | R3; the code did it |
-| 8 | Right. It changes M1 and comes before R9 and closures | M1, not built |
+| 8 | Right. It changes M1 and comes before R9 and closures | M1, built: `an_answer_gives_back_what_it_had_touched` |
 | 9 | Partly: a late `!` goes on into joins and variables. What is reached stays withheld | M1, M5, not built |
 | 10 | Right | Built: `a_macro_can_give_the_value_of_a_block`; R11. `return` of a closure comes with closures |
 | 11 | Right | R2; the late round is not built |

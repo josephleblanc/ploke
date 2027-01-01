@@ -4,9 +4,7 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use syn_parser::parser::ParsedCodeGraph;
-use syn_parser::parser::nodes::{
-    CallOutcome, GraphNode, ItemSpan, MacroCallOwner, UnreadCause, UnreadItem,
-};
+use syn_parser::parser::nodes::{CallOutcome, GraphNode, ItemSpan, MacroCallOwner, UnreadItem};
 use syn_parser::{GraphAccess, try_run_phases_and_merge};
 
 /// Four items of it are not read. The others are switched off or in the body of a function or macro.

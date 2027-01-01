@@ -168,6 +168,7 @@ reasons! {
     }
     Graph {
         MayReach "may-reach" "one of several functions that it can be is on the list, or leads there"
+        MayCross "may-cross" "one of several functions that it can be is protected code that is no entry point, or leads there"
         DoubtfulLink "doubtful-link" "a link that the graph can have wrong"
         SharedFile "shared-file" "a file of several targets: what a name means in one can be missing"
         NameUnknown "name" "a name that the graph could not follow"

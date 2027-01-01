@@ -21,6 +21,9 @@ pub(super) enum Turned {
     Whole(TyAt),
     /// Nobody knows to what it is converted.
     Unclear(TypeGap),
+    /// It was converted to its own type, which is a reference or not known. A reference is a new one to `*x` if rustc knew that
+    /// there, and else it is moved or copied.
+    Again(TypeGap),
     /// Before a field, or where it is called. Nobody knows how often `*` is added, which any type with a `Deref` can have.
     Steps(TypeGap),
 }
@@ -625,6 +628,7 @@ impl Walk<'_, '_, '_, '_> {
                 // It is moved or copied, whatever it becomes.
                 _ => Ok(Vec::new()),
             },
+            Some(Turned::Again(gap)) => Err(Stop::Gap(gap.clone())),
             Some(Turned::Steps(gap)) => {
                 let gap = gap.clone();
                 match self.typing.has_deref(place.ty)? {
@@ -651,15 +655,32 @@ impl Walk<'_, '_, '_, '_> {
         let (own, wanted) = (self.typing.inner(from), self.typing.inner(to));
         let (own, wanted) = (self.typing.deep(own), self.typing.deep(wanted));
         let mut count = 1;
-        if own != wanted {
+        // `[u8; 2]` to `[u8]` is no `*`.
+        let is_slice = matches!(
+            (self.typing.kind(own), self.typing.kind(wanted)),
+            (Kind::Array, Kind::Slice)
+        );
+        if own != wanted && !is_slice {
+            let open = [own, wanted].map(|ty| (ty, self.typing.unknowns_in(ty)));
             let tree = self.typing.tree(own);
             let wanted = self.typing.tree(wanted);
-            let steps = match self.typing.impls.steps(&self.own.site, &tree)? {
-                Answer::All(steps) => steps,
-                Answer::AtLeast(some) => some.found,
+            let steps = self.typing.impls.steps(&self.own.site, &tree)?;
+            let (steps, gaps) = match &steps {
+                Answer::All(steps) => (steps, &[][..]),
+                Answer::AtLeast(some) => (&some.found, some.gaps()),
             };
-            // None is the same if the last step is `[u8; 2]` to `[u8]` or `Lamp` to `dyn Shape`. That is no `*`.
-            count += steps.iter().position(|step| *step == wanted).unwrap_or(0);
+            count += match steps.iter().position(|step| *step == wanted) {
+                Some(at) => at,
+                // A step that is not known can be the one, or one of which only a part is.
+                None if !gaps.is_empty() => {
+                    return Err(Stop::Gap(self.typing.gap_from(gaps)));
+                }
+                None => match open.iter().find(|(_, open)| !open.is_empty()) {
+                    Some((ty, _)) => return Err(Stop::Gap(self.typing.gap_of_part(*ty))),
+                    // `Lamp` to `dyn Shape`, which is no `*` either.
+                    None => 0,
+                },
+            };
         }
         let mut by = vec![Adjust::Deref; count];
         by.push(Adjust::Reference { is_mutable });

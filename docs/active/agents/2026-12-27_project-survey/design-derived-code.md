@@ -1,6 +1,6 @@
 # Design: what the code of built-in derives runs
 
-2026-12-30, lane `derived`, branch `wren/m-derived`. Steps 1 to 3 are built: the code is in the graph. `check-reach` does not read it yet. Numbers of the comparison of ways are from a prototype (branch `wren/m-derived-probe`, not to be merged); what step 3 costs is measured below.
+2026-12-30, lane `derived`, branch `wren/m-derived`. Steps 1 to 4 are built: the code is in the graph, and `check-reach` reads it since 2027-01-01 ("Step 4" below). Numbers of the comparison of ways are from a prototype (branch `wren/m-derived-probe`, not to be merged); what step 3 costs is measured below.
 
 ploke has the impls and methods of `#[derive(Clone, ..)]`, and each method says "gap: made by a derive". So `lamp.clone()` ends there, and nobody sees that `Glass::clone`, written by
 hand, opens a file. ploke's workspace has 12,634 such methods.
@@ -104,4 +104,22 @@ Whether the last build was with it is one yes or no, and that is in `inputs_hash
 - **Open, with a cause:** derives of packages; `fmt` until `calls`; which impl is meant, until `calls`; derives in functions, until `bodymacros`; `#[derive_const]`; default values of fields (nightly).
 - **Missed:** none known.
 
-**In steps** (1 to 3 are done): (1) the gap for derives in functions, and the test for package derives; (2) bodies in `ploke-mbe` with the comparison; (3) let them through, `FORMATS` gets a line; (4) `check-reach` reads them; (5) `fmt` and local types, after `calls` and `bodymacros`.
+**In steps** (1 to 4 are done): (1) the gap for derives in functions, and the test for package derives; (2) bodies in `ploke-mbe` with the comparison; (3) let them through, `FORMATS` gets a line; (4) `check-reach` reads them (2027-01-01, next section); (5) `fmt` and local types: open, see the next section, and the calls of a trait by its path.
+
+## Step 4: `check-reach` reads them (2027-01-01)
+
+`is_read` in `xtask/src/reach/stored.rs` demanded a written body, which a derive never has. A derived method is read now when its code is in the graph, which is so only for `DerivedCode::Known`: it has a tree and the stored uses of its body. `Debug` (`HandsOver`), another compiler, a derive beside one that is not known, and the derive of a package have no tree and keep the gap `derived`. A derive inside a function stays a gap of the function (`macro`, `not-in-graph`).
+
+What comes out, by the rules that written code gets:
+- `PartialEq` compares the fields with `==`, an operator that is resolved by its type. A door behind the `eq` of a field is found.
+- `Clone`, `Default`, `Hash`, `Ord` and `PartialOrd` call the trait by its path, as rustc writes them: `::core::clone::Clone::clone(&self.g)`. ploke answers that with "any impl of the trait" (`leads_outside` in `bodies/names.rs`), in written code too, so the method is `can't tell` with `trait-item`, and `drop` since what the call gives is not known. rustc probes such a call with the type of its first argument, as `x.clone()` (`rustc_hir_typeck/src/method/path.rs`). Until the solver does the same, a door behind a hand-written `clone`, `cmp`, `hash` or `default` of a field is **not found** by the derived method; it is `can't tell`, never `clear`.
+- `*self` (a `Copy` type beside `Clone` in the same or an earlier `#[derive]`, unions) and a type without fields run nothing: clear.
+- A field of `std` or of a package, as `String`: its method is `std` or `package`, not read.
+- A type parameter: as the caller says, `trait-item`, as in written code.
+- `#[cfg_attr(all(), derive(Clone))]` is made and read as the others are.
+
+On ploke, written code without tests, `with-std check-reach --pieces` at the start of 2027-01-01 and after: 17,361 derived methods went from 0 clear, 0 forbidden, 17,361 can't tell to 1,860 clear, 24 forbidden (all by the rule for protected code that is no entry point), 15,477 can't tell. Of the 16,877 pieces whose only reason was `derived`, 1,894 are clear and 14,947 can't tell: 8,398 name a derived method that is still not read (`Debug`, and `Serialize`, `Display`, `Error` and others of packages), 2,396 have only `trait-item` (the call by its path), 2,067 `drop` and `trait-item`, the rest `deref`, `drop`, `operator` and `std` from `PartialEq` and `PartialOrd` on enums (`discriminant_value`).
+
+Tests: `the_code_of_a_derive_of_std_is_read`, `a_derive_inside_of_a_function_stays_a_gap` and `the_derive_of_a_package_is_not_read` in `xtask/src/reach/listed.rs`. The 19 programs of `tests/rustc_reach/derives.txt`: 1 found (`field_eq`), 1 cleared, 17 can't tell or not cleared, none missed.
+
+**Open after step 4:** the call of a trait item by its path with a known argument (above); `fmt`, whose text is rustc's but whose body is not read, since each field is handed over as `&dyn Debug` and `check-reach` does not follow that (`Impls::in_table` says what stands in the table and is used nowhere yet).

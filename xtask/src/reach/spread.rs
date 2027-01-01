@@ -43,6 +43,8 @@ pub struct Reach {
     pub kinds: u32,
     /// See [`Reason::bit`].
     pub reasons: u32,
+    /// Its group has a certain way to protected code that is no entry point. Only from outside; see [`Guard`].
+    pub crossed: bool,
     /// Then the panic hook runs, which a program has once. So it changes no verdict, and is said beside it.
     pub can_panic: bool,
 }
@@ -64,8 +66,12 @@ struct Side {
     groups: usize,
     kinds: Vec<u32>,
     reasons: Vec<u32>,
+    /// Whether a group has a certain way to protected code that is no entry point, or is one. Only from outside: protected
+    /// code may run protected code.
+    crossed: Vec<bool>,
     panics: Vec<bool>,
-    /// The next step on a way to a forbidden function: on the shortest of the certain ways, if there is one.
+    /// The next step on a way to a forbidden function, or to protected code that is no entry point: on the shortest of the
+    /// certain ways, if there is one.
     next: Vec<Option<Next>>,
     /// Whether each step of that way is certain.
     is_sure: Vec<bool>,
@@ -83,6 +89,8 @@ struct Way {
 enum Next {
     Piece(u32, usize),
     Door(String, usize),
+    /// Protected code that is no entry point: the way ends with that piece itself.
+    Guarded(u32, usize),
 }
 
 struct Own {
@@ -164,13 +172,26 @@ pub fn spread(facts: &Facts, forbidden: &Forbidden, guard: &Guard) -> Spread {
             steps.retain(|step| !guard.is_entry[step.to as usize]);
         }
     }
-    let (outside, inside) = (Side::new(outer, &own), Side::new(inner, &own));
+    // Protected code that is no entry point. From outside, a certain step to it is forbidden as a way to a door is.
+    let guarded: Vec<bool> = (0..count)
+        .map(|number| guard.is_protected[number] && !guard.is_entry[number])
+        .collect();
+    let (outside, inside) = (
+        Side::new(outer, &own, Some(&guarded)),
+        Side::new(inner, &own, None),
+    );
     for (number, gaps) in gaps.iter_mut().enumerate() {
         let is_inside = guard.is_protected[number];
         let side = if is_inside { &inside } else { &outside };
         let steps = side.steps[number].iter();
         gaps.extend(steps.filter(|step| side.may_reach(step)).map(|step| Gap {
             reason: Reason::MayReach,
+            name: facts.pieces[step.to as usize].path.clone(),
+            line: step.line,
+        }));
+        let steps = side.steps[number].iter();
+        gaps.extend(steps.filter(|step| side.may_cross(step)).map(|step| Gap {
+            reason: Reason::MayCross,
             name: facts.pieces[step.to as usize].path.clone(),
             line: step.line,
         }));
@@ -192,6 +213,7 @@ pub fn spread(facts: &Facts, forbidden: &Forbidden, guard: &Guard) -> Spread {
                 verdict,
                 kinds,
                 reasons,
+                crossed: side.crossed[group],
                 can_panic: side.panics[group],
             }
         })
@@ -216,11 +238,14 @@ pub fn spread(facts: &Facts, forbidden: &Forbidden, guard: &Guard) -> Spread {
 }
 
 impl Side {
-    fn new(steps: Vec<Vec<Way>>, own: &Own) -> Self {
+    /// `guarded`: for each piece of the outside, whether it is protected code that is no entry point. `None` for the side of
+    /// the protected code itself, which may run protected code.
+    fn new(steps: Vec<Vec<Way>>, own: &Own, guarded: Option<&[bool]>) -> Self {
         let (group_of, groups) = groups_of(&steps);
         let mut side = Self {
             kinds: vec![0; groups],
             reasons: vec![0; groups],
+            crossed: vec![false; groups],
             panics: vec![false; groups],
             next: vec![None; steps.len()],
             is_sure: Vec::new(),
@@ -228,13 +253,20 @@ impl Side {
             group_of,
             groups,
         };
+        for (number, is_one) in guarded.into_iter().flatten().enumerate() {
+            side.crossed[side.group_of[number] as usize] |= *is_one;
+        }
         let order = side.callees_first();
         for number in &order {
-            let mut kinds = own.kinds[*number];
+            let group = side.group_of[*number] as usize;
+            let (mut kinds, mut crossed) = (own.kinds[*number], false);
             for step in &side.steps[*number] {
-                kinds |= side.kinds[side.group_of[step.to as usize] as usize];
+                let to = side.group_of[step.to as usize] as usize;
+                kinds |= side.kinds[to];
+                crossed |= side.crossed[to];
             }
-            side.kinds[side.group_of[*number] as usize] |= kinds;
+            side.kinds[group] |= kinds;
+            side.crossed[group] |= crossed;
         }
         // After that: of a group, all has to be known before one of its steps is judged.
         for number in order {
@@ -247,19 +279,27 @@ impl Side {
                 if side.may_reach(step) {
                     reasons |= Reason::MayReach.bit();
                 }
+                if side.may_cross(step) {
+                    reasons |= Reason::MayCross.bit();
+                }
             }
             side.reasons[group] |= reasons;
             side.panics[group] |= can_panic;
         }
-        side.find_ways(own, true);
+        side.find_ways(own, true, guarded);
         side.is_sure = side.next.iter().map(Option::is_some).collect();
-        side.find_ways(own, false);
+        side.find_ways(own, false, guarded);
         side
     }
 
     /// Whether it is only one of several that it can be, and leads to a forbidden function.
     fn may_reach(&self, step: &Way) -> bool {
         !step.is_sure && self.kinds[self.group_of[step.to as usize] as usize] != 0
+    }
+
+    /// Whether it is only one of several that it can be, and leads to protected code that is no entry point.
+    fn may_cross(&self, step: &Way) -> bool {
+        !step.is_sure && self.crossed[self.group_of[step.to as usize] as usize]
     }
 
     /// The pieces, sorted so that all that a group runs comes before it.
@@ -269,8 +309,9 @@ impl Side {
         order
     }
 
-    /// One search backwards from all pieces that name a forbidden function, or that have a way already.
-    fn find_ways(&mut self, own: &Own, only_sure: bool) {
+    /// One search backwards from all pieces that name a forbidden function, or that have a way already, and from all that
+    /// step, certain or not, to protected code that is no entry point.
+    fn find_ways(&mut self, own: &Own, only_sure: bool, guarded: Option<&[bool]>) {
         let mut callers = vec![Vec::new(); self.steps.len()];
         for (from, steps) in self.steps.iter().enumerate() {
             for step in steps.iter().filter(|step| step.is_sure || !only_sure) {
@@ -282,6 +323,18 @@ impl Side {
                 && (*is_sure || !only_sure)
             {
                 *next = Some(Next::Door(path.clone(), *line));
+            }
+        }
+        if let Some(guarded) = guarded {
+            for (next, steps) in self.next.iter_mut().zip(&self.steps) {
+                let end = steps
+                    .iter()
+                    .find(|step| guarded[step.to as usize] && (step.is_sure || !only_sure));
+                if next.is_none()
+                    && let Some(step) = end
+                {
+                    *next = Some(Next::Guarded(step.to, step.line));
+                }
             }
         }
         let mut todo: VecDeque<_> = (0..self.next.len())
@@ -440,7 +493,8 @@ impl Spread {
         blocked
     }
 
-    /// A way from a piece to a forbidden function, the shortest if it is certain: each piece with the line of the step, then the function.
+    /// A way from a piece to a forbidden function or to protected code that is no entry point, the shortest if it is certain:
+    /// each piece with the line of the step, then the function, or that piece.
     pub fn way(&self, facts: &Facts, guard: &Guard, from: PieceId) -> Vec<String> {
         let side = if guard.is_protected[from.index()] {
             &self.inside
@@ -459,6 +513,15 @@ impl Spread {
                 Next::Door(path, line) => {
                     way.push(format!("{} ({}:{line})", piece.path, piece.file));
                     way.push(path.clone());
+                    break;
+                }
+                Next::Guarded(to, line) => {
+                    way.push(format!("{} ({}:{line})", piece.path, piece.file));
+                    let end = &facts.pieces[*to as usize];
+                    way.push(format!(
+                        "{} ({}:{}), protected code that is no entry point",
+                        end.path, end.file, end.line
+                    ));
                     break;
                 }
             }
@@ -618,6 +681,64 @@ mod tests {
             [Clear, Forbidden, Allowed, Allowed, CannotTell, Forbidden]
         );
         assert_eq!(verdicts(&lines, "")[0], Forbidden);
+    }
+
+    /// A step from outside to protected code that is no entry point is forbidden, as a way to a door is, and names its way.
+    /// Only one of several such steps is `can't tell`. An entry point ends the way, a type runs nothing, and protected code
+    /// may run protected code.
+    #[test]
+    fn a_way_to_protected_code_that_is_no_entry_point_is_forbidden() {
+        let lines = [
+            "out in::go",
+            "sly in::raw",
+            "deep sly",
+            "maybe ~in::raw",
+            "both in::go in::raw",
+            "turn in::raw turn",
+            "in::go in::raw",
+            "in::raw",
+            "in::deep in::raw",
+            "type_only",
+        ];
+        let guard = "protect in\nenter in::go";
+        assert_eq!(
+            verdicts(&lines, guard),
+            [
+                Clear, Forbidden, Forbidden, CannotTell, Forbidden, Forbidden, Clear, Clear, Clear,
+                Clear,
+            ]
+        );
+        // Without the protection, the same steps lead to code that is clear.
+        assert_eq!(verdicts(&lines, "")[1], Clear);
+        let facts = facts(&lines);
+        let list = List::parse("[bad]\nbad::door").unwrap();
+        let guard = Guard::parse(guard, &facts).unwrap();
+        let spread = spread(&facts, &list, &guard);
+        let end = "in::raw (f:1), protected code that is no entry point";
+        assert_eq!(spread.way(&facts, &guard, PieceId(1)), ["sly (f:1)", end]);
+        assert_eq!(
+            spread.way(&facts, &guard, PieceId(2)),
+            ["deep (f:1)", "sly (f:1)", end]
+        );
+        // The one that is not certain has no certain way, and the reason names what it can lead to.
+        assert_eq!(spread.way(&facts, &guard, PieceId(3)), ["maybe (f:1)", end]);
+        let gaps = |number: usize| -> Vec<(&str, &str)> {
+            spread.gaps[number]
+                .iter()
+                .map(|gap| (gap.reason.key(), &gap.name[..]))
+                .collect()
+        };
+        assert_eq!(gaps(3), [("may-cross", "in::raw")]);
+        assert_eq!(gaps(1), []);
+        assert_eq!(gaps(7), []);
+        // Only from outside: `in::raw` itself, the protected code that the others come to, has it not.
+        let crossed: Vec<_> = spread.reach.iter().map(|reach| reach.crossed).collect();
+        assert_eq!(
+            crossed,
+            [
+                false, true, true, true, true, true, false, false, false, false
+            ]
+        );
     }
 
     #[test]

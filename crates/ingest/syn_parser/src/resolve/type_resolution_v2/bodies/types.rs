@@ -822,8 +822,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
     /// The value is converted to `ty`.
     fn expr_as(&mut self, id: ExprId, ty: TyAt) -> Found<TyAt> {
         let own = self.expr(id, Expected::Is(ty))?;
-        self.note_target(id, ty)?;
-        self.coerce(own, ty)?;
+        self.convert_value(Some(id), own, ty)?;
         Ok(own)
     }
 
@@ -1018,7 +1017,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 let part = types.place();
                 for id in parts {
                     let ty = self.expr(*id, Expected::Is(part))?;
-                    self.join_value(&mut types, *id, ty)?;
+                    self.join(&mut types, Some(*id), ty)?;
                 }
                 let ty = self.joined(types);
                 self.array(ty, Const::Written(parts.len().to_string()))
@@ -1062,10 +1061,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 };
                 if let Some(at) = own {
                     let mut values = self.loops[at].values.clone();
-                    match value {
-                        Some(value) => self.join_value(&mut values, *value, ty)?,
-                        None => self.join(&mut values, ty)?,
-                    }
+                    self.join(&mut values, *value, ty)?;
                     self.loops[at].values = values;
                 }
                 never
@@ -1447,7 +1443,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 self.expr_as(*condition, self.basic.bool)?;
             }
             let ty = self.expr(*value, expected)?;
-            self.join_value(&mut types, *value, ty)?;
+            self.join(&mut types, Some(*value), ty)?;
             ends = ends.min(self.ends);
         }
         self.ends = before.max(ends);
@@ -1598,8 +1594,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                     // `Box::new(Lamp)` for a `Box<dyn Shape>` takes a `Lamp`.
                     Some(true) => {
                         let own = self.expr(*arg, Expected::Unsized(wanted))?;
-                        self.note_target(*arg, inputs[at])?;
-                        self.coerce(own, inputs[at])?;
+                        self.convert_value(Some(*arg), own, inputs[at])?;
                     }
                     Some(false) => {
                         self.expr_as(*arg, wanted)?;
@@ -2033,8 +2028,8 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                     Some(Statement::Expr {
                         code,
                         end: StatementEnd::Value,
-                    }) => self.join_value(&mut own.values, *code, ty)?,
-                    _ => self.join(&mut own.values, ty)?,
+                    }) => self.join(&mut own.values, Some(*code), ty)?,
+                    _ => self.join(&mut own.values, None, ty)?,
                 }
                 self.joined(own.values)
             }

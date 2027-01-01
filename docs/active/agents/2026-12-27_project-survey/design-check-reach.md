@@ -29,8 +29,11 @@ Two properties of the graph of pieces, which only grow along calls: the set of f
 
 `--pieces` writes the answer of each piece, and `--against` compares with such a file of an earlier run, piece by piece. Sums do not show a wrong answer: a fault that called 88 tests forbidden was seen only so.
 
-**Protected code** changes the graph before this, not the rules: for pieces outside, a step from outside to an entry point is taken out, so the way ends there. A step to any other protected piece stays. For pieces inside nothing is taken out. So it is computed twice, and
-each piece takes the answer of its side.
+**Protected code** changes the graph before this: for pieces outside, a step from outside to an entry point is taken out, so the way ends there. A step to any other protected piece stays, and from outside a **certain** step to it makes the piece `forbidden`, as a way to a
+door does (`design-clear.md`, section 4): the report names the way, and the line of `--pieces` ends with that piece. A step that is only one of several to such code is `can't tell`, with the reason `may-cross`. That is for the outside only: protected code may run
+protected code, and a type that is only named runs nothing. For pieces inside nothing is taken out. So it is computed twice, and
+each piece takes the answer of its side. Built on 2027-01-01; before, only a door made a piece `forbidden`, and 8 functions of ploke
+were `clear` while they ran protected code that was no entry point. The programs are `tests/rustc_reach/protected.txt`.
 
 **The answer** of a piece outside: a forbidden function is reached: `forbidden`; else there is a reason: `can't tell`; else `clear`. Inside, the first is `allowed`, and it says whether there may be more.
 `clear` has no other way to come about: a piece without facts does not exist, and one that could not be read has a gap.

@@ -1,0 +1,14 @@
+# Case, whether it runs the door, and its own functions that rustc compiles into it. Made by
+# `cargo xtask compare-rustc --record-reach`
+call	door	main; p::internal; start
+method	door	main; p::Lamp::light; start
+function_value	door	main; p::internal; start
+closure	door	main; p::internal; start; start::{closure#0}
+chain	door	main; middle; p::internal; start
+drop	door	<p::Bell as std::ops::Drop>::drop; main; start
+operator	door	<p::Sum as std::ops::Add>::add; main; start
+deref	door	<p::Ref as std::ops::Deref>::deref; main; start
+handed_over	door	main; p::take; start; start::{closure#0}
+entry_point	-	main; p::open; start
+type_only	-	main; start
+protected_runs_protected	door	main; p::inner; p::outer; start

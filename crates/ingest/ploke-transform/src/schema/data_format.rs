@@ -39,6 +39,8 @@ const FORMATS: &[&str] = &[
     "9993e843-aac4-505e-bbca-5bba11a3b3de",
     // An operator leads to the method that it runs, and there are rows for `*` that is added (`Deref`) and for drops (`Drop`).
     "e92e8e05-b309-5f9d-9437-71483110a4b5",
+    // A conversion is looked at when both types are known, also if that is later in the code: fewer `Deref` are open.
+    "05ed97d9-dc47-5175-92ad-e20cd8876b64",
 ];
 
 /// What the stored rows mean, IDs and values, and which columns there are. Tables and columns are also compared by themselves.

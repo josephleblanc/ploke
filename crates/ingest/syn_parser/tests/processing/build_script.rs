@@ -11,7 +11,7 @@ use std::time::{Duration, SystemTime};
 use itertools::Itertools as _;
 use syn_parser::discovery::{BuildScript, GapCause, ScriptDoubt, run_discovery_phase};
 use syn_parser::parser::graph::{GraphAccess as _, ParsedCodeGraph};
-use syn_parser::parser::nodes::{CallGap, CallOutcome, UnreadCause};
+use syn_parser::parser::nodes::{CallGap, CallOutcome};
 use syn_parser::try_run_phases_and_merge;
 
 /// `edition` stands for that of the test.
