@@ -500,12 +500,15 @@ impl<'a> Question<'a> {
             ) {
                 return Some(doubt);
             }
-            match self.stale(&other_record, &other, &other_package, made, &next) {
+            if let Some(doubt) = self.stale(&other_record, &other, &other_package, made, &next) {
                 // What is wrong with a unit of another package is said with its name: its script is what this
-                // one needs.
-                Some(doubt) if other_package.name == package.name => return Some(doubt),
-                Some(_) => return Some(ScriptDoubt::DependencyChanged(other_package.name.clone())),
-                None => {}
+                // one needs. That Cargo would build it as another unit stays what it is: the unit of this
+                // script is another one too, and its result is not one of two answers.
+                return Some(match doubt {
+                    doubt @ ScriptDoubt::BuiltWith(_) => doubt,
+                    _ if other_package.name == package.name => doubt,
+                    _ => ScriptDoubt::DependencyChanged(other_package.name.clone()),
+                });
             }
             // `StaleDependency`: what the unit made is newer than what this one did.
             if made > when {

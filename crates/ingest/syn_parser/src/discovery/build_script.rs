@@ -123,16 +123,21 @@ impl GapCause {
 
 impl ScriptDoubt {
     /// Whether Cargo would make another unit for the script now, so that the result is not one of two answers:
-    /// it is of a unit that nothing asks for. The other kinds are about a unit that stays and has to be built
-    /// again.
+    /// it is of a unit that nothing asks for. Only `BuiltWith` says that: it names what was other when the
+    /// script was built. The other kinds are about a unit that stays and has to be built again, or that could not
+    /// be read: stepping back from it to an older unit would take the result of a unit that Cargo may never
+    /// build again. `ManifestChanged` is said of the package by `lock_doubt`, before any unit is chosen.
     fn is_other_unit(&self) -> bool {
-        matches!(
-            self,
-            Self::BuiltWith(_)
-                | Self::DependencyChanged(_)
-                | Self::ManifestChanged(_)
-                | Self::Unread(_)
-        )
+        match self {
+            Self::BuiltWith(_) => true,
+            Self::ScriptChanged(_)
+            | Self::InputChanged(_)
+            | Self::EnvChanged(_)
+            | Self::ManifestChanged(_)
+            | Self::DependencyChanged(_)
+            | Self::Unread(_)
+            | Self::Disagrees => false,
+        }
     }
 }
 

@@ -1018,26 +1018,34 @@ fn texts(files: &[(String, String)]) -> Vec<(&str, &str)> {
 }
 
 /// What `cargo run -q` printed, when it could build.
-fn cargo_run(package: &Package, extra: &[&str]) -> Result<String, String> {
+/// What `cargo run -q` printed, with `env` added to the variables of the process, when it could build.
+fn cargo_output(package: &Package, extra: &[&str], env: &[(&str, &str)]) -> Result<String, String> {
     let mut arguments = vec!["run", "-q"];
     arguments.extend(extra);
-    let done = Command::new("cargo")
+    let mut command = Command::new("cargo");
+    command
         .args(&arguments)
         .current_dir(package.path())
         .env_remove("RUSTFLAGS")
-        .output()
-        .expect("cargo runs");
-    let text = || String::from_utf8_lossy(&done.stdout);
+        .envs(env.iter().copied());
+    let done = command.output().expect("cargo runs");
     done.status
         .success()
-        .then(|| {
-            text()
-                .lines()
-                .find(|line| line.starts_with("RUN="))
-                .unwrap_or("no RUN")
-                .to_string()
-        })
+        .then(|| String::from_utf8_lossy(&done.stdout).to_string())
         .ok_or_else(|| String::from_utf8_lossy(&done.stderr).to_string())
+}
+
+/// The line with the moment at which the script of the program ran.
+fn run_line(output: &str) -> String {
+    output
+        .lines()
+        .find(|line| line.starts_with("RUN="))
+        .unwrap_or("no RUN")
+        .to_string()
+}
+
+fn cargo_run(package: &Package, extra: &[&str]) -> Result<String, String> {
+    cargo_output(package, extra, &[]).map(|output| run_line(&output))
 }
 
 fn ran_again(first: &str, second: &Result<String, String>) -> bool {
@@ -1146,6 +1154,86 @@ fn a_feature_of_another_package_that_a_feature_turns_on_is_not_one_of_the_depend
         cargo_run(&package, &[]),
         Ok(first),
         "cargo does not run the script again"
+    );
+}
+
+/// Two units of the script that differ in what ploke leaves open (the profile of the build of the script). The
+/// newest is out of date by the script of a package with `links`; the older one looks fresh. Cargo runs the
+/// newest again and never goes back to the older one: only a unit that Cargo would not build now may be stepped
+/// over.
+#[test]
+fn an_older_unit_is_not_taken_for_a_newer_one_that_is_only_out_of_date() {
+    let dep = |links: &str| {
+        format!("[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = \"2021\"\n{links}")
+    };
+    let app = |profile: &str| {
+        format!("{APP}[dependencies]\ndep = {{ path = \"dep\" }}\n{profile}[workspace]\n")
+    };
+    let script = "fn main() { RUN_HEAD if std::env::var_os(\"KIND\").is_some() { \
+        println!(\"cargo::rustc-cfg=loud\"); } }";
+    let package = Package::new(
+        "2021",
+        &texts(&files(&[
+            ("Cargo.toml", &app("")),
+            ("build.rs", &script.replace("RUN_HEAD", RUN_HEAD)),
+            (
+                "src/main.rs",
+                &RUN_DOOR.replace("start(); }", "let _ = dep::nothing(); start(); }"),
+            ),
+            ("dep/Cargo.toml", &dep("")),
+            ("dep/src/lib.rs", "pub fn nothing() {}\n"),
+            (
+                "dep/build.rs",
+                "fn main() { println!(\"cargo:rerun-if-changed=build.rs\"); }\n",
+            ),
+        ])),
+    );
+    let calm = cargo_output(&package, &[], &[]).expect("calm build");
+    assert!(!calm.contains("DOOR"));
+    assert_eq!(doubt(&package.parse("")), None);
+
+    // Another profile for the build of the script: another unit, which says `loud`. From now on the script of
+    // `dep` is joined to it by `links`.
+    package.write("dep/Cargo.toml", &dep("links = \"dep\"\n"));
+    package.write(
+        "Cargo.toml",
+        &app("[profile.dev.build-override]\nopt-level = 1\n"),
+    );
+    let loud = || cargo_output(&package, &[], &[("KIND", "loud")]);
+    let second = loud().expect("second build");
+    assert!(second.contains("DOOR"));
+    let outputs = package.path().join("target/debug/build/app");
+    let older: Vec<PathBuf> = package
+        .saved("stdout")
+        .into_iter()
+        .filter(|file| file.starts_with(&outputs))
+        .collect();
+    assert_eq!(older.len(), 2);
+    let before: Vec<_> = older
+        .iter()
+        .map(|file| std::fs::read_to_string(file).expect("a file"))
+        .collect();
+
+    // The script of `dep` is newer than the second unit: Cargo runs that and then the second one again.
+    package.write(
+        "dep/build.rs",
+        "fn main() { println!(\"cargo:rerun-if-changed=build.rs\"); }\n",
+    );
+    assert_eq!(
+        doubt(&package.parse("")),
+        Some(ScriptDoubt::DependencyChanged("dep".into()))
+    );
+    let third = loud().expect("third build");
+    assert!(third.contains("DOOR"), "{third}");
+    assert_ne!(run_line(&third), run_line(&second));
+    let after: Vec<String> = older
+        .iter()
+        .map(|file| std::fs::read_to_string(file).expect("a file"))
+        .collect();
+    assert_ne!(after[0], after[1], "the two units said something else");
+    assert!(
+        after.iter().zip(&before).any(|(now, before)| now == before),
+        "the older unit was not run again"
     );
 }
 
@@ -1284,7 +1372,9 @@ fn a_feature_of_a_package_with_links_makes_cargo_run_the_script_again() {
     package.write("Cargo.toml", &manifest(", features = [\"loud\"]"));
     assert_eq!(
         doubt(&package.parse("")),
-        Some(ScriptDoubt::DependencyChanged("dep".into()))
+        Some(ScriptDoubt::BuiltWith(
+            "`dep` with the features `loud`, and the last build had nothing".into()
+        ))
     );
     let second = cargo_run(&package, &[]);
     assert!(ran_again(&first, &second), "{}", second.unwrap_or_default());
