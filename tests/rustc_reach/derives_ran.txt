@@ -1,5 +1,5 @@
-# Case, whether it runs the door, and its own functions that rustc compiles into it. Made by
-# `cargo xtask compare-rustc --record-reach`
+# Case, whether it runs the door, and the functions of its own packages that rustc compiles into it. Made by
+# `cargo xtask check-reach --programs --ask-rustc`
 field_clone	door	<G as std::clone::Clone>::clone; <L as std::clone::Clone>::clone; door; main; start
 field_eq	door	<G as std::cmp::PartialEq>::eq; <L as std::cmp::PartialEq>::eq; door; main; start
 field_cmp	door	<G as std::cmp::Ord>::cmp; <L as std::cmp::Ord>::cmp; door; main; start
