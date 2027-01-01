@@ -15,7 +15,7 @@ use std::{
 use syn::visit::Visit;
 use tracing::instrument;
 mod assoc_items;
-pub(in crate::parser) mod attribute_processing;
+pub(crate) mod attribute_processing;
 mod attribute_processing_syn1;
 mod bodies;
 #[cfg(feature = "cfg_eval")]

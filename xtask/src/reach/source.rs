@@ -100,6 +100,7 @@ pub fn has_result(signature: &syn::Signature) -> bool {
 }
 
 /// What stands before the `{` of an impl.
+#[derive(Debug, PartialEq, Eq)]
 pub struct Header {
     pub ty: String,
     pub of_trait: Option<String>,
@@ -108,7 +109,10 @@ pub struct Header {
 }
 
 pub fn header(text: &str) -> Option<Header> {
-    let item: syn::ItemImpl = syn::parse_str(text).ok()?;
+    header_of(&syn::parse_str(text).ok()?)
+}
+
+fn header_of(item: &syn::ItemImpl) -> Option<Header> {
     let mut free: HashSet<_> = item
         .generics
         .type_params()
@@ -123,7 +127,7 @@ pub fn header(text: &str) -> Option<Header> {
     let syn::Type::Path(ty) = &*item.self_ty else {
         return Some(Header {
             ty: written(&item.self_ty),
-            of_trait: trait_of(&item),
+            of_trait: trait_of(item),
             is_general: false,
         });
     };
@@ -142,7 +146,7 @@ pub fn header(text: &str) -> Option<Header> {
     };
     Some(Header {
         ty: last.ident.to_string(),
-        of_trait: trait_of(&item),
+        of_trait: trait_of(item),
         is_general: are_free && !has_bounds,
     })
 }
@@ -223,4 +227,99 @@ pub fn functions(text: &str) -> syn::Result<Vec<InFile>> {
     let mut found = Vec::new();
     walk(&file.items, has(&file.attrs), &mut found);
     Ok(found)
+}
+
+/// A function that stands in an item which is not in the graph.
+#[derive(Debug, PartialEq, Eq)]
+pub struct InItem {
+    pub name: String,
+    /// The modules of the item, or its trait, around the function.
+    pub inner: Vec<String>,
+    pub of_impl: Option<Header>,
+}
+
+/// The functions with code of one item. None for what is no item.
+pub fn functions_of_item(text: &str) -> Vec<InItem> {
+    fn walk(item: &syn::Item, inner: &[String], found: &mut Vec<InItem>) {
+        let mut add = |name: &syn::Ident, inner: &[String], of_impl: Option<Header>| {
+            found.push(InItem {
+                name: name.to_string(),
+                inner: inner.to_vec(),
+                of_impl,
+            });
+        };
+        match item {
+            syn::Item::Fn(item) => add(&item.sig.ident, inner, None),
+            syn::Item::Impl(item) => {
+                for one in &item.items {
+                    if let syn::ImplItem::Fn(one) = one {
+                        add(&one.sig.ident, inner, header_of(item));
+                    }
+                }
+            }
+            syn::Item::Trait(item) => {
+                let inner = [inner, &[item.ident.to_string()]].concat();
+                for one in &item.items {
+                    if let syn::TraitItem::Fn(one) = one
+                        && one.default.is_some()
+                    {
+                        add(&one.sig.ident, &inner, None);
+                    }
+                }
+            }
+            syn::Item::Mod(item) => {
+                let inner = [inner, &[item.ident.to_string()]].concat();
+                let items = item.content.iter().flat_map(|(_, items)| items);
+                items.for_each(|item| walk(item, &inner, found));
+            }
+            // No function has a name there: a constant, a type, an import, or a macro call.
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    if let Ok(item) = syn::parse_str(text) {
+        walk(&item, &[], &mut found);
+    }
+    found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_functions_of_an_item_that_is_not_in_the_graph() {
+        let code = "#[cfg(loud)] mod low { \
+                        fn go() {} \
+                        mod deep { impl<T> Fill for Cup<T> { const A: u8 = 1; fn fill(&self) {} } } \
+                        impl Cup { fn new() -> Cup { Cup } } \
+                        trait Fill { fn fill(&self) {} fn empty(&self); } \
+                        struct Cup; \
+                    }";
+        let found = functions_of_item(code).into_iter().map(|one| {
+            let of = one.of_impl.map(|of| (of.ty, of.of_trait));
+            (one.inner.join("::"), of, one.name)
+        });
+        let of = |ty: &str, of: Option<&str>| Some((ty.to_string(), of.map(str::to_string)));
+        let wanted = [
+            ("low", None, "go"),
+            ("low::deep", of("Cup", Some("Fill")), "fill"),
+            ("low", of("Cup", None), "new"),
+            ("low::Fill", None, "fill"),
+        ];
+        let wanted = wanted.map(|(inner, of, name)| (inner.to_string(), of, name.to_string()));
+        assert_eq!(found.collect::<Vec<_>>(), wanted);
+
+        // As it stands in an impl or trait
+        let method = functions_of_item("#[cfg(loud)] pub fn fill(&self) { door() }");
+        let fill = InItem {
+            name: "fill".into(),
+            inner: Vec::new(),
+            of_impl: None,
+        };
+        assert_eq!(method, [fill]);
+        for text in ["struct Cup;", "make!(fill);", "use a::b;", "fn"] {
+            assert_eq!(functions_of_item(text), [], "{text}");
+        }
+    }
 }

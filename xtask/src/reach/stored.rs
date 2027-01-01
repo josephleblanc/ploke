@@ -403,7 +403,7 @@ pub fn facts(db: &Database, trees: &Trees, forbidden: &Forbidden) -> Result<Fact
     });
     let mut facts = tracing::info_span!("facts/pieces").in_scope(|| graph.pieces(&known, drafts));
     tracing::info_span!("facts/unread: what is not in the graph")
-        .in_scope(|| graph.unread(&Rows(db), &mut facts))?;
+        .in_scope(|| graph.unread(&Rows(db), &known, &mut facts))?;
     tracing::info_span!("facts/unread features")
         .in_scope(|| unread_features::mark(db, &mut facts))?;
     facts.list_notes = list.listed.notes;
@@ -735,7 +735,10 @@ impl Graph {
         };
         let owners = self.owners.iter().map(|owner| {
             let home = self.home(owner.id);
-            (owner.id, self.path_of(owner, known, &home, package(&home)))
+            (
+                owner.id,
+                self.path_of(owner.parent, &owner.name, known, &home, package(&home)),
+            )
         });
         let owners: Vec<_> = owners.collect();
         Ends::of(db, lines, &owners, |module| {
@@ -840,7 +843,7 @@ impl Graph {
             };
             let first = extra;
             extra += drafts.len() - 1;
-            let path = self.path_of(owner, known, &home, package);
+            let path = self.path_of(owner.parent, &owner.name, known, &home, package);
             let is_test = home.is_test
                 || self.tests.contains(&owner.id)
                 || owner.cfgs.iter().any(|cfg| cfg == "test")
@@ -908,31 +911,33 @@ impl Graph {
 
     fn path_of(
         &self,
-        owner: &Owner,
+        parent: Id,
+        name: &str,
         known: &Items,
         home: &Home,
         package: Option<&Package>,
     ) -> String {
         let module = path_from(home, package);
-        let name = &owner.name;
-        if let Some(of) = self.traits.get(&owner.parent) {
+        if let Some(of) = self.traits.get(&parent) {
             return format!("{module}::{of}::{name}");
         }
-        match known.headers.get(&owner.parent) {
-            Some(Header {
-                ty,
-                of_trait: Some(of),
-                ..
-            }) => format!("<{module}::{ty} as {of}>::{name}"),
-            Some(Header { ty, .. }) => format!("{module}::{ty}::{name}"),
-            None if self.impls.contains_key(&owner.parent) => format!("{module}::?::{name}"),
+        match known.headers.get(&parent) {
+            Some(header) => path_in_impl(&module, header, name),
+            None if self.impls.contains_key(&parent) => format!("{module}::?::{name}"),
             None => format!("{module}::{name}"),
         }
     }
 
     /// Adds what is known to exist and is not in the graph.
-    fn unread(&self, rows: &Rows, facts: &mut Facts) -> Result<(), XtaskError> {
-        let mut add = |package: Id, file: &File, at: usize, kind, reason, name: String, is_test| {
+    fn unread(&self, rows: &Rows, known: &Items, facts: &mut Facts) -> Result<(), XtaskError> {
+        let mut add_at = |package: Id,
+                          file: &File,
+                          at: usize,
+                          kind,
+                          reason,
+                          name: String,
+                          is_test,
+                          path: Option<String>| {
             let own = &self.packages[&package];
             let gap = Gap {
                 reason,
@@ -942,7 +947,7 @@ impl Graph {
             facts.pieces.push(Piece {
                 kind,
                 package: own.name.clone(),
-                path: format!("{}::{name}", own.name),
+                path: path.unwrap_or_else(|| format!("{}::{name}", own.name)),
                 file: short(&file.path, &own.root),
                 line: file.line(at),
                 is_test,
@@ -951,6 +956,33 @@ impl Graph {
                 runs: Answer::new(Vec::new(), vec![gap]),
             });
         };
+        for row in rows.of("?[of, index, text, cause, span] := *unread_item{owner_id: of, index, text, cause, span @ 'NOW'}")? {
+            let of = id(&row[0])?;
+            let home = self.home(of);
+            let Some(file) = home.file.map(|file| &self.files[&file]) else { continue };
+            let at = range(&row[4]).map_or(0, |span| span.start);
+            let (cause, text) = (text(&row[3]), text(&row[2]));
+            let name = format!("({cause}) {}", text.chars().take(40).collect::<String>());
+            let mut add = |path| add_at(file.package, file, at, PieceKind::Function, Reason::Unread, name.clone(), home.is_test, path);
+            // One that only the build script brings is known by name, and so are the functions in it.
+            let functions = if cause == "Script" { source::functions_of_item(&text) } else { Vec::new() };
+            if functions.is_empty() {
+                add(None);
+            }
+            let package = self.packages.get(&file.package);
+            for function in functions {
+                let source::InItem { name, inner, of_impl } = function;
+                let module = || [&[path_from(&home, package)], &inner[..]].concat().join("::");
+                add(Some(match of_impl {
+                    Some(header) => path_in_impl(&module(), &header, &name),
+                    None if inner.is_empty() => self.path_of(of, &name, known, &home, package),
+                    None => format!("{}::{name}", module()),
+                }));
+            }
+        }
+        let mut add = |package, file: &File, at, kind, reason, name, is_test| {
+            add_at(package, file, at, kind, reason, name, is_test, None)
+        };
         for row in rows.of(
             "?[id, above, path, span] := *macro_call{id, owner_id: above, path, span, place: 'Items', outcome: 'Gap' @ 'NOW'}",
         )? {
@@ -958,13 +990,6 @@ impl Graph {
             let Some(file) = home.file.map(|file| &self.files[&file]) else { continue };
             let at = range(&row[3]).map_or(0, |span| span.start);
             add(file.package, file, at, PieceKind::ItemMacro, Reason::ItemMacro, format!("{}!", text(&row[2])), home.is_test);
-        }
-        for row in rows.of("?[of, index, text, cause, span] := *unread_item{owner_id: of, index, text, cause, span @ 'NOW'}")? {
-            let home = self.home(id(&row[0])?);
-            let Some(file) = home.file.map(|file| &self.files[&file]) else { continue };
-            let at = range(&row[4]).map_or(0, |span| span.start);
-            let name = format!("({}) {}", text(&row[3]), text(&row[2]).chars().take(40).collect::<String>());
-            add(file.package, file, at, PieceKind::Function, Reason::Unread, name, home.is_test);
         }
         let mut stored: HashMap<Id, HashSet<usize>> = HashMap::new();
         for owner in &self.owners {
@@ -1041,6 +1066,14 @@ impl Graph {
 }
 
 /// The path of a module, with the name of its package.
+fn path_in_impl(module: &str, header: &Header, name: &str) -> String {
+    let ty = &header.ty;
+    match &header.of_trait {
+        Some(of) => format!("<{module}::{ty} as {of}>::{name}"),
+        None => format!("{module}::{ty}::{name}"),
+    }
+}
+
 fn path_from(home: &Home, package: Option<&Package>) -> String {
     let mut module = home.module.clone();
     if let (Some(first), Some(package)) = (module.first_mut(), package) {

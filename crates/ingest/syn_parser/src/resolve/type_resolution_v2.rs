@@ -479,6 +479,11 @@ impl<'a> TypeRelationResolver<'a> {
             return Ok(Cause::NeedsTypes);
         }
         let user = self.user(context, module);
+        if self.const_param(context, path).is_none()
+            && let Some(cause) = user.doubt_about_start(path)?
+        {
+            return Ok(cause);
+        }
         if self.is_primitive(path, user)? || self.is_beside_module(path, user)? {
             return Ok(match self.in_place_of_built_in(path, user)?[..] {
                 [] => Cause::Builtin,
@@ -488,15 +493,19 @@ impl<'a> TypeRelationResolver<'a> {
         if let Some(id) = self.const_param(context, path) {
             return Ok(Cause::ConstParam(id));
         }
-        self.names
-            .explain(self.names.at(module), path, None, |id| match source {
+        self.names.explain(
+            self.names.at(module),
+            (path, &[Namespace::Type]),
+            None,
+            |id| match source {
                 UnresolvedTypeSource::Ordinary(_) => {
                     self.prove_ordinary_target(id.as_any()).is_some()
                         || (self.tree.has_bare_traits() && matches!(id, PrimaryNodeId::Trait(_)))
                 }
                 UnresolvedTypeSource::Trait(_) => self.prove_trait_target(id.as_any()).is_some(),
                 UnresolvedTypeSource::Macro(_) => false,
-            })
+            },
+        )
     }
 
     /// What `Self` stands for, as in rustc: in an impl the type of its header, and in a struct, enum or
@@ -747,7 +756,7 @@ impl<'a> TypeRelationResolver<'a> {
     ) -> Result<Cause, SynParserError> {
         self.names.explain(
             self.names.at(base),
-            import.source_path(),
+            (import.source_path(), &Namespace::ALL),
             Some(import.id),
             |id| !import.is_self_import || has_own_names(id),
         )

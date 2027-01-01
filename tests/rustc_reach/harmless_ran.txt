@@ -1,5 +1,5 @@
-# Case, whether it runs the door, and its own functions that rustc compiles into it. Made by
-# `cargo xtask compare-rustc --record-reach`
+# Case, whether it runs the door, and the functions of its own packages that rustc compiles into it. Made by
+# `cargo xtask check-reach --programs --ask-rustc`
 calls_only	-	door; main; one; start; two
 numbers	-	area; door; main; start
 text_constant	-	door; main; name; start
@@ -14,9 +14,9 @@ dyn_value	-	<L as T>::go; call; door; main; start
 drop_ours	-	<G as std::ops::Drop>::drop; door; main; start
 operator_ours	-	<L as std::ops::Add>::add; door; main; start
 question_mark	-	a; b; door; main; start
-range_loop	-	<usize as std::iter::Step>::forward_unchecked; door; main; quiet; start
+range_loop	-	door; main; quiet; start
 std_text	-	door; main; start
-std_vec	-	<&i32 as std::cmp::Ord>::max; door; main; start
+std_vec	-	door; main; start
 own_macro	-	door; main; nothing; start
 derived	-	<L as std::clone::Clone>::clone; <L as std::cmp::PartialEq>::eq; door; main; start
 same_name_elsewhere	-	a::door; door; main; start
@@ -24,7 +24,7 @@ reads_only	-	door; main; start
 switched_off	-	door; main; start
 const_table	-	door; main; start
 imported_name_is_no_trait	-	Cli::parse; door; main; start
-quiet_only_a_lifetime	-	door; main; start; start::of::<u8>
+quiet_only_a_lifetime	-	<u8 as start::Inner>::id; door; main; start; start::of::<u8>
 quiet_number_taken_elsewhere	-	add; door; main; start
 quiet_known_attributes	-	<L as std::default::Default>::default; L::start; go; main
 quiet_meeting	-	go; half; main; no; start
@@ -33,8 +33,39 @@ quiet_attribute_in_a_trait_and_an_own_method	-	S::go; main; start
 quiet_path_to_a_reference	-	main; start
 quiet_path_other_argument	-	<L as Give<u8>>::give; main; start
 quiet_scalar_clone	-	<H as std::clone::Clone>::clone; main; start
-quiet_scalar_default	-	<H as std::default::Default>::default; <bool as std::default::Default>::default; <char as std::default::Default>::default; <f32 as std::default::Default>::default; <i8 as std::default::Default>::default; <usize as std::default::Default>::default; main; start
+quiet_scalar_default	-	<H as std::default::Default>::default; main; start
 quiet_scalar_compared	-	main; start
 quiet_scalar_as_a_value	-	main; start
 quiet_unit_hash	-	main; start
 quiet_method_beside_own_impl	-	main; start
+quiet_inside_option_clone	-	<C as std::clone::Clone>::clone; main; start
+quiet_inside_option_cloned	-	<C as std::clone::Clone>::clone; main; start
+quiet_inside_option_clone_from	-	<C as std::clone::Clone>::clone; <C as std::clone::Clone>::clone_from; main; start
+quiet_inside_option_clone_as_value	-	<C as std::clone::Clone>::clone; main; start
+quiet_inside_result_clone	-	<C as std::clone::Clone>::clone; main; start
+quiet_inside_tuple_clone	-	<C as std::clone::Clone>::clone; main; start
+quiet_inside_nested_clone	-	<C as std::clone::Clone>::clone; main; start
+quiet_inside_option_eq	-	<C as std::cmp::PartialEq>::eq; main; start
+quiet_inside_option_ne	-	<C as std::cmp::PartialEq>::eq; main; start
+quiet_inside_result_eq	-	<C as std::cmp::PartialEq>::eq; main; start
+quiet_inside_tuple_eq	-	<C as std::cmp::PartialEq>::eq; main; start
+quiet_inside_reference_eq	-	<C as std::cmp::PartialEq>::eq; main; start
+quiet_inside_option_cmp	-	<C as std::cmp::Ord>::cmp; main; start
+quiet_inside_tuple_partial_cmp	-	<C as std::cmp::Ord>::cmp; <C as std::cmp::PartialOrd>::partial_cmp; main; start
+quiet_inside_reference_cmp	-	<C as std::cmp::Ord>::cmp; main; start
+quiet_inside_less_by_cmp	-	<C as std::cmp::Ord>::cmp; <C as std::cmp::PartialOrd>::partial_cmp; main; start
+quiet_inside_max_by_cmp	-	<C as std::cmp::Ord>::cmp; <C as std::cmp::Ord>::max; <C as std::cmp::PartialOrd>::lt; <C as std::cmp::PartialOrd>::partial_cmp; main; start
+quiet_inside_option_hash	-	<C as std::hash::Hash>::hash::<std::hash::DefaultHasher>; main; start
+quiet_inside_reference_hash	-	<C as std::hash::Hash>::hash::<std::hash::DefaultHasher>; main; start
+quiet_inside_tuple_default	-	<C as std::default::Default>::default; main; start
+quiet_inside_unwrap_or_default	-	<C as std::default::Default>::default; main; start
+quiet_inside_result_dropped	-	<C as std::ops::Drop>::drop; main; start
+quiet_inside_option_dropped	-	<C as std::ops::Drop>::drop; main; start
+quiet_inside_into	-	<C as std::convert::From<u8>>::from; main; start
+quiet_inside_closure	-	main; start; start::{closure#0}
+quiet_inside_function	-	calm; main; start
+quiet_inside_ordering_then	-	main; start; start::{closure#0}
+quiet_inside_function_pointer	-	go; main; start; start::{closure#0}
+quiet_inside_parameter	-	<L as std::clone::Clone>::clone; go::<L>; main; start
+quiet_inside_hasher	-	<L as std::hash::Hasher>::write; <L as std::hash::Hasher>::write_isize; <L as std::hash::Hasher>::write_u8; <L as std::hash::Hasher>::write_usize; main; start
+quiet_inside_allocator	-	main; start

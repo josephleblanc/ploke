@@ -1,6 +1,6 @@
 # Design: what the functions of the standard library do
 
-2026-12-30, lane `std`. Second half of [design-std.md](design-std.md). Built is one small part, [the functions with no steps](#built-the-functions-with-no-steps-2027-01-01). Question: for a function of `std` that ploke or one of its packages calls, what does it reach by itself, down to the foreign functions, intrinsics and assembly at the bottom? Until its body is read, `std::cmp::max` is "can't tell" like an unknown function.
+2026-12-30, lane `std`. Second half of [design-std.md](design-std.md). Built are [the steps that need no judgement of the bottom](#built-the-steps-of-a-function-2027-01-01): what a function of `std` calls, drops and is given to call, answered at our call. Question: for a function of `std` that ploke or one of its packages calls, what does it reach by itself, down to the foreign functions, intrinsics and assembly at the bottom? Until its body is read, `std::cmp::max` is "can't tell" like an unknown function.
 
 ## The idea
 
@@ -137,7 +137,7 @@ What rustc and rust-analyzer do, read in their source (rustc at the commit of 1.
 ## Weakest points
 
 - **How well ploke works out types inside `std` is not known.** `std` uses special impls, `unsafe` and nightly forms more than any package. Step 1 measures it.
-- **Known obstacle: the prelude leads out of the source (seen on 2027-01-01).** While `core` itself is read, `Some`, `None`, `Ok` and `Err` are found in the prelude and lead to `std::prelude::v1::Some`, a path outside. That is looked up in the table of `std` that is written by hand, since there is no record yet. So `Some(x)` has the `Option` of that table, and the signature around it has the `Option` of the source: two types that have to be equal and are not. ploke then takes no type in the whole body as known. Seen with all three forms of `partial_cmp` (floats, `bool`, `()`); each body with such a name has it. The paths of the prelude have to lead to the items of the source before more of `std` is read.
+- **Solved: the prelude led out of the source (2027-01-01).** While `core` itself was read, `Some`, `None`, `Ok` and `Err` led to the table of `std` that is written by hand, and the signature around them to the source: two types that have to be equal and were not. Now the bodies are read in a second pass, after the record is made, and each type and trait of the source has its key in the record (`Keys`, `impls/known.rs`). So `Some`, `core::option::Option::Some`, `crate::prelude::v1::Some` and the signature have one type, and the traits of operators and of the prelude are those of the source too. Private fields and methods, which the record shows to nobody else, are seen in this pass by who may name them.
 - The ground is judged by hand, and that `unsafe` in `std` does what it says is trusted.
 - All counts are for one program, one target, and a debug build with its extra checks.
 - What this settles of ploke's own functions is not known. The limit today is 686 of 3,734 in eight packages.
@@ -150,24 +150,150 @@ What rustc and rust-analyzer do, read in their source (rustc at the commit of 1.
 4. The other packages linked into `std` (`object`, `addr2line`, `unwind`, ..). `hashbrown` and `libc` are in the record.
 5. Both witnesses with planted faults, then the ways up from the ground against the list of doors.
 
-## Built: the functions with no steps (2027-01-01)
+## Built: the steps of a function (2027-01-01)
 
-`fn clone(&self) -> Self { *self }` of `u8` has an empty list of steps: it calls nothing, drops nothing and cannot panic. The record says so (`Code::Quiet`, `impls/known/quiet.rs`), and a use of it is stored as `quiet` in place of "any impl of `Clone`". It needs no ground, no list of edges and no answer of a person.
+`Option::map` is a `match`, a call of `f`, and the drop of what it was given. Its author did not know `T` and `F`, so these are questions: what does this closure do, what does this `T` drop? The record keeps them (`Code::Steps`, `impls/known.rs`), and each call of ours answers them with its types (`impls/steps.rs`). `x.clone()` of an `Option<Own>` then leads to `Own::clone` for certain, and to `Option::clone` as `quiet`: code that was read and that adds nothing. An empty list, as for the `clone` of `u8`, is the simplest case. It needs no ground and no answer of a person.
 
-**How it is found.** When the record is made, ploke's reader of code goes over the bodies in `core`, for six traits (`Clone`, `Default`, `PartialEq`, `PartialOrd`, `Ord`, `Hash`) and the impls for types of the language: numbers, `bool`, `char`, `!`, `()`, `&T`. They come from macros there, which are expanded as in any package. Quiet is a body whose every expression and use is named as harmless (`is_quiet_expr`, `is_quiet_use`). An open use, arithmetic, an index, a loop, a macro or a call makes it one that is not read, as before. No impl is listed by hand.
+**A question that has no answer leaves the whole call as it was**, one of a function that nobody has read. That holds for each function of `std` below it too.
 
-| Trait | Runs nothing for | Stays open |
+**How a function is read.** When the record is made, ploke's own reader of code goes over every body in the packages of `std` with the types that the author sees. `is_quiet_expr` (`known/quiet.rs`) names each kind of expression. Then all that the code leads to has to be known (`type_resolution_v2/bodies/steps.rs`), and each function of `std` that it calls by its path has to be read too.
+
+| A step | The question | Without an answer |
 |---|---|---|
-| `Clone` | each of these. For `()` the code is made by rustc | `clone_from`; tuples with parts and arrays, which clone their parts |
-| `Default` | numbers, `bool`, `char`, `()`, `&str`, `&[T]`, `&CStr` | |
-| `PartialEq` | `eq` and `ne` of numbers, `bool`, `char`, `()`; `eq` of `!` | `&T`, which calls that of `T` |
-| `PartialOrd` | `<`, `<=`, `>`, `>=` of numbers, `bool`, `char` | `partial_cmp`: of an integer it calls an intrinsic. Of a float and `()` it does not, but `Some` of the prelude leads out of the source, and then nothing in the body has a known type |
-| `Ord` | `cmp` of `()`, `!` | `cmp` of numbers and `char` calls an intrinsic, `three_way_compare` (the ground, H3); that of `bool` does arithmetic; `max`, `min`, `clamp` |
-| `Hash` | `()`, `!` | All others: they call a method of the `Hasher`, which can be ours |
+| A call of a function, with its types | What does that one run? | It is not read |
+| A method of a trait: `x.clone()`, `T::clone`, `a == b`, `*x`, `for` | Which impl do the types choose? | Only the caller of our function knows the type; several impls fit; `dyn` |
+| A call of an own parameter: `f(x)` | Whose code is it? A closure and a named function count where they stand in our code | `fn` pointer, `dyn`, a parameter of our function |
+| A value that can be dropped | What does this type drop? | A part of the type is not known |
 
-**How it is judged.** `what_scalars_run_is_read_from_their_code` has the whole list. `rustc_makes_nothing_else_for_what_runs_nothing` takes the address of each in one package and lets rustc print what it makes code for: these functions and no other. Programs on both sides are in `tests/rustc_reach` (`quiet_scalar_..`, `scalar_..`).
+| Read | Not read, so the call stays open |
+|---|---|
+| `if`, `match`, `&&`, `loop`, `while`, `for`, `break`, `return`, closures | `unsafe`, also as an empty block; `unsafe fn`, intrinsics, a foreign ABI: this is box H3 |
+| Fields, private ones too, `&`, `*`, casts, tuples, arrays, structs, `=` | What can panic: arithmetic, `x[i]`, `-x`; and `panic!` itself, which ends in `unsafe` |
+| `==`, `<`, `!`, calls and methods, private ones too | `?`, `a..b`, `[x; n]`, `async`, `const` and `try` blocks: nobody has looked at them yet |
+| Macros that ploke expands | Other macros, an item inside of the code |
+| | `default fn`: another impl can have its own (`impl_item_is_final`, `rustc_hir_analysis/src/check/check.rs`) |
+| | An attribute of which nobody has said that it does nothing |
 
-This is the first answer of step 2. The later kinds of steps take the place of "not read" and leave `Quiet` as it is.
+For a tuple rustc makes the code of `clone`, one call for each part (`build_clone_shim`, `rustc_mir_transform/src/shim.rs`), and so does ploke.
+
+**How it is judged.** `tests/steps.rs` has over 90 calls of `std` with types of ours. For each, rustc prints what it makes code for (`-Zprint-mono-items`): each function of ours in that list has to be in the answer, and each one of `std` has to be one that was read. The same file has the calls that must stay open. This judge found two faults while this was built: `==` of an `Option<Own>` lost `Own::eq`, since both have the path `PartialEq::eq`, and what a `for` makes and drops was no step. `tests/quiet.rs` has each kind of expression, for a `std` of a few items.
+
+**What is still coarse.** That a value was moved away is not looked at, as in our own code, so `Some(x.clone())` "can drop" an `Own`. `?` counts as part of the language, apart from its `From::from`.
+
+**Programs.** 31 programs `inside_*` in `tests/rustc_reach/fool.txt` open a door from a `clone`, `eq`, `cmp`, `hash`, `default`, `drop`, `from` or closure of ours that `std` runs inside of an `Option`, `Result`, tuple, reference or `Ordering`. None is called clear: 22 are found and nine are "can't tell". Each has a twin without the door, `quiet_inside_*` in `harmless.txt`: 21 are cleared, ten are not. What is open, and why:
+
+| | Reason |
+|---|---|
+| `Result: PartialEq`, `partial_cmp` of a tuple, `max` and `<` by `cmp`, `Hash` of an `Option`, a `Hasher`, the allocator | H3: an intrinsic or `unsafe` |
+| The drop inside of an `Option` or `Result` | In the programs with a door only: it counts as possible, not as certain |
+| A `T` of our function, a `fn` pointer | Only the caller knows it |
+| `hash` of a reference with `DefaultHasher` | Its code is `unsafe` |
+
+**A name that is not the one of `std`.** As long as `drop(1u8)` was "not read", it did no harm that ploke took `drop` for that of the prelude beside an item that it had not read. Now it would say "clear". An item of the module comes before packages, the prelude and the built-in types (`resolve_ident_in_lexical_scope`, `rustc_resolve/src/ident.rs`), so such a name is open if something unread can have it, here or behind a `*` import:
+
+| Unread | In code | In a signature, field or header |
+|---|---|---|
+| An item that a build script decides, `#[cfg(loud)] fn drop(..)` | Open for its name, as a value, type or macro | The same |
+| `#[cfg(loud)] use all::*` | Open for the names in `all`; for each name if `all` is not of this package | The same |
+| `use low::*` and `use Mode::*`, where a build script decides the module, the enum or a variant | Open for each name that it has not | The same |
+| A file that is missing | Open for each name | Open for each name |
+| A macro call that is not expanded | Open for each name | **Still taken as that of `std`.** A wrong "clear" needs a macro that makes a type called `Option` or `u16` |
+
+The rule is asked in one place, where a lookup goes on to what is further out (`Place::lookup_once`, `resolve/unresolved.rs`), so it also holds for a block, for the path of a `use` (there only for names that are written: rustc refuses the others, E0659), and for a `#[cfg(loud)] extern crate self as core;` in the whole package. A macro of `std` such as `thread_local!` makes only the names in its brackets, and these are not looked for.
+
+Members are the same: `#[cfg(loud)] fn fill(&self)` in an impl without a trait leaves the `fill` of a trait and of `Deref` open (`Unread::members`, `resolve/impls.rs`).
+
+The last box is open on purpose: to fill it would change what 13 tests expect, and is for the owner or the orchestrator to decide.
+
+## What more of `std` is worth, and what box H3 is worth (2027-01-01)
+
+Measured with `check-reach` on ploke itself, at 36e29c019. For each piece of code, all doubts on all its ways were written down, each with the type: `String: Clone`. The clone of an `Option<String>` counts as two, `Option: Clone` and `String: Clone`. 55,898 pieces are "can't tell". **17,095 of them have no other reason than `trait-item` and `std`**; the rest of this section is about these. 2,485 of them are tests.
+
+| What is known of `std` | Ends in | Settled | More |
+|---|---|---|---|
+| **Group a**: code that can be read as it is | `match`, fields, calls of other such code and of ours | **803** | |
+| and numbers, slices, reading a `String`, `Vec`, `BTreeMap` | intrinsics, `unsafe` on pointers | 7,320 | 6,517 |
+| and making, cloning, dropping these | the allocator | 13,674 | 6,354 |
+| and `Arc`, atomic numbers | atomics | 14,330 | 656 |
+| and `HashMap`, `HashSet` | the same, and random numbers for `RandomState` | 14,738 | 408 |
+| and locks, `Once`, time, environment, `Formatter`, files | the system, or a pointer that hides what it calls | 15,359 | 621 |
+| and traits of other packages, or of ours with an open type | not `std` | 17,095 | 1,736 |
+
+**So H3 is worth 13,935 pieces (the four lines after group a), and everything below it 803.** 9,669 of the 13,935 need nothing of group a. Without an answer to H3, 95% of these doubts stay, however well `std` is read.
+
+These are upper limits. A group counts as known for all types; where our own `Hash` or a closure with a door is behind it, the piece becomes "forbidden" or stays open. Each function was sorted by its path and not followed by a tool: of group a I read `Option` and `Result` in the source, the others I know by what they do. Pieces that also have `drop`, `deref` or `operator` as a reason are not counted here, and H3 takes `std` away from those too.
+
+**Group a in order of gain.** "Alone": only this one is missing. "Together": with all lines above it.
+
+| | Pieces with it | Alone | Together |
+|---|---|---|---|
+| `Option::as_ref` | 563 | 165 | 165 |
+| `Option::as_deref`. For a `String` inside it needs H3 | 317 | 82 | 247 |
+| `Into::into` with an impl of ours | 183 | 77 | 324 |
+| `Option::is_some` | 201 | 72 | 396 |
+| `Option::map` | 636 | 31 | 439 |
+| `Option: Clone` | 1,704 | 39 | 478 |
+| `Option::is_none` | 125 | 34 | 516 |
+| `Option: PartialEq` | 475 | 32 | 551 |
+| `PhantomData: Clone`, `: PartialEq` | 79, 55 | 34, 33 | 618 |
+| `Option: Default` | 185 | 30 | 649 |
+| `unwrap_or`, `and_then`, `is_some_and` of `Option` | 327, 291, 206 | 5, 3, 6 | 701 |
+| The others, at most 10 more each | | | 803 |
+
+**What needs H3, in order of gain, with group a known.** The first 25 of about 820 lines:
+
+| | Needs | Pieces with it | Alone | Together |
+|---|---|---|---|---|
+| `Vec: Drop` with its memory (so `String`, `PathBuf` too) | allocator | 7,369 | 469 | 573 |
+| `String: Clone` | allocator | 2,955 | 10 | 1,679 |
+| `String: PartialEq` | pointers | 1,586 | 668 | 2,469 |
+| `String: Deref`, `as_str` | pointers | 2,043 | 416 | 2,930 |
+| `slice::contains` | pointers | 1,246 | 418 | 3,832 |
+| `Vec: Clone` | allocator | 1,265 | 0 | 4,358 |
+| `PathBuf: Clone` | allocator | 985 | 3 | 5,047 |
+| `str: ToString` | allocator | 1,183 | 21 | 5,621 |
+| `Vec: Deref` | pointers | 1,443 | 174 | 5,832 |
+| `slice::iter` | pointers | 1,355 | 4 | 6,090 |
+| `str: PartialEq` | pointers | 524 | 110 | 6,272 |
+| `str::contains` | pointers | 342 | 71 | 6,465 |
+| `BTreeMap: Drop` | allocator | 870 | 13 | 6,591 |
+| `PathBuf: PartialEq` | pointers | 323 | 81 | 6,766 |
+| `Arc: Drop` | atomics | 785 | 6 | 6,887 |
+| `String: Ord` | pointers | 247 | 149 | 7,055 |
+| `Arc: Clone` | atomics | 278 | 0 | 7,222 |
+| `Vec: PartialEq` | pointers | 217 | 2 | 7,387 |
+| `Box: Drop` | allocator | 638 | 0 | 7,506 |
+| `Vec::len` | intrinsic | 346 | 113 | 7,637 |
+| `PathBuf: Deref` | pointers | 580 | 76 | 7,716 |
+| `OsStr::to_str` | pointers | 181 | 114 | 7,830 |
+| `Vec: Index` | pointers | 296 | 72 | 7,939 |
+| `Arc: Deref` | pointers | 257 | 49 | 8,049 |
+| `HashMap::get` | pointers, and calls `Hash` and `Hasher` | 232 | 39 | 8,154 |
+
+The list is long and flat after that: what H3 has to answer is the kinds of the bottom (may a call of the allocator, an intrinsic, a raw pointer in `std` count as running nothing of ours?), and not single functions.
+
+### What could go wrong with each line (for the owner)
+
+**A "yes" trusts what the compiler and the allocator do by themselves, and not a function.** `HashMap::get` would still be read. Its `unsafe` blocks would be read like other code, and each `T: Hash`, closure or drop in them stays a question to our call. So code of ours that `std` runs openly is found with a yes too. What a yes can miss is code that is run without a trace in the source of `std`. The third column is the list of those cases.
+
+| Line | Pieces more | What could run ours all the same | What guards it | My advice |
+|---|---|---|---|---|
+| **0. `discriminant_value` and arithmetic intrinsics**: `Ordering::is_lt`, `cmp` of numbers | part of line 1 | Nothing. It reads a number, or makes one | A closed list of the intrinsics by name. An unknown one stays open. `<`, `max` and `min` of our own types end here | Yes |
+| **1. `unsafe` on pointers**: `String: PartialEq`, `Vec: Deref`, `slice::iter`, `Option::take` | 6,517 | A pointer with its type taken away: `*const ()` that is cast back and called, as in a `Waker` or a `dyn`. `drop_in_place(p)` and `ptr::read(p)` run or make a `Drop` of an element | A call through a pointer or `dyn` stays open, as today. `drop_in_place` has to be a step, the drop of its `T`. `transmute` and a cast to a `fn` stay open. Programs: `drop_waker`, `outside_wake_by_table`, `drop_behind_reference_only` | Yes, with these three rules |
+| | | A panic inside (`x[i]`, `unwrap`): the **hook** of `set_hook`, then drops of what is alive | As in our own code: "can panic" stays in the answer, and the report lists who sets a hook. Program: `outside_panic_hook_from_before` | |
+| **2. The allocator**: `String: Clone`, `Vec: Drop` | 6,354 | Our own **`#[global_allocator]`**, or that of any package in the program. For a library, one in a program that we never see | Only "yes" if no read package has the attribute. If one has it, or a package is not read, each allocation leads to its `alloc`. A library gets the sentence "with the allocator of `std`". Program: `outside_global_allocator` | Yes, but the guard first |
+| | | Too little memory: `handle_alloc_error` ends the program. Its hook needs nightly | A nightly attribute or `set_alloc_error_hook` in the program leaves it open | |
+| | | **`Drop` of an element**: of a `Vec<Own>`, of a key | The drop of a `T` is a question, as above. Program: `drop_items_inside_std` | |
+| **3. Atomics**: `Arc: Clone`, `Arc: Drop` | 656 | `Arc: Drop` drops our value if it is the last. ploke cannot know if it is | It counts as dropped, always. The atomic number itself runs nothing | Yes |
+| **4. `HashMap`, `HashSet`** | 408 | Our own **`Hash`, `Eq`, `Borrow`**, and our own **`Hasher` or `BuildHasher`** | Questions to our types, as built for `Option`. `hashbrown` has to be read like `std`. Programs: `outside_hasher_of_builder`, `outside_borrowed_key` | Yes, after 1 and 2 |
+| | | `RandomState::new` asks the system for random numbers | It is foreign code, so a line for `getrandom`: "reads, changes nothing" | That line is a decision of its own |
+| `BTreeMap` (in 1 and 2) | | Our own **`Ord` or `Borrow`**, also one that breaks the rules of `Ord`. It can make the map wrong, but not run other code | `key.cmp(k.borrow())` is a question | As 1 and 2 |
+| **A closure** (in all) | | `retain(\|x\| ..)`, `sort_by`: it is run by `std` | It counts as run where it stands in our code, as today. A `fn` pointer or a parameter of ours stays open | No decision needed |
+
+Two things that a yes does not settle:
+
+- **Trust in `unsafe` itself.** If a block of `std` has a fault, anything can happen. The same is true for rustc. Nothing in ploke can guard it.
+- **Special impls.** About 140 functions of `core`, `alloc` and `std` are `default fn`. Which one runs depends on the type, and ploke leaves all of them open. Among them are the ways to compare, clone and search slices, and `to_string`. So `String: PartialEq`, `Vec: Clone` and `slice::contains` need H3 **and** this choice. It is my work and no decision: rustc's rule is `specialization_graph`, `Ancestors::leaf_def`.
 
 ## The bottom: what a second tool does (2027-01-01)
 

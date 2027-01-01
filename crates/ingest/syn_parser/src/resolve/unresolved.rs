@@ -20,7 +20,7 @@ use crate::parser::{
         ImplNode, ImplNodeId, ImportKind, ImportNode, ImportNodeId, InitializerId, ItemSpan,
         MacroCallNodeId, MacroCallOwner, MacroKind, MacroNode, MacroNodeId, MacroTypeId,
         ModuleKind, ModuleNodeId, OrdinaryTypeSourceId, PrimaryNodeId, StructNode, TraitNode,
-        TraitNodeId, TraitRefId, TypeDefNode, UnreadCause, VariantNode, VariantNodeId,
+        TraitNodeId, TraitRefId, TypeDefNode, UnreadCause, UnreadItem, VariantNode, VariantNodeId,
     },
     relations::SyntacticRelation,
     types::{GenericParamNode, TypeNode, VisibilityKind, WherePredicate},
@@ -28,14 +28,16 @@ use crate::parser::{
 
 use super::{
     RelationIndexer,
-    builds::{Conditional, Has, OfModules, There, conditional, has, is_guess},
+    builds::{Conditional, Doubts, Has, OfModules, There, conditional, has, is_guess},
     module_tree::ModuleTree,
     switched_off::{not_for_others, switched_off, undecided},
 };
 
 pub mod outside;
+mod perhaps_there;
 pub(super) mod traits_here;
 use outside::OutsidePath;
+use perhaps_there::{PerhapsNamed, PerhapsThere};
 
 const MAX_IMPORT_CHAIN_DEPTH: usize = 100;
 
@@ -159,6 +161,7 @@ impl Namespaces {
     const TYPES: Self = Self::new(true, false, false);
     const VALUES: Self = Self::new(false, true, false);
     const MACROS: Self = Self::new(false, false, true);
+    const ALL: Self = Self::new(true, true, true);
 
     const fn new(types: bool, values: bool, macros: bool) -> Self {
         Self {
@@ -337,13 +340,28 @@ pub(crate) struct GraphIndex<'a> {
     /// Those among them where what is not read can define a name that is known by a glob import. Not for a macro that makes only
     /// impls: [`KnownMacro`](ploke_mbe::KnownMacro).
     hides_globs: FxHashSet<ModuleNodeId>,
+    /// The names that can be there without a node, by the module or block.
+    perhaps_there: FxHashMap<Scope, Vec<PerhapsThere>>,
+    /// The enums of which only the build script could say that they are there as they are.
+    open_enums: FxHashSet<EnumNodeId>,
     /// What [`UnreadItem::perhaps_used`](crate::parser::nodes::UnreadItem::perhaps_used) says for each module.
     perhaps_used: FxHashMap<ModuleNodeId, Vec<Vec<String>>>,
-    /// The names of primitive types that an item or import of the package has too.
-    shadowed: FxHashSet<&'a str>,
+    /// The names of primitive types that an item or import of the package has too, or can have.
+    shadowed: FxHashSet<&'static str>,
     /// The name of the library in this package, by which its programs and tests import it.
     own_library: Option<String>,
     conditional: Conditional,
+}
+
+/// Who asks for a name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum AskedBy {
+    Code,
+    /// The type of a field or signature, or a trait in a header. Stays open: what an unread macro can make does not count here.
+    Type,
+    /// The path of a `use`. rustc refuses a name there that a macro or a glob import makes and that is also something further out
+    /// (E0659, `AmbiguityKind` in `rustc_resolve`).
+    Use,
 }
 
 impl<'a> GraphIndex<'a> {
@@ -407,6 +425,10 @@ impl<'a> GraphIndex<'a> {
                 _ => None,
             })
             .collect();
+        let doubts = Doubts::of(graph);
+        let open_enums = enums.values();
+        let open_enums = open_enums.filter(|node| doubts.has(&node.cfgs, node.span));
+        let open_enums = open_enums.map(|node| node.id).collect();
         let variants = enums.values().flat_map(|of| {
             let variants = of.variants.iter();
             variants.map(|node| (node.id, (of.id, node)))
@@ -414,18 +436,18 @@ impl<'a> GraphIndex<'a> {
         let variants = variants.collect();
         let macro_rules = graph.macros().iter();
         let macro_rules = macro_rules.filter(|node| node.kind == MacroKind::DeclarativeMacro);
-        let items_unread = graph
-            .unread_items()
-            .iter()
+        let home_of = |item: &UnreadItem| match (item.cause, item.owner) {
+            // The name of the module itself is known.
+            (UnreadCause::NoFile(module), _) => Some(module),
+            (UnreadCause::Syntax | UnreadCause::Script, MacroCallOwner::Module(module)) => {
+                Some(module)
+            }
+            (UnreadCause::Syntax | UnreadCause::Script, _) => None,
+        };
+        let items_unread = graph.unread_items().iter();
+        let items_unread = items_unread
             .filter(|item| !item.is_trait_alias())
-            .filter_map(|item| match (item.cause, item.owner) {
-                // The name of the module itself is known.
-                (UnreadCause::NoFile(module), _) => Some(module),
-                (UnreadCause::Syntax | UnreadCause::Script, MacroCallOwner::Module(module)) => {
-                    Some(module)
-                }
-                (UnreadCause::Syntax | UnreadCause::Script, _) => None,
-            });
+            .filter_map(home_of);
         let items_unread: Vec<_> = items_unread.collect();
         let calls_unread = graph
             .macro_calls()
@@ -465,10 +487,21 @@ impl<'a> GraphIndex<'a> {
                 perhaps_used.entry(module).or_default().extend(paths);
             }
         }
+        let perhaps_there = names_without_node(graph);
+        let mut shadowed: FxHashSet<_> = BUILTIN_TYPES
+            .into_iter()
+            .filter(|name| {
+                let mut all = perhaps_there.values().flatten();
+                all.any(|own| own.can_be(name, Namespace::Type))
+            })
+            .collect();
         let generics = generics_of_owners(graph);
         let params = generics.values().flat_map(|generics| generics.params);
         let types = graph.type_graph().iter();
-        let names = items.values().map(|item| item.name);
+        shadowed.extend(items.values().filter_map(|item| {
+            let mut names = BUILTIN_TYPES.into_iter();
+            names.find(|name| *name == item.name)
+        }));
         let calls = graph.macro_calls().iter();
         let context = graph.crate_context.as_ref();
         Self {
@@ -478,15 +511,17 @@ impl<'a> GraphIndex<'a> {
             generic_params: params.map(|param| (param.id, param)).collect(),
             traits: graph.traits().iter().map(|n| (n.id, n)).collect(),
             generics,
-            shadowed: names.filter(|name| BUILTIN_TYPES.contains(name)).collect(),
+            shadowed,
             items,
             enums,
             variants,
+            open_enums,
             imports,
             macro_rules: macro_rules.map(|node| (node.id, node)).collect(),
             call_spans: calls.map(|call| (call.id, call.span)).collect(),
             with_unread,
             hides_globs,
+            perhaps_there,
             perhaps_used,
             own_library: context.and_then(|context| {
                 let mut targets = context.targets.iter();
@@ -496,6 +531,61 @@ impl<'a> GraphIndex<'a> {
             conditional: conditional(graph),
         }
     }
+}
+
+/// What [`GraphIndex::perhaps_there`] has.
+fn names_without_node(graph: &ParsedCodeGraph) -> FxHashMap<Scope, Vec<PerhapsThere>> {
+    let cfg = graph.crate_context.as_ref().map(|context| &context.cfg);
+    let mut found = FxHashMap::<_, Vec<_>>::default();
+    let scope_of = |owner| match owner {
+        MacroCallOwner::Module(id) => Some(Scope::Module(id)),
+        MacroCallOwner::Initializer(id) => Some(Scope::Block(id)),
+        // Nobody can name what is in there without its type.
+        MacroCallOwner::Impl(_) | MacroCallOwner::Trait(_) => None,
+    };
+    for item in graph.unread_items() {
+        let scope = match item.cause {
+            UnreadCause::NoFile(module) => Some(Scope::Module(module)),
+            UnreadCause::Syntax | UnreadCause::Script => scope_of(item.owner),
+        };
+        // No build that is known has what only the script could bring.
+        let builds = cfg.filter(|_| item.cause != UnreadCause::Script);
+        let builds = builds.map(|cfg| cfg.builds(&item.cfgs));
+        if let Some(scope) = scope {
+            let names = PerhapsThere::of_item(item).into_iter();
+            let names = names.map(|own| PerhapsThere { builds, ..own });
+            found.entry(scope).or_default().extend(names);
+        }
+    }
+    for call in graph.macro_calls() {
+        let is_open = match &call.outcome {
+            // No `name!` of `std` makes an item whose name is not in its brackets, and no name that it makes is a function:
+            // `thread_local!`.
+            CallOutcome::Gap(CallGap::OtherPackage(_)) => call.has_impl,
+            // A built-in derive makes nothing with a name, also when it fails.
+            CallOutcome::Gap(gap) => !matches!(gap, CallGap::Derive(_)),
+            outcome => is_guess(outcome),
+        };
+        let owner = match call.place {
+            // The item is there as it is written. See `GraphIndex::new`.
+            CallPlace::Attribute { on: Some(_), .. } | CallPlace::Type { .. } => continue,
+            CallPlace::Items(owner)
+            | CallPlace::Derive { owner, .. }
+            | CallPlace::Attribute {
+                owner, on: None, ..
+            } => owner,
+        };
+        if is_open
+            && call.known_macro().is_none()
+            && let Some(scope) = scope_of(owner)
+        {
+            let builds = cfg.map(|cfg| cfg.builds(&call.cfgs));
+            let made = PerhapsThere::any(PerhapsNamed::Made, Why::Unread);
+            let names = found.entry(scope).or_default();
+            names.push(PerhapsThere { builds, ..made });
+        }
+    }
+    found
 }
 
 impl GraphIndex<'_> {
@@ -734,6 +824,53 @@ impl<'a> ModuleNames<'a> {
         }
     }
 
+    /// Why `id` can have variants that are not known: only the build script could say that it is there as it is. Then there can be
+    /// another enum with its name, or the script brings a variant.
+    pub(super) fn can_have_more(&self, id: EnumNodeId) -> Option<Cause> {
+        self.more_by_script(id).map(Perhaps::cause)
+    }
+
+    fn more_by_script(&self, id: EnumNodeId) -> Option<Perhaps> {
+        let names = self
+            .library
+            .filter(|_| !self.homes.contains_key(&id.into()));
+        let names = names.unwrap_or(self);
+        let is_open = names.index.open_enums.contains(&id);
+        is_open.then(|| Perhaps {
+            module: names
+                .homes
+                .get(&id.into())
+                .copied()
+                .unwrap_or(names.tree.root()),
+            why: Why::ByScript,
+        })
+    }
+
+    /// [`Self::more_by_script`] for the enum that `glob` reads.
+    fn more_variants(
+        &'a self,
+        glob: ImportNodeId,
+        user: Place<'a>,
+    ) -> Result<Option<Perhaps>, SynParserError> {
+        let names = self.target_of(glob);
+        for source in names.sources_of(glob) {
+            // The enum, or an import of it
+            if let Importable::Item(id) = source
+                && let Some(binding) = names.binding(id, Namespace::Type, user, 0)?
+            {
+                let enums = binding.items.iter().filter_map(|(names, item)| match item {
+                    Importable::Item(PrimaryNodeId::Enum(id)) => Some((names, *id)),
+                    _ => None,
+                });
+                let mut more = enums.filter_map(|(names, id)| names.more_by_script(id));
+                if let Some(why) = more.next().or(binding.undecided) {
+                    return Ok(Some(why));
+                }
+            }
+        }
+        Ok(None)
+    }
+
     /// The module with `id`, or `id` itself, if nobody knows whether it is there where the code of `user` is.
     fn in_doubt_for(&self, id: PrimaryNodeId, user: Place<'_>) -> Option<ModuleNodeId> {
         if self.undecided.is_empty() {
@@ -772,6 +909,7 @@ impl<'a> ModuleNames<'a> {
             item: None,
             part: None,
             is_outside: false,
+            by: AskedBy::Type,
             only: None,
         }
     }
@@ -910,6 +1048,9 @@ impl<'a> ModuleNames<'a> {
     /// The root of the crate that `name` stands for, if it is this one or the library of the package.
     /// `extern crate` in the root module makes a name known in the whole crate.
     pub(super) fn crate_root(&'a self, name: &str) -> Option<Place<'a>> {
+        if self.package_perhaps_there(name).is_some() {
+            return None;
+        }
         let root = self.at(self.tree.root());
         let mut declared = root.named(name, root).filter_map(|id| match id {
             PrimaryNodeId::Import(id) => self.import(id),
@@ -920,6 +1061,16 @@ impl<'a> ModuleNames<'a> {
             Some(import) => self.root_of_extern_crate(import),
             None => self.library_root(name),
         }
+    }
+
+    /// Why an `extern crate` line without a node can make `name` known in the whole crate. Such a line comes before the package
+    /// that has the name (`extern_prelude_get_item` in `rustc_resolve/src/lib.rs`).
+    fn package_perhaps_there(&self, name: &str) -> Option<Perhaps> {
+        let module = self.tree.root();
+        let mut all = self.index.perhaps_there.get(&Scope::Module(module))?.iter();
+        let own = all.find(|own| own.is_package && own.can_be(name, Namespace::Type))?;
+        let why = own.why;
+        Some(Perhaps { module, why })
     }
 
     /// The same for the crate that an `extern crate` line names.
@@ -1379,15 +1530,26 @@ impl<'a> ModuleNames<'a> {
     /// Why `path`, written by `user`, was not linked to an item that `fits`.
     ///
     /// `skip` is the import being explained, which would otherwise find itself in `use name;`.
+    /// The last name can be in any of `namespaces`.
     pub(super) fn explain(
         &self,
         user: Place<'_>,
-        path: &[String],
+        (path, namespaces): (&[String], &[Namespace]),
         skip: Option<ImportNodeId>,
         fits: impl Fn(PrimaryNodeId) -> bool,
     ) -> Result<Cause, SynParserError> {
+        let user = match skip {
+            Some(_) => user.asking(AskedBy::Use),
+            None => user,
+        };
         let mut place = self.at(user.module).definition();
         let mut names = path.iter().map(String::as_str).peekable();
+        if let Some(name) = path.iter().find(|name| !name.is_empty())
+            && let Some(why) = self.package_perhaps_there(name)
+            && (path[0].is_empty() || place.named(name, user).next().is_none())
+        {
+            return Ok(why.cause());
+        }
         if names.next_if(|name| name.is_empty()).is_some() {
             // `::name` is another crate, except that in edition 2015 it may also be an item of this one.
             place = self.at(self.tree.root());
@@ -1433,6 +1595,17 @@ impl<'a> ModuleNames<'a> {
                 }
             }
             let is_last = names.peek().is_none();
+            let namespaces = match is_last {
+                true => namespaces,
+                false => &[Namespace::Type],
+            };
+            for namespace in namespaces {
+                if found.is_empty()
+                    && let Some(why) = place.perhaps_there(name, *namespace, &[user], true)?
+                {
+                    return Ok(why.cause());
+                }
+            }
             if place.has_several(name, user, skip)? {
                 return Ok(Cause::Several {
                     module: place.module,
@@ -1594,6 +1767,8 @@ pub(super) struct Place<'a> {
     part: Option<AnyNodeId>,
     /// Others ask what this library offers, and not its own code.
     is_outside: bool,
+    /// See [`Place::perhaps_there`].
+    by: AskedBy,
     /// Only one of the builds of the code asks.
     only: Option<Builds>,
 }
@@ -1872,9 +2047,15 @@ impl<'a> Place<'a> {
         if has_own {
             return Ok(found);
         }
+        // Each step from here on goes further out.
+        if let Some(why) = self.perhaps_there(name, namespace, users, found.is_empty())? {
+            found.push(Binding::if_there(why));
+            return Ok(found);
+        }
         // An import by name, of which only the package that it leads to could say whether it has this kind of name
         let by_name = found.len();
         let inner_users = [users, &[self]].concat();
+        let mut more = None;
         for glob in self.globs(users[0]) {
             if !self.is_visible(glob.into(), users)? || !seen.insert(glob) {
                 continue;
@@ -1896,6 +2077,7 @@ impl<'a> Place<'a> {
                             through.push(variant);
                         }
                     }
+                    more = more.or(self.names.more_variants(glob, users[0])?);
                     through
                 }
             };
@@ -1920,7 +2102,98 @@ impl<'a> Place<'a> {
                 why: Why::Unread,
             })]);
         }
+        let counts_any = names.tree.are_imports_settled() && users[0].asked_by() != AskedBy::Use;
+        if found.is_empty() && self.block.is_none() && counts_any {
+            // Another module with this name can have it.
+            let own = names.undecided_for(self.module.into(), users[0]);
+            let own = own.filter(|why| why.why == Why::ByScript);
+            found.extend(own.or(more).map(Binding::if_there));
+        }
         Ok(found)
+    }
+
+    /// Why something without a node can be `name` in this module or block. `with_any`: also what can have any name.
+    ///
+    /// That does not count for every [`AskedBy`], nor while imports are linked.
+    fn perhaps_there(
+        self,
+        name: &str,
+        namespace: Namespace,
+        users: &[Place<'a>],
+        with_any: bool,
+    ) -> Result<Option<Perhaps>, SynParserError> {
+        let names = self.names;
+        let Some(all) = names.index.perhaps_there.get(&self.scope()) else {
+            return Ok(None);
+        };
+        let with_any = with_any && names.tree.are_imports_settled();
+        'names: for own in all {
+            let counts = match &own.name {
+                PerhapsNamed::One(_) => true,
+                PerhapsNamed::Any | PerhapsNamed::Glob(_) => {
+                    with_any && users[0].asked_by() != AskedBy::Use
+                }
+                PerhapsNamed::Made => with_any && users[0].asked_by() == AskedBy::Code,
+            };
+            if !counts || !own.can_be(name, namespace) {
+                continue;
+            }
+            let for_user = |builds: Builds| builds.and(users[0].builds()).has_any();
+            if !own.builds.is_none_or(for_user) {
+                continue;
+            }
+            for user in users {
+                let is_seen = own.visibility == VisibilityKind::Public
+                    || user.is_in(names)
+                        && names
+                            .tree
+                            .is_in_scope(&own.visibility, self.module, user.module)?;
+                if !is_seen {
+                    continue 'names;
+                }
+            }
+            if let PerhapsNamed::Glob(path) = &own.name
+                && let Some(inner) = self.asking(AskedBy::Use).perhaps_module(path)?
+                && inner.names.knows_globs(inner.module)
+                && inner
+                    .lookup(name, namespace, self.asking(AskedBy::Use), None)?
+                    .is_empty()
+            {
+                continue;
+            }
+            return Ok(Some(Perhaps {
+                module: self.module,
+                why: own.why,
+            }));
+        }
+        Ok(None)
+    }
+
+    pub(super) fn asking(self, by: AskedBy) -> Self {
+        Self { by, ..self }
+    }
+
+    fn asked_by(self) -> AskedBy {
+        match self.item {
+            Some(PrimaryNodeId::Import(_)) => AskedBy::Use,
+            _ => self.by,
+        }
+    }
+
+    /// Why nobody knows what the first name of `path`, the path of a type, stands for here. [`ModuleNames::explain`] does not look
+    /// at the blocks around, nor at what hides the name of a glob import.
+    pub(super) fn doubt_about_start(
+        self,
+        path: &[String],
+    ) -> Result<Option<Cause>, SynParserError> {
+        let Some(name) = path
+            .first()
+            .filter(|name| !traits_here::is_path_word(name) && *name != "Self")
+        else {
+            return Ok(None);
+        };
+        let found = self.lookup(name, Namespace::Type, self, None)?;
+        Ok(found.iter().find_map(Binding::doubt))
     }
 
     /// Whether `name` stands for several types or modules here, or for one and something from another package.

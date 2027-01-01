@@ -101,6 +101,8 @@ pub struct Code {
     /// The parameters of the function. Their types are in the graph.
     pub params: Box<[Param]>,
     pub root: Root,
+    /// Of `default fn` in an impl: an impl for fewer types can have another one in its place. Read by `syn` 2 only.
+    pub is_default: bool,
     /// What is written in a way that `syn` does not read, wherever it stands. It can name and run anything.
     pub unread: Vec<BodyPlace>,
     /// All attributes in the code but comments, also in code that a `cfg` leaves out.
@@ -166,6 +168,7 @@ impl Code {
             owner,
             params: Box::default(),
             root: Root::Unread,
+            is_default: false,
             unread: Vec::new(),
             attributes: Vec::new(),
             left_out: Vec::new(),
@@ -867,6 +870,7 @@ impl Code {
             owner: _,
             params: _,
             root: _,
+            is_default: _,
             unread,
             attributes,
             left_out,

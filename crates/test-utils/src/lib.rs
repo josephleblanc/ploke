@@ -6,6 +6,7 @@
 )]
 
 pub mod fixture_dbs;
+pub mod ran;
 pub mod type_shape_matrix;
 
 pub use fixture_dbs::{

@@ -176,9 +176,11 @@ fn check(lib: &str, asked: &[&str]) {
             .iter()
             .map(|field| impls.type_at(&site, field.type_id).expect("a type"))
             .collect();
-        let Outcome { runs, ty } = impls
+        let Outcome { runs, dropped, ty } = impls
             .operation(&site, &types[0], operation(row[1], &types[1], &types[2]))
             .expect("an answer");
+        // No code of `std` is read here.
+        assert_eq!(dropped, []);
         let (methods, is_all) = match runs {
             ploke_core::Answer::All(methods) => (methods, true),
             ploke_core::Answer::AtLeast(more) => (more.found, false),
@@ -448,7 +450,8 @@ fn answer(lib: &str, code: &str) -> String {
 }
 
 fn shown(graph: &ParsedCodeGraph, impls: &Impls<'_>, found: Outcome) -> String {
-    let Outcome { runs, ty } = found;
+    let Outcome { runs, dropped, ty } = found;
+    assert_eq!(dropped, []);
     let causes = |gaps: &[syn_parser::resolve::impls::Doubt]| {
         let gaps = gaps.iter().map(|gap| format!("? {}", impls.reason(gap)));
         gaps.collect::<Vec<_>>()

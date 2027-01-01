@@ -3,13 +3,16 @@
 //! Each `match` names every kind of part, so that a new one cannot be forgotten.
 
 use super::names::{Leads, Meaning, Names, Rib, Scope, Site, UNREAD};
-use super::types::{self, CodeStart, CodeTypes, Meant, OfTrait, What};
+use super::steps::{self, CodeStep, Places};
+use super::types::{self, CodeStart, CodeTypes, Meant, OfTrait, Typed, What};
 use super::*;
+use crate::parser::bodies::BodyPlace;
 use crate::parser::code::{
     Arg, Args, Block, BlockId, Code, Expanded, Expr, ExprId, Function, Item, ItemKind, LocalId,
     MacroCallId, MethodCallId, Param, Pat, PatId, PathId, PathStart, Root, Statement, TypeRef,
     TypeRefId,
 };
+use crate::resolve::impls::Ran;
 
 use ploke_mbe::BuiltinDerive;
 
@@ -23,6 +26,8 @@ pub(super) struct Walk<'w, 'r, 'a, 'g> {
     meant: Meant<'a>,
     /// The number of the use of each `x.name()`, whose lead comes with the types.
     methods: HashMap<MethodCallId, usize>,
+    /// The same for each path that is called or named as a value, where a function outside or in the code of `std` is meant.
+    paths: HashMap<PathId, usize>,
     /// The same for each operator and `for`.
     operators: HashMap<ExprId, usize>,
 }
@@ -33,6 +38,8 @@ pub(super) struct Named<'g> {
     pub(super) uses: Vec<CodeUse<'g>>,
     pub(super) locals: Vec<(PathId, LocalId)>,
     pub(super) types: CodeTypes,
+    /// Only while the code of `std` is read.
+    pub(super) steps: Option<Vec<CodeStep>>,
 }
 
 /// The uses in the order of the text.
@@ -43,7 +50,7 @@ pub(super) fn uses_in<'g, 'a>(
 ) -> Result<Named<'g>, SynParserError> {
     let mut walk = tracing::trace_span!("index/read code/bodies/names in bodies")
         .in_scope(|| walk_of(names, site, code))?;
-    let typed = {
+    let mut typed = {
         let _held = tracing::trace_span!("index/read code/bodies/held values").entered();
         walk.meant.locals = walk.found.locals.iter().copied().collect();
         walk.meant.held = dropped::values_of(code, &walk.found.uses);
@@ -53,13 +60,22 @@ pub(super) fn uses_in<'g, 'a>(
     };
     let _leads = tracing::trace_span!("index/read code/bodies/where names lead").entered();
     let mut found = walk.found;
-    for (id, meant) in typed.methods {
+    for (id, meant) in std::mem::take(&mut typed.methods) {
         let own = &mut found.uses[walk.methods[&id]];
         let name = code.text(code[id].name);
         let Leads { found, gaps, .. } = walk.scope.leads_of(meant, name, typed.types.gaps());
         own.leads = Answer::new(found, gaps);
     }
-    for own in typed.unwritten {
+    let places = Places {
+        paths: &walk.paths,
+        methods: &walk.methods,
+    };
+    let is_source = names.impls.reads_source();
+    if is_source {
+        found.steps = steps::steps_of(names.impls, &found.uses, &typed, &places);
+    }
+    let mut drops = Drops::default();
+    for own in std::mem::take(&mut typed.unwritten) {
         let runs = (own.runs, own.is_choice);
         let leads = walk.scope.leads_of_all(runs, typed.types.gaps());
         let kind = match own.what {
@@ -68,7 +84,10 @@ pub(super) fn uses_in<'g, 'a>(
                 continue;
             }
             What::Deref => UseKind::Deref,
-            What::Drop => UseKind::Drop,
+            What::Drop => {
+                drops.add(&mut found.uses, own.place, leads);
+                continue;
+            }
         };
         found.uses.push(CodeUse {
             place: own.place,
@@ -107,6 +126,29 @@ pub(super) fn uses_in<'g, 'a>(
             *leads = vec![lead];
         }
     }
+    let ran = match is_source {
+        true => Vec::new(),
+        false => ran_by_std(names.impls, &typed, &places, &found.uses)?,
+    };
+    for (at, ran) in ran {
+        let one = &mut found.uses[at];
+        let Answer::All(leads) = &mut one.leads else {
+            unreachable!("only those with one lead are asked");
+        };
+        let itself = Lead {
+            how: How::Quiet,
+            to: leads.remove(0).to,
+        };
+        *leads = walk.scope.leads_to(ran.methods, How::One);
+        leads.retain(|lead| *lead != itself);
+        leads.insert(0, itself);
+        if !ran.dropped.is_empty() {
+            // Whether the value is still there then is not known, as for a value of the code itself.
+            let leads = walk.scope.leads_to(ran.dropped, How::OneOf);
+            let place = one.place;
+            drops.add(&mut found.uses, place, Answer::All(leads));
+        }
+    }
     for one in &mut found.uses {
         let leads = match &mut one.leads {
             Answer::All(leads) => leads,
@@ -124,6 +166,86 @@ pub(super) fn uses_in<'g, 'a>(
     found.uses.sort_by_key(|one| (one.place, one.kind));
     found.locals.sort_unstable();
     Ok(found)
+}
+
+/// Where the uses of the kind [`UseKind::Drop`] are. Each place has one.
+#[derive(Default)]
+struct Drops {
+    places: HashMap<BodyPlace, usize>,
+}
+
+impl Drops {
+    fn add(
+        &mut self,
+        uses: &mut Vec<CodeUse<'_>>,
+        place: BodyPlace,
+        leads: Answer<Vec<Lead>, BodyCause>,
+    ) {
+        let Some(at) = self.places.get(&place) else {
+            self.places.insert(place, uses.len());
+            uses.push(CodeUse {
+                place,
+                kind: UseKind::Drop,
+                path: Vec::new(),
+                leads,
+            });
+            return;
+        };
+        let parts = |leads: Answer<Vec<Lead>, BodyCause>| match leads {
+            Answer::All(leads) => (leads, Vec::new()),
+            Answer::AtLeast(some) => (some.found.clone(), some.gaps().to_vec()),
+        };
+        let own = &mut uses[*at].leads;
+        let (mut found, mut gaps) = parts(own.clone());
+        let (more, others) = parts(leads);
+        found.extend(more.into_iter().filter(|lead| !own_has(own, lead)));
+        gaps.extend(others);
+        *own = Answer::new(found, gaps);
+    }
+}
+
+fn own_has(own: &Answer<Vec<Lead>, BodyCause>, lead: &Lead) -> bool {
+    match own {
+        Answer::All(leads) => leads.contains(lead),
+        Answer::AtLeast(some) => some.found.contains(lead),
+    }
+}
+
+/// What the functions of `std` run that the code calls or names, each with the number of its use, as far as it is known. The
+/// others stay as they are.
+fn ran_by_std(
+    impls: &Impls<'_>,
+    typed: &Typed<'_>,
+    places: &Places<'_>,
+    uses: &[CodeUse<'_>],
+) -> Result<Vec<(usize, Ran)>, SynParserError> {
+    let mut all = Vec::new();
+    for own in &typed.handed {
+        let Some(at) = places.of(own.at) else {
+            continue;
+        };
+        let Answer::All(leads) = &uses[at].leads else {
+            continue;
+        };
+        let [
+            Lead {
+                how: How::One | How::AnyImpl,
+                to: LeadTo::Outside(_),
+            },
+        ] = &leads[..]
+        else {
+            continue;
+        };
+        let args = typed.types.answers(&own.args);
+        let args = args.into_iter().map(|arg| match arg {
+            Answer::All(arg) => Some(arg),
+            Answer::AtLeast(_) => None,
+        });
+        if let Some(ran) = impls.ran_by(&own.site, &own.scheme, args.collect())? {
+            all.push((at, ran));
+        }
+    }
+    Ok(all)
 }
 
 /// The headers of the impls. No type of an expression is asked for: that needs the impls.
@@ -147,6 +269,7 @@ fn walk_of<'w, 'r, 'a, 'g>(
         headers: Vec::new(),
         meant: Meant::default(),
         methods: HashMap::new(),
+        paths: HashMap::new(),
         operators: HashMap::new(),
     };
     if let Root::Code(id) | Root::ItemsInGraph(id) = code.root {
@@ -245,6 +368,12 @@ impl<'a, 'g> Walk<'_, '_, 'a, 'g> {
                     self.meant.of_traits.insert(id, OfTrait { at, site });
                 }
                 self.meant.values.insert(id, value);
+                // A const has gaps, and the function is asked for only where all is known.
+                if let [lead] = &leads.found[..]
+                    && (matches!(lead.to, LeadTo::Outside(_)) || self.scope.reads_source())
+                {
+                    self.paths.insert(id, self.found.uses.len());
+                }
             }
             UseKind::Literal | UseKind::Pattern => {
                 let own = self.scope.constructor(id, &leads, namespace)?;

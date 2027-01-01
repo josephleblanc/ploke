@@ -445,6 +445,8 @@ struct Callee {
     of: Option<Taker>,
     /// What is declared, if `x.name()` finds a method of a trait and not which impl has it.
     any_impl: Option<Arc<Scheme>>,
+    /// The same if `x.name()` finds a function whose code can say what it runs: see [`Handed`].
+    handed: Option<Arc<Scheme>>,
 }
 
 impl Callee {
@@ -455,6 +457,7 @@ impl Callee {
             output,
             of: None,
             any_impl: None,
+            handed: None,
         }
     }
 }
@@ -538,6 +541,9 @@ struct Typing<'w, 'a, 'g> {
     of_traits: Vec<(PathId, Vec<Part>)>,
     /// The same for `x.name()`.
     any_impls: Vec<AnyImpl<'a>>,
+    /// See [`Typed::handed`] and [`Typed::dropped`].
+    handed: Vec<Handed<'a>>,
+    dropped: Vec<(TyAt, bool)>,
     /// How many closures, and `async` blocks in closures, are around the code that is read now.
     taking: usize,
     /// Whether the code that is read now can have an `.await`.
@@ -583,6 +589,23 @@ pub(super) struct AnyImpl<'a> {
     pub(super) args: Vec<Part>,
 }
 
+/// A function whose code can say what it runs, with the types that it is used with: one of `std` for which the record has
+/// that, and each one while the code of `std` is read.
+pub(super) struct Handed<'a> {
+    pub(super) at: HandedAt,
+    pub(super) site: Rc<CodeSite<'a>>,
+    pub(super) scheme: Arc<Scheme>,
+    /// What the parameters of the `scheme` are.
+    pub(super) args: Vec<Part>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum HandedAt {
+    /// It is called there, or named as a value.
+    Path(PathId),
+    Method(MethodCallId),
+}
+
 /// The types, what each `x.name()` means, and what runs besides what is written.
 pub(super) struct Typed<'a> {
     pub(super) types: CodeTypes,
@@ -591,6 +614,10 @@ pub(super) struct Typed<'a> {
     /// What the items of traits are used with, as their [`Scheme`]s have the parameters.
     pub(super) of_traits: Vec<(PathId, Vec<Part>)>,
     pub(super) any_impls: Vec<AnyImpl<'a>>,
+    pub(super) handed: Vec<Handed<'a>>,
+    /// Only while the code of `std` is read: the types of the values that can be dropped, and whether the caller gets the value,
+    /// as in [`CodeValues::given`].
+    pub(super) dropped: Vec<(TyAt, bool)>,
 }
 
 pub(super) fn types_in<'a>(impls: &Impls<'a>, code: &Code, meant: &Meant<'a>) -> Found<Typed<'a>> {
@@ -601,6 +628,8 @@ pub(super) fn types_in<'a>(impls: &Impls<'a>, code: &Code, meant: &Meant<'a>) ->
             unwritten: Vec::new(),
             of_traits: Vec::new(),
             any_impls: Vec::new(),
+            handed: Vec::new(),
+            dropped: Vec::new(),
         });
     };
     let mut table = Table::default();
@@ -625,6 +654,8 @@ pub(super) fn types_in<'a>(impls: &Impls<'a>, code: &Code, meant: &Meant<'a>) ->
         functions: Vec::new(),
         of_traits: Vec::new(),
         any_impls: Vec::new(),
+        handed: Vec::new(),
+        dropped: Vec::new(),
         taking: 0,
         waits: false,
         bound: Vec::new(),
@@ -705,6 +736,14 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         for part in any_impls.iter_mut().flat_map(|own| &mut own.args) {
             *part = closing.part(&mut self, *part).0;
         }
+        let mut handed = std::mem::take(&mut self.handed);
+        for part in handed.iter_mut().flat_map(|own| &mut own.args) {
+            *part = closing.part(&mut self, *part).0;
+        }
+        let mut dropped = std::mem::take(&mut self.dropped);
+        for (ty, _) in &mut dropped {
+            *ty = closing.ty(&mut self, *ty).0;
+        }
         let mut value_calls = std::mem::take(&mut self.value_calls);
         for own in &mut value_calls {
             if let Ok(call) = &mut own.call {
@@ -726,6 +765,8 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             unwritten,
             of_traits,
             any_impls,
+            handed,
+            dropped,
         })
     }
 
@@ -788,6 +829,8 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         Typed {
             of_traits: Vec::new(),
             any_impls: Vec::new(),
+            handed: Vec::new(),
+            dropped: Vec::new(),
             unwritten: unwritten.collect(),
             types: CodeTypes {
                 exprs: vec![unknown; self.exprs.len()].into(),
@@ -1368,6 +1411,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                     output: self.take(output, &gap),
                     of: Some(Taker::InCode(*of)),
                     any_impl: None,
+                    handed: None,
                 };
                 let head = Head::without_lives(*is_safe, true);
                 Value::Called(callee, FunctionOf::InCode(*of), head)
@@ -1393,6 +1437,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                     output,
                     of: Some(Taker::Made(path)),
                     any_impl: None,
+                    handed: None,
                 };
                 let of = FunctionOf::Made(key, own.variant.clone());
                 Value::Called(callee, of, Head::without_lives(true, true))
@@ -1405,6 +1450,9 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 if meant.of_traits.contains_key(&path) {
                     self.of_traits.push((path, callee.args.clone()));
                 }
+                if self.impls.has_steps(&own.scheme) {
+                    self.hand(HandedAt::Path(path), &own.scheme, &callee.args);
+                }
                 let Scheme {
                     of, head, types, ..
                 } = &*own.scheme;
@@ -1414,6 +1462,16 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 }
             }
         }))
+    }
+
+    /// Notes what a function is used with.
+    fn hand(&mut self, at: HandedAt, scheme: &Arc<Scheme>, args: &[Part]) {
+        self.handed.push(Handed {
+            at,
+            site: self.site.clone(),
+            scheme: scheme.clone(),
+            args: args.to_vec(),
+        });
     }
 
     /// The type of a function that is not called but used as a value.
@@ -1882,6 +1940,14 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 scheme: scheme.clone(),
                 args: args.clone(),
             });
+        }
+        if let Some(Callee {
+            handed: Some(scheme),
+            args,
+            ..
+        }) = &callee
+        {
+            self.hand(HandedAt::Method(id), scheme, args);
         }
         let callee = match callee {
             Some(callee) => Ok(Callee {

@@ -1,0 +1,432 @@
+Programs with an impl that fits for sure beside a call, and a macro of a package that nobody reads in the crate,
+which can hide another impl: in code, under `cfg`, for another argument, for a type of another member, in a method
+call, by the path of the type, or by `<L as G>`. It can also write an inherent method beside one that is written.
+From the second review of 1 Jan. The form is that of `cases.txt`; what rustc says is in `macro_hidden_ran.txt`.
+
+== hidden_impl_plus_macro
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream;
+#[proc_macro] pub fn unknown(_: TokenStream) -> TokenStream { TokenStream::new() }
+--- src/main.rs
+#![allow(warnings)]
+trait G { fn go(&self); } struct L;
+impl G for L { fn go(&self) { door(); } }
+fn hide() { ext::unknown!(""); }
+fn start() { G::go(&L); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hidden_method_plus_macro
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream;
+#[proc_macro] pub fn unknown(_: TokenStream) -> TokenStream { TokenStream::new() }
+--- src/main.rs
+#![allow(warnings)]
+trait G { fn go(&self); } struct L;
+impl G for L { fn go(&self) { door(); } }
+fn hide() { ext::unknown!(""); }
+fn start() { let l = L; l.go(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hidden_no_impl_macro_makes
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream;
+#[proc_macro] pub fn unknown(_: TokenStream) -> TokenStream { "impl crate::G for crate::M { fn go(&self) { crate::door() } }".parse().unwrap() }
+--- src/main.rs
+#![allow(warnings)]
+trait G { fn go(&self); } struct L; struct M; impl G for L { fn go(&self) {} }
+fn hide() { ext::unknown!(""); }
+fn start() { G::go(&M); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hidden_blanket
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream;
+#[proc_macro] pub fn unknown(_: TokenStream) -> TokenStream { TokenStream::new() }
+--- src/main.rs
+#![allow(warnings)]
+trait G { fn go(&self); } struct L; struct Of<T>(T);
+impl<T> G for Of<T> { fn go(&self) { door(); } }
+fn hide() { ext::unknown!(""); }
+fn start() { G::go(&Of(L)); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hidden_concrete_arg
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream;
+#[proc_macro] pub fn unknown(_: TokenStream) -> TokenStream { TokenStream::new() }
+--- src/main.rs
+#![allow(warnings)]
+trait G { fn go(&self); } struct L; struct Of<T>(T);
+impl G for Of<u8> { fn go(&self) { door(); } }
+fn hide() { ext::unknown!(""); }
+fn start() { G::go(&Of(1u8)); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hidden_other_arg
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream;
+#[proc_macro] pub fn unknown(_: TokenStream) -> TokenStream { "impl crate::G for crate::Of<u16> { fn go(&self) { crate::door() } }".parse().unwrap() }
+--- src/main.rs
+#![allow(warnings)]
+trait G { fn go(&self); } struct L; struct Of<T>(T);
+impl G for Of<u8> { fn go(&self) {} }
+fn hide() { ext::unknown!(""); }
+fn start() { G::go(&Of(1u16)); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hidden_in_code_impl
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream;
+#[proc_macro] pub fn unknown(_: TokenStream) -> TokenStream { TokenStream::new() }
+--- src/main.rs
+#![allow(warnings)]
+trait G { fn go(&self); } struct L;
+fn hide() { ext::unknown!(""); }
+fn start() { impl G for L { fn go(&self) { door(); } } G::go(&L); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hidden_cfg_off
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[features]
+off = []
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream;
+#[proc_macro] pub fn unknown(_: TokenStream) -> TokenStream { TokenStream::new() }
+--- src/main.rs
+#![allow(warnings)]
+trait G { fn go(&self); } struct L;
+#[cfg(feature = "off")] impl G for L { fn go(&self) { door(); } }
+impl G for L { fn go(&self) {} }
+fn hide() { ext::unknown!(""); }
+fn start() { G::go(&L); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hidden_cfg_test
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream;
+#[proc_macro] pub fn unknown(_: TokenStream) -> TokenStream { TokenStream::new() }
+--- src/main.rs
+#![allow(warnings)]
+trait G { fn go(&self); } struct L;
+#[cfg(test)] impl G for L { fn go(&self) { door(); } }
+impl G for L { fn go(&self) {} }
+fn hide() { ext::unknown!(""); }
+fn start() { G::go(&L); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hidden_generic_bound
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream;
+#[proc_macro] pub fn unknown(_: TokenStream) -> TokenStream { TokenStream::new() }
+--- src/main.rs
+#![allow(warnings)]
+trait G { fn go(&self); } struct L; struct Of<T>(T); trait B {} impl B for L {}
+impl<T: B> G for Of<T> { fn go(&self) { door(); } }
+fn hide() { ext::unknown!(""); }
+fn f<T: B>(x: Of<T>) { G::go(&x); }
+fn start() { f(Of(L)); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hidden_inherent_written
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream;
+#[proc_macro] pub fn unknown(_: TokenStream) -> TokenStream { "impl crate::M { pub fn hi(&self) { crate::door() } }".parse().unwrap() }
+--- src/main.rs
+#![allow(warnings)]
+struct M; impl M { pub fn go(&self) {} }
+fn hide() { ext::unknown!(""); }
+fn start() { M.go(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hidden_inherent_by_macro
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream;
+#[proc_macro] pub fn unknown(_: TokenStream) -> TokenStream { "impl crate::M { pub fn hi(&self) { crate::door() } }".parse().unwrap() }
+--- src/main.rs
+#![allow(warnings)]
+struct M; impl M { pub fn go(&self) {} }
+fn hide() { ext::unknown!(""); }
+fn start() { M.hi(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hidden_trait_of_other_member
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+lib = { path = "lib" }
+[workspace]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream;
+#[proc_macro] pub fn unknown(_: TokenStream) -> TokenStream { TokenStream::new() }
+--- lib/Cargo.toml
+[package]
+name = "lib"
+version = "0.1.0"
+edition = "2021"
+--- lib/src/lib.rs
+pub trait G { fn go(&self); }
+--- src/main.rs
+#![allow(warnings)]
+use lib::G; struct L; impl G for L { fn go(&self) { door(); } }
+fn hide() { ext::unknown!(""); }
+fn start() { G::go(&L); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== type_path_with_macro
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream;
+#[proc_macro] pub fn unknown(_: TokenStream) -> TokenStream { TokenStream::new() }
+--- src/main.rs
+#![allow(warnings)]
+trait G { fn go(&self); } struct L;
+impl G for L { fn go(&self) { door(); } }
+fn hide() { ext::unknown!(""); }
+fn start() { L::go(&L); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== qualified_with_macro
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream;
+#[proc_macro] pub fn unknown(_: TokenStream) -> TokenStream { TokenStream::new() }
+--- src/main.rs
+#![allow(warnings)]
+trait G { fn go(&self); } struct L;
+impl G for L { fn go(&self) { door(); } }
+fn hide() { ext::unknown!(""); }
+fn start() { <L as G>::go(&L); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }

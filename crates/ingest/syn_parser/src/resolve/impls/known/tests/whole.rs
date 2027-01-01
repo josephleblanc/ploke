@@ -20,19 +20,23 @@ pub(in crate::resolve) static WHOLE: LazyLock<Arc<StdRecord>> =
 ///
 /// - `Code`, `VTable`: `extern { type Code; }`, a type that has no node.
 /// - `pattern_type!`: a type that only the compiler can write.
-/// - `Thin`: `trait Thin = Pointee<Metadata = ()>`, another name for a bound.
+/// - `Thin`: `trait Thin = Pointee<Metadata = ()>`, another name for a bound. "macro?" beside it: an item that is not read.
 /// - "cannot be read": `Self::Cast<U>`, an associated type with parameters of its own.
 /// - `object`, `addr2line`, `rustc_demangle`, `unwind`: packages that print a backtrace or unwind. They are not read, and no
 ///   public signature names them.
-const MAY_STAY_OPEN: [(&str, usize); 28] = [
+const MAY_STAY_OPEN: [(&str, usize); 29] = [
     ("name Code (not found)", 2),
     ("name VTable (not found)", 2),
     ("name pattern_type! (macro)", 9),
     ("trait object::read::elf::FileHeader", 1),
     ("trait without one path: Some((\"Thin\", \"glob?\", []))", 2),
     (
+        "trait without one path: Some((\"Thin\", \"macro?\", []))",
+        2,
+    ),
+    (
         "trait without one path: Some((\"Thin\", \"not found\", []))",
-        4,
+        2,
     ),
     (
         "trait without one path: Some((\"ptr::Thin\", \"through import\", []))",
@@ -490,7 +494,17 @@ fn names_in_code_have_the_types_of_the_record() {
     assert_eq!(found, wanted);
 }
 
-/// What the record says runs nothing, by trait and type.
+/// The traits that all scalars have.
+const SCALAR: [&str; 6] = [
+    "clone::Clone",
+    "cmp::Ord",
+    "cmp::PartialEq",
+    "cmp::PartialOrd",
+    "default::Default",
+    "hash::Hash",
+];
+
+/// What the record says runs nothing, by trait and type: of the traits in [`SCALAR`], for types of the language.
 fn quiet() -> BTreeMap<(String, String), Vec<&'static str>> {
     let known = WHOLE.0.std();
     let mut found: BTreeMap<_, Vec<_>> = BTreeMap::new();
@@ -498,6 +512,15 @@ fn quiet() -> BTreeMap<(String, String), Vec<&'static str>> {
         let Some(TraitKey::Std(of_trait)) = def.of_trait.as_ref().map(|of| &of.key) else {
             continue;
         };
+        let is_of_language = match &def.self_type {
+            Ty::Builtin(_) | Ty::Never | Ty::Reference(false, _) => true,
+            Ty::Tuple(parts) => parts.is_empty(),
+            _ => false,
+        };
+        let path = WHOLE.0.trait_of(*of_trait).std_path();
+        if !is_of_language || !SCALAR.contains(&path) {
+            continue;
+        }
         let named = |ty: &Ty| match ty {
             Ty::Builtin(name) => name.to_string(),
             Ty::Never => "!".to_string(),
@@ -507,7 +530,11 @@ fn quiet() -> BTreeMap<(String, String), Vec<&'static str>> {
             Ty::Item(TypeKey::Std(id), _) => format!("std::{}", WHOLE.0.type_of(*id).std_path()),
             other => panic!("{other:?}"),
         };
-        for own in items.methods.iter().filter(|own| own.code == Code::Quiet) {
+        for own in items
+            .methods
+            .iter()
+            .filter(|own| own.code == Code::Steps(Vec::new()))
+        {
             let ty = match &def.self_type {
                 Ty::Reference(false, inner) => format!("&{}", named(inner)),
                 ty => named(ty),
@@ -520,8 +547,7 @@ fn quiet() -> BTreeMap<(String, String), Vec<&'static str>> {
 }
 
 /// Each group of types, and what runs nothing for it. What is missing calls something: an intrinsic for `cmp` of a number, the
-/// `Hasher` for `hash`, or `std` for `cmp` of a `bool`. `partial_cmp` of a float is missing only because of `Some`: see
-/// `is_quiet_use`.
+/// `Hasher` for `hash`, or `std` for `cmp` of a `bool`.
 #[test]
 #[ignore = "needs the component `rust-src` of the toolchain"]
 fn what_scalars_run_is_read_from_their_code() {
@@ -532,16 +558,19 @@ fn what_scalars_run_is_read_from_their_code() {
     }
     let groups = groups.iter();
     let found = groups.map(|(names, types)| format!("{names} | {}", types.join(" ")));
-    let signed = "f128 f16 f32 f64 i128 i16 i32 i64 i8 isize";
-    let all = format!("bool char {signed} u128 u16 u32 u64 u8 usize");
+    let floats = "f128 f16 f32 f64";
+    let signed = "i128 i16 i32 i64 i8 isize";
+    let unsigned = "u128 u16 u32 u64 u8 usize";
+    let all = format!("bool char {floats} {signed} {unsigned}");
     let order = "lt le gt ge __chaining_less __chaining_greater";
     let wanted = [
         format!("clone::Clone: clone | ! &u8 {all}"),
         "cmp::Ord: cmp | ! ()".to_string(),
         "cmp::PartialEq: eq | !".to_string(),
         format!("cmp::PartialEq: eq ne | () {all}"),
-        format!("cmp::PartialOrd: {order} | {all}"),
-        "cmp::PartialOrd: partial_cmp | !".to_string(),
+        format!("cmp::PartialOrd: {order} | bool char {signed} {unsigned}"),
+        "cmp::PartialOrd: partial_cmp | ! ()".to_string(),
+        format!("cmp::PartialOrd: partial_cmp {order} | {floats}"),
         format!("default::Default: default | &[u8] &std::ffi::CStr &str () {all}"),
         "hash::Hash: hash | ! ()".to_string(),
     ];
@@ -645,6 +674,15 @@ fn code_that_runs_only_what_scalars_have_is_known() {
             "cmp::PartialOrd::lt",
         ),
         ("fn a() { 'a'.ge(&'b'); }", "cmp::PartialOrd::ge"),
+        // Its code makes a `Some` or `None`.
+        (
+            "fn a(x: f64, y: f64) { x.partial_cmp(&y); }",
+            "cmp::PartialOrd::partial_cmp",
+        ),
+        (
+            "fn a() { ().partial_cmp(&()); }",
+            "cmp::PartialOrd::partial_cmp",
+        ),
         (
             "fn a(o: &mut Own) { Hash::hash(&(), o); }",
             "hash::Hash::hash",
@@ -668,23 +706,23 @@ fn code_that_runs_only_what_scalars_have_is_known() {
             "fn a(x: u16, y: u16) { x.eq(&y); }",
             "quiet std::cmp::PartialEq::eq",
         ),
-        // The default in the trait, which calls our `eq`.
+        // That of the trait, which calls our `eq`.
         (
             "fn a(x: u16, o: &Own) { x.ne(o); }",
-            "std::cmp::PartialEq::ne",
+            "quiet std::cmp::PartialEq::ne, here",
         ),
-        // Each of these can run one of ours.
+        // Each of these runs or can run one of ours. What rustc makes for them is in `super::steps`.
         (
             "fn a<T: Clone>(x: &T) { x.clone(); }",
             "any std::clone::Clone::clone",
         ),
         (
             "fn a(x: &Own) { PartialEq::eq(&x, &x); }",
-            "any std::cmp::PartialEq::eq",
+            "quiet std::cmp::PartialEq::eq, here",
         ),
         (
             "fn a(x: &((), Own)) { x.clone(); }",
-            "std::clone::Clone::clone",
+            "quiet std::clone::Clone::clone, here",
         ),
         (
             "fn a(x: &[Own; 1]) { x.clone(); }",
@@ -692,7 +730,7 @@ fn code_that_runs_only_what_scalars_have_is_known() {
         ),
         (
             "fn a(x: u8, o: &mut Own) { x.hash(o); }",
-            "std::hash::Hash::hash",
+            "quiet std::hash::Hash::hash, quiet std::hash::Hasher::write_u8, here",
         ),
         (
             "fn a<H: Hasher>(x: u8, o: &mut H) { x.hash(o); }",
@@ -705,13 +743,13 @@ fn code_that_runs_only_what_scalars_have_is_known() {
             "std::cmp::Ord::cmp",
         ),
         (
-            "fn a(x: f64, y: f64) { x.partial_cmp(&y); }",
+            "fn a(x: i8, y: i8) { x.partial_cmp(&y); }",
             "std::cmp::PartialOrd::partial_cmp",
         ),
         ("fn a(x: char, y: char) { x.max(y); }", "std::cmp::Ord::max"),
         (
             "fn a(x: &mut u8, y: &u8) { x.clone_from(y); }",
-            "std::clone::Clone::clone_from",
+            "quiet std::clone::Clone::clone_from, quiet std::clone::Clone::clone",
         ),
         (
             "fn a(x: &mut (), y: &()) { x.clone_from(y); }",
@@ -747,17 +785,17 @@ fn leads_with_std(code: &str) -> Vec<String> {
         let kinds = [UseKind::Call, UseKind::MethodCall, UseKind::Value];
         kinds.contains(&one.kind)
     });
+    let shown = |lead: &Lead| match (lead.how, &lead.to) {
+        (How::One, LeadTo::Item(_)) => "here".to_string(),
+        (How::One, LeadTo::Outside(path)) => path.join("::"),
+        (How::Quiet, LeadTo::Outside(path)) => format!("quiet {}", path.join("::")),
+        (How::AnyImpl, LeadTo::Outside(path)) => format!("any {}", path.join("::")),
+        other => format!("{other:?}"),
+    };
     uses.map(|one| match &one.leads {
-        Answer::All(leads) => match &leads[..] {
-            [Lead { how, to }] => match (how, to) {
-                (How::One, LeadTo::Item(_)) => "here".to_string(),
-                (How::One, LeadTo::Outside(path)) => path.join("::"),
-                (How::Quiet, LeadTo::Outside(path)) => format!("quiet {}", path.join("::")),
-                (How::AnyImpl, LeadTo::Outside(path)) => format!("any {}", path.join("::")),
-                other => format!("{other:?}"),
-            },
-            other => format!("{other:?}"),
-        },
+        Answer::All(leads) if !leads.is_empty() => {
+            leads.iter().map(shown).collect::<Vec<_>>().join(", ")
+        }
         open => format!("{open:?}"),
     })
     .collect()

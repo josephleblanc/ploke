@@ -1522,7 +1522,10 @@ impl<'a> Typing<'_, 'a, '_> {
                     };
                     let written = scheme.own.clone().zip(args);
                     let callee = self.callee(&scheme, written, Some((on, args_of)), false);
+                    let is_handed = matches!(method.runs, Runs::Outside | Runs::Open(_))
+                        && self.impls.has_steps(&scheme);
                     Some(Callee {
+                        handed: is_handed.then(|| scheme.clone()),
                         any_impl: matches!(method.runs, Runs::Open(_)).then_some(scheme),
                         ..callee
                     })
@@ -1587,6 +1590,7 @@ impl<'a> Typing<'_, 'a, '_> {
                 usize::from(receiver.is_some() && !is_path),
             )),
             any_impl: None,
+            handed: None,
         }
     }
 

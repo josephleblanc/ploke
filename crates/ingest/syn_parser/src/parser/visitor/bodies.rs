@@ -1,5 +1,7 @@
 //! Reads the code of functions, consts and statics: see [`crate::parser::code`].
 
+use std::sync::Arc;
+
 use quote::ToTokens;
 
 use super::state::VisitorState;
@@ -50,6 +52,15 @@ impl VisitorState {
             self.entries.push(Entry::Step(Step::Body(body.into())));
         }
         self.code_graph.codes.push(code.into());
+    }
+
+    /// Notes that the code which was just read is that of a `default fn`.
+    pub(super) fn note_default(&mut self, owner: impl Into<BodyOwnerId>) {
+        let owner = owner.into();
+        let last = self.code_graph.codes.last_mut();
+        if let Some(code) = last.filter(|code| code.owner == owner) {
+            Arc::make_mut(code).is_default = true;
+        }
     }
 
     /// The value of a const or static.
