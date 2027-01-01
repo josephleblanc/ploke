@@ -485,18 +485,22 @@ mod tests {
         let backend = backend(2);
         let (token, handle) = CancellationToken::new();
         let listener = token.listener();
-        tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_millis(30)).await;
+        // Once the request is there, however long a busy computer takes for that.
+        let cancel = async {
+            while mock.hits_async().await == 0 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
             handle.cancel();
-        });
+            std::time::Instant::now()
+        };
 
-        let error = tokio::time::timeout(
-            Duration::from_millis(500),
-            compute_mock(&backend, &server, vec!["first".into()], Some(&listener)),
-        )
-        .await
-        .expect("cancellation should interrupt request promptly")
-        .expect_err("cancelled request must fail");
+        let request = compute_mock(&backend, &server, vec!["first".into()], Some(&listener));
+        let (answer, cancelled) = tokio::join!(request, cancel);
+        let error = answer.expect_err("cancelled request must fail");
+        assert!(
+            cancelled.elapsed() < Duration::from_secs(1),
+            "cancellation should interrupt request promptly"
+        );
 
         assert!(matches!(error, EmbedError::Cancelled(_)));
         mock.assert_hits(1);

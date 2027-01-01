@@ -264,6 +264,20 @@ impl Scope {
         })))
     }
 
+    /// Whether something above is not read, that these builds have. It can have any macro, and that one goes before all but
+    /// what a module has, which rustc refuses (`AmbiguityKind::MacroRulesVsModularized`).
+    pub(super) fn is_open(&self, builds: Builds) -> bool {
+        let shown = builds.shown();
+        let mut scope = self;
+        while let Some(link) = &scope.0 {
+            if link.definition.is_none() && link.builds.has_all_of(shown) {
+                return true;
+            }
+            scope = &link.above;
+        }
+        false
+    }
+
     /// What the name means for a call that these builds have.
     pub(super) fn find(&self, name: &str, builds: Builds) -> Option<Found<'_>> {
         let name = name.trim_start_matches("r#");

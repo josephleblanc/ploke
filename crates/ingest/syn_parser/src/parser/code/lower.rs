@@ -3,7 +3,7 @@
 //! The enums of `syn` can grow, so each `match` on one has a last arm. It makes an `Unread`, never nothing.
 
 use ploke_mbe::{DerivePath, Edition, is_reserved};
-use proc_macro2::{Ident, Spacing, Span, TokenStream, TokenTree};
+use proc_macro2::{Delimiter, Ident, Spacing, Span, TokenStream, TokenTree};
 use quote::ToTokens;
 use std::collections::{HashMap, HashSet};
 use syn::spanned::Spanned as _;
@@ -11,13 +11,16 @@ use syn::visit::Visit;
 
 use super::ids::{IsExpr, Maker};
 use super::*;
-use crate::parser::visitor::attribute_processing::{can_change_code, extract_cfg_strings};
+use crate::parser::visitor::attribute_processing::{
+    AttributePath, can_be_macro, can_change_code, extract_cfg_strings,
+};
 use crate::parser::visitor::cfg_evaluator::ActiveCfg;
 use crate::parser::visitor::supported_syntax::known_foreign_item;
 
 mod made;
 pub(in crate::parser) use made::{BlockImport, Link, LinkKind, MadeItem, Mark, OpenCall, OpenCode};
 use made::{Made, Stands};
+pub(in crate::parser) use made::{OpenMaker, OpenMakers};
 
 type Inputs = syn::punctuated::Punctuated<syn::FnArg, syn::Token![,]>;
 
@@ -38,6 +41,8 @@ pub(in crate::parser) struct Lowering<'a> {
     known: HashMap<Box<str>, Name>,
     /// Where the value of the pattern comes from that is being read.
     from: Origin,
+    /// The first of [`Code::attributes`] in the text that is being read.
+    first_attribute: usize,
 }
 
 /// Whether `impl` or a macro call stands in the tokens.
@@ -45,23 +50,66 @@ pub(in crate::parser) fn can_have_impl(tokens: TokenStream) -> bool {
     calls_without_impl(tokens).is_none_or(|calls| !calls.is_empty())
 }
 
+/// The same for the text of an item that a macro gets. The attributes of the item are calls that count for themselves.
+pub(in crate::parser) fn item_can_have_impl(tokens: TokenStream) -> bool {
+    calls_in_item(tokens).is_none_or(|calls| !calls.is_empty())
+}
+
 /// The same for an attribute, where a macro can also read a string as code: `#[tokio::test(crate = "a::<{ .. }>")]`. Code with
 /// an impl has a block.
 pub(in crate::parser) fn argument_can_have_impl(tokens: TokenStream) -> bool {
-    fn has_block(tokens: TokenStream) -> bool {
-        tokens.into_iter().any(|token| match token {
-            TokenTree::Group(group) => has_block(group.stream()),
-            TokenTree::Literal(text) => syn::parse2::<syn::LitStr>(TokenTree::from(text).into())
-                .is_ok_and(|text| text.value().contains('{')),
-            _ => false,
-        })
-    }
     can_have_impl(tokens.clone()) || has_block(tokens)
 }
 
+fn has_block(tokens: TokenStream) -> bool {
+    tokens.into_iter().any(|token| match token {
+        TokenTree::Group(group) => has_block(group.stream()),
+        TokenTree::Literal(text) => syn::parse2::<syn::LitStr>(TokenTree::from(text).into())
+            .is_ok_and(|text| text.value().contains('{')),
+        _ => false,
+    })
+}
+
+/// The same for what a derive gets: an item, whose attributes it can read in both ways.
+fn derived_can_have_impl(item: TokenStream) -> bool {
+    fn in_attributes(tokens: TokenStream) -> bool {
+        let tokens: Vec<_> = tokens.into_iter().collect();
+        tokens.iter().enumerate().any(|(at, token)| match token {
+            TokenTree::Group(group) if is_attribute(&tokens, at) => {
+                let first = group.stream().into_iter().next();
+                let is_doc = matches!(first, Some(TokenTree::Ident(name)) if name == "doc");
+                !is_doc && has_block(group.stream())
+            }
+            TokenTree::Group(group) => in_attributes(group.stream()),
+            _ => false,
+        })
+    }
+    item_can_have_impl(item.clone()) || in_attributes(item)
+}
+
+/// Whether the token is the `[..]` of `#[..]` or `#![..]`.
+fn is_attribute(tokens: &[TokenTree], at: usize) -> bool {
+    let is_sign = |back: usize, wanted| {
+        let sign = at.checked_sub(back).map(|at| &tokens[at]);
+        matches!(sign, Some(TokenTree::Punct(sign)) if sign.as_char() == wanted)
+    };
+    let is_bracket =
+        matches!(&tokens[at], TokenTree::Group(group) if group.delimiter() == Delimiter::Bracket);
+    is_bracket && (is_sign(1, '#') || is_sign(1, '!') && is_sign(2, '#'))
+}
+
 /// The path of each macro call in the tokens, at any depth, and the byte where it starts. `::name!` has an empty name in front.
-/// `None` if `impl` stands there.
+/// `None` if `impl` stands there, or an attribute that can be a macro: a derive too can make any impl.
 pub(crate) fn calls_without_impl(tokens: TokenStream) -> Option<Vec<(Vec<String>, usize)>> {
+    calls_in(tokens, false)
+}
+
+/// The same for an item, but for the attributes on it and its parts.
+pub(crate) fn calls_in_item(tokens: TokenStream) -> Option<Vec<(Vec<String>, usize)>> {
+    calls_in(tokens, true)
+}
+
+fn calls_in(tokens: TokenStream, is_item: bool) -> Option<Vec<(Vec<String>, usize)>> {
     let tokens: Vec<_> = tokens.into_iter().collect();
     let sign = |at: usize| match &tokens[at] {
         TokenTree::Punct(sign) => Some((sign.as_char(), sign.spacing())),
@@ -80,7 +128,14 @@ pub(crate) fn calls_without_impl(tokens: TokenStream) -> Option<Vec<(Vec<String>
     for (at, token) in tokens.iter().enumerate() {
         match token {
             TokenTree::Ident(name) if name == "impl" => return None,
-            TokenTree::Group(group) => calls.extend(calls_without_impl(group.stream())?),
+            TokenTree::Group(group) if is_attribute(&tokens, at) => {
+                let attribute = syn::parse2::<syn::Meta>(group.stream());
+                if !is_item && attribute.map_or(true, |attribute| can_be_macro(&attribute)) {
+                    return None;
+                }
+                calls.extend(calls_without_impl(group.stream())?);
+            }
+            TokenTree::Group(group) => calls.extend(calls_in(group.stream(), is_item)?),
             TokenTree::Punct(_) if sign(at) == Some(('!', Spacing::Alone)) => {
                 let mut path = Vec::new();
                 let mut start = at;
@@ -124,6 +179,7 @@ impl<'a> Lowering<'a> {
             active_cfg,
             known: HashMap::new(),
             from: Origin::Param,
+            first_attribute: 0,
         }
     }
 
@@ -143,7 +199,7 @@ impl<'a> Lowering<'a> {
             inputs.iter().for_each(|input| declared.visit_fn_arg(input));
             declared.visit_block(block);
         });
-        let mut attributes = Attributes(Vec::new());
+        let mut attributes = Attributes::default();
         inputs
             .iter()
             .for_each(|input| attributes.visit_fn_arg(input));
@@ -166,7 +222,15 @@ impl<'a> Lowering<'a> {
         let mut lowering = Self::new(owner, start, active_cfg, value.to_token_stream());
         let end = value.span().byte_range().end;
         lowering.stand_in(item, end, |declared| declared.visit_expr(value));
-        let mut attributes = Attributes(Vec::new());
+        let mut attributes = Attributes::default();
+        if let syn::Expr::Block(value) = value {
+            // The graph has a call for each of these, and code for what is in the items
+            let statements = value.block.stmts.iter();
+            let in_graph = statements.filter(|one| matches!(one, syn::Stmt::Item(_)));
+            let mut own = Attributes::default();
+            in_graph.for_each(|item| own.visit_stmt(item));
+            attributes.no_macros = own.seen;
+        }
         attributes.visit_expr(value);
         lowering.attributes(attributes);
         let root = match value {
@@ -237,15 +301,12 @@ impl<'a> Lowering<'a> {
     }
 
     fn attributes(&mut self, found: Attributes) {
-        let all: Vec<_> = found
-            .0
-            .into_iter()
-            .map(|(span, path, is_open)| Attribute {
-                place: self.at_some(span),
-                path,
-                is_open,
-            })
-            .collect();
+        self.first_attribute = self.code.attributes.len();
+        let all = found.all.into_iter().map(|(span, attribute)| Attribute {
+            place: self.at_some(span),
+            ..attribute
+        });
+        let all: Vec<_> = all.collect();
         self.code.attributes.extend(all);
     }
 
@@ -1224,6 +1285,9 @@ impl<'a> Lowering<'a> {
         self.link_block(all);
         for (number, statement) in all.iter().enumerate() {
             let is_last = number + 1 == all.len();
+            if let syn::Stmt::Item(item) = statement {
+                self.note_makers(item, attributes_of_item(item));
+            }
             match statement {
                 syn::Stmt::Local(own) => {
                     if !self.is_active(&own.attrs) {
@@ -1607,6 +1671,13 @@ impl<'a> Lowering<'a> {
 
     /// `None` if a `cfg` leaves it out.
     fn foreign_name(&mut self, item: &syn::ForeignItem) -> Option<Option<Name>> {
+        if let syn::ForeignItem::Fn(syn::ForeignItemFn { attrs, .. })
+        | syn::ForeignItem::Static(syn::ForeignItemStatic { attrs, .. })
+        | syn::ForeignItem::Type(syn::ForeignItemType { attrs, .. })
+        | syn::ForeignItem::Macro(syn::ForeignItemMacro { attrs, .. }) = item
+        {
+            self.note_makers(item, attrs);
+        }
         let known = known_foreign_item(item);
         let (attributes, name) = match known.as_ref().map(|(item, _)| item) {
             Some(syn::ForeignItem::Fn(own)) => (&own.attrs, &own.sig.ident),
@@ -1622,6 +1693,13 @@ impl<'a> Lowering<'a> {
     }
 
     fn trait_item(&mut self, item: &syn::TraitItem) -> Option<Item> {
+        if let syn::TraitItem::Const(syn::TraitItemConst { attrs, .. })
+        | syn::TraitItem::Fn(syn::TraitItemFn { attrs, .. })
+        | syn::TraitItem::Type(syn::TraitItemType { attrs, .. })
+        | syn::TraitItem::Macro(syn::TraitItemMacro { attrs, .. }) = item
+        {
+            self.note_makers(item, attrs);
+        }
         match item {
             syn::TraitItem::Const(own) => {
                 self.named(&own.attrs, &own.ident, Some(&own.generics), |lowering| {
@@ -1654,6 +1732,13 @@ impl<'a> Lowering<'a> {
     }
 
     fn impl_item(&mut self, item: &syn::ImplItem) -> Option<Item> {
+        if let syn::ImplItem::Const(syn::ImplItemConst { attrs, .. })
+        | syn::ImplItem::Fn(syn::ImplItemFn { attrs, .. })
+        | syn::ImplItem::Type(syn::ImplItemType { attrs, .. })
+        | syn::ImplItem::Macro(syn::ImplItemMacro { attrs, .. }) = item
+        {
+            self.note_makers(item, attrs);
+        }
         match item {
             syn::ImplItem::Const(own) => {
                 self.named(&own.attrs, &own.ident, Some(&own.generics), |lowering| {
@@ -1692,8 +1777,25 @@ struct Parts {
     made_names: Vec<Name>,
 }
 
-/// Finds the attributes, wherever they are: place, path, and whether [`Attribute::is_open`].
-struct Attributes(Vec<(Option<Span>, Box<str>, bool)>);
+/// Finds the attributes, wherever they are.
+#[derive(Default)]
+struct Attributes {
+    /// Each still without its place.
+    all: Vec<(Option<Span>, Attribute)>,
+    /// All that were visited.
+    seen: HashSet<*const syn::Attribute>,
+    /// Those that are no call of a macro in this code.
+    no_macros: HashSet<*const syn::Attribute>,
+}
+
+impl Attributes {
+    /// The attributes of a part of an item or an expression. rustc calls no macro there: "expected non-macro attribute, found
+    /// attribute macro".
+    fn of_part(&mut self, attributes: &[syn::Attribute]) {
+        let all = attributes.iter().map(std::ptr::from_ref);
+        self.no_macros.extend(all);
+    }
+}
 
 /// `name` in `macro name { .. }`, which only nightly Rust and the standard library have.
 fn name_of_macro(tokens: &TokenStream) -> Option<Ident> {
@@ -1733,15 +1835,84 @@ fn span_of(attribute: &syn::Attribute) -> Option<Span> {
 
 impl<'ast> Visit<'ast> for Attributes {
     fn visit_attribute(&mut self, attribute: &'ast syn::Attribute) {
-        let path = attribute.path();
-        if !path.is_ident("doc") {
-            let colons = path.leading_colon.map(|_| String::new()).into_iter();
-            let names = path.segments.iter().map(|name| name.ident.to_string());
-            let path = colons.chain(names).collect::<Vec<_>>().join("::");
-            let is_open = can_change_code(attribute);
-            self.0.push((span_of(attribute), path.into(), is_open));
+        self.seen.insert(attribute);
+        if !attribute.path().is_ident("doc") {
+            let is_call = !self.no_macros.contains(&std::ptr::from_ref(attribute));
+            let found = Attribute {
+                place: BodyPlace { start: 0, end: 0 },
+                path: AttributePath::names_of(attribute.path()).join("::").into(),
+                is_open: can_change_code(attribute),
+                can_make_impl: is_call && can_be_macro(&attribute.meta),
+                can_make_trait: is_call && can_change_code(attribute),
+            };
+            self.all.push((span_of(attribute), found));
         }
     }
+
+    // Each kind that is not here counts as one whose attributes can be macros.
+
+    fn visit_field(&mut self, own: &'ast syn::Field) {
+        self.of_part(&own.attrs);
+        syn::visit::visit_field(self, own);
+    }
+
+    fn visit_variant(&mut self, own: &'ast syn::Variant) {
+        self.of_part(&own.attrs);
+        syn::visit::visit_variant(self, own);
+    }
+
+    fn visit_type_param(&mut self, own: &'ast syn::TypeParam) {
+        self.of_part(&own.attrs);
+        syn::visit::visit_type_param(self, own);
+    }
+
+    fn visit_const_param(&mut self, own: &'ast syn::ConstParam) {
+        self.of_part(&own.attrs);
+        syn::visit::visit_const_param(self, own);
+    }
+
+    fn visit_lifetime_param(&mut self, own: &'ast syn::LifetimeParam) {
+        self.of_part(&own.attrs);
+        syn::visit::visit_lifetime_param(self, own);
+    }
+
+    fn visit_fn_arg(&mut self, own: &'ast syn::FnArg) {
+        self.of_part(match own {
+            syn::FnArg::Receiver(own) => &own.attrs,
+            syn::FnArg::Typed(own) => &own.attrs,
+        });
+        syn::visit::visit_fn_arg(self, own);
+    }
+
+    fn visit_arm(&mut self, own: &'ast syn::Arm) {
+        self.of_part(&own.attrs);
+        syn::visit::visit_arm(self, own);
+    }
+
+    fn visit_field_value(&mut self, own: &'ast syn::FieldValue) {
+        self.of_part(&own.attrs);
+        syn::visit::visit_field_value(self, own);
+    }
+
+    fn visit_field_pat(&mut self, own: &'ast syn::FieldPat) {
+        self.of_part(&own.attrs);
+        syn::visit::visit_field_pat(self, own);
+    }
+}
+
+fn attributes_of_item(item: &syn::Item) -> &[syn::Attribute] {
+    macro_rules! attributes {
+        ($($kind:ident)+) => {
+            match item {
+                $(syn::Item::$kind(item) => &item.attrs,)+
+                // Its attributes stay calls that nobody knows
+                _ => &[],
+            }
+        };
+    }
+    attributes!(
+        Const Enum ExternCrate Fn ForeignMod Impl Macro Mod Static Struct Trait TraitAlias Type Union Use
+    )
 }
 
 impl Item {

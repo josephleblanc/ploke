@@ -20,6 +20,8 @@ struct Found {
     impls: Vec<(String, Option<String>, String)>,
     /// What others can name: each item that is in no function, with the names of what it is in.
     items: BTreeSet<String>,
+    /// All of each function that is in no other one, but for its name and the code in its braces.
+    heads: BTreeMap<String, String>,
     around: Vec<String>,
     is_in_code: bool,
 }
@@ -55,6 +57,21 @@ impl Found {
         }
     }
 
+    fn add_head(&mut self, attributes: &[syn::Attribute], sig: &syn::Signature, rest: &str) {
+        if !self.is_in_code {
+            let name = [&self.around[..], &[sig.ident.to_string()]].concat();
+            let attributes = attributes.iter().map(|one| one.to_token_stream());
+            let attributes: String = attributes.map(|one| format!("{one}\n")).collect();
+            let sig = sig.to_token_stream().to_string();
+            // rustc prints no comma after the last parameter or the last part of a `where`.
+            let sig = sig.replace(" ,)", ")");
+            let sig = sig.trim_end_matches([',', ' ']);
+            let head = format!("{attributes}{rest} {sig}");
+            let other = self.heads.insert(name.join("::"), head);
+            assert_eq!(other, None, "two functions with one name");
+        }
+    }
+
     fn inside(&mut self, name: String, visit: impl FnOnce(&mut Self)) {
         self.add(name.clone());
         self.around.push(name);
@@ -72,7 +89,11 @@ impl<'a> Visit<'a> for Found {
 
     fn visit_item(&mut self, item: &'a syn::Item) {
         match item {
-            syn::Item::Fn(item) => self.add(format!("fn {}", item.sig.ident)),
+            syn::Item::Fn(item) => {
+                self.add(format!("fn {}", item.sig.ident));
+                let vis = item.vis.to_token_stream().to_string();
+                self.add_head(&item.attrs, &item.sig, &vis);
+            }
             syn::Item::Struct(item) => self.add(format!("struct {}", item.ident)),
             syn::Item::Enum(item) => self.add(format!("enum {}", item.ident)),
             // `#[test]` of rustc makes these beside the function, for the list of tests.
@@ -109,20 +130,31 @@ impl<'a> Visit<'a> for Found {
     }
 
     fn visit_trait_item(&mut self, item: &'a syn::TraitItem) {
+        if let syn::TraitItem::Fn(item) = item {
+            let has_code = if item.default.is_some() { "{}" } else { ";" };
+            self.add_head(&item.attrs, &item.sig, has_code);
+        }
         self.add(associated(match item {
-            syn::TraitItem::Fn(item) => &item.sig.ident,
-            syn::TraitItem::Const(item) => &item.ident,
-            syn::TraitItem::Type(item) => &item.ident,
+            syn::TraitItem::Fn(item) => ("fn", &item.sig.ident, item.default.is_some()),
+            syn::TraitItem::Const(item) => ("const", &item.ident, item.default.is_some()),
+            syn::TraitItem::Type(item) => ("type", &item.ident, item.default.is_some()),
             item => panic!("an item more: {}", item.to_token_stream()),
         }));
         visit::visit_trait_item(self, item);
     }
 
     fn visit_impl_item(&mut self, item: &'a syn::ImplItem) {
+        if let syn::ImplItem::Fn(item) = item {
+            // ploke takes from this that a type with such a macro has no `Drop` from it.
+            assert_ne!(item.sig.ident, "drop", "a known macro makes this");
+            let vis = item.vis.to_token_stream();
+            let rest = format!("{} {vis}", item.defaultness.to_token_stream());
+            self.add_head(&item.attrs, &item.sig, &rest);
+        }
         self.add(associated(match item {
-            syn::ImplItem::Fn(item) => &item.sig.ident,
-            syn::ImplItem::Const(item) => &item.ident,
-            syn::ImplItem::Type(item) => &item.ident,
+            syn::ImplItem::Fn(item) => ("fn", &item.sig.ident, true),
+            syn::ImplItem::Const(item) => ("const", &item.ident, true),
+            syn::ImplItem::Type(item) => ("type", &item.ident, true),
             item => panic!("an item more: {}", item.to_token_stream()),
         }));
         visit::visit_impl_item(self, item);
@@ -134,8 +166,9 @@ impl<'a> Visit<'a> for Found {
     }
 }
 
-fn associated(name: &syn::Ident) -> String {
-    format!("item {name}")
+/// `has_value`: an impl can leave out the item of the trait.
+fn associated((kind, name, has_value): (&str, &syn::Ident, bool)) -> String {
+    format!("item {kind} {name} {has_value}")
 }
 
 fn is_marker(attribute: &syn::Attribute) -> bool {
@@ -208,6 +241,38 @@ fn a_known_macro_makes_what_its_line_says() {
             written.items.iter().collect(),
             "{module}"
         );
+    }
+}
+
+/// `keeps_signature` is about all that stands before the code.
+#[test]
+fn a_known_attribute_keeps_what_its_line_says() {
+    let read = |path, start: &str| {
+        let text = read(path);
+        let (_, text) = text.split_once(start).expect("the start");
+        modules(&format!("{start}{text}"))
+    };
+    let written = read("tests/rustc/known.rs", "#![allow(dead_code)]");
+    let made = read("tests/rustc/known.txt", "#![feature");
+    for known in KnownMacro::ALL {
+        let module = module_of(known.name);
+        let (written, made) = (&written[&module].heads, &made[&module].heads);
+        let own = written.iter().map(|(name, head)| {
+            let is_own = |line: &str| {
+                line.starts_with("# [") && line.contains(&format!(":: {}", known.name))
+            };
+            let lines: Vec<_> = head.lines().filter(|line| !is_own(line)).collect();
+            (name.clone(), lines.join("\n"))
+        });
+        let own: BTreeMap<_, _> = own.collect();
+        if known.keeps_signature {
+            assert!(own.len() > 1, "{module}");
+            assert_eq!(&own, made, "{module}");
+        } else if matches!(known.name, "async_trait" | "main" | "test") {
+            assert_ne!(&own, made, "{module}");
+        } else {
+            assert!(known.package.starts_with("clap_derive "), "{module}");
+        }
     }
 }
 

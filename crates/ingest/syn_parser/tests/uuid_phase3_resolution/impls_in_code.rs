@@ -107,6 +107,192 @@ fn a_hidden_impl_can_come_first() {
     }
 }
 
+/// Places for items. `@` is where they stand.
+const PLACES: &[&str] = &[
+    "fn a() { @ }",
+    "fn a() { let b = 1; @ }",
+    "fn a() { let b = || { @ }; }",
+    "fn a() { let b = async { @ }; }",
+    "fn a() { if true { loop { @ } } }",
+    "fn a() { match 1 { _ => { @ } } }",
+    "fn a() { fn b() { @ } }",
+    "fn a() { mod m { @ } }",
+    "fn a() { const B: u8 = { @ 1 }; }",
+    "fn a() { static B: u8 = { @ 1 }; }",
+    "fn a() { let b: [u8; { @ 1 }] = [1]; }",
+    "fn a() { let b = [1; { @ 1 }]; }",
+    "fn a() { struct Own([u8; { @ 1 }]); }",
+    "fn a() { enum Own { A = { @ 1 } } }",
+    "fn a() { struct Own; impl Own { fn b() { @ } } }",
+    "fn a() { struct Own; impl Own { const B: u8 = { @ 1 }; } }",
+    "fn a() { trait Own { fn b() { @ } } }",
+    "const A: u8 = { @ 1 };",
+    "const A: u8 = { { @ 1 } };",
+    "const A: u8 = { fn b() { @ } 1 };",
+    "static A: u8 = if true { @ 1 } else { 2 };",
+    "struct Own; impl Own { fn a() { @ } }",
+    "struct Own; impl Own { const A: u8 = { { @ 1 } }; }",
+    "trait Own { fn a() { @ } }",
+    "trait Own { const A: u8 = { { @ 1 } }; }",
+    "fn a(_: [u8; { @ 1 }]) {}",
+    "struct Own([u8; { @ 1 }]);",
+    "struct Own<const N: usize>; type Other = Own<{ @ 1 }>;",
+    "struct Own<const N: usize = { @ 1 }>;",
+    "enum Own { A = { @ 1 } }",
+    "macro_rules! own { () => { @ } } fn a() { own!(); }",
+    "macro_rules! own { ($($t:tt)*) => { $($t)* } } fn a() { own! { @ } }",
+    "macro_rules! own { ($($t:tt)*) => {{ $($t)* 1 }} } fn a() { let b = own! { @ }; }",
+    "fn a() { macro_rules! own { () => { @ } } own!(); }",
+    "fn a() { assert!({ @ true }); }",
+    "fn a() { thread_local! { static B: u8 = { @ 1 }; } }",
+    "thread_local! { static A: u8 = { @ 1 }; }",
+];
+
+/// The items on which an attribute can be a macro.
+const ITEMS: &[&str] = &[
+    "struct Z;",
+    "enum Z { A }",
+    "union Z { a: u8 }",
+    "trait Z {}",
+    "impl Lamp {}",
+    "impl Clone for Lamp { fn clone(&self) -> Lamp { Lamp } }",
+    "fn z() {}",
+    "type Z = u8;",
+    "const Z: u8 = 1;",
+    "const _: u8 = 1;",
+    "static Z: u8 = 1;",
+    "use std::fmt;",
+    "mod z {}",
+    "extern \"C\" {}",
+    "extern crate std as z;",
+    "macro_rules! z { () => {} }",
+];
+
+/// For rustc an impl counts in the whole crate, wherever it stands, and what a macro makes stands where the item does.
+#[test]
+fn a_macro_on_an_item_in_code_can_make_any_impl() {
+    let mut hidden: Vec<String> = Vec::new();
+    for makes in [
+        "#[derive(http::Make)] struct Z;",
+        "#[http::make] fn z() {}",
+        "http::make! {}",
+    ] {
+        hidden.extend(PLACES.iter().map(|place| place.replace('@', makes)));
+    }
+    let in_function = |item: &str| format!("fn a() {{ {item} }}");
+    hidden.extend(
+        ITEMS
+            .iter()
+            .map(|item| in_function(&format!("#[http::make] {item}"))),
+    );
+    let others = [
+        "#[derive(http::Make)] enum Z { A }",
+        "#[derive(http::Make)] union Z { a: u8 }",
+        "#[derive(Debug, http::Make)] struct Z;",
+        "#[derive(Debug)] #[derive(http::Make)] struct Z;",
+        "#[std::prelude::v1::derive(http::Make)] struct Z;",
+        "#[allow(unused)] #[http::make] struct Z;",
+        "#[derive(Debug)] #[http::make] struct Z;",
+        "trait Z { #[http::make] fn z(); }",
+        "trait Z { #[http::make] const Z: u8; }",
+        "trait Z { #[http::make] type Z; }",
+        "trait Z { http::make! {} }",
+        "impl Lamp { #[http::make] fn z() {} }",
+        "impl Lamp { #[http::make] const Z: u8 = 1; }",
+        "struct Z; impl Iterator for Z { #[http::make] type Item = u8; fn next(&mut self) -> Option<u8> { None } }",
+        "impl Lamp { http::make! {} }",
+        "extern \"C\" { #[http::make] fn z(); }",
+        "extern \"C\" { #[http::make] static Z: u8; }",
+        "extern \"C\" { http::make! {} }",
+        "#[cfg_attr(all(), derive(http::Make))] struct Z;",
+        "#[cfg_attr(all(), http::make)] fn z() {}",
+        // Only nightly Rust takes a macro on a statement.
+        "#[http::make] let z = 1;",
+        "#[http::make] println!();",
+        // A name of the prelude can be another one, and `derive` can have another name.
+        "use http::Debug; #[derive(Debug)] struct Z;",
+        "use http::Make as Debug; #[derive(Debug)] struct Z;",
+        "use http::*; #[derive(Debug)] struct Z;",
+        "{ #[derive(Debug)] struct Z; } use http::Debug;",
+        "use http::test; #[test] fn z() {}",
+        "use std::prelude::v1::derive as other; #[other(http::Make)] struct Z;",
+        "#[absent] fn z() {}",
+        "#[derive(Absent)] struct Z;",
+    ];
+    hidden.extend(others.map(in_function));
+    hidden.extend(
+        [
+            "use http::Debug; fn a() { #[derive(Debug)] struct Z; }",
+            "use http::test; fn a() { #[test] fn z() {} }",
+            "use std::prelude::v1::derive as other; fn a() { #[other(http::Make)] struct Z; }",
+            "use std::prelude::v1::derive as other; #[other(http::Make)] struct Z;",
+        ]
+        .map(String::from),
+    );
+    for hidden in hidden {
+        assert_eq!(
+            are_of_trait(&format!("{SHAPE} {hidden}")),
+            [false; 2],
+            "{hidden}"
+        );
+    }
+}
+
+/// What these make is known: impls for their own type, or none.
+#[test]
+fn a_known_macro_on_an_item_in_code_changes_nothing_outside() {
+    let items = [
+        "#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)] struct Z;",
+        "#[derive(Default)] enum Z { #[default] A }",
+        "#[derive(std::fmt::Debug, ::core::clone::Clone)] struct Z;",
+        "#[std::prelude::v1::derive(Debug)] struct Z;",
+        "#[allow(unused)] #[inline] #[rustfmt::skip] #[doc(hidden)] fn z() {}",
+        "#[derive(Debug)] struct Z { #[allow(unused)] a: u8 }",
+        "#[test] fn z() {}",
+        "#[cfg_attr(all(), allow(unused))] fn z() {}",
+        // Nothing of it is in this build.
+        "#[cfg(windows)] #[derive(http::Make)] struct Z;",
+        "#[cfg(windows)] #[http::make] fn z() {}",
+        "#[http::make] #[cfg(windows)] fn z() {}",
+        "#[cfg(windows)] mod z { #[http::make] fn z() {} }",
+    ];
+    let mut hidden: Vec<String> = Vec::new();
+    hidden.extend(items.map(|item| format!("fn a() {{ {item} }}")));
+    let places = PLACES.iter().filter(|place| !stays_open(place));
+    hidden.extend(places.map(|place| place.replace('@', "#[derive(Debug)] struct Z;")));
+    hidden.extend(
+        [
+            "use std::fmt::Debug; fn a() { #[derive(Debug)] struct Z; }",
+            "use std::fmt::Debug as Show; fn a() { #[derive(Show)] struct Z; }",
+            "fn a() { use std::fmt::Debug as Show; #[derive(Show)] struct Z; }",
+        ]
+        .map(String::from),
+    );
+    for hidden in hidden {
+        assert_eq!(
+            are_of_trait(&format!("{SHAPE} {hidden}")),
+            [true; 2],
+            "{hidden}"
+        );
+    }
+}
+
+/// Where no name of a macro is looked up, so that each derive can be any: a module in a function, and code that is only kept as
+/// text.
+fn stays_open(place: &str) -> bool {
+    place.contains("mod m")
+        || place.contains("thread_local!")
+        || [
+            "fn a(_:",
+            "struct Own([",
+            "struct Own<",
+            "enum Own",
+            "type Other",
+        ]
+        .iter()
+        .any(|start| place.starts_with(start))
+}
+
 #[test]
 fn a_hidden_impl_can_make_another_count() {
     assert_eq!(are_of_trait(NEAR), [true; 2]);

@@ -331,7 +331,7 @@ fn uses_in_target<'g>(
 ) -> Result<Vec<Option<walk::Named<'g>>>, SynParserError> {
     let codes = codes.par_iter();
     let uses = codes.map(|code| {
-        let site = tracing::info_span!("index/read code/bodies/scope of a body")
+        let site = tracing::trace_span!("index/read code/bodies/scope of a body")
             .in_scope(|| Site::of(names.names, code));
         site.map(|site| walk::uses_in(names, site, code))
             .transpose()

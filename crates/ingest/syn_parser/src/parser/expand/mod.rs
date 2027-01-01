@@ -43,7 +43,7 @@ use super::nodes::{
 };
 use super::visitor::{MadePlace, OpenFile, visit_made_items, with_texts};
 use crate::discovery::{CrateContext, TargetKind};
-use crate::parser::code::lower::calls_without_impl;
+use crate::parser::code::lower::{calls_in_item, calls_without_impl};
 use crate::parser::graph::CodeGraph;
 use crate::parser::std_source::has_same_names;
 use crate::resolve::ModuleTreeError;
@@ -1202,19 +1202,26 @@ impl<'a> Expansion<'a> {
             by_file[walk.file].append(&mut walk.derives);
         }
         let mut questions: HashMap<(Module, Vec<String>), Vec<Question>> = HashMap::new();
+        let question = |module: &Module, path: &[String], derives: &Derives| Question {
+            module: module.clone(),
+            path: path.to_vec(),
+            home: None,
+            builds: derives.builds,
+            kind: NameKind::Derive,
+        };
         for (file, all) in open.iter().zip(&by_file) {
             for (module, derives) in all {
                 for call in &file.state.code_graph.macro_calls[derives.calls.clone()] {
-                    let known = (module.clone(), call.path.clone());
-                    let known = questions.entry(known).or_default();
-                    if !known.iter().any(|known| known.builds == derives.builds) {
-                        known.push(Question {
-                            module: module.clone(),
-                            path: call.path.clone(),
-                            home: None,
-                            builds: derives.builds,
-                            kind: NameKind::Derive,
-                        });
+                    // Under another name such a derive can stay open.
+                    let writes = call.path.last().map(|name| ModelledDerive::writes_by(name));
+                    let writes = writes.into_iter().flatten();
+                    let writes = writes.map(|name| vec![name.to_string()]);
+                    for path in [call.path.clone()].into_iter().chain(writes) {
+                        let known = questions.entry((module.clone(), path.clone()));
+                        let known = known.or_default();
+                        if !known.iter().any(|known| known.builds == derives.builds) {
+                            known.push(question(module, &path, derives));
+                        }
                     }
                 }
             }
@@ -1231,17 +1238,15 @@ impl<'a> Expansion<'a> {
                     let mut before = HashSet::new();
                     let calls = &file.state.code_graph.macro_calls[derives.calls.clone()];
                     let meant = calls.iter().map(|call| {
-                        let question = Question {
-                            module: module.clone(),
-                            path: call.path.clone(),
-                            home: None,
-                            builds: derives.builds,
-                            kind: NameKind::Derive,
-                        };
-                        names.derive(rules.packages, &question)
+                        names.derive(rules.packages, &question(&module, &call.path, &derives))
                     });
                     let meant: Vec<_> = meant.collect();
                     let all = Beside::of_each(&meant, &derives.attributes);
+                    let is_built_in = |name: &str| {
+                        let question = question(&module, &[name.to_string()], &derives);
+                        let found = names.derive(rules.packages, &question).ok();
+                        found.is_some() && found == BuiltinDerive::from_name(name)
+                    };
                     let calls = derives.calls.clone().zip(meant).zip(all);
                     for ((index, derive), beside) in calls {
                         let on = file.state.code_graph.macro_calls[index].place.derives_on();
@@ -1253,11 +1258,11 @@ impl<'a> Expansion<'a> {
                             Ok(BuiltinDerive::Default) => helpers.add(on, &["default".to_string()]),
                             _ => {}
                         }
-                        if derive.as_ref().is_err_and(Elsewhere::is_published) {
-                            file.set_published(index);
+                        if derive.as_ref().is_err_and(Elsewhere::is_compared) {
+                            file.set_compared(index);
                         }
                         let made =
-                            KnownDerive::new(derive, &derives).and_then(|derive| {
+                            KnownDerive::new(derive, &derives, is_built_in).and_then(|derive| {
                                 match before.insert(derive.implements()) {
                                     true => {
                                         let made = derive.expand(&derives, &beside, compiler);
@@ -1355,6 +1360,11 @@ impl Walk {
             [name] => self.scope.find(name, question.builds),
             _ => None,
         }
+    }
+
+    /// Whether a text above that is not read can have the name.
+    fn can_be_in_text(&self, question: &Question) -> bool {
+        question.path.len() == 1 && question.home.is_none() && self.scope.is_open(question.builds)
     }
 
     /// What a macro path at this place means.
@@ -1650,6 +1660,10 @@ impl Walk {
         };
         let meant = found.clone();
         let meant = match meant.or_else(|| names.fallback(rules.packages, &question)) {
+            Some(_) if !is_in_text && self.can_be_in_text(&question) => Err(CallGap::Unreadable {
+                package: names.package_of_text().to_string(),
+                error: "a file with `#[macro_use]` above the call is not found".to_string(),
+            }),
             Some(Meant::Elsewhere(elsewhere)) => Err(CallGap::from(elsewhere)),
             Some(found) => Ok(found),
             None => Err(CallGap::NotFound),
@@ -1771,7 +1785,8 @@ impl Walk {
                 home,
                 ..question.clone()
             };
-            self.in_text(&inner).is_none().then_some(inner)
+            let is_other = self.in_text(&inner).is_none() && !self.can_be_in_text(&inner);
+            is_other.then_some(inner)
         });
         let questions: Vec<_> = questions.collect::<Option<_>>()?;
         (!questions.is_empty()).then_some((call.index, questions))
@@ -1781,7 +1796,7 @@ impl Walk {
     /// say what `$crate` is.
     fn calls_beside(&self, derives: &Derives) -> Option<Vec<Question>> {
         let text = derives.text.as_ref().filter(|_| derives.level == 0)?;
-        let calls = calls_without_impl(text.parse().ok()?)?;
+        let calls = calls_in_item(text.parse().ok()?)?;
         let questions = calls.into_iter().map(|(path, _)| {
             let question = Question {
                 module: self.module.clone(),
@@ -1790,7 +1805,8 @@ impl Walk {
                 builds: derives.builds,
                 kind: NameKind::Bang,
             };
-            self.in_text(&question).is_none().then_some(question)
+            let is_other = self.in_text(&question).is_none() && !self.can_be_in_text(&question);
+            is_other.then_some(question)
         });
         let questions: Vec<_> = questions.collect::<Option<_>>()?;
         (!questions.is_empty()).then_some(questions)
@@ -2060,9 +2076,11 @@ enum KnownDerive<'a> {
 }
 
 impl<'a> KnownDerive<'a> {
+    /// `is_built_in`: whether a name in a `#[derive(..)]` beside the item means the derive of the standard library.
     fn new(
         derive: Result<BuiltinDerive, Elsewhere>,
         derives: &'a Derives,
+        is_built_in: impl Fn(&str) -> bool,
     ) -> Result<Self, CallGap> {
         let elsewhere = match derive {
             Ok(derive) => return Ok(Self::Builtin(derive)),
@@ -2072,9 +2090,11 @@ impl<'a> KnownDerive<'a> {
             package,
             name,
             is_guess,
-            ..
+            is_compared: true,
+            helpers: _,
         } = &elsewhere
             && let Some(derive) = ModelledDerive::find(package, name)
+            && derive.writes().iter().all(|name| is_built_in(name))
             && let Some(item) = &derives.text
         {
             return Ok(Self::Modelled {

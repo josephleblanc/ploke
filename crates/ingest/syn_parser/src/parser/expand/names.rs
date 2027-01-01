@@ -19,6 +19,7 @@ use crate::discovery::{CrateContext, DependencyMap as _, DependencySpec, TargetK
 use crate::parser::nodes::{ImportKind, ImportNode, ModuleNode};
 use crate::parser::types::VisibilityKind;
 use crate::parser::visitor::AskedFeatures;
+use crate::parser::visitor::attribute_processing::is_harmless_in_core;
 
 /// The number of a target of the package. Each target is a crate of its own.
 pub(crate) type Target = usize;
@@ -532,8 +533,8 @@ pub(super) enum Elsewhere {
         helpers: Vec<String>,
         /// See [`CallOutcome::ExpandedVersionGuess`].
         is_guess: bool,
-        /// See [`Packages::is_published`].
-        is_published: bool,
+        /// See [`Packages::is_compared`].
+        is_compared: bool,
     },
     /// It is built into the compiler.
     Derive(BuiltinDerive),
@@ -549,12 +550,12 @@ pub(super) enum Elsewhere {
 }
 
 impl Elsewhere {
-    /// See [`MacroCall::is_published`](crate::parser::nodes::MacroCall::is_published).
-    pub(super) fn is_published(&self) -> bool {
+    /// See [`MacroCall::is_compared`](crate::parser::nodes::MacroCall::is_compared).
+    pub(super) fn is_compared(&self) -> bool {
         matches!(
             self,
             Self::Procedural {
-                is_published: true,
+                is_compared: true,
                 is_guess: false,
                 ..
             }
@@ -763,6 +764,10 @@ impl Names {
 
     pub(crate) fn note_error(&mut self, error: String) {
         self.error = Some(error);
+    }
+
+    pub(super) fn package_of_text(&self) -> &str {
+        &self.package
     }
 
     pub(super) fn error(&self) -> Option<&String> {
@@ -978,6 +983,37 @@ impl Names {
         }
     }
 
+    /// Why a name alone may not be that of the prelude, if no module has it: a `#[macro_use] extern crate` goes before the
+    /// prelude without a word, and its package may have more macros than are known.
+    ///
+    /// Nothing else that is not read can hide a name of the prelude. For one that a glob brings, rustc refuses the name
+    /// (`AmbiguityKind::GlobVsOuter`, E0659), and so it does for one that a macro makes (`MoreExpandedVsOuter`).
+    pub(super) fn before_prelude(
+        &self,
+        packages: &Packages,
+        question: &Question,
+    ) -> Option<Elsewhere> {
+        let [name] = &question.path[..] else {
+            return None;
+        };
+        let who = (question.module.target, question.builds.shown());
+        let mut search = Search::new(self, packages, who, &Trail::of(question));
+        search.macro_of_extern_crate(plain(name), &question.module);
+        search.before_prelude
+    }
+
+    /// Of a package that is read: why it may give others more macros than are known. Those that a macro of its own or of a
+    /// dependency makes are looked for by their name. Only what a procedural macro makes cannot be known, and a library of
+    /// those gives nothing else.
+    pub(super) fn can_have_more(&self) -> Option<&str> {
+        let mut dependencies = self.dependencies.iter();
+        let dependency = dependencies.find(|(_, own)| own.there.normal);
+        match self.procedural.is_empty() {
+            true => dependency.map(|(name, _)| &**name),
+            false => None,
+        }
+    }
+
     /// What is meant if nothing more becomes known: a name of the standard library, or one that can come from
     /// a package that is not on disk.
     pub(super) fn fallback(&self, packages: &Packages, question: &Question) -> Option<Meant> {
@@ -985,6 +1021,9 @@ impl Names {
             && question.kind == NameKind::Bang
             && is_standard(plain(name))
         {
+            if let Some(other) = self.before_prelude(packages, question) {
+                return Some(Meant::Elsewhere(other));
+            }
             return Some(match BuiltIn::from_name(plain(name)) {
                 Some(built_in) => Meant::BuiltIn(built_in),
                 None => Meant::Elsewhere(Elsewhere::StandardMacro {
@@ -1001,20 +1040,21 @@ impl Names {
             is_use: false,
         };
         search.called(start, &question.path);
-        search.not_read.take().map(Meant::Elsewhere)
+        let why = search.before_prelude.or(search.not_read);
+        why.map(Meant::Elsewhere)
     }
 
     /// The built-in derive that a name in a `#[derive(..)]` means, or what else it is.
     ///
-    /// A name that is found nowhere is that of the prelude. A `use package::*` of a package that is not on disk could
-    /// hide it, which nobody does with these names.
+    /// A name that is found nowhere is that of the prelude, but for [`Self::before_prelude`].
     pub(super) fn derive(
         &self,
         packages: &Packages,
         question: &Question,
     ) -> Result<BuiltinDerive, Elsewhere> {
         let in_prelude = || match &question.path[..] {
-            [name] => BuiltinDerive::from_name(plain(name)),
+            [name] => BuiltinDerive::from_name(plain(name))
+                .filter(|_| self.before_prelude(packages, question).is_none()),
             _ => None,
         };
         match self.find(packages, question) {
@@ -1150,6 +1190,8 @@ struct Search<'a> {
     missing: Option<Elsewhere>,
     /// Why a package that can have the name was not read.
     not_read: Option<Elsewhere>,
+    /// See [`Names::before_prelude`].
+    before_prelude: Option<Elsewhere>,
     /// Of a search with [`Trail::at_root`]: a place that comes first could have the name, and is not read.
     has_doubt: bool,
 }
@@ -1182,6 +1224,7 @@ impl<'a> Search<'a> {
             needs: Vec::new(),
             missing: None,
             not_read: None,
+            before_prelude: None,
             has_doubt: false,
         }
     }
@@ -1279,6 +1322,10 @@ impl<'a> Search<'a> {
                         }),
                     })
                 }
+                // Under another name `derive` itself would pass for one that makes nothing
+                Way::Closed(Elsewhere::Standard(_)) if !is_harmless_in_core(name) => {
+                    Some(Meant::Elsewhere(Elsewhere::NotAsked))
+                }
                 Way::Closed(elsewhere) => Some(Meant::Elsewhere(elsewhere)),
             };
         }
@@ -1312,14 +1359,29 @@ impl<'a> Search<'a> {
                 continue;
             }
             let found = match self.extern_crate(import, viewer.target) {
-                Way::Module(root) => self.macro_in(&root, name, Some(viewer)),
-                Way::Package(number, path) => self.macro_of(number, &path, name),
+                Way::Module(root) => {
+                    let found = self.macro_in(&root, name, Some(viewer));
+                    if found.is_none() && self.names.can_have_more().is_some() {
+                        self.before_prelude.get_or_insert(Elsewhere::NotAsked);
+                    }
+                    found
+                }
+                Way::Package(number, path) => {
+                    let found = self.macro_of(number, &path, name);
+                    if found.is_none()
+                        && let Some(why) = self.packages.can_have_more(number)
+                    {
+                        self.before_prelude.get_or_insert(why);
+                    }
+                    found
+                }
                 Way::Closed(elsewhere) if matches!(macro_use, MacroUse::Only(_)) => {
                     Some(Meant::Elsewhere(elsewhere))
                 }
                 Way::Closed(Elsewhere::Standard(_)) => None,
                 Way::Closed(elsewhere) => {
                     is_certain = false;
+                    self.before_prelude.get_or_insert(elsewhere.clone());
                     self.note_absent(elsewhere);
                     None
                 }
@@ -1405,7 +1467,7 @@ impl<'a> Search<'a> {
                 name,
                 helpers,
                 is_guess: false,
-                is_published: reader.is_some_and(|own| self.packages.is_published(own.number)),
+                is_compared: reader.is_some_and(|own| self.packages.is_compared(own.number)),
             })
         })
     }

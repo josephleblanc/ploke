@@ -347,6 +347,29 @@ impl Run<'_> {
                 of(Verdict::Allowed)
             )?;
         }
+        // Only from outside: protected code may run protected code.
+        let to_protected = self
+            .each()
+            .filter(|(at, piece, verdict)| {
+                piece.is_counted()
+                    && *verdict == Verdict::Forbidden
+                    && self.spread.reach[*at].crossed
+            })
+            .count();
+        let only_protected = self
+            .each()
+            .filter(|(at, piece, verdict)| {
+                piece.is_counted()
+                    && *verdict == Verdict::Forbidden
+                    && self.spread.reach[*at].crossed
+                    && self.spread.reach[*at].kinds == 0
+            })
+            .count();
+        writeln!(
+            out,
+            "  {:<32} outside {to_protected:>6}, of it without a door {only_protected}",
+            "protected code, no entry point"
+        )?;
 
         writeln!(
             out,
@@ -452,7 +475,7 @@ impl Run<'_> {
 
         writeln!(
             out,
-            "\nSome ways to a forbidden function, the shortest first"
+            "\nSome ways to a forbidden function or to protected code that is no entry point, the shortest first"
         )?;
         let mut ways: Vec<_> = self
             .each()

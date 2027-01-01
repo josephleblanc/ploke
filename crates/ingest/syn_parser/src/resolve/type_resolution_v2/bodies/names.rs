@@ -1948,10 +1948,18 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         }
         let path = &self.code[id];
         let args = self.args_of(path);
-        let item = |scheme, on| {
+        let named = |scheme, of_trait, on| {
             let args = self.args(args.own)?;
-            Ok(Ok(Named::Item(OfItem { scheme, args, on })))
+            Ok(Ok(Named::Item(OfItem {
+                scheme,
+                of_trait,
+                args,
+                on,
+            })))
         };
+        let item = |scheme, on| named(scheme, Vec::new(), on);
+        // `Shape::<u8>::area`
+        let of_any_type = |scheme| named(scheme, self.args(args.of)?, None);
         if let Some(method) = &leads.one {
             return match impls.scheme_of_method(method)? {
                 Some(scheme) => item(scheme, Some(on_of(method))),
@@ -1970,9 +1978,9 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                     BodyTargetId::AssocConst(id) => AssocId::Const(*id),
                     _ => unreachable!("it is one of the two"),
                 };
-                match self.is_of_trait(path)? && args.of.is_none() {
+                match self.is_of_trait(path)? {
                     // `Shape::unit()`
-                    true => return item(impls.scheme_of_item(id)?, None),
+                    true => return of_any_type(impls.scheme_of_item(id)?),
                     false => Err(TypeGap::Several),
                 }
             }
@@ -1988,10 +1996,10 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                     _ => {}
                 }
                 // `Default::default()`, and functions.
-                if args.of.is_none()
-                    && let Some(scheme) = impls.scheme_of_std(own)?
+                if let Some(scheme) = impls.scheme_of_std(own)?
+                    && (args.of.is_none() || scheme.types.of_trait.is_some())
                 {
-                    return item(scheme, None);
+                    return of_any_type(scheme);
                 }
                 let Some((name, of)) = own.split_last() else {
                     return Ok(Err(TypeGap::Package));

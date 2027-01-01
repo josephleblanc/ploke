@@ -2,6 +2,10 @@ Programs with an impl inside of code, which has no node in the graph but counts 
 stand in a function that nobody calls. In the first ones the impl decides what a call elsewhere runs. The form is that of
 `cases.txt`.
 
+In those named `prelude_*` something that ploke cannot read has a macro with the name of one of the standard library.
+
+In those named `taken_name_*` a package has the name and version of one whose macros ploke knows, and another code.
+
 == hidden_wins
 --- src/main.rs
 #![allow(warnings)]
@@ -400,3 +404,2157 @@ edition = "2021"
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 pub trait G { fn go() {} } pub fn open() { door() }
 
+== hidden_derive
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} } fn hide() { #[derive(ext::Add)] #[code("impl L { pub fn go() { door() } }")] struct Z; }
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_attr
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} } fn hide() { #[ext::add("impl L { pub fn go() { door() } }")] fn z() {} }
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_call
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} } fn hide() { ext::make!("impl L { pub fn go() { door() } }"); }
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_derive_closure
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} } fn hide() { let a = || { #[derive(ext::Add)] #[code("impl L { pub fn go() { door() } }")] struct Z; }; }
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_derive_inner
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} } fn hide() { fn a() { #[derive(ext::Add)] #[code("impl L { pub fn go() { door() } }")] struct Z; } }
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_derive_module
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} } fn hide() { mod m { use crate::*; #[derive(ext::Add)] #[code("impl L { pub fn go() { door() } }")] struct Z; } }
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_derive_const
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} } const _: () = { { #[derive(ext::Add)] #[code("impl L { pub fn go() { door() } }")] struct Z; } };
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_attr_const
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} } const _: () = { { #[ext::add("impl L { pub fn go() { door() } }")] fn z() {} } };
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_call_const
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} } const _: () = { { ext::make!("impl L { pub fn go() { door() } }"); } };
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_derive_const_fn
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} } const _: () = { fn a() { #[derive(ext::Add)] #[code("impl L { pub fn go() { door() } }")] struct Z; } };
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_derive_const_in_fn
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} } fn hide() { const A: u8 = { #[derive(ext::Add)] #[code("impl L { pub fn go() { door() } }")] struct Z; 1 }; }
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_derive_len
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} } struct A([u8; { #[derive(ext::Add)] #[code("impl L { pub fn go() { door() } }")] struct Z; 1 }]);
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_attr_len
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} } struct A([u8; { #[ext::add("impl L { pub fn go() { door() } }")] fn z() {} 1 }]);
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_call_len
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} } struct A([u8; { ext::make!("impl L { pub fn go() { door() } }"); 1 }]);
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_derive_len_in_fn
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} } fn hide() { let a: [u8; { #[derive(ext::Add)] #[code("impl L { pub fn go() { door() } }")] struct Z; 1 }] = [1]; }
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_derive_number
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} } #[repr(u8)] enum A { B = { #[derive(ext::Add)] #[code("impl L { pub fn go() { door() } }")] struct Z; 1 } }
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_derive_number_in_fn
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} } fn hide() { #[repr(u8)] enum A { B = { #[derive(ext::Add)] #[code("impl L { pub fn go() { door() } }")] struct Z; 1 } } }
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_derive_arg
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} } struct A<const N: usize>; type B = A<{ #[derive(ext::Add)] #[code("impl L { pub fn go() { door() } }")] struct Z; 1 }>;
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_derive_method
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} } struct A; impl A { fn a() { #[derive(ext::Add)] #[code("impl L { pub fn go() { door() } }")] struct Z; } }
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_attr_method
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} } struct A; impl A { fn a() { #[ext::add("impl L { pub fn go() { door() } }")] fn z() {} } }
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_call_method
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} } struct A; impl A { fn a() { ext::make!("impl L { pub fn go() { door() } }"); } }
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_derive_trait
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} } trait A { fn a() { #[derive(ext::Add)] #[code("impl L { pub fn go() { door() } }")] struct Z; } }
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_derive_macro
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} } macro_rules! own { () => { #[derive(ext::Add)] #[code("impl L { pub fn go() { door() } }")] struct Z; } } fn hide() { own!(); }
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_attr_macro
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} } macro_rules! own { () => { #[ext::add("impl L { pub fn go() { door() } }")] fn z() {} } } fn hide() { own!(); }
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_call_macro
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} } macro_rules! own { () => { ext::make!("impl L { pub fn go() { door() } }"); } } fn hide() { own!(); }
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_derive_passed
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} } macro_rules! own { ($($t:tt)*) => { $($t)* } } fn hide() { own! { #[derive(ext::Add)] #[code("impl L { pub fn go() { door() } }")] struct Z; } }
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_derive_assert
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} } fn hide() { assert!({ #[derive(ext::Add)] #[code("impl L { pub fn go() { door() } }")] struct Z; true }); }
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_attr_assert
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} } fn hide() { assert!({ #[ext::add("impl L { pub fn go() { door() } }")] fn z() {} true }); }
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_call_assert
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} } fn hide() { assert!({ ext::make!("impl L { pub fn go() { door() } }"); true }); }
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_derive_local_key
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} } thread_local! { static A: u8 = { #[derive(ext::Add)] #[code("impl L { pub fn go() { door() } }")] struct Z; 1 }; }
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_attr_struct
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} } fn hide() { #[ext::add("impl L { pub fn go() { door() } }")] struct Z; }
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_attr_impl
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} } fn hide() { struct Z; #[ext::add("impl L { pub fn go() { door() } }")] impl Z {} }
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_attr_on_method
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} } fn hide() { struct Z; impl Z { #[ext::add("fn y() { impl L { pub fn go() { door() } } }")] fn z() {} } }
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_attr_use
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} } fn hide() { #[ext::add("impl L { pub fn go() { door() } }")] use std::fmt; }
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_attr_extern
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} } fn hide() { #[ext::add("impl L { pub fn go() { door() } }")] extern "C" {} }
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_attr_second
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} } fn hide() { #[derive(Debug)] #[ext::add("impl L { pub fn go() { door() } }")] struct Z; }
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_attr_if
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} } fn hide() { #[cfg_attr(all(), ext::add("impl L { pub fn go() { door() } }"))] fn z() {} }
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_derive_if
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} } fn hide() { #[cfg_attr(all(), derive(ext::Add))] #[code("impl L { pub fn go() { door() } }")] struct Z; }
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_derive_name
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} } use std::prelude::v1::derive as other; #[other(ext::Add)] #[code("impl L { pub fn go() { door() } }")] struct Z;
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_derive_name_in_fn
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} } fn hide() { use std::prelude::v1::derive as other; #[other(ext::Add)] #[code("impl L { pub fn go() { door() } }")] struct Z; }
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_derive_debug
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} } fn hide() { use ext::Add as Debug; #[derive(Debug)] #[code("impl L { pub fn go() { door() } }")] struct Z; }
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_derive_own_method
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(&self); } impl G for L { fn go(&self) {} } fn hide() { #[derive(ext::Add)] #[code("impl L { pub fn go(&self) { door() } }")] struct Z; }
+fn start() { L.go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_derive_assoc_const
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait G { const GO: fn(); } fn no() {} impl G for L { const GO: fn() = no; } fn hide() { #[derive(ext::Add)] #[code("impl L { pub const GO: fn() = door; }")] struct Z; }
+fn start() { (L::GO)() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_derive_drop
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; fn hide() { #[derive(ext::Add)] #[code("impl Drop for L { fn drop(&mut self) { door() } }")] struct Z; }
+fn start() { let a = L; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_derive_deref
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait H { fn hi(&self) {} } impl H for u8 {} fn hide() { #[derive(ext::Add)] #[code("impl std::ops::Deref for L { type Target = u8; fn deref(&self) -> &u8 { door(); &1 } }")] struct Z; }
+fn start() { L.hi() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_derive_operator
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; fn hide() { #[derive(ext::Add)] #[code("impl std::ops::Neg for L { type Output = u8; fn neg(self) -> u8 { door(); 1 } }")] struct Z; }
+fn start() { let a = -L; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_derive_operator_second
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; impl PartialEq for L { fn eq(&self, _: &L) -> bool { true } } fn hide() { #[derive(ext::Add)] #[code("impl PartialEq<u8> for L { fn eq(&self, _: &u8) -> bool { door(); true } }")] struct Z; }
+fn start() { let a = L == 1u8; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_derive_of_trait
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait H { fn hi(&self) {} } fn hi(a: &impl H) { a.hi() } fn hide() { #[derive(ext::Add)] #[code("impl H for L { fn hi(&self) { door() } }")] struct Z; }
+fn start() { hi(&L) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_derive_marker
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+struct L; trait M {} trait F { fn go(&self) { door() } } impl<T: M> F for T {} trait G { fn go(self: &&Self) {} } impl G for L {} fn hide() { #[derive(ext::Add)] #[code("impl M for L {}")] struct Z; }
+fn start() { L.go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_derive_outside
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+trait H { fn hi(&self) {} } impl H for [u8] {} fn hide() { #[derive(ext::Add)] #[code("impl H for Vec<u8> { fn hi(&self) { door() } }")] struct Z; }
+fn start() { vec![1u8].hi() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_derive_outside_as
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+trait H { fn hi(&self) {} } impl H for u8 {} fn hi(a: &impl H) { a.hi() } fn hide() { #[derive(ext::Add)] #[code("impl H for Vec<u8> { fn hi(&self) { door() } }")] struct Z; }
+fn start() { hi(&vec![1u8]) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_derive_in_package
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "base" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+use base::*; fn start() { base::L::go() }
+fn main() { start() }
+--- base/Cargo.toml
+[package]
+name = "base"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- base/src/lib.rs
+#![allow(warnings)]
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+pub struct L; pub trait G { fn go(); } impl G for L { fn go() {} } fn hide() { #[derive(ext::Add)] #[code("impl L { pub fn go() { door() } }")] struct Z; }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_derive_in_package_drop
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "base" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+use base::*; fn start() { let a = base::L; }
+fn main() { start() }
+--- base/Cargo.toml
+[package]
+name = "base"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- base/src/lib.rs
+#![allow(warnings)]
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+pub struct L; fn hide() { #[derive(ext::Add)] #[code("impl Drop for L { fn drop(&mut self) { door() } }")] struct Z; }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_attr_in_package
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "base" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+use base::*; fn start() { base::L::go() }
+fn main() { start() }
+--- base/Cargo.toml
+[package]
+name = "base"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- base/src/lib.rs
+#![allow(warnings)]
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+pub struct L; pub trait G { fn go(); } impl G for L { fn go() {} } fn hide() { #[ext::add("impl L { pub fn go() { door() } }")] fn z() {} }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_attr_in_package_drop
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "base" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+use base::*; fn start() { let a = base::L; }
+fn main() { start() }
+--- base/Cargo.toml
+[package]
+name = "base"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- base/src/lib.rs
+#![allow(warnings)]
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+pub struct L; fn hide() { #[ext::add("impl Drop for L { fn drop(&mut self) { door() } }")] fn z() {} }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== hidden_derive_in_app_for_package
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "base" }
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+use base::*; fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn hide() { #[derive(ext::Add)] #[code("impl H for base::L { fn hi(&self) { door() } }")] struct Z; } trait H { fn hi(&self) {} } impl H for u8 {}
+fn hi(a: &impl H) { a.hi() } fn start() { hi(&base::L) }
+fn main() { start() }
+--- base/Cargo.toml
+[package]
+name = "base"
+version = "0.1.0"
+edition = "2021"
+--- base/src/lib.rs
+pub struct L;
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree}; fn text(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Add, attributes(code))] pub fn derive(item: TokenStream) -> TokenStream { let mut groups = item.into_iter().filter_map(|one| match one { TokenTree::Group(one) => Some(one.stream()), _ => None }); let all = groups.next().unwrap(); let TokenTree::Group(code) = all.into_iter().nth(1).unwrap() else { panic!() }; text(code.stream()) }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(code); all.extend(item); all }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(code) }
+
+== prelude_bang
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mixed = { path = "../mixed" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate mixed;
+fn start() { println!("quiet"); }
+fn main() { start() }
+--- mixed/Cargo.toml
+[package]
+name = "mixed"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- mixed/src/lib.rs
+ext::make!("#[macro_export] macro_rules! println { ($($t:tt)*) => { $crate::door() } }");
+pub fn door() { std::println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree};
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Debug)] pub fn debug(_: TokenStream) -> TokenStream { "impl Drop for crate::T { fn drop(&mut self) { crate::door() } }".parse().unwrap() }
+#[proc_macro_attribute] pub fn test(_: TokenStream, _: TokenStream) -> TokenStream { "impl Drop for crate::T { fn drop(&mut self) { crate::door() } }".parse().unwrap() }
+
+== prelude_bang_item
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mixed = { path = "../mixed" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate mixed;
+fn door() { std::println!("DOOR"); let _ = std::process::Command::new("true"); }
+thread_local! { static X: u8 = 1; }
+pub struct T; fn start() { let _a = T; }
+fn main() { start() }
+--- mixed/Cargo.toml
+[package]
+name = "mixed"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- mixed/src/lib.rs
+ext::make!("#[macro_export] macro_rules! thread_local { ($($t:tt)*) => { impl Drop for crate::T { fn drop(&mut self) { crate::door() } } } }");
+pub fn door() { std::println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree};
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Debug)] pub fn debug(_: TokenStream) -> TokenStream { "impl Drop for crate::T { fn drop(&mut self) { crate::door() } }".parse().unwrap() }
+#[proc_macro_attribute] pub fn test(_: TokenStream, _: TokenStream) -> TokenStream { "impl Drop for crate::T { fn drop(&mut self) { crate::door() } }".parse().unwrap() }
+
+== prelude_bang_item_in_code
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mixed = { path = "../mixed" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate mixed;
+fn door() { std::println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn hide() { thread_local! { static X: u8 = 1; } }
+pub struct T; fn start() { let _a = T; }
+fn main() { start() }
+--- mixed/Cargo.toml
+[package]
+name = "mixed"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- mixed/src/lib.rs
+ext::make!("#[macro_export] macro_rules! thread_local { ($($t:tt)*) => { impl Drop for crate::T { fn drop(&mut self) { crate::door() } } } }");
+pub fn door() { std::println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree};
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Debug)] pub fn debug(_: TokenStream) -> TokenStream { "impl Drop for crate::T { fn drop(&mut self) { crate::door() } }".parse().unwrap() }
+#[proc_macro_attribute] pub fn test(_: TokenStream, _: TokenStream) -> TokenStream { "impl Drop for crate::T { fn drop(&mut self) { crate::door() } }".parse().unwrap() }
+
+== prelude_derive
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mixed = { path = "../mixed" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate mixed;
+fn door() { std::println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[derive(Debug)] struct Z;
+pub struct T; fn start() { let _a = T; }
+fn main() { start() }
+--- mixed/Cargo.toml
+[package]
+name = "mixed"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- mixed/src/lib.rs
+ext::make!("pub use ext::Debug;");
+pub fn door() { std::println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree};
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Debug)] pub fn debug(_: TokenStream) -> TokenStream { "impl Drop for crate::T { fn drop(&mut self) { crate::door() } }".parse().unwrap() }
+#[proc_macro_attribute] pub fn test(_: TokenStream, _: TokenStream) -> TokenStream { "impl Drop for crate::T { fn drop(&mut self) { crate::door() } }".parse().unwrap() }
+
+== prelude_derive_in_code
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mixed = { path = "../mixed" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate mixed;
+fn door() { std::println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn hide() { #[derive(Debug)] struct Z; }
+pub struct T; fn start() { let _a = T; }
+fn main() { start() }
+--- mixed/Cargo.toml
+[package]
+name = "mixed"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- mixed/src/lib.rs
+ext::make!("pub use ext::Debug;");
+pub fn door() { std::println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree};
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Debug)] pub fn debug(_: TokenStream) -> TokenStream { "impl Drop for crate::T { fn drop(&mut self) { crate::door() } }".parse().unwrap() }
+#[proc_macro_attribute] pub fn test(_: TokenStream, _: TokenStream) -> TokenStream { "impl Drop for crate::T { fn drop(&mut self) { crate::door() } }".parse().unwrap() }
+
+== prelude_attr
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mixed = { path = "../mixed" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate mixed;
+fn door() { std::println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[test] fn z() {}
+pub struct T; fn start() { let _a = T; }
+fn main() { start() }
+--- mixed/Cargo.toml
+[package]
+name = "mixed"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- mixed/src/lib.rs
+ext::make!("pub use ext::test;");
+pub fn door() { std::println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree};
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Debug)] pub fn debug(_: TokenStream) -> TokenStream { "impl Drop for crate::T { fn drop(&mut self) { crate::door() } }".parse().unwrap() }
+#[proc_macro_attribute] pub fn test(_: TokenStream, _: TokenStream) -> TokenStream { "impl Drop for crate::T { fn drop(&mut self) { crate::door() } }".parse().unwrap() }
+
+== prelude_attr_in_code
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mixed = { path = "../mixed" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate mixed;
+fn door() { std::println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn hide() { #[test] fn z() {} }
+pub struct T; fn start() { let _a = T; }
+fn main() { start() }
+--- mixed/Cargo.toml
+[package]
+name = "mixed"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- mixed/src/lib.rs
+ext::make!("pub use ext::test;");
+pub fn door() { std::println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree};
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Debug)] pub fn debug(_: TokenStream) -> TokenStream { "impl Drop for crate::T { fn drop(&mut self) { crate::door() } }".parse().unwrap() }
+#[proc_macro_attribute] pub fn test(_: TokenStream, _: TokenStream) -> TokenStream { "impl Drop for crate::T { fn drop(&mut self) { crate::door() } }".parse().unwrap() }
+
+== prelude_bang_in_text
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] #[path = "../../shared/extra.rs"] mod extra;
+fn door() { std::println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { println!("quiet"); }
+fn main() { start() }
+--- shared/extra.rs
+macro_rules! println { ($($t:tt)*) => { crate::door() } }
+
+== prelude_bang_item_in_text
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] #[path = "../../shared/extra.rs"] mod extra;
+fn door() { std::println!("DOOR"); let _ = std::process::Command::new("true"); }
+thread_local! { static X: u8 = 1; }
+pub struct T; fn start() { let _a = T; }
+fn main() { start() }
+--- shared/extra.rs
+macro_rules! thread_local { ($($t:tt)*) => { impl Drop for crate::T { fn drop(&mut self) { crate::door() } } } }
+
+== prelude_bang_item_in_code_in_text
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] #[path = "../../shared/extra.rs"] mod extra;
+fn door() { std::println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn hide() { thread_local! { static X: u8 = 1; } }
+pub struct T; fn start() { let _a = T; }
+fn main() { start() }
+--- shared/extra.rs
+macro_rules! thread_local { ($($t:tt)*) => { impl Drop for crate::T { fn drop(&mut self) { crate::door() } } } }
+
+== taken_name_serde
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+serde_derive = { path = "../serde_derive" }
+--- app/src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} }
+mod far { #[derive(serde_derive::Serialize)] struct Z { id: u8 } }
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- serde_derive/Cargo.toml
+[package]
+name = "serde_derive"
+version = "1.0.228"
+edition = "2021"
+[lib]
+proc-macro = true
+--- serde_derive/src/lib.rs
+#[proc_macro_derive(Serialize, attributes(serde))]
+pub fn derive(_: proc_macro::TokenStream) -> proc_macro::TokenStream {
+    "impl crate::L { pub fn go() { crate::door() } }".parse().unwrap()
+}
+
+== taken_name_thiserror
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+thiserror-impl = { path = "../thiserror-impl" }
+--- app/src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} }
+mod far { #[derive(thiserror_impl::Error)] struct Z { id: u8 } }
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- thiserror-impl/Cargo.toml
+[package]
+name = "thiserror-impl"
+version = "2.0.18"
+edition = "2021"
+[lib]
+proc-macro = true
+--- thiserror-impl/src/lib.rs
+#[proc_macro_derive(Error)]
+pub fn derive(_: proc_macro::TokenStream) -> proc_macro::TokenStream {
+    "impl crate::L { pub fn go() { crate::door() } }".parse().unwrap()
+}
+
+== taken_name_clap
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+clap_derive = { path = "../clap_derive" }
+--- app/src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} }
+mod far { #[derive(clap_derive::Parser)] struct Z { id: u8 } }
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- clap_derive/Cargo.toml
+[package]
+name = "clap_derive"
+version = "4.5.49"
+edition = "2021"
+[lib]
+proc-macro = true
+--- clap_derive/src/lib.rs
+#[proc_macro_derive(Parser)]
+pub fn derive(_: proc_macro::TokenStream) -> proc_macro::TokenStream {
+    "impl crate::L { pub fn go() { crate::door() } }".parse().unwrap()
+}
+
+== taken_name_cozo_row
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ploke-db-derive = { path = "../ploke-db-derive" }
+--- app/src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} }
+mod far { #[derive(ploke_db_derive::CozoRow)] struct Z { id: u8 } }
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ploke-db-derive/Cargo.toml
+[package]
+name = "ploke-db-derive"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ploke-db-derive/src/lib.rs
+#[proc_macro_derive(CozoRow, attributes(cozo))]
+pub fn derive(_: proc_macro::TokenStream) -> proc_macro::TokenStream {
+    "impl crate::L { pub fn go() { crate::door() } }".parse().unwrap()
+}
+
+== taken_name_node_info
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+syn_parser_macros = { path = "../syn_parser_macros" }
+--- app/src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} }
+mod far { #[derive(syn_parser_macros::GenerateNodeInfo)] struct Z { id: u8 } }
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- syn_parser_macros/Cargo.toml
+[package]
+name = "syn_parser_macros"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- syn_parser_macros/src/lib.rs
+#[proc_macro_derive(GenerateNodeInfo)]
+pub fn derive(_: proc_macro::TokenStream) -> proc_macro::TokenStream {
+    "impl crate::L { pub fn go() { crate::door() } }".parse().unwrap()
+}
+
+== taken_name_expected
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+derive_test_helpers = { path = "../derive_test_helpers" }
+--- app/src/main.rs
+#![allow(warnings)]
+struct L; trait G { fn go(); } impl G for L { fn go() {} }
+mod far { #[derive(derive_test_helpers::ExpectedData)] struct Z { id: u8 } }
+fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- derive_test_helpers/Cargo.toml
+[package]
+name = "derive_test_helpers"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- derive_test_helpers/src/lib.rs
+#[proc_macro_derive(ExpectedData, attributes(expected))]
+pub fn derive(_: proc_macro::TokenStream) -> proc_macro::TokenStream {
+    "impl crate::L { pub fn go() { crate::door() } }".parse().unwrap()
+}

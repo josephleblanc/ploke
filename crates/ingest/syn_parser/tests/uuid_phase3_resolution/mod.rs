@@ -44,6 +44,8 @@ mod impls_in_code;
 mod impls_in_generic_code;
 #[cfg(feature = "typed_type_graph")]
 pub mod impls_of_type;
+/// What others see of a function under an attribute macro that is known
+mod known_attributes;
 mod macro_calls;
 #[cfg(feature = "typed_type_graph")]
 #[cfg(feature = "expand_macros")]
@@ -57,6 +59,7 @@ mod methods_of_type;
 #[cfg(feature = "typed_type_graph")]
 #[cfg(feature = "body_uses")]
 mod own_library;
+mod own_macros;
 #[cfg(feature = "typed_type_graph")]
 #[cfg(feature = "body_uses")]
 mod switched_off;

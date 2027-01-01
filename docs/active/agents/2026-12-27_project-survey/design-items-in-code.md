@@ -95,13 +95,25 @@ A new `debug!` above others moves their `__CALLSITE#n`. The number of the block 
 | 4 | An item in a body belongs to the package and module of the body, and to its protected place | always | - | inner `fn` in a protected file | unit test |
 | 5 | The outer function runs an inner one only if it names it | the inner one has a node | its code counts for the outer one, as today | `fn go() { fn never() { door() } }` | MIR |
 | 6 | Generics of the outer function do not hold inside | always (E0401) | - | `fn go<T>() { fn f<T>() {} }` | `--signatures` |
+| 8 | A derive or attribute on an item in a body makes no impl for another type | its name leads to a macro that is known: one of `std`, or a line in `KnownMacro` or `ModelledDerive` for a published package, with no impl in its brackets | any impl of the package can be there, as for `name!` | `fn f() { #[derive(ext::Add)] struct Z; }` | programs `hidden_derive*`, `hidden_attr*` |
 | 7 | Two items are the same only if parent, kind, name and number are | always | error while parsing | two `Lamp` in two blocks | ID tests, all packages |
+
+**On rule 8** (2027-01-01, `parser/expand/bodies/makers.rs`). `Attribute::can_make_impl` starts as yes for each derive and each attribute that is none of rustc. Names are looked up once all calls in the body are expanded, and only a macro that is known for certain takes the yes away. So a place that nobody thought of stays open. Left open though rustc would know:
+- an item in a `mod` inside of a body, as for `name!`;
+- code that is only kept as text (array lengths, discriminants and arguments outside of bodies, the brackets of `thread_local!`): no name in it is looked up, so each derive there counts as unknown, `Debug` too;
+- what a `cfg_attr` adds, and a macro on a statement, which only nightly Rust takes;
+- a known derive with a `{` in a text of its attributes, or a macro call in them.
+- `ExpectedData`, `GenerateNodeInfo` and `CozoRow` on an item in a body: they make a second struct besides impls.
+
+On a field, a variant, a parameter or an arm rustc calls no macro ("expected non-macro attribute, found attribute macro"), so an attribute there is none.
+
+A macro that makes no impl can still make a *trait*, which the code beside it has in scope (`Attribute::can_make_trait`). That is a doubt for this code alone: rustc has no path to a trait in a body from outside of it. A macro that is known makes none, and neither does an attribute on a part of an item. An attribute of nightly Rust stays open.
 
 ## The judge
 
 - `compare-rustc` leaves these items out: the saved lists do not have them. They are made from rustc's expanded source, which does, so reading bodies too is enough. The lists have to be recorded again for the pinned packages, with a mark for "in a body", so today's numbers stay comparable. That source has no numbers for equal names; they follow from the order.
 - Numbers of macro-made items can differ from rustc's. Compare by parent, kind, name and count, and the place for written ones.
-- For the hole: 39 programs in `tests/rustc_reach/hidden.txt`. 5 were wrongly clear before step 1, none is now. One never opens its door and is "forbidden": the code of an inner function counts for the outer one until step 3.
+- For the hole: 95 programs in `tests/rustc_reach/hidden.txt`. Of the first 39, 5 were wrongly clear before step 1, none is now. 56 are for rule 8. One never opens its door and is "forbidden": the code of an inner function counts for the outer one until step 3.
 - After step 3: every old ID is still there, in ploke and all packages.
 
 ## What changes in tables, in step 3

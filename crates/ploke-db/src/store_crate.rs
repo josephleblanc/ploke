@@ -17,7 +17,9 @@ use syn_parser::discovery::CrateContext;
 use syn_parser::parser::BuildFeatures;
 use syn_parser::resolve::impls::RecordScan;
 use syn_parser::resolve::module_tree::PathNormalize as _;
-use syn_parser::{KnownPackages, ModuleTree, ParsedCodeGraph, ParsedFiles, ParsedWorkspace};
+use syn_parser::{
+    KnownPackages, ModelledDerive, ModuleTree, ParsedCodeGraph, ParsedFiles, ParsedWorkspace,
+};
 use uuid::Uuid;
 
 use crate::Database;
@@ -110,7 +112,79 @@ impl Database {
         }
         Ok(!outdated_users(self)?.contains(&root)
             && !uses_changed_file(self, context.namespace)?
-            && self.features_in_build(context.namespace)? == scan.features_in_build(context))
+            && self.features_in_build(context.namespace)? == scan.features_in_build(context)
+            && !self.has_other_macros(context.namespace, scan)?)
+    }
+
+    /// The folders of the crates that were read while ploke knew what a derive of the workspace makes, and does not now, or the
+    /// other way round. An edit in that macro changes this, and so does another version of a package that it needs, while all
+    /// files of the crate stay the same: see [`ModelledDerive::SOURCES`](syn_parser::ModelledDerive::SOURCES).
+    pub fn crates_with_other_macros(&self, known: &KnownPackages) -> Result<Vec<PathBuf>, DbError> {
+        self.other_macros(None, &known.scan_records(BTreeSet::new()))
+    }
+
+    fn has_other_macros(&self, namespace: Uuid, scan: &RecordScan<'_>) -> Result<bool, DbError> {
+        Ok(!self.other_macros(Some(namespace), scan)?.is_empty())
+    }
+
+    /// `only`: the crate that is asked about.
+    fn other_macros(
+        &self,
+        only: Option<Uuid>,
+        scan: &RecordScan<'_>,
+    ) -> Result<Vec<PathBuf>, DbError> {
+        let own = ModelledDerive::SOURCES.iter();
+        let own = own.map(|own| DataValue::List(vec![own.package.into(), own.name.into()]));
+        let only = only.into_iter();
+        let only = only.map(|id| DataValue::List(vec![DataValue::Uuid(UuidWrapper(id))]));
+        let crates = match only.len() {
+            0 => "wanted[namespace] := *crate_context{ namespace @ 'NOW' }, $only == []",
+            _ => "wanted[namespace] <- $only",
+        };
+        let params = BTreeMap::from([
+            ("own".to_string(), DataValue::List(own.collect())),
+            ("only".to_string(), DataValue::List(only.collect())),
+        ]);
+        let run = |script: &str, params| {
+            let found = self.run_script(script, params, ScriptMutability::Immutable);
+            found.map(|found| found.rows).map_err(DbError::from)
+        };
+        let uses = r#"
+own[package, name] <- $own
+use[id, package, is_known] := is_known = true, own[package, _], *macro_call{ id, macro_package: package, place: 'Derive', outcome @ 'NOW' },
+    outcome != 'Gap'
+use[id, package, is_known] := is_known = false, own[package, name],
+    *macro_gap{ call_id: id, cause: 'Procedural', package, detail: name @ 'NOW' }
+"#;
+        // Most workspaces have none, and the lists are long.
+        let some = format!("{uses}?[id] := use[id, _, _], $only == $only :limit 1");
+        let some = run(&some, params.clone())?;
+        if some.is_empty() {
+            return Ok(Vec::new());
+        }
+        let script = format!(
+            "{uses}{crates}
+of[id, namespace] := wanted[namespace], *crate_ids{{ namespace, relation: 'macro_call', ids }}, id in ids
+?[root, name, version, package, is_known] := use[id, package, is_known], of[id, namespace],
+    *crate_context{{ namespace, root_path: root, name, version @ 'NOW' }}"
+        );
+        let mut uses = BTreeMap::<_, Vec<_>>::new();
+        for row in run(&script, params)? {
+            let [root, name, version, package] = [0, 1, 2, 3].map(|at| to_string(&row[at]));
+            let user = (PathBuf::from(root?), name?, version?);
+            let is_known = row[4].get_bool() == Some(true);
+            uses.entry(user).or_default().push((package?, is_known));
+        }
+        let users = uses.keys();
+        let users = users.map(|(root, name, version)| (&**root, &**name, &**version));
+        let now = scan.own_macros_of(users);
+        let others = uses.iter().zip(now).filter(|((_, uses), now)| {
+            uses.iter()
+                .any(|(package, is_known)| now.contains(&**package) != *is_known)
+        });
+        Ok(others
+            .map(|(((root, ..), _), _)| root.normalize())
+            .collect())
     }
 
     /// The folders of the crates that were read with other features than the build around them has now. The manifest of

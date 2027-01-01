@@ -990,9 +990,9 @@ impl OpenFile {
         self.state.code_graph.macro_calls[call].outcome = outcome;
     }
 
-    /// See [`MacroCall::is_published`](crate::parser::nodes::MacroCall::is_published).
-    pub(in crate::parser) fn set_published(&mut self, call: usize) {
-        self.state.code_graph.macro_calls[call].is_published = true;
+    /// See [`MacroCall::is_compared`](crate::parser::nodes::MacroCall::is_compared).
+    pub(in crate::parser) fn set_compared(&mut self, call: usize) {
+        self.state.code_graph.macro_calls[call].is_compared = true;
     }
 
     /// All calls in the brackets, or in the item of a derive, are of macros of `std`.

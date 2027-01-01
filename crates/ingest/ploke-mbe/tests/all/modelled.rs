@@ -1,5 +1,6 @@
 //! What this crate makes for the derives of `serde` and `thiserror` against what those packages make, for the types in
-//! `rustc/modelled.rs` and `rustc/modelled_first.rs`. `rustc/make.sh` has saved that, without the bodies.
+//! `rustc/modelled.rs` and `rustc/modelled_first.rs`. `rustc/make.sh` has saved that, without the bodies. The same for the
+//! derives of ploke itself, with `rustc/own.rs`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -209,6 +210,153 @@ fn impls_are_those_of_the_first_thiserror() {
     compare("modelled_first", Versions::FIRST, 7);
 }
 
+/// An item without what the model leaves out: docs, `#[inline]`, `#[cfg]`, the code of functions, and the last comma.
+fn plain(mut item: Item) -> String {
+    match &mut item {
+        Item::Impl(item) => {
+            item.attrs.clear();
+            for part in &mut item.items {
+                if let syn::ImplItem::Fn(method) = part {
+                    method.attrs.clear();
+                    method.block.stmts.clear();
+                }
+            }
+        }
+        Item::Struct(item) => {
+            item.attrs.clear();
+            if let syn::Fields::Named(fields) = &mut item.fields {
+                fields
+                    .named
+                    .iter_mut()
+                    .for_each(|field| field.attrs.clear());
+                if !fields.named.is_empty() && !fields.named.trailing_punct() {
+                    fields.named.push_punct(Default::default());
+                }
+            }
+        }
+        _ => panic!("neither an impl nor a struct"),
+    }
+    let text = item.to_token_stream().to_string();
+    // rustc does not write `r#gen` for a name of edition 2021.
+    text.replace("'_row", "'a").replace("r#gen", "gen")
+}
+
+/// The own derives on the items at the top of `rustc/own.rs`, as [`ModelledDerive::SOURCES`] has them.
+fn own_derive(item: &Item) -> Option<Result<String, DeriveFault>> {
+    let item = input(item)?;
+    let text = ModelledDerive::text_of(item, &|attributes| {
+        let mut all = attributes.iter().filter(|it| it.path().is_ident("cfg"));
+        !all.any(|it| it.to_token_stream().to_string().contains("not"))
+    });
+    let paths = DerivePath::all(item.attributes()).expect("a list");
+    let mut own = ModelledDerive::SOURCES.iter();
+    let own = own.find(|own| paths.iter().any(|path| path.names == [own.name]))?;
+    assert_eq!(
+        ModelledDerive::find(own.package, own.name),
+        Some(own.derive)
+    );
+    Some(own.derive.expand(&text))
+}
+
+#[test]
+fn what_the_own_derives_make_is_as_rustc_has_it() {
+    let items = syn::parse_file(&read("own.rs")).expect("Rust").items;
+    let uses: Vec<_> = items.iter().filter_map(own_derive).collect();
+    assert_eq!(uses.len(), 8);
+    let made = uses.into_iter().flat_map(|made| {
+        let made = made.unwrap_or_else(|fault| panic!("{fault}"));
+        syn::parse_file(&made).expect("items").items
+    });
+    let made: BTreeSet<_> = made.map(plain).collect();
+
+    let before = items.iter().filter_map(|item| match item {
+        Item::Struct(item) => Some(item.ident.to_string().replace("r#", "")),
+        _ => None,
+    });
+    let before: BTreeSet<_> = before.collect();
+    let expanded = read("own.txt");
+    let expanded = expanded
+        .split_once("#![feature")
+        .expect("after the command")
+        .1;
+    let expanded = syn::parse_file(&format!("#![feature{expanded}")).expect("Rust");
+    let saved = expanded.items.into_iter().filter(|item| match item {
+        Item::Struct(item) => !before.contains(&item.ident.to_string()),
+        Item::Impl(item) => {
+            let of = item.self_ty.to_token_stream().to_string();
+            let of_trait = item
+                .trait_
+                .as_ref()
+                .and_then(|(_, path, _)| path.segments.last());
+            let of_trait = of_trait
+                .map(|last| last.ident.to_string())
+                .unwrap_or_default();
+            let is_written = ["TrackingHash", "NodeId", "Own", "QueryResult"].contains(&&*of);
+            // Two internal traits of the compiler, which `BuiltinDerive` leaves out too
+            !is_written && !["StructuralPartialEq", "TrivialClone"].contains(&&*of_trait)
+        }
+        _ => false,
+    });
+    let saved: BTreeSet<_> = saved.map(plain).collect();
+    let join = |all: &BTreeSet<String>| all.iter().cloned().collect::<Vec<_>>().join("\n");
+    assert_eq!(join(&made), join(&saved));
+    assert_eq!(saved.len(), 42, "none was lost on the way");
+}
+
+#[test]
+fn an_own_derive_has_no_rules_for_what_it_refuses() {
+    let fault = |text: &str| {
+        let item = syn::parse_str(text).expect("an item");
+        own_derive(&item).expect("a derive").expect_err("an error")
+    };
+    for name in ["ExpectedData", "GenerateNodeInfo", "CozoRow"] {
+        let refused = DeriveFault::Refused { name: name.into() };
+        for item in [
+            "struct S(u8);",
+            "struct S;",
+            "enum E { A }",
+            "union U { id: u8 }",
+            "struct S<T> { id: T }",
+            "struct S<'a> { id: &'a u8 }",
+            "struct S where u8: Copy { id: u8 }",
+        ] {
+            assert_eq!(
+                fault(&format!("#[derive({name})] {item}")),
+                refused,
+                "{item}"
+            );
+        }
+    }
+    let refused = |name: &str| DeriveFault::Refused { name: name.into() };
+    assert_eq!(
+        fault("#[derive(GenerateNodeInfo)] struct S { a: u8 }"),
+        refused("GenerateNodeInfo")
+    );
+    assert_eq!(
+        fault("#[derive(ExpectedData)] struct r#try { a: u8 }"),
+        refused("ExpectedData")
+    );
+    let twice =
+        fault("#[derive(ExpectedData)] struct S { #[expected(text)] #[expected(hash)] a: u8 }");
+    assert!(matches!(twice, DeriveFault::Attribute { .. }), "{twice:?}");
+    for attribute in [
+        "expected(new)",
+        "expected(skip)",
+        "expected",
+        "expected(a: u8)",
+    ] {
+        let made = fault(&format!(
+            "#[derive(ExpectedData)] struct S {{ #[{attribute}] a: u8 }}"
+        ));
+        assert!(
+            matches!(made, DeriveFault::Syntax { .. }),
+            "{attribute}: {made:?}"
+        );
+    }
+    let made = fault("#[derive(CozoRow)] struct S { #[cozo(col)] a: u8 }");
+    assert!(matches!(made, DeriveFault::Syntax { .. }), "{made:?}");
+}
+
 #[test]
 fn an_unknown_attribute_is_an_error() {
     let fault = |text: &str| {
@@ -338,12 +486,13 @@ fn save_the_versions_with_the_same_impls() {
 #[test]
 fn all_parameters_of_the_made_impls_are_listed() {
     // Those that no item in the files has itself.
-    const ADDED: [&str; 5] = ["'_request", "'de", "__D", "__H", "__S"];
+    const ADDED: [&str; 6] = ["'_request", "'_row", "'de", "__D", "__H", "__S"];
     let mut added = BTreeSet::new();
     for (file, versions) in [
         ("modelled", Versions::MODELLED),
         ("modelled_first", Versions::FIRST),
         ("derives", Versions::MODELLED),
+        ("own", Versions::MODELLED),
     ] {
         let items = syn::parse_file(&read(&format!("{file}.rs")))
             .expect("Rust")
@@ -356,18 +505,27 @@ fn all_parameters_of_the_made_impls_are_listed() {
             let mut made: Vec<_> = derives
                 .filter_map(|it| built_in.expand(it, None).ok())
                 .collect();
-            made.extend(
-                derive(item, versions)
-                    .into_iter()
-                    .map(|text| text.expect("impls")),
-            );
+            let others = match file {
+                "own" => own_derive(item).into_iter().collect(),
+                _ => derive(item, versions),
+            };
+            made.extend(others.into_iter().map(|text| text.expect("items")));
             let listed = input.names_of_params();
-            for made in syn::parse_file(&made.concat()).expect("impls").items {
-                let Item::Impl(made) = made else {
-                    panic!("only impls");
+            for made in syn::parse_file(&made.concat()).expect("items").items {
+                let made = match made {
+                    Item::Impl(made) => made,
+                    Item::Struct(made) if file == "own" => {
+                        assert!(made.generics.params.is_empty());
+                        continue;
+                    }
+                    _ => panic!("only impls"),
                 };
-                let methods = made.items.iter().map(|part| match part {
-                    syn::ImplItem::Fn(method) => &method.sig.generics,
+                let methods = made.items.iter().filter_map(|part| match part {
+                    syn::ImplItem::Fn(method) => Some(&method.sig.generics),
+                    syn::ImplItem::Type(part) if file == "own" => {
+                        assert!(part.generics.params.is_empty());
+                        None
+                    }
                     _ => panic!("a derive makes only methods"),
                 });
                 for param in methods.chain([&made.generics]).flat_map(|it| &it.params) {

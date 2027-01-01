@@ -144,7 +144,7 @@ fn how_many_are_solved() {
             .count()
     };
     let results = ["Door", "Nothing", "InList", "Open", "TooMuch", "Missed"];
-    assert_eq!(results.map(count), [40, 1, 17, 11, 1, 0]);
+    assert_eq!(results.map(count), [42, 1, 15, 11, 1, 0]);
 }
 
 cases! {
@@ -161,7 +161,7 @@ cases! {
     static_table Door
     const_pointer Door
     lazy_static Door
-    trait_default_overridden InList
+    trait_default_overridden Door
     qualified_trait Door
     default_calls_hook InList
     generic_bound InList
@@ -185,7 +185,7 @@ cases! {
     impl_for_other_argument Door
     impl_with_bound Door
     derived_clone InList
-    default_of_std_trait InList
+    default_of_std_trait Door
     type_alias_outside Door
     extern_crate_alias Door
     include Door

@@ -130,3 +130,112 @@ fn go(lamps: Vec<Lamp>, cups: Vec<Cup>) {
     });
     assert_eq!(leads.collect::<Vec<Vec<_>>>().concat(), wanted);
 }
+
+/// A trait of `std` that is called by its path runs what the type has, and the type comes from all that the code says. With an
+/// impl of `std`, or for a type that only the caller knows, it stays that of any impl. Each certain one is what the real
+/// compiler ran.
+#[test]
+fn a_call_by_the_path_of_a_trait_of_std_is_that_of_our_impl() {
+    let items = "
+pub struct G;
+impl Clone for G { fn clone(&self) -> G { G } }
+impl Default for G { fn default() -> G { G } }
+impl PartialEq for G { fn eq(&self, _: &G) -> bool { true } }
+impl PartialEq<u8> for G { fn eq(&self, _: &u8) -> bool { true } }
+impl std::hash::Hash for G { fn hash<H: std::hash::Hasher>(&self, _: &mut H) {} }
+impl From<u8> for G { fn from(_: u8) -> G { G } }
+impl From<G> for String { fn from(_: G) -> String { String::new() } }
+impl Iterator for G { type Item = u8; fn next(&mut self) -> Option<u8> { None } }
+#[derive(Clone, Default, Hash)]
+pub struct Made { of: G }
+pub struct Own<T>(T);
+impl<T: Clone> Clone for Own<T> { fn clone(&self) -> Self { Own(Clone::clone(&self.0)) } }
+pub struct Holds { g: G, all: Vec<G> }
+pub fn take(_: G) {}
+";
+    let clone = "clone::Clone::clone";
+    let default = "default::Default::default";
+    let eq = "cmp::PartialEq::eq";
+    let cases = [
+        ("Clone::clone(&h.g);", "3"),
+        ("::core::clone::Clone::clone(g);", "3"),
+        ("let _: G = Clone::clone(&mut G);", "3"),
+        (
+            "let _: Vec<G> = [G].iter().map(Clone::clone).collect();",
+            "3",
+        ),
+        ("Clone::clone(m);", "derive Made"),
+        // `Self` is `&G`, whose impl is in `std`.
+        ("Clone::clone(&g);", clone),
+        // This one calls ours in turn.
+        ("Clone::clone(&h.all);", clone),
+        ("Clone::clone(t);", clone),
+        ("Clone::clone(&1u8);", clone),
+        ("let _: G = Default::default();", "4"),
+        ("take(Default::default());", "4"),
+        ("let g = Default::default(); take(g);", "4"),
+        (
+            "let mut all = Vec::new(); all.push(Default::default()); take(all.remove(0));",
+            "4",
+        ),
+        ("Holds { g: Default::default(), all: Vec::new() };", "4"),
+        ("Holds { g: G, all: Default::default() };", default),
+        ("PartialEq::eq(g, g);", "5"),
+        ("PartialEq::eq(g, &1u8);", "6"),
+        ("PartialEq::<u8>::eq(g, &1);", "6"),
+        // The default method, which calls `eq` of `G`.
+        ("PartialEq::ne(g, g);", "cmp::PartialEq::ne"),
+        ("PartialEq::eq(&Some(G), &None);", eq),
+        ("std::hash::Hash::hash(g, state);", "7"),
+        ("let _: G = From::from(1u8);", "8"),
+        ("let _: G = From::from(G);", "convert::From::from"),
+        ("let _: String = From::from(G);", "9"),
+        ("let _: G = Into::into(1u8);", "convert::Into::into"),
+        ("Iterator::next(&mut G);", "10"),
+        ("Clone::clone(&Own(G));", "14"),
+        ("Clone::clone(&missing());", clone),
+        ("Default::default();", default),
+    ];
+    let functions = cases.iter().enumerate().map(|(number, (code, _))| {
+        format!(
+            "fn go{number}<T: Clone, H: std::hash::Hasher>(g: &G, h: &Holds, m: &Made, t: &T, state: &mut H) {{ {code} }}\n"
+        )
+    });
+    let text = format!("{items}{}", functions.collect::<String>());
+    let (graph, trees) = parsed(&text);
+    let (_, all) = resolve_types_and_bodies(&graph, &trees).expect("the code");
+    let meant = |lead: &Lead| match (lead.how, &lead.to) {
+        (How::AnyImpl, LeadTo::Outside(path)) => path[1..].join("::"),
+        (How::One, LeadTo::Item(BodyTargetId::Method(id))) => {
+            let mut impls = graph.impls().iter();
+            let of = impls.find(|node| node.methods.iter().any(|own| own.id == *id));
+            let of = of.expect("its impl");
+            match (&of.derived_by, of.span.written()) {
+                (None, Some(at)) => (text[..at.start].matches('\n').count() + 1).to_string(),
+                _ => "derive Made".to_string(),
+            }
+        }
+        other => format!("{other:?}"),
+    };
+    let mut wrong = Vec::new();
+    for (number, (code, wanted)) in cases.iter().enumerate() {
+        let name = format!("go{number}");
+        let go = graph.functions().iter().find(|node| node.name() == name);
+        let go = BodyOwnerId::Function(go.expect("the function").id);
+        let body = all.bodies.iter().find(|body| body.owner == go);
+        // All other paths have one name, or are those of `Vec`.
+        let uses = body.expect("its code").uses.iter().filter(|one| {
+            let is_of_trait = one.path.len() > 1 && one.path[0] != "Vec";
+            is_of_trait && matches!(one.kind, UseKind::Call | UseKind::Value)
+        });
+        let found = uses.map(|one| match &one.leads {
+            Answer::All(leads) => leads.iter().map(meant).collect::<Vec<_>>().join(" or "),
+            open => format!("{open:?}"),
+        });
+        let found = found.collect::<Vec<_>>();
+        if found != [*wanted] {
+            wrong.push((code, found));
+        }
+    }
+    assert_eq!(wrong, []);
+}

@@ -1232,6 +1232,9 @@ impl<'a> Impls<'a> {
         let by_name = self.by_name(site, &mut search);
         let mut solver = Solver::new(self, &site.known);
         let ty = solver.open_as_vars(ty);
+        // As rustc, a `_` in `<T as Give<_>>` is an unknown that the call says.
+        let opened = of_trait.map(|of| solver.open_trait_as_vars(of));
+        let of_trait = opened.as_ref();
         let ty = solver.normal(&ty)?;
         if let Some(doubt) = self.named_in_code(name, std::slice::from_ref(&ty)) {
             return Ok(Answer::new(Candidates::default(), vec![doubt]));
@@ -1455,6 +1458,7 @@ impl<'a> Impls<'a> {
         for is_first in [true, false] {
             let mut has_earlier = !search.because.is_empty() || !search.maybe.is_empty();
             let mut sure: Vec<Method> = Vec::new();
+            let mut fitted: Vec<&Candidate<'a>> = Vec::new();
             let mut has_maybe = false;
             for candidate in candidates.iter().filter(|of| of.is_first() == is_first) {
                 let fit = self.fits(solver, candidate, own, by, search)?;
@@ -1462,6 +1466,7 @@ impl<'a> Impls<'a> {
                     continue;
                 };
                 if doubts.is_empty() {
+                    fitted.push(candidate);
                     if !sure.iter().any(|own| own.is_same(&method)) {
                         sure.push(method);
                     }
@@ -1470,6 +1475,22 @@ impl<'a> Impls<'a> {
                 has_maybe = true;
                 doubts.into_iter().for_each(|doubt| search.add(doubt));
                 if !search.maybe.iter().any(|own| own.is_same(&method)) {
+                    search.maybe.push(method);
+                }
+            }
+            // Several bounds of one trait are one method, as in rustc; which argument of the trait is meant, the call
+            // says. They count before `is_same`, which does not look at the arguments of the trait: with the same output
+            // the first bound would be taken as certain.
+            if fitted.len() > 1
+                && let Some(fit) = self.one_method(solver, &fitted, &sure, (own, by), search)?
+            {
+                let Fit { method, doubts } = fit;
+                if doubts.is_empty() {
+                    sure = vec![method];
+                } else {
+                    sure.clear();
+                    has_maybe = true;
+                    doubts.into_iter().for_each(|doubt| search.add(doubt));
                     search.maybe.push(method);
                 }
             }
@@ -1490,8 +1511,9 @@ impl<'a> Impls<'a> {
                     {
                         search.add(doubt);
                     }
-                } else {
-                    // Another impl of a trait that is known is a doubt about whether the type has that trait.
+                } else if !is_first {
+                    // Another impl of a trait that is known is a doubt about whether the type has that trait. So it is none
+                    // where one fits for sure: two for one type are refused (E0119).
                     let doubt = match search.has_trait {
                         true => search.unread.clone(),
                         false => search.unread_trait.clone(),
@@ -1578,6 +1600,52 @@ impl<'a> Impls<'a> {
         }
 
         Ok(None)
+    }
+
+    /// What fits at this place is one method if all of it is the same item of one trait: that of the trait, with a new unknown
+    /// for each argument of the trait (`collapse_candidates_to_trait_pick` in `rustc_hir_typeck/src/method/probe.rs`, and
+    /// `fresh_receiver_args` in `method/confirm.rs`). `T: Give<u8, Out = u8> + Give<u16, Out = String>` then has `x.give(a)`
+    /// with `T: Give<?A>`, and the code says that `a: u16`, so `out: String`. The same name in two traits stays two.
+    fn one_method(
+        &self,
+        solver: &mut Solver<'_, 'a>,
+        fitted: &[&Candidate<'a>],
+        sure: &[Method],
+        (own, by): (&Ty, &[Adjust]),
+        search: &Search<'_, 'a>,
+    ) -> Found<Option<Fit>> {
+        let Some(first) = sure.first() else {
+            return Ok(None);
+        };
+        let Some(of_first) = &first.of_trait else {
+            return Ok(None);
+        };
+        let is_one = sure.iter().all(|method| {
+            method.declared == first.declared
+                && method
+                    .of_trait
+                    .as_ref()
+                    .is_some_and(|of| of.key == of_first.key)
+        });
+        if !is_one {
+            return Ok(None);
+        }
+        let Some(&Candidate::Bound(subject, _, method)) =
+            fitted.iter().find(|of| matches!(of, Candidate::Bound(..)))
+        else {
+            return Ok(None);
+        };
+        let params = match method {
+            TraitMethod::Own(id, _) => own_args(&self.links.trait_node(*id)?.generic_params),
+            TraitMethod::Std(id, _) => self.links.known.params_of_trait(*id),
+        };
+        let args = params
+            .iter()
+            .map(|param| solver.new_var_for(param))
+            .collect();
+        let fresh = of_first.with_args(args);
+        let of = (subject.clone(), fresh);
+        self.fits_trait(solver, of, *method, (own, by), search, true)
     }
 
     /// Whether our impls say enough of the trait that `doubt` names: it cannot have a method at this place, or it is one
@@ -2252,6 +2320,8 @@ impl<'a> Impls<'a> {
         let derives = self.unread.on_items.iter();
         let derives = derives.filter(|(item, _)| is_about(item));
         let derives = derives.flat_map(|(_, calls)| calls);
+        let derives = derives.filter(|one| self.can_implement(one, Some(key)));
+        let derives = derives.map(|one| &one.call);
         let calls = self.unread.calls.iter().map(|(_, call)| call);
         let calls = calls.chain(derives).min();
         let calls = calls.copied().map(Doubt::Macro).into_iter();

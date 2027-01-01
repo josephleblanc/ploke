@@ -26,11 +26,20 @@ pub struct Hook { pub run: fn(u8) -> u8 }
 pub fn go(x: u8) -> u8 { x } pub fn stop(x: u8) -> u8 { x }
 pub fn show(x: &dyn Shape) {} pub fn keep(x: Box<dyn Shape>) {} pub fn apply(by: fn(u8) -> u8) {}
 pub fn take<T>(x: T) {} pub fn turn<T, U, F: Fn(T) -> U>(x: T, by: F) -> U { by(x) }
+pub struct List<T>(T);
+pub fn listed<T>(x: &Vec<T>) -> List<T> { loop {} } pub fn empty<T>() -> List<T> { loop {} }
+pub fn put<T>(x: &mut List<T>, y: T) {} pub fn alike<T>(x: List<T>, y: (T,)) {} pub fn is_in<T>(x: &T, y: (T,)) {}
 ";
 
 /// Each line of `body` says behind a `//` which types it forgets, and what is left of them: `Lamp => dyn Shape`.
 #[track_caller]
 fn check(head: &str, body: &str) {
+    check_beside("", head, body);
+}
+
+/// The same with items that only rustc sees, such as a `mod other` that is a package for ploke, which nobody has read.
+#[track_caller]
+fn check_beside(unread: &str, head: &str, body: &str) {
     let code: Vec<_> = body
         .lines()
         .map(|line| line.split(" // ").next().unwrap_or(""))
@@ -79,7 +88,7 @@ fn check(head: &str, body: &str) {
     assert_eq!(found.join("\n"), body);
     assert_eq!(
         (objects, pointers),
-        casts_of_rustc(&text),
+        casts_of_rustc(&(text + unread)),
         "rustc has others"
     );
 }
@@ -183,6 +192,43 @@ let x = match n { 0 => go, _ => go };
 let x: &dyn Shape = match n { 0 => &Lamp, _ => &Bell }; // Lamp => dyn Shape, Bell => dyn Shape
 let x = if n == 0 { &lamp as &dyn Shape } else { &Bell }; // Lamp => dyn Shape, Bell => dyn Shape";
     check("pub fn asked(n: u8, lamp: Lamp)", body);
+}
+
+/// Only later code says what it becomes, or what one of the others is.
+#[test]
+fn what_a_value_becomes_can_be_known_later() {
+    let other = "pub mod other { use super::*; pub fn hook() -> fn(u8) -> u8 { loop {} } \
+        pub fn shape() -> &'static dyn Shape { loop {} } pub fn lamp() -> &'static Lamp { loop {} } }";
+    let body = "\
+let mut a = List(other::shape());
+put(&mut a, lamp); // Lamp => dyn Shape
+put(&mut a, if n == 0 { lamp } else { &Bell }); // Lamp => dyn Shape, Bell => dyn Shape
+alike(a, shapes);
+let mut a = List(other::hook());
+put(&mut a, go); // {fn(u8) -> u8} => fn(u8) -> u8
+put(&mut a, |x| x); // {closure(u8) -> u8} => fn(u8) -> u8
+alike(a, hooks);
+let a = other::shape();
+let b = match n { 0 => a, 1 => lamp, _ => &Bell }; // Lamp => dyn Shape, Bell => dyn Shape
+let b = if n == 0 { lamp } else { a }; // Lamp => dyn Shape
+is_in(&a, shapes);
+let mut a = List(other::lamp()); put(&mut a, lamp); alike(a, lamps);
+let mut a = List(other::lamp());
+put(&mut a, lamp); // ? not found";
+    let head = "pub fn asked(n: u8, lamp: &'static Lamp, lamps: (&'static Lamp,), shapes: (&'static dyn Shape,), hooks: (fn(u8) -> u8,))";
+    check_beside(other, head, body);
+}
+
+/// Both can be the same type, and nobody can say it later. So nobody knows whether one of them is converted.
+#[test]
+fn values_that_can_be_of_one_type_can_be_converted() {
+    let other = "pub mod other { pub struct Name; pub type Also = Name; }";
+    let body = "let a = if n == 0 { x } else { y }; // ? doubt about a type, ? doubt about a type";
+    check_beside(
+        other,
+        "pub fn asked(n: u8, x: &other::Name, y: &other::Also)",
+        body,
+    );
 }
 
 #[test]

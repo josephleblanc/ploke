@@ -759,6 +759,22 @@ impl RecordScan<'_> {
         Some(keys.map_or(hash, |keys| hash.with(&keys)))
     }
 
+    /// For each package, its folder, name and version, the packages in [`ModelledDerive::SOURCES`] that the workspace around it
+    /// has with the text that was compared.
+    ///
+    /// [`ModelledDerive::SOURCES`]: ploke_mbe::ModelledDerive::SOURCES
+    pub fn own_macros_of<'a>(
+        &self,
+        packages: impl IntoIterator<Item = (&'a Path, &'a str, &'a str)>,
+    ) -> Vec<BTreeSet<&'static str>> {
+        let packages = packages.into_iter();
+        let found = packages.map(|(folder, name, version)| {
+            let around = self.scan.packages_around(folder, name, version);
+            around.own_sources()
+        });
+        found.collect()
+    }
+
     /// See [`KnownPackages::features_in_build`].
     pub fn features_in_build(&self, package: &CrateContext) -> BTreeMap<String, Option<bool>> {
         self.scan.packages_of(package).features_in_build(package)

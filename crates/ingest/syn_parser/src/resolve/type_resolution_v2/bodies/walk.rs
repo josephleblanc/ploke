@@ -3,16 +3,13 @@
 //! Each `match` names every kind of part, so that a new one cannot be forgotten.
 
 use super::names::{Leads, Meaning, Names, Rib, Scope, Site, UNREAD};
-use super::types::{self, CodeStart, CodeTypes, Meant, What};
+use super::types::{self, CodeStart, CodeTypes, Meant, OfTrait, What};
 use super::*;
 use crate::parser::code::{
     Arg, Args, Block, BlockId, Code, Expanded, Expr, ExprId, Function, Item, ItemKind, LocalId,
     MacroCallId, MethodCallId, Param, Pat, PatId, PathId, PathStart, Root, Statement, TypeRef,
     TypeRefId,
 };
-use crate::resolve::impls::CodeSite;
-
-use std::rc::Rc;
 
 use ploke_mbe::BuiltinDerive;
 
@@ -28,17 +25,6 @@ pub(super) struct Walk<'w, 'r, 'a, 'g> {
     methods: HashMap<MethodCallId, usize>,
     /// The same for each operator and `for`.
     operators: HashMap<ExprId, usize>,
-    /// Their leads come with the types too, if these say which impl it is.
-    of_traits: Vec<OfTrait<'a>>,
-}
-
-/// A function of a trait that is used as a value. Which impl has it, the types say.
-struct OfTrait<'a> {
-    /// The number of its use.
-    at: usize,
-    id: ExprId,
-    path: PathId,
-    site: Rc<CodeSite<'a>>,
 }
 
 /// See [`BodyReport`].
@@ -55,17 +41,17 @@ pub(super) fn uses_in<'g, 'a>(
     site: Site<'_>,
     code: &'g Code,
 ) -> Result<Named<'g>, SynParserError> {
-    let mut walk = tracing::info_span!("index/read code/bodies/names in bodies")
+    let mut walk = tracing::trace_span!("index/read code/bodies/names in bodies")
         .in_scope(|| walk_of(names, site, code))?;
     let typed = {
-        let _held = tracing::info_span!("index/read code/bodies/held values").entered();
+        let _held = tracing::trace_span!("index/read code/bodies/held values").entered();
         walk.meant.locals = walk.found.locals.iter().copied().collect();
         walk.meant.held = dropped::values_of(code, &walk.found.uses);
         drop(_held);
-        tracing::info_span!("index/read code/bodies/types in bodies")
+        tracing::trace_span!("index/read code/bodies/types in bodies")
             .in_scope(|| types::types_in(names.impls, code, &walk.meant))?
     };
-    let _leads = tracing::info_span!("index/read code/bodies/where names lead").entered();
+    let _leads = tracing::trace_span!("index/read code/bodies/where names lead").entered();
     let mut found = walk.found;
     for (id, meant) in typed.methods {
         let own = &mut found.uses[walk.methods[&id]];
@@ -91,14 +77,19 @@ pub(super) fn uses_in<'g, 'a>(
             leads,
         });
     }
-    for OfTrait { at, id, path, site } in &walk.of_traits {
-        if let Some(Ok(types::Named::Item(own))) = walk.meant.values.get(path)
+    for (path, args) in &typed.of_traits {
+        if let Some(OfTrait { at, site }) = walk.meant.of_traits.get(path)
+            && let Some(Ok(types::Named::Item(own))) = walk.meant.values.get(path)
             && let Some(name) = code[*path].names.last()
-            && let args = typed.types.args(code, *id)
+            && let args = typed.types.answers(args)
             && let Some(lead) =
                 (walk.scope).lead_of_impl(site, &own.scheme, args, code.text(*name))?
         {
-            found.uses[*at].leads = Answer::All(vec![lead]);
+            // The value of a const can still be unknown.
+            match &mut found.uses[*at].leads {
+                Answer::All(leads) => *leads = vec![lead],
+                Answer::AtLeast(some) => some.found = vec![lead],
+            }
         }
     }
     for one in &mut found.uses {
@@ -142,7 +133,6 @@ fn walk_of<'w, 'r, 'a, 'g>(
         meant: Meant::default(),
         methods: HashMap::new(),
         operators: HashMap::new(),
-        of_traits: Vec::new(),
     };
     if let Root::Code(id) | Root::ItemsInGraph(id) = code.root {
         let start = walk.scope.owner(id)?;
@@ -228,6 +218,17 @@ impl<'a, 'g> Walk<'_, '_, 'a, 'g> {
                     Some(value) => Ok(value),
                     None => self.scope.value(id, &leads, kind == UseKind::Call)?,
                 };
+                if let [
+                    Lead {
+                        how: How::AnyImpl, ..
+                    },
+                ] = leads.found[..]
+                    && leads.gaps.is_empty()
+                {
+                    let at = self.found.uses.len();
+                    let site = self.scope.site()?;
+                    self.meant.of_traits.insert(id, OfTrait { at, site });
+                }
                 self.meant.values.insert(id, value);
             }
             UseKind::Literal | UseKind::Pattern => {
@@ -449,29 +450,7 @@ impl<'a, 'g> Walk<'_, '_, 'a, 'g> {
     fn expr(&mut self, id: ExprId) -> Done {
         let code = self.code;
         match &code[id] {
-            Expr::Path(path) => {
-                let at = self.found.uses.len();
-                self.path(*path, UseKind::Value, Namespace::Value)?;
-                if let Some(CodeUse {
-                    kind: UseKind::Value,
-                    leads: Answer::All(leads),
-                    ..
-                }) = self.found.uses.get(at)
-                    && let [
-                        Lead {
-                            how: How::AnyImpl, ..
-                        },
-                    ] = leads[..]
-                {
-                    self.of_traits.push(OfTrait {
-                        at,
-                        id,
-                        path: *path,
-                        site: self.scope.site()?,
-                    });
-                }
-                Ok(())
-            }
+            Expr::Path(path) => self.path(*path, UseKind::Value, Namespace::Value),
             Expr::Block(_, block) => self.block(*block),
             // The names of a condition hold in the rest of it and in the block, but not after `else`.
             Expr::If {

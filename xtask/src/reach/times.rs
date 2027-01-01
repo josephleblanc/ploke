@@ -1,7 +1,7 @@
 //! Where the time of `check-reach` goes, by phase. With `PLOKE_XTASK_TIMES=1` in the environment the run keeps the time of
-//! each span that it opens (`tracing::info_span!`), and prints a table at the end: the wall time of a phase, the time on all
-//! threads together, and how many threads were busy meanwhile. Without the variable nothing is kept and the answers are the
-//! same.
+//! each span that it opens, and prints a table at the end: the wall time of a phase, the time on all threads together, and
+//! how many threads were busy meanwhile. Without the variable nothing is kept and the answers are the same. What is opened
+//! for each body is a `trace_span!`, so that it costs the app nothing, whose log starts at `info`.
 //!
 //! A phase is a span name, and all the spans whose name begins with it and a `/`. The time of a span is counted without
 //! that of the spans it contains on the same thread, so that the parts of a phase do not count twice. A thread that waits

@@ -28,9 +28,10 @@ use tracing::info_span;
 
 use ploke_db::Database;
 use serde_json::json;
-use syn_parser::{ParseWorkspaceConfig, parse_workspace_with_packages};
+use syn_parser::{KnownPackages, ParseWorkspaceConfig, parse_workspace_with_packages};
 
 use self::facts::Facts;
+pub(crate) use self::lists::is_below;
 use self::lists::{Forbidden, Guard};
 use self::report::Run;
 use self::stored::Trees;
@@ -201,8 +202,16 @@ fn check_with(asked: &Args) -> Result<(), XtaskError> {
 ///
 /// `config`: which packages, and with which features besides those of the build.
 fn index(dir: &Path, config: &ParseWorkspaceConfig) -> Result<(Database, Trees), XtaskError> {
-    let root = dir.canonicalize().map_err(|e| failed(dir.display(), e))?;
     let known = info_span!("index/records: load").in_scope(known_packages)?;
+    index_with(dir, config, known)
+}
+
+fn index_with(
+    dir: &Path,
+    config: &ParseWorkspaceConfig,
+    known: &KnownPackages,
+) -> Result<(Database, Trees), XtaskError> {
+    let root = dir.canonicalize().map_err(|e| failed(dir.display(), e))?;
     let parsed = parse_workspace_with_packages(&root, config, known);
     let mut parsed =
         info_span!("index/parse").in_scope(|| parsed.map_err(|e| failed(dir.display(), e)))?;

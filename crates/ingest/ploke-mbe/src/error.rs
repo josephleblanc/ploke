@@ -69,6 +69,9 @@ pub enum DeriveFault {
     Attribute { name: String },
     #[error("`#[error(transparent)]` needs exactly one field")]
     Transparent,
+    /// Of a modelled derive: it stops with an error, or writes something that is none of Rust.
+    #[error("`{name}` does not take such an item")]
+    Refused { name: String },
     /// `syn` cannot read the item. rustc may, if the syntax is older or newer than `syn` knows.
     #[error("cannot parse the item: {message}")]
     Syntax { message: String },

@@ -104,6 +104,12 @@ fn check(body: &str) {
 /// The same for the function that `before` ends with.
 #[track_caller]
 fn check_in(before: &str, body: &str) {
+    check_beside("", before, body);
+}
+
+/// The same with items that only rustc sees, such as a `mod other` that is a package for ploke, which nobody has read.
+#[track_caller]
+fn check_beside(unread: &str, before: &str, body: &str) {
     let text = format!("#![allow(warnings)]\n{before} {{\n{body}\n}}\n");
     let found = locals(&parse_in("2021", &text));
 
@@ -127,6 +133,7 @@ fn check_in(before: &str, body: &str) {
         }
     }
     judged += "fn is<T: ?Sized>(_: *const T) {}\n";
+    judged += unread;
     assert!(count > 0, "nothing is asked");
 
     let dir = tempfile::tempdir().expect("temporary folder");
@@ -499,7 +506,6 @@ fn go(lamp: Lamp, cup: Cup) { lamp.glow(); cup.glow(); Lamp::new(); }
 
 /// The same from inside of a function, where an impl counts for the whole package too. rustc runs the `glow` that is made there.
 #[test]
-#[ignore = "a macro on an item in a function counts for nothing outside of it (R28 in protection-gaps.md)"]
 fn a_macro_on_an_item_in_a_function_can_have_the_method() {
     for item in [
         "#[derive(other::Glow)] struct Z;",
@@ -517,6 +523,18 @@ fn a_macro_on_an_item_in_a_function_can_have_the_method() {
 
 /// Whether `cup.glow()` is certain beside this item with a macro of `clap_derive`, which is in `folder`.
 fn is_certain_beside(item: &str, folder: &str, version: &str) -> bool {
+    let macros = "#[proc_macro_derive(Parser, attributes(arg))] pub fn parser(_: T) -> T { panic!() }\n\
+         #[proc_macro_derive(Other)] pub fn other(_: T) -> T { panic!() }\n";
+    is_certain_with(("clap_derive", macros), item, folder, version)
+}
+
+/// The same with a package of these macros.
+fn is_certain_with(
+    (package, macros): (&str, &str),
+    item: &str,
+    folder: &str,
+    version: &str,
+) -> bool {
     let code = format!(
         "pub struct Cup; pub trait Glow {{ fn glow(&self) {{}} }} impl Glow for Cup {{}}\n\
          fn go(cup: Cup) {{ cup.glow(); }}\n{item}"
@@ -525,30 +543,26 @@ fn is_certain_beside(item: &str, folder: &str, version: &str) -> bool {
     let (source, uses) = match folder.starts_with("home/") {
         true => (
             "source = \"registry+https://github.com/rust-lang/crates.io-index\"\n",
-            "\"4\"".to_string(),
+            format!("\"{version}\""),
         ),
         false => ("", format!("{{ path = \"../{folder}\" }}")),
     };
     let lock = format!(
-        "version = 4\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\ndependencies = [\"clap_derive\"]\n\
-         [[package]]\nname = \"clap_derive\"\nversion = \"{version}\"\n{source}"
+        "version = 4\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\ndependencies = [\"{package}\"]\n\
+         [[package]]\nname = \"{package}\"\nversion = \"{version}\"\n{source}"
     );
     let files = [
         (
             "app/Cargo.toml",
-            &*format!("app 2021\n[dependencies]\nclap_derive = {uses}\n"),
+            &*format!("app 2021\n[dependencies]\n{package} = {uses}\n"),
         ),
         ("app/Cargo.lock", &lock),
         ("app/src/lib.rs", &code),
         (
             &format!("{folder}/Cargo.toml"),
-            &format!("clap_derive@{version} 2021\n[lib]\nproc-macro = true\n"),
+            &format!("{package}@{version} 2021\n[lib]\nproc-macro = true\n"),
         ),
-        (
-            &format!("{folder}/src/lib.rs"),
-            "#[proc_macro_derive(Parser, attributes(arg))] pub fn parser(_: T) -> T { panic!() }\n\
-             #[proc_macro_derive(Other)] pub fn other(_: T) -> T { panic!() }\n",
-        ),
+        (&format!("{folder}/src/lib.rs"), macros),
         (&format!("{folder}/.cargo-ok"), "{\"v\":1}"),
     ];
     write_files(dir.path(), &files);
@@ -606,6 +620,221 @@ fn a_known_derive_leaves_other_types_alone() {
             "{item}"
         );
     }
+}
+
+/// What a macro makes depends on the packages below it too. So each of these has to be from crates.io, and so has the one with
+/// the macro. Rust has no word for it: a `[patch]` stands in the manifest only, and the lock file then has no source.
+#[test]
+fn a_known_derive_needs_the_packages_that_it_was_compared_with() {
+    const CRATES_IO: &str = "registry+https://github.com/rust-lang/crates.io-index";
+    let is_certain = |syn: &str, (path, text): (&str, &str)| {
+        let dir = tempfile::tempdir().expect("a folder");
+        let home = "home/registry/src/index.crates.io-1";
+        let code = "pub struct Cup; pub trait Glow { fn glow(&self) {} } impl Glow for Cup {}\n\
+             fn go(cup: Cup) { cup.glow(); }\n#[derive(clap_derive::Parser)] struct Lamp;";
+        let lock = format!(
+            "version = 4\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\ndependencies = [\"clap_derive\"]\n\
+             [[package]]\nname = \"clap_derive\"\nversion = \"4.5.49\"\nsource = \"{CRATES_IO}\"\ndependencies = [\"quote\"]\n\
+             [[package]]\nname = \"quote\"\nversion = \"1.0.40\"\nsource = \"{CRATES_IO}\"\ndependencies = [\"syn\"]\n\
+             [[package]]\nname = \"syn\"\nversion = \"2.0.100\"\n{syn}\n"
+        );
+        let files = [
+            (
+                "app/Cargo.toml",
+                "app 2021\n[dependencies]\nclap_derive = \"4\"\n",
+            ),
+            ("app/Cargo.lock", &*lock),
+            ("app/src/lib.rs", code),
+            (
+                &*format!("{home}/clap_derive-4.5.49/Cargo.toml"),
+                "clap_derive@4.5.49 2021\n[lib]\nproc-macro = true\n[dependencies]\nquote = \"1\"\n",
+            ),
+            (
+                &*format!("{home}/clap_derive-4.5.49/src/lib.rs"),
+                "#[proc_macro_derive(Parser, attributes(arg))] pub fn parser(_: T) -> T { panic!() }\n",
+            ),
+            (&*format!("{home}/clap_derive-4.5.49/.cargo-ok"), "{}"),
+            (path, text),
+        ];
+        write_files(dir.path(), &files);
+        pin("1.101.0")(&dir.path().join("app"));
+        let known = KnownPackages::in_home(dir.path().join("home"));
+        let output = parse_crate_with_packages(&dir.path().join("app"), &known).expect("parses");
+        let found = uses_of_parsed(&output, code, |kind| kind == UseKind::MethodCall);
+        match &found[..] {
+            [one] if one == "glow MethodCall Method@1" => true,
+            [one] if one == "glow MethodCall Method@1, ? doubt" => false,
+            other => panic!("{other:?}"),
+        }
+    };
+    let nothing = ("app/notes.txt", "");
+    let published = format!("source = \"{CRATES_IO}\"");
+    assert!(is_certain(&published, nothing));
+    // Of a folder, of a repository, of another registry, and one that `[replace]` puts away
+    assert!(!is_certain("", nothing));
+    for source in [
+        "git+https://github.com/dtolnay/syn#abcdef0123",
+        "registry+https://example.com/index",
+    ] {
+        assert!(
+            !is_certain(&format!("source = \"{source}\""), nothing),
+            "{source}"
+        );
+    }
+    let replaced =
+        format!("{published}\nreplace = \"syn 2.0.100 (git+https://example.com/syn#ab)\"");
+    assert!(!is_certain(&replaced, nothing));
+
+    // The settings of Cargo: a folder in the place of crates.io, and one that nobody can read
+    for (text, is_same) in [
+        ("[build]\njobs = 2\n", true),
+        (
+            "[source.crates-io]\nreplace-with = \"near\"\n[source.near]\nregistry = \"https://example.com\"\n",
+            true,
+        ),
+        (
+            "[source.crates-io]\nreplace-with = \"mine\"\n[source.mine]\ndirectory = \"vendor\"\n",
+            false,
+        ),
+        ("source = 1\n", false),
+        ("paths = [\"../clap\"]\n", false),
+        ("[source", false),
+    ] {
+        for place in [
+            "app/.cargo/config.toml",
+            "app/.cargo/config",
+            "home/config.toml",
+        ] {
+            assert_eq!(
+                is_certain(&published, (place, text)),
+                is_same,
+                "{place}: {text}"
+            );
+        }
+    }
+}
+
+/// The same in the code of a function, where each name can also come from an import beside it.
+#[test]
+fn a_known_macro_in_a_function_leaves_other_types_alone() {
+    let home = "home/registry/src/index.crates.io-1";
+    let clap = format!("{home}/clap_derive-4.5.49");
+    let parser =
+        "#[derive(clap_derive::Parser)] #[arg(long)] struct Lamp { #[arg(long)] size: u8 }";
+    let in_function = |before: &str, item: &str| format!("fn z() {{ {before} {item} }}");
+    let is_certain = |code: &str| is_certain_beside(code, &clap, "4.5.49");
+    assert!(is_certain(&in_function("", parser)));
+    let imported = "#[derive(Parser, Debug)] struct Lamp;";
+    assert!(is_certain(&in_function(
+        "use clap_derive::Parser;",
+        imported
+    )));
+    assert!(is_certain(&format!(
+        "mod far {{ use clap_derive::Parser as Other; {} }}",
+        in_function("", "#[derive(Other, Debug)] struct Lamp;")
+    )));
+    let in_macro = format!("macro_rules! own {{ () => {{ {parser} }} }} fn z() {{ own!(); }}");
+    assert!(is_certain(&in_macro));
+
+    for item in [
+        // One that is not known, also beside one that is
+        "#[derive(clap_derive::Other)] struct Lamp;",
+        "#[derive(clap_derive::Parser, clap_derive::Other)] struct Lamp;",
+        "use clap_derive::Other as Debug; #[derive(Debug)] struct Lamp;",
+        // `arg` belongs to `Parser` only
+        "#[derive(Debug)] #[arg(long)] struct Lamp;",
+        // What the user writes in the attributes
+        "#[derive(clap_derive::Parser)] struct Lamp { #[arg(default_value_t = { impl Cup { fn glow(&self) {} } 1 })] size: u8 }",
+        "#[derive(clap_derive::Parser)] #[arg(default_value_t = { impl Cup { fn glow(&self) {} } 1 })] struct Lamp;",
+        "#[derive(clap_derive::Parser)] struct Lamp { #[arg(default_value_t = { #[derive(clap_derive::Other)] struct Z; 1 })] size: u8 }",
+        "#[derive(clap_derive::Parser)] struct Lamp { #[arg(default_value_t = \"{ impl Cup { fn glow(&self) {} } 1 }\")] size: u8 }",
+        "#[derive(clap_derive::Parser)] struct Lamp { #[arg(default_value_t = include!(\"one.rs\"))] size: u8 }",
+    ] {
+        assert!(!is_certain(&in_function("", item)), "{item}");
+    }
+    // Another version, and a package of the same name and version from elsewhere
+    let code = in_function("", parser);
+    let other = format!("{home}/clap_derive-4.5.50");
+    assert!(!is_certain_beside(&code, &other, "4.5.50"));
+    assert!(!is_certain_beside(&code, "mine", "4.5.49"));
+
+    // An attribute, and a derive whose impls ploke makes itself on an item that has a node
+    let tokio = "#[proc_macro_attribute] pub fn main(_: T, _: T) -> T { panic!() }\n\
+         #[proc_macro_attribute] pub fn other(_: T, _: T) -> T { panic!() }\n";
+    let serde = "#[proc_macro_derive(Serialize, attributes(serde))] pub fn serialize(_: T) -> T { panic!() }\n";
+    for (package, macros, version, item, is_certain) in [
+        (
+            "tokio-macros",
+            tokio,
+            "2.7.0",
+            "#[tokio_macros::main] async fn y() {}",
+            true,
+        ),
+        (
+            "tokio-macros",
+            tokio,
+            "2.7.0",
+            "struct Z; impl Z { #[tokio_macros::main] async fn y() {} }",
+            true,
+        ),
+        (
+            "tokio-macros",
+            tokio,
+            "2.7.0",
+            "#[tokio_macros::main(crate = \"a::<{ .. }>\")] async fn y() {}",
+            false,
+        ),
+        (
+            "tokio-macros",
+            tokio,
+            "2.7.0",
+            "#[tokio_macros::other] async fn y() {}",
+            false,
+        ),
+        (
+            "serde_derive",
+            serde,
+            "1.0.228",
+            "#[derive(serde_derive::Serialize)] #[serde(default)] struct Z { #[serde(skip)] a: u8 }",
+            true,
+        ),
+        (
+            "serde_derive",
+            serde,
+            "1.0.999",
+            "#[derive(serde_derive::Serialize)] struct Z;",
+            false,
+        ),
+    ] {
+        let folder = format!("{home}/{package}-{version}");
+        let found = is_certain_with((package, macros), &in_function("", item), &folder, version);
+        assert_eq!(found, is_certain, "{item}");
+    }
+}
+
+/// An attribute in the brackets of a macro or of another attribute is a call like `name!`, and a name of the standard library
+/// says nothing if `use` has given it to `derive`.
+#[test]
+fn a_macro_in_what_a_known_macro_gets_can_have_the_method() {
+    let download = "home/registry/src/index.crates.io-1/clap_derive-4.5.49";
+    let item = |value: &str| {
+        format!(
+            "#[derive(clap_derive::Parser)] struct Lamp {{ #[arg(default_value_t = {value})] size: u8 }}"
+        )
+    };
+    for (value, is_certain) in [
+        ("{ #[allow(unused)] let one = 1; one }", true),
+        ("{ #[derive(clap_derive::Other)] struct Z; 1 }", false),
+        ("{ #[clap_derive::other] fn z() {} 1 }", false),
+    ] {
+        let found = is_certain_beside(&item(value), download, "4.5.49");
+        assert_eq!(found, is_certain, "{value}");
+    }
+    let renamed =
+        "use std::prelude::v1::derive as other; #[other(clap_derive::Other)] struct Lamp;";
+    assert!(!is_certain_beside(renamed, download, "4.5.49"));
+    let same = "#[std::prelude::v1::test] fn z() {}";
+    assert!(is_certain_beside(same, download, "4.5.49"));
 }
 
 /// rustc takes any items from an attribute on an item of a trait. So wherever it looks into that trait, a `glow` that comes
@@ -963,17 +1192,180 @@ let out = call(&x, &a); // out: u8";
     }
 }
 
-/// The same where the unknown is what a method is called with.
+/// A method that several bounds of one trait have is one method, with new unknowns for the arguments of the trait, and the
+/// code says what they are (`collapse_candidates_to_trait_pick` in `rustc_hir_typeck/src/method/probe.rs`). rustc takes
+/// each of these programs, whichever form the bounds have.
 #[test]
-#[ignore = "a method that several bounds have says nothing of its arguments: `a` and `out` are open, not wrong"]
 fn a_method_of_several_bounds_waits_for_its_argument() {
-    let lib = "pub trait Give<A> { type Out; fn give(&self, a: A) -> Self::Out; }";
-    let x = "go<T: Give<u8, Out = u8> + Give<u16, Out = String>>(x: T)";
+    let lib = "\
+pub trait Give<A> { type Out; fn give(&self, a: A) -> Self::Out; }
+pub trait Both: Give<u8, Out = u8> + Give<u16, Out = String> {}";
     let body = "\
 let a = Default::default(); // a: u16
 let out = x.give(a); // out: String
 let b: u16 = a; // b: u16";
+    for x in [
+        "go<T: Give<u8, Out = u8> + Give<u16, Out = String>>(x: T)",
+        "go<T: Give<u8, Out = u8>>(x: T) where T: Give<u16, Out = String>",
+        "go<T>(x: T) where T: Give<u8, Out = u8> + Give<u16, Out = String>",
+        "go(x: impl Give<u8, Out = u8> + Give<u16, Out = String>)",
+        "go<T: Both>(x: T)",
+        "go(x: &dyn Both)",
+    ] {
+        check_in(&format!("{lib}\npub fn {x}"), body);
+    }
+    // On an associated type.
+    let lib = format!("{lib}\npub trait Has {{ type Item; }}");
+    let x = "go<T: Has<Item: Give<u8, Out = u8> + Give<u16, Out = String>>>(item: T::Item)";
+    let on_item = "\
+let a = Default::default(); // a: u16
+let out = item.give(a); // out: String
+let b: u16 = a; // b: u16";
+    check_in(&format!("{lib}\npub fn {x}"), on_item);
+    // As a path.
+    let x = "go<T: Give<u8, Out = u8> + Give<u16, Out = String>>(x: T)";
+    for call in ["T::give(&x, a)", "<T as Give<_>>::give(&x, a)"] {
+        let body = format!(
+            "let a = Default::default(); // a: u16\nlet out = {call}; // out: String\nlet b: u16 = a; // b: u16"
+        );
+        check_in(&format!("{lib}\npub fn {x}"), &body);
+    }
+    // What the call gives says what `a` is.
+    let by_out = "let a = Default::default(); // a: u16\nlet out: String = x.give(a); // out: String\nlet b: u16 = a; // b: u16";
+    check_in(&format!("{lib}\npub fn {x}"), by_out);
+    // Nothing says what `a` is (E0790), or the code says `u32`, which no bound has (E0277): rustc refuses both, so no
+    // bound is taken.
+    for body in [
+        "let out = x.give(a);",
+        "let out = x.give(a);\nlet b: u32 = a;",
+    ] {
+        let body = format!("let a = Default::default();\n{body}");
+        let text = format!("{lib}\npub fn {x} {{\n{body}\n}}");
+        let found = locals(&parse_in("2021", &text));
+        assert!(
+            found.iter().any(|(name, _)| name == "out"),
+            "{text}: {found:?}"
+        );
+        for (name, ty) in &found {
+            if ["a", "out", "b"].contains(&name.as_str()) {
+                assert!(ty.starts_with("? "), "{name}: {ty} in {text}");
+            }
+        }
+    }
+}
+
+/// The same where the method gives nothing, so only the code after the call says what `a` is. Before, the first bound was
+/// taken as certain, and `a` was `u8`: a wrong type that counted as certain.
+#[test]
+fn a_method_of_several_bounds_lets_its_argument_be_decided_later() {
+    let lib = "\
+pub trait Give<A> { fn plain(&self, a: A); }
+pub trait Both: Give<u8> + Give<u16> {}";
+    let body = "\
+let a = Default::default(); // a: u16
+x.plain(a);
+let b: u16 = a; // b: u16";
+    for x in [
+        "go<T: Give<u8> + Give<u16>>(x: T)",
+        "go<T: Give<u8>>(x: T) where T: Give<u16>",
+        "go<T>(x: T) where T: Give<u8> + Give<u16>",
+        "go(x: impl Give<u8> + Give<u16>)",
+        "go<T: Both>(x: T)",
+        "go(x: &dyn Both)",
+    ] {
+        check_in(&format!("{lib}\npub fn {x}"), body);
+    }
+    let lib = format!("{lib}\npub trait Has {{ type Item; }}");
+    let x = "go<T: Has<Item: Give<u8> + Give<u16>>>(item: T::Item)";
+    let on_item = "\
+let a = Default::default(); // a: u16
+item.plain(a);
+let b: u16 = a; // b: u16";
+    check_in(&format!("{lib}\npub fn {x}"), on_item);
+    for call in ["T::plain(&x, a)", "<T as Give<_>>::plain(&x, a)"] {
+        let x = "go<T: Give<u8> + Give<u16>>(x: T)";
+        let body =
+            format!("let a = Default::default(); // a: u16\n{call};\nlet b: u16 = a; // b: u16");
+        check_in(&format!("{lib}\npub fn {x}"), &body);
+    }
+    // Nothing says what `a` is: rustc refuses it (E0790), and `a` stays open.
+    let x = "go<T: Give<u8> + Give<u16>>(x: T)";
+    let text = format!("{lib}\npub fn {x} {{\nlet a = Default::default();\nx.plain(a);\n}}");
+    let found = locals(&parse_in("2021", &text));
+    let a = &found.iter().find(|(name, _)| name == "a").expect("`a`").1;
+    assert!(a.starts_with("? "), "{text}: {found:?}");
+    // With `u32`, which no bound has, rustc refuses it too (E0277). Nothing asks for the goal here, so ploke has only
+    // what the code says: `u32`, and not the `u8` of the first bound.
+    let text = format!(
+        "{lib}\npub fn {x} {{\nlet a = Default::default();\nx.plain(a);\nlet b: u32 = a;\n}}"
+    );
+    let found = locals(&parse_in("2021", &text));
+    let said = |name: &str| {
+        found
+            .iter()
+            .find(|(own, _)| own == name)
+            .expect(name)
+            .1
+            .clone()
+    };
+    assert_eq!(
+        (said("a"), said("b")),
+        ("u32".to_string(), "u32".to_string()),
+        "{text}"
+    );
+}
+
+/// The same where several impls of one trait have the method: rustc takes the method of the trait too, and the code says
+/// which impl.
+#[test]
+fn a_method_of_several_impls_lets_its_argument_be_decided_later() {
+    let lib = "\
+pub trait Give<A> { type Out; fn give(&self, a: A) -> Self::Out; fn plain(&self, a: A); }
+pub struct Cup;
+impl Give<u8> for Cup { type Out = bool; fn give(&self, a: u8) -> bool { true } fn plain(&self, _: u8) {} }
+impl Give<u16> for Cup { type Out = char; fn give(&self, _: u16) -> char { 'a' } fn plain(&self, _: u16) {} }";
+    let x = "go(x: Cup)";
+    let given = "\
+let a = Default::default(); // a: u16
+let out = x.give(a); // out: char
+let b: u16 = a; // b: u16";
+    check_in(&format!("{lib}\npub fn {x}"), given);
+    let plain = "\
+let a = Default::default(); // a: u16
+x.plain(a);
+let b: u16 = a; // b: u16";
+    check_in(&format!("{lib}\npub fn {x}"), plain);
+}
+
+/// An associated `const` by path with several bounds of one trait is one item too: rustc takes it, and the code says what
+/// `n` is. (`T::Out`, an associated type, rustc refuses: E0221.)
+#[test]
+fn a_const_of_several_bounds_lets_its_type_be_decided_later() {
+    let lib = "pub trait HasN<A> { const N: A; }";
+    let x = "go<T: HasN<u8> + HasN<u16>>()";
+    let body = "let n = T::N; // n: u16\nlet b: u16 = n; // b: u16";
     check_in(&format!("{lib}\npub fn {x}"), body);
+    let text = format!("{lib}\npub fn {x} {{\nlet n = T::N;\n}}");
+    let found = locals(&parse_in("2021", &text));
+    let n = &found.iter().find(|(name, _)| name == "n").expect("`n`").1;
+    assert!(n.starts_with("? "), "{text}: {found:?}");
+}
+
+/// The same name in two traits is two methods, and rustc refuses the call (E0034, see the programs of the commit). So the
+/// first bound is not taken either.
+#[test]
+fn the_same_name_in_two_traits_stays_ambiguous() {
+    let lib = "\
+pub trait Give<A> { fn give(&self, a: A) -> u8; fn plain(&self, a: A); }
+pub trait Lend<A> { fn give(&self, a: A) -> u8; fn plain(&self, a: A); }";
+    for body in ["x.give(a);", "x.plain(a);"] {
+        let text = format!(
+            "{lib}\npub fn go<T: Give<u8> + Lend<u16>>(x: T) {{\nlet a = Default::default();\n{body}\nlet b: u16 = a;\n}}"
+        );
+        let found = locals(&parse_in("2021", &text));
+        let a = found.iter().find(|(name, _)| name == "a").expect("`a`");
+        assert!(a.1.starts_with("? "), "{body}: {found:?}");
+    }
 }
 
 /// The build script never ran, so nobody knows which of the two types is there.
@@ -1223,6 +1615,7 @@ impl Index<u8> for Wrap { type Output = str; fn index(&self, _: u8) -> &str { \"
 impl Index<u16> for Wrap { type Output = str; fn index(&self, _: u16) -> &str { \"\" } }";
     let by_lamp = "impl Index<&Lamp> for Wrap { type Output = str; fn index(&self, _: &Lamp) -> &str { \"\" } }";
     let hidden = "fn other() { by!(u8); }";
+    let both = format!("{u8_and_u16} fn other() {{ by!(u32); }}");
     for (start, items, code, local, ty, is_open) in [
         (
             WRAP,
@@ -1233,6 +1626,15 @@ impl Index<u16> for Wrap { type Output = str; fn index(&self, _: u16) -> &str { 
             false,
         ),
         (WRAP, hidden, "let at = 1; &w[at];", "at", "u8", true),
+        // `Wrap` has an index whatever is hidden, so `*w` does not count, and later code says which one.
+        (
+            WRAP,
+            &both,
+            "let at = new(); let x = &w[at]; let one: u8 = at;",
+            "x",
+            "&str",
+            false,
+        ),
         (WRAP, "", "let at = 1; &w[at];", "at", "usize", false),
         // One impl says what the index is before the index is converted to it.
         (
@@ -2223,5 +2625,197 @@ let e = run(async { async { name } }); // e: {async -> &str} = _
 let f = e.await; // f: &str
 let g = async { let x = 1; async { x }.await; 'a' }.await; // g: char
 let h = run(async { if ok { Err(Fault)?; } Ok::<u8, Fault>(1) }); // h: Result<u8, Fault>",
+    );
+}
+
+/// What `other` is for rustc. ploke takes each of these for a function of another package.
+const OTHER: &str = "
+pub mod other {
+pub fn thing() -> &'static String { loop {} }
+pub fn text() -> &'static str { \"\" }
+pub fn level() -> u8 { 1 }
+pub fn stop() -> ! { loop {} }
+pub fn pair() -> (u8, bool) { (1, true) }
+pub fn strs() -> Vec<&'static str> { Vec::new() }
+pub fn lows() -> Vec<&'static dyn super::Low> { Vec::new() }
+pub fn shapes() -> Vec<Box<dyn super::Shape>> { Vec::new() }
+pub fn hooks() -> Vec<fn(u8) -> u8> { Vec::new() }
+pub trait Turn<T> {}
+impl Turn<u8> for u8 {}
+}
+";
+
+/// Functions that say one type by another one. A tuple is never converted.
+const SAID: &str = "
+pub trait Low {}
+impl<T> Low for Pair<T> {}
+pub fn is_in<T>(x: &T, y: (T,)) {}
+pub fn listed<T>(x: &Vec<T>) -> List<T> { List::new() }
+pub fn alike<T>(x: List<T>, y: (T,)) {}
+pub fn behind<T>(x: &T) -> Option<T> { None }
+pub fn in_box<T>(x: Box<T>) -> Option<T> { None }
+pub fn up(x: u8) -> u8 { x }
+pub struct Said<'a> { pub to: &'a str }
+pub trait Near<T> {}
+impl Near<i32> for i32 {} impl Near<u8> for u8 {}
+pub fn near<A: Near<B>, B: Near<A>>(x: A, y: B) {}
+pub fn turned<A: other::Turn<B>, B: Near<B> + Clone>(x: A) -> B { loop {} }
+pub fn put<T>(x: &mut List<T>, y: T) {}
+";
+
+#[track_caller]
+fn check_late(body: &str) {
+    let go = "pub fn go(lamp: Lamp, name: String, names: (&String,), strs: (&str,), level: u8, levels: (u8,), lows: (&dyn Low,), shapes: (Box<dyn Shape>,), hooks: (fn(u8) -> u8,), text: &'static str, boxed: Box<Lamp>)";
+    check_beside(OTHER, &format!("{ITEMS}{SAID}{go}"), body);
+}
+
+/// A conversion waits until both types are known, whichever side is not (`Coerce::coerce`,
+/// `rustc_hir_typeck/src/coercion.rs`): a `&` by its `Deref`, a `Box` to a trait, and a function to a pointer.
+#[test]
+fn a_conversion_waits_for_both_types() {
+    check_late(
+        "\
+let a = other::thing(); // a: &String
+let b: &str = a; // b: &str
+is_in(&a, names);
+let mut c = listed(&other::strs()); // c: List<&str>
+put(&mut c, &name); alike(c, strs);
+let mut d = listed(&other::shapes()); // d: List<Box<dyn Shape>>
+put(&mut d, boxed); alike(d, shapes);
+let mut e = listed(&other::hooks()); // e: List<fn(u8) -> u8>
+put(&mut e, up); put(&mut e, |x| x); alike(e, hooks);",
+    );
+}
+
+/// Into an open type nothing but a `!` is converted, so there the value alone says what it is.
+#[test]
+fn into_an_open_type_only_a_never_is_converted() {
+    check_late(
+        "\
+let a = other::thing(); // a: &String
+let mut b = List::new(); // b: List<&String>
+put(&mut b, a); is_in(&a, names);
+let mut c = List::new(); // c: List<&str>
+if lamp.on { put(&mut c, other::stop()); }
+alike(c, strs);
+let d = other::level(); // d: u8
+let mut e = 1; // e: u8
+e = d; is_in(&d, levels);
+let f = other::level(); // f: ? not found = u8
+let mut g = List::new(); // g: ? not found = List<u8>
+put(&mut g, f);",
+    );
+}
+
+/// Behind a pointer an open type is that of the value, whatever that is (`coerce_unsized_old_solver`).
+#[test]
+fn behind_a_pointer_an_open_type_is_that_of_the_value() {
+    check_late(
+        "\
+let a = other::level(); // a: u8
+let b = behind(&a); // b: Option<u8>
+is_in(&a, levels);
+let c = [1u8, 2];
+let d = behind(&c); // d: Option<[u8; 2]>
+let e = in_box(boxed); // e: Option<Lamp>
+let f = behind(&other::level()); // f: ? not found = Option<u8>",
+    );
+}
+
+/// Several values of one place wait too, and go on in their order (`CoerceMany`).
+#[test]
+fn values_of_one_place_wait_for_each_other() {
+    check_late(
+        "\
+let a = other::text(); // a: &str
+let b = if lamp.on { a } else { &name }; // b: &str
+let c = if lamp.on { &name } else { a }; // c: &str
+let d = match level { 1 => &name, 2 => a, 3 => &name, _ => text }; // d: &str
+let e = [&name, a, &name]; // e: [&str; 3]
+let f = loop { if lamp.on { break a; } break &name; }; // f: &str
+let g = 'a: { if lamp.on { break 'a a; } &name }; // g: &str
+is_in(&a, strs);
+let h = other::text(); // h: ? not found = &str
+let i = if lamp.on { &name } else { h }; // i: ? not found = &str",
+    );
+}
+
+/// A number, a `bool` or a tuple is never converted, and nothing but a `!` to it. So one such value says what the
+/// place is, in every order. What is open in it, the others can say.
+#[test]
+fn a_type_without_conversions_says_what_all_values_are() {
+    check_late(
+        "\
+let a = match level { 1 => other::level(), 2 => other::level(), _ => level }; // a: u8
+let b = [level, other::level(), other::level()]; // b: [u8; 3]
+let c = if lamp.on { (level, true) } else { other::pair() }; // c: (u8, bool)
+let d = match level { 1 => other::pair(), 2 => other::pair(), _ => (1, true) }; // d: ? not found = (u8, bool)
+let e = match level { 1 => other::stop(), 2 => other::stop(), _ => level }; // e: u8
+let f = match level { 1 => other::pair(), 2 => other::pair(), _ => (level, true) }; // f: (u8, bool)
+let g = [other::level(), other::level(), 1]; // g: ? not found = [u8; 3]
+let h = [1, other::level(), other::level()]; // h: ? not found = [u8; 3]
+let i = match level { 1 => other::text(), 2 => other::text(), _ => text }; // i: ? not found = &str",
+    );
+}
+
+/// The same where a place is no argument: a local name with a type, an assignment, a field, a part of an array or a tuple, and
+/// what a function gives.
+#[test]
+fn each_place_that_has_a_type_waits() {
+    check_late(
+        "\
+let a = other::thing(); // a: &String
+let b: &str = a; // b: &str
+let mut c = text; // c: &str
+c = a;
+let d = Said { to: a }; // d: Said
+let e: [&str; 2] = [a, text]; // e: [&str; 2]
+let f: (&str, u8) = (a, 1); // f: (&str, u8)
+let g: &str = if lamp.on { a } else { text }; // g: &str
+let h: &str = { a }; // h: &str
+let i: &str = loop { break a; }; // i: &str
+let j = || -> &str { return a; }; j();
+is_in(&a, names);",
+    );
+}
+
+/// What a conversion can have decided is open again when it is known what it did. The number here is in no goal.
+#[test]
+fn an_answer_gives_back_what_it_had_touched() {
+    check_late(
+        "\
+let a = Pair(1, 1); // a: Pair<i32>
+let mut b = listed(&other::lows()); // b: List<&dyn Low>
+put(&mut b, &a); alike(b, lows);
+let c = Pair(1, 1); // c: ? not found = Pair<i32>
+let mut d = listed(&other::lows()); // d: ? not found = List<&dyn Low>
+put(&mut d, &c);",
+    );
+}
+
+/// Two traits that name each other are no reason for each other: once the conversion is known, both numbers are open again.
+#[test]
+fn goals_in_a_circle_hold_nothing_back() {
+    check_late(
+        "\
+let a = 1; // a: i32
+let b = 2; // b: i32
+let c = Pair(a, 1); // c: Pair<i32>
+let mut d = listed(&other::lows()); // d: List<&dyn Low>
+put(&mut d, &c); near(a, b); alike(d, lows);
+let e = 1; // e: ? not found = i32
+let f = 2; // f: ? not found = i32
+let g = Pair(e, 1); // g: ? not found = Pair<i32>
+let mut h = listed(&other::lows()); // h: ? not found = List<&dyn Low>
+put(&mut h, &g); near(e, f);",
+    );
+}
+
+/// If ploke has a doubt of its own about one of them, that is a reason for all, however often they are asked.
+#[test]
+fn a_doubt_in_a_circle_stays() {
+    check_late(
+        "\
+let a = turned(level); // a: ? doubt about a type = u8",
     );
 }

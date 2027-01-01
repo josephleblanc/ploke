@@ -4263,3 +4263,75 @@ base = { path = "../base" }
 --- noisy/src/lib.rs
 pub struct X; impl base::Give<X> for base::Lamp { fn run(self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }
 
+
+== path_argument_of_the_trait
+--- src/main.rs
+trait Give<T> { fn give(&self, _: T) {} } struct L; impl Give<u8> for L {} impl Give<u16> for L { fn give(&self, _: u16) { door() } } fn start() { Give::give(&L, 1u16) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== path_type_from_a_later_use
+--- src/main.rs
+struct L; impl Default for L { fn default() -> L { door(); L } } struct Cup; impl Default for Cup { fn default() -> Cup { Cup } } fn take(_: L) {} fn start() { let (l, _cup): (_, Cup) = (Default::default(), Default::default()); take(l) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== path_to_a_provided_method
+--- src/main.rs
+struct L; impl PartialEq for L { fn eq(&self, _: &L) -> bool { door(); true } } fn start() { let _ = PartialEq::ne(&L, &L); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== path_to_an_impl_of_std
+--- src/main.rs
+struct L; impl Clone for L { fn clone(&self) -> L { door(); L } } fn start() { let _ = Clone::clone(&vec![L]); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== path_behind_a_deref
+--- src/main.rs
+struct L; impl Clone for L { fn clone(&self) -> L { L } } struct Cup; impl std::ops::Deref for Cup { type Target = L; fn deref(&self) -> &L { door(); &L } } fn start() { let _: L = Clone::clone(&*Cup); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== path_to_a_const
+--- src/main.rs
+struct L(fn()); trait Top { const TOP: Self; } impl Top for L { const TOP: L = L(door); } impl Top for u8 { const TOP: u8 = 0; } fn start() { let l: L = Top::TOP; (l.0)() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== path_for_a_type_parameter
+--- src/main.rs
+struct L; impl Clone for L { fn clone(&self) -> L { door(); L } } fn run<T: Clone>(t: &T) { let _ = Clone::clone(t); } fn start() { run(&L) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== path_as_a_value
+--- src/main.rs
+struct L; impl Clone for L { fn clone(&self) -> L { door(); L } } fn start() { let _: Vec<L> = [L].iter().map(Clone::clone).collect(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== path_to_a_trait_of_a_member
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+struct L; impl ext::Shine for L { fn glow(&self) { door() } } fn start() { ext::Shine::glow(&L) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- ext/src/lib.rs
+pub trait Shine { fn glow(&self) {} }

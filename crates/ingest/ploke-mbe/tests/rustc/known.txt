@@ -2834,6 +2834,78 @@ mod instrument {
                 } else { __tracing_instrument_future.await }
             })
     }
+    #[inline]
+    #[must_use = "{ a }"]
+    pub(crate) unsafe extern "C" fn raw<'a, T, const N :
+        usize>(mut own: [&'a T; N], #[allow(unused)] _: fn(&T) -> u8)
+        -> (usize, impl Fn(&'a T) -> u8 + use<'a, T, N>) where T: ?Sized + 'a,
+        [u8; N]: Sized {
+        {}
+
+        #[allow(clippy :: suspicious_else_formatting)]
+        {
+            let __tracing_attr_span;
+            let __tracing_attr_guard;
+            if ::tracing::Level::INFO <=
+                            ::tracing::level_filters::STATIC_MAX_LEVEL &&
+                        ::tracing::Level::INFO <=
+                            ::tracing::level_filters::LevelFilter::current() ||
+                    { false } {
+                __tracing_attr_span =
+                    {
+                        use ::tracing::__macro_support::Callsite as _;
+                        static __CALLSITE: ::tracing::callsite::DefaultCallsite =
+                            {
+                                static META: ::tracing::Metadata<'static> =
+                                    {
+                                        ::tracing_core::metadata::Metadata::new("raw",
+                                            "known::instrument", ::tracing::Level::INFO,
+                                            ::tracing_core::__macro_support::Option::Some("known.rs"),
+                                            ::tracing_core::__macro_support::Option::Some(239u32),
+                                            ::tracing_core::__macro_support::Option::Some("known::instrument"),
+                                            ::tracing_core::field::FieldSet::new(&[],
+                                                ::tracing_core::callsite::Identifier(&__CALLSITE)),
+                                            ::tracing::metadata::Kind::SPAN)
+                                    };
+                                ::tracing::callsite::DefaultCallsite::new(&META)
+                            };
+                        let mut interest = ::tracing::subscriber::Interest::never();
+                        if ::tracing::Level::INFO <=
+                                            ::tracing::level_filters::STATIC_MAX_LEVEL &&
+                                        ::tracing::Level::INFO <=
+                                            ::tracing::level_filters::LevelFilter::current() &&
+                                    { interest = __CALLSITE.interest(); !interest.is_never() }
+                                &&
+                                ::tracing::__macro_support::__is_enabled(__CALLSITE.metadata(),
+                                    interest) {
+                            let meta = __CALLSITE.metadata();
+                            ::tracing::Span::new(meta,
+                                &{ meta.fields().value_set_all(&[]) })
+                        } else {
+                            let span =
+                                ::tracing::__macro_support::__disabled_span(__CALLSITE.metadata());
+                            {};
+                            span
+                        }
+                    };
+                __tracing_attr_guard = __tracing_attr_span.enter();
+            }
+
+            #[warn(clippy :: suspicious_else_formatting)]
+            {
+
+                #[allow(unknown_lints, unreachable_code, clippy ::
+                diverging_sub_expression, clippy :: empty_loop, clippy ::
+                let_unit_value, clippy :: let_with_type_underscore, clippy ::
+                needless_return, clippy :: unreachable)]
+                if false {
+                    let __tracing_attr_fake_return: (usize, _) = loop {};
+                    return __tracing_attr_fake_return;
+                }
+                { own.reverse(); (N, |_| 1) }
+            }
+        }
+    }
     pub struct Lamp;
     pub trait Shine {
         fn shine(&self) {
@@ -2858,7 +2930,7 @@ mod instrument {
                                             ::tracing_core::metadata::Metadata::new("shine",
                                                 "known::instrument", ::tracing::Level::INFO,
                                                 ::tracing_core::__macro_support::Option::Some("known.rs"),
-                                                ::tracing_core::__macro_support::Option::Some(240u32),
+                                                ::tracing_core::__macro_support::Option::Some(254u32),
                                                 ::tracing_core::__macro_support::Option::Some("known::instrument"),
                                                 ::tracing_core::field::FieldSet::new(&[],
                                                     ::tracing_core::callsite::Identifier(&__CALLSITE)),
@@ -2918,7 +2990,7 @@ mod instrument {
                                     ::tracing_core::metadata::Metadata::new("method",
                                         "known::instrument", ::tracing::Level::INFO,
                                         ::tracing_core::__macro_support::Option::Some("known.rs"),
-                                        ::tracing_core::__macro_support::Option::Some(245u32),
+                                        ::tracing_core::__macro_support::Option::Some(259u32),
                                         ::tracing_core::__macro_support::Option::Some("known::instrument"),
                                         ::tracing_core::field::FieldSet::new(&[{
                                                             const NAME:
@@ -2985,6 +3057,74 @@ mod instrument {
                         __tracing_attr_span).await
             } else { __tracing_instrument_future.await }
         }
+        pub(super) fn by_box<T>(self: Box<Self>, _: Option<&T>) -> Self where
+            Self: Sized, T: std::fmt::Debug {
+            {}
+
+            #[allow(clippy :: suspicious_else_formatting)]
+            {
+                let __tracing_attr_span;
+                let __tracing_attr_guard;
+                if ::tracing::Level::INFO <=
+                                ::tracing::level_filters::STATIC_MAX_LEVEL &&
+                            ::tracing::Level::INFO <=
+                                ::tracing::level_filters::LevelFilter::current() ||
+                        { false } {
+                    __tracing_attr_span =
+                        {
+                            use ::tracing::__macro_support::Callsite as _;
+                            static __CALLSITE: ::tracing::callsite::DefaultCallsite =
+                                {
+                                    static META: ::tracing::Metadata<'static> =
+                                        {
+                                            ::tracing_core::metadata::Metadata::new("by_box",
+                                                "known::instrument", ::tracing::Level::INFO,
+                                                ::tracing_core::__macro_support::Option::Some("known.rs"),
+                                                ::tracing_core::__macro_support::Option::Some(263u32),
+                                                ::tracing_core::__macro_support::Option::Some("known::instrument"),
+                                                ::tracing_core::field::FieldSet::new(&[],
+                                                    ::tracing_core::callsite::Identifier(&__CALLSITE)),
+                                                ::tracing::metadata::Kind::SPAN)
+                                        };
+                                    ::tracing::callsite::DefaultCallsite::new(&META)
+                                };
+                            let mut interest = ::tracing::subscriber::Interest::never();
+                            if ::tracing::Level::INFO <=
+                                                ::tracing::level_filters::STATIC_MAX_LEVEL &&
+                                            ::tracing::Level::INFO <=
+                                                ::tracing::level_filters::LevelFilter::current() &&
+                                        { interest = __CALLSITE.interest(); !interest.is_never() }
+                                    &&
+                                    ::tracing::__macro_support::__is_enabled(__CALLSITE.metadata(),
+                                        interest) {
+                                let meta = __CALLSITE.metadata();
+                                ::tracing::Span::new(meta,
+                                    &{ meta.fields().value_set_all(&[]) })
+                            } else {
+                                let span =
+                                    ::tracing::__macro_support::__disabled_span(__CALLSITE.metadata());
+                                {};
+                                span
+                            }
+                        };
+                    __tracing_attr_guard = __tracing_attr_span.enter();
+                }
+
+                #[warn(clippy :: suspicious_else_formatting)]
+                {
+
+                    #[allow(unknown_lints, unreachable_code, clippy ::
+                    diverging_sub_expression, clippy :: empty_loop, clippy ::
+                    let_unit_value, clippy :: let_with_type_underscore, clippy
+                    :: needless_return, clippy :: unreachable)]
+                    if false {
+                        let __tracing_attr_fake_return: Self = loop {};
+                        return __tracing_attr_fake_return;
+                    }
+                    { *self }
+                }
+            }
+        }
     }
     impl Shine for Lamp {
         fn other(&self) {
@@ -3009,7 +3149,7 @@ mod instrument {
                                             ::tracing_core::metadata::Metadata::new("other",
                                                 "known::instrument", tracing::Level::TRACE,
                                                 ::tracing_core::__macro_support::Option::Some("known.rs"),
-                                                ::tracing_core::__macro_support::Option::Some(251u32),
+                                                ::tracing_core::__macro_support::Option::Some(273u32),
                                                 ::tracing_core::__macro_support::Option::Some("known::instrument"),
                                                 ::tracing_core::field::FieldSet::new(&[],
                                                     ::tracing_core::callsite::Identifier(&__CALLSITE)),
