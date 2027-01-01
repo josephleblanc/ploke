@@ -175,6 +175,7 @@ impl<'a> Impls<'a> {
             | Ty::Object(_)
             | Ty::Opaque(..)
             | Ty::Assoc(_)
+            | Ty::Code(_)
             | Ty::Open(_) => found.push(ty.clone()),
             Ty::Builtin(_) | Ty::Never | Ty::Function { .. } => {}
         }
@@ -192,7 +193,7 @@ impl<'a> Impls<'a> {
             match ty {
                 _ if seen.len() > MOST => return true,
                 // `LocalKey` has only a function that finds the value.
-                Ty::Function { .. } => return true,
+                Ty::Function { .. } | Ty::Code(_) => return true,
                 Ty::Outside { .. } | Ty::Open(_) | Ty::Var(_) => return true,
                 Ty::Item(TypeKey::Std(id), args) => {
                     let of = known.type_of(id);
@@ -255,7 +256,7 @@ impl<'a> Impls<'a> {
                     let goals = solver.bounds_about(&ty.replace(put))?;
                     self.through(solver, goals, running)?;
                 }
-                Ty::Function { .. } => {
+                Ty::Function { .. } | Ty::Code(_) => {
                     self.all_open(known.trait_named("ops::FnOnce"), running);
                 }
                 Ty::Outside { path, .. } => running.doubt([Doubt::ForeignType(path)]),

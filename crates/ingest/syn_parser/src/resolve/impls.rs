@@ -58,6 +58,7 @@ fn has_no_call(ty: &Ty) -> bool {
         | Ty::Never
         | Ty::Object(_) => true,
         Ty::Function { .. }
+        | Ty::Code(_)
         | Ty::Param(_)
         | Ty::Var(_)
         | Ty::Outside { .. }
@@ -110,13 +111,13 @@ pub use methods::{
 };
 use not_in_library::not_in_library;
 pub use operation::{Operation, Outcome, math, math_assign};
-pub use scheme::{Declares, Scheme};
+pub use scheme::{Declares, Scheme, SchemeOf};
 use solve::{By, Choice, Eval, Numbers, Solver};
 pub use solve::{Limits, Spent};
 pub use table::{ConstAt, Kind, Part, Table, TyAt, Types};
 pub use ty::{
-    Arg, AssocOf, Const, Doubt, Goal, Hole, OpaqueId, OpenId, ParamKey, PutPart, StdId, TraitKey,
-    TraitRef, Ty, TypeKey,
+    Arg, AssocOf, CallAsked, CallKind, CodeId, CodeOf, CodeTy, Const, Doubt, Goal, Head, Hole,
+    OpaqueId, OpenId, ParamKey, PutPart, StdId, TraitKey, TraitRef, Ty, TypeKey,
 };
 pub use values::{Called, FieldTypes};
 pub use written::Missing;
@@ -1746,7 +1747,9 @@ impl<'a> Impls<'a> {
     /// Why there can be an impl of `of_trait` for `ty` that is not known.
     fn places_unread(&self, (ty, of_trait): (&Ty, &TraitRef), numbers: &Numbers) -> Vec<Doubt> {
         let mut doubts = self.places_unlisted((ty, of_trait), numbers);
+        // The small table of `std` leaves impls out. With the record, each header was compared.
         if let TraitKey::Std(_) = of_trait.key
+            && !self.links.known.is_whole()
             && can_be_std(ty)
         {
             let args = of_trait.args.iter().filter_map(|arg| match arg {

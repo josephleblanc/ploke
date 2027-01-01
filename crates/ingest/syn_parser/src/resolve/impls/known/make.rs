@@ -629,6 +629,7 @@ impl<'i, 'a> Maker<'i, 'a> {
             Ty::Open(id) => Ty::Open(Some(self.open(*id))),
             Ty::Builtin(_) | Ty::Never => ty.clone(),
             Ty::Var(_) => return Err(internal("a type of a question in the source")),
+            Ty::Code(_) => return Err(internal("a type of a body in the source")),
         })
     }
 

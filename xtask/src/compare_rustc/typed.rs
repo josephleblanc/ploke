@@ -13,7 +13,7 @@ use syn_parser::parser::nodes::{
     AnyNodeId, GenericParamNodeId, GraphNode, OrdinaryTypeDefId, TypeDefNode,
 };
 use syn_parser::parser::types::GenericParamNode;
-use syn_parser::resolve::impls::{Arg, Const, Impls, ParamKey, Ty, TypeKey};
+use syn_parser::resolve::impls::{Arg, CodeOf, Const, Impls, ParamKey, Ty, TypeKey};
 use syn_parser::resolve::type_resolution_v2::bodies::{BodyCause, BodyReport, TypeGap};
 use syn_parser::resolve::unresolved::Cause;
 
@@ -192,6 +192,13 @@ impl<'i, 'a> Names<'i, 'a> {
             Ty::Never => Shape::Never,
             Ty::Object(_) => Shape::read(&self.impls.text(ty)).unwrap_or(Shape::Hole),
             Ty::Opaque(..) => Shape::Hidden(Hidden::Opaque, String::new()),
+            Ty::Code(own) => {
+                let of = match own.id.of {
+                    CodeOf::Closure => Hidden::Closure,
+                    CodeOf::Function { .. } => Hidden::Item,
+                };
+                Shape::Hidden(of, String::new())
+            }
             Ty::Assoc(of) => {
                 let of_trait = Ty::Assoc(of.clone());
                 let text = self.impls.text(&of_trait);

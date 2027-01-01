@@ -272,8 +272,6 @@ let l = if lamp.on { return } else { lamp.level }; // l: u8",
 fn types_that_are_open() {
     check(
         "\
-let c = |own: u8| own + 1;
-let d = c(1); // d: ? closure = u8
 let e = Vec::<u8>::new(); // e: ? type from std = Vec<u8>",
     );
 }
@@ -800,7 +798,10 @@ pub struct Job<B: FnOnce() + Send>(B);
 impl<B: FnOnce() + Send> Job<B> { pub fn new(b: B) -> Box<Self> { Box::new(Job(b)) } }
 fn go<F: FnOnce() + Send>(f: F) { let made = Job::new(|| f()); }";
     let output = parse_in("2021", text);
-    assert_eq!(types_of(&output, text, "Job::new(|| f())"), ["? closure"]);
+    assert_eq!(
+        types_of(&output, text, "Job::new(|| f())"),
+        ["? what a closure captures"]
+    );
 }
 
 /// `<T as Give<_>>::Out` has one value for each bound of `T`, and only the code after it says which of them counts.
@@ -1794,4 +1795,180 @@ fn go(s: String) {
         ("go", "7", "i32"),
     ];
     check_types(text, &expected);
+}
+
+const TAKERS: &str = "\
+pub struct Lamp { pub level: u8, pub name: String }
+impl Lamp { pub fn level(&self) -> u8 { self.level } pub fn name(&self) -> &str { &self.name } }
+pub trait Handler: Fn(u16) -> u8 {}
+impl<T: Fn(u16) -> u8> Handler for T {}
+pub struct Each<I, F>(I, F);
+pub trait Steps { type Item; fn step(&mut self) -> Option<Self::Item>; }
+impl Steps for Lamp { type Item = String; fn step(&mut self) -> Option<String> { None } }
+impl<B, I: Steps, F: FnMut(I::Item) -> B> Steps for Each<I, F> { type Item = B; fn step(&mut self) -> Option<B> { None } }
+pub fn with<A, B, F: FnOnce(A) -> B>(a: A, f: F) -> B { f(a) }
+pub fn late<A, F>(f: F, a: A) where F: Fn(A) {}
+pub fn all<A>(a: &[A], f: impl FnMut(&A) -> bool) {}
+pub fn pointer(f: fn(i16) -> i8) {}
+pub fn behind(f: &dyn Fn(u64)) {}
+pub fn handled(f: impl Handler) {}
+pub fn each<I: Steps, B, F: FnMut(I::Item) -> B>(i: I, f: F) -> Each<I, F> { Each(i, f) }
+pub fn go(lamp: Lamp, by: &Lamp)";
+
+/// D11: `design-closures.md`, rules C2 and C3.
+#[test]
+fn a_closure_takes_what_the_place_asks() {
+    check_in(
+        TAKERS,
+        "\
+with(by, |a| { // a: &Lamp
+let b = a.level(); // b: u8
+b });
+late(|c| { // c: u64
+}, 5u64);
+all(&[lamp.level], |d| { // d: &u8
+*d == 1 });
+pointer(|g| { // g: i16
+1 });
+behind(&|h| { // h: u64
+});
+handled(|i| { // i: u16
+1 });
+let j: &dyn Fn(u8) -> u8 = &|k| { // k: ? written type = u8
+k };
+with((by, 1u8), |(l, m)| { // l: &Lamp and m: u8
+});
+let n: fn(&Lamp) -> u8 = |o| { // o: ? written type = &Lamp
+o.level() };",
+    );
+}
+
+/// D12: C4 and C6.
+#[test]
+fn what_a_closure_returns_is_known_behind_it() {
+    check_in(
+        TAKERS,
+        "\
+let a = with(by, |x| x.name()); // a: &str
+let b = with(1u8, |x| { if x == 1 { return 2u16; } 3 }); // b: u16
+let c = |x: u8| x as u32 + 1;
+let d = c(1); // d: u32
+let e = |x| x;
+let f: u8 = e(1); // f: u8
+let g = each(lamp, |own| { // own: String
+let len = own.len(); // len: ? several things = usize
+1u16 }).step(); // g: Option<u16>
+let h = |y: &Lamp| y.level();
+let i = with(by, h); // i: u8
+let j = |z| { // z: u64
+z };
+let k = with(7u64, j); // k: u64
+let l = with(2u8, |x| -> u16 { x.into() }); // l: u16",
+    );
+}
+
+/// rustc looks at the bounds of the place, and not at the impls that make them hold.
+#[test]
+fn an_impl_does_not_say_what_a_closure_takes() {
+    check_in(
+        "\
+pub mod other { pub trait Unread { } impl<T> Unread for T {} pub fn take<F: Fn(u8)>(f: F) {} }
+pub trait Own {}
+impl<T: Fn(u8)> Own for T {}
+pub fn only(f: impl Own) {}
+pub fn go()",
+        "\
+other::take(|a| { // a: u8
+});
+only(|b: u8| { // b: u8
+});",
+    );
+}
+
+/// A function that is not called where its name stands has a type of its own, as a closure has.
+#[test]
+fn functions_as_values() {
+    check_in(
+        "\
+pub struct Lamp { pub level: u8 }
+pub struct Wrap<T>(pub T);
+pub enum State { On(u8), Off }
+pub trait Shape { fn size(&self) -> u16; }
+impl Shape for Lamp { fn size(&self) -> u16 { 1 } }
+impl Lamp { fn level(&self) -> u8 { 1 } fn made(level: u8) -> Lamp { Lamp { level } } }
+pub fn same<T>(x: T) -> T { x }
+pub fn name(lamp: &Lamp) -> char { 'a' }
+pub fn other(lamp: &Lamp) -> char { 'b' }
+pub unsafe fn risky(x: u8) -> u8 { x }
+pub struct Row<T>(T);
+impl<T> Row<T> { fn map<B, F: FnMut(T) -> B>(self, f: F) -> Row<B> { loop {} }
+fn by<B, F: Fn(&T) -> B>(&self, f: F) -> B { loop {} }
+fn first(self) -> T { loop {} } }
+pub fn give<F>(f: F) -> F { f }
+pub fn twice<F: Clone>(f: F) -> (F, F) { (f.clone(), f) }
+pub trait Reads { type Output; fn read(self) -> Self::Output; }
+impl<F: FnOnce(u8) -> Option<T>, T> Reads for F { type Output = T; fn read(self) -> T { loop {} } }
+pub fn read<R: Reads>(by: R) -> Option<R::Output> { None }
+pub trait Or { fn or(&self) -> u8; }
+impl<F: Fn(u8) -> u8> Or for F { fn or(&self) -> u8 { 1 } }
+pub fn go(row: Row<u8>, lamps: Row<Lamp>, flag: bool)",
+        "\
+let a = row.map(Lamp::made).first(); // a: Lamp
+let b = lamps.by(Lamp::level); // b: u8
+let c = lamps.by(name); // c: char
+let d = lamps.by(Shape::size); // d: u16
+let e = Row(1u8).map(Wrap).first(); // e: Wrap<u8>
+let f = Row(1u8).map(State::On).first(); // f: State
+let g = name; // g: {fn(&Lamp) -> char} = _
+let h = if flag { name } else { other }; // h: fn(&Lamp) -> char
+let i = [name, name]; // i: [{fn(&Lamp) -> char}; 2] = [_; 2]
+let j = g(&Lamp { level: 1 }); // j: char
+let k: fn(u8) -> Lamp = Lamp::made; // k: ? written type = fn(u8) -> Lamp
+let l = give(same)(1u16); // l: u16
+let (m, n) = twice(Lamp::made); // m: {fn(u8) -> Lamp} = _
+let o = n(1); // o: Lamp
+let p = Lamp::made as fn(u8) -> Lamp; // p: ? written type = fn(u8) -> Lamp
+let u = read(|x| Some(1i8)); // u: Option<i8>
+fn inner(x: u8) -> i64 { 1 }
+let q = Row(1u8).map(inner).first(); // q: i64
+let r = if flag { risky } else { risky }; // r: {fn(u8) -> u8} = _
+let s = same::<u8>.or(); // s: u8
+let t = Row(1u8).map(same).map(|x| x).first(); // t: u8",
+    );
+}
+
+/// One closure behind another: what the first one returns is what the second one takes.
+#[test]
+fn closures_in_a_chain() {
+    check_in(
+        "\
+pub struct Lamp { pub level: u8, pub name: String }
+pub trait Steps { type Item; fn step(&mut self) -> Option<Self::Item>;
+fn each<B, F: FnMut(Self::Item) -> B>(self, f: F) -> Each<Self, F> where Self: Sized { Each(self, f) }
+fn keep<P: FnMut(&Self::Item) -> bool>(self, p: P) -> Keep<Self, P> where Self: Sized { Keep(self, p) }
+fn most(self) -> Option<Self::Item> where Self: Sized, Self::Item: Order { None } }
+pub trait Order { fn most(self, other: Self) -> Self where Self: Sized { self } }
+impl Order for u16 {}
+pub struct Each<I, F>(I, F);
+pub struct Keep<I, P>(I, P);
+impl Steps for Lamp { type Item = String; fn step(&mut self) -> Option<String> { None } }
+impl<B, I: Steps, F: FnMut(I::Item) -> B> Steps for Each<I, F> { type Item = B; fn step(&mut self) -> Option<B> { None } }
+impl<I: Steps, P: FnMut(&I::Item) -> bool> Steps for Keep<I, P> { type Item = I::Item; fn step(&mut self) -> Option<I::Item> { None } }
+pub fn lamp() -> Lamp { loop {} }
+pub struct Names<'a>(&'a [String]);
+impl<'a> Steps for Names<'a> { type Item = &'a String; fn step(&mut self) -> Option<&'a String> { None } }
+pub fn go(names: Names<'_>, others: Names<'_>)",
+        "\
+let g = names.each(|x| 1u16).keep(|x| true).step(); // g: Option<u16>
+let h = others.keep(|x| true).each(|x| x).keep(|x| true).step(); // h: Option<&String>
+let a = lamp().each(|x| 1u16).step(); // a: Option<u16>
+let b = lamp().keep(|x| true).step(); // b: Option<String>
+let c = lamp().each(|x| 1u16).keep(|x| true).step(); // c: Option<u16>
+let d = lamp().each(|x| 1u16).each(|x| 'a').step(); // d: Option<char>
+let e = lamp().each(|x| 1u16).most(); // e: Option<u16>
+let f = lamp().keep(|x| true).each(|y| { // y: String
+1u16 }).keep(|z| { // z: &u16
+*z == 1 }).each(|own| { // own: u16
+own == 1 }).step(); // f: Option<bool>",
+    );
 }

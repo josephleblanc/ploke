@@ -9,13 +9,16 @@ use super::{
     known::StdItem,
     lives::Lives,
     methods::{AssocNode, Found, Home},
-    ty::{self, Arg, Goal, Leaf, PackageId, ParamKey, TraitKey, TraitRef, Ty},
+    ty::{self, Arg, Goal, Head, Leaf, PackageId, ParamKey, TraitKey, TraitRef, Ty},
     *,
 };
+use crate::parser::nodes::Abi;
 
 /// A function, method or const as it is declared.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Scheme {
+    pub of: SchemeOf,
+    pub head: Head,
     /// The parameters as they stand in the types: those of the impl or trait, its own, and one for each `impl Shape` that it
     /// takes.
     pub params: Vec<Arg>,
@@ -43,8 +46,9 @@ pub struct Declares {
     pub is_const: bool,
 }
 
+/// Which item it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum Named {
+pub enum SchemeOf {
     Function(FunctionNodeId),
     Assoc(AssocId),
     Std(StdItem),
@@ -52,7 +56,7 @@ enum Named {
 
 /// Each is made once.
 #[derive(Default)]
-pub(super) struct Schemes(RwLock<HashMap<Named, Arc<Scheme>>>);
+pub(super) struct Schemes(RwLock<HashMap<SchemeOf, Arc<Scheme>>>);
 
 impl Scheme {
     /// The types with `values` for the parameters.
@@ -73,7 +77,12 @@ impl Scheme {
     }
 
     /// `around`: the parameters of the impl or trait. Each `impl Shape` that it takes becomes a parameter.
-    fn new(around: Vec<Arg>, own: Vec<Arg>, mut types: Declares) -> Self {
+    fn new(
+        (of, head): (SchemeOf, Head),
+        around: Vec<Arg>,
+        own: Vec<Arg>,
+        mut types: Declares,
+    ) -> Self {
         let written = around.len()..around.len() + own.len();
         let mut params = around;
         params.extend(own);
@@ -86,6 +95,8 @@ impl Scheme {
         params.extend((0..count).map(|var| Arg::Type(Ty::Var(var))));
         types.asks.extend(hidden.asks.into_inner());
         Self {
+            of,
+            head,
             params,
             own: written,
             types,
@@ -134,16 +145,16 @@ pub(super) fn add_hidden(ty: &Ty, hidden: &mut Vec<Ty>) {
 
 impl<'a> Impls<'a> {
     pub fn scheme_of_function(&self, id: FunctionNodeId) -> Found<Arc<Scheme>> {
-        self.scheme(Named::Function(id))
+        self.scheme(SchemeOf::Function(id))
     }
 
     /// `None` if only another package knows it.
     pub fn scheme_of_method(&self, method: &Method) -> Found<Option<Arc<Scheme>>> {
         let named = match (method.of_std, &method.declared, &method.runs) {
-            (Some(item), ..) => Named::Std(item),
-            (_, Declared::Here(id), _) => Named::Assoc(*id),
+            (Some(item), ..) => SchemeOf::Std(item),
+            (_, Declared::Here(id), _) => SchemeOf::Assoc(*id),
             // A trait of another package has it as our impl has it.
-            (_, _, Runs::One(id)) => Named::Assoc(*id),
+            (_, _, Runs::One(id)) => SchemeOf::Assoc(*id),
             _ => return Ok(None),
         };
         self.scheme(named).map(Some)
@@ -151,7 +162,7 @@ impl<'a> Impls<'a> {
 
     /// `Shape::unit`, of whatever type.
     pub fn scheme_of_item(&self, id: AssocId) -> Found<Arc<Scheme>> {
-        self.scheme(Named::Assoc(id))
+        self.scheme(SchemeOf::Assoc(id))
     }
 
     /// The function, method or constant at this path. `None` if there is none that ploke knows, or several.
@@ -163,10 +174,11 @@ impl<'a> Impls<'a> {
             let at = known.method(id, name)?;
             Some(StdItem::OfTrait(id, at as u32))
         });
-        item.map(|item| self.scheme(Named::Std(item))).transpose()
+        item.map(|item| self.scheme(SchemeOf::Std(item)))
+            .transpose()
     }
 
-    fn scheme(&self, named: Named) -> Found<Arc<Scheme>> {
+    fn scheme(&self, named: SchemeOf) -> Found<Arc<Scheme>> {
         let known = self
             .schemes
             .0
@@ -178,9 +190,9 @@ impl<'a> Impls<'a> {
             return Ok(known);
         }
         let made = Arc::new(match named {
-            Named::Function(id) => self.declared_function(id)?,
-            Named::Assoc(id) => self.declared_item(id)?,
-            Named::Std(item) => self.declared_in_std(item),
+            SchemeOf::Function(id) => self.declared_function(id)?,
+            SchemeOf::Assoc(id) => self.declared_item(id)?,
+            SchemeOf::Std(item) => self.declared_in_std(item),
         });
         let mut all = self.schemes.0.write().expect("no panic");
         Ok(all.entry(named).or_insert(made).clone())
@@ -201,7 +213,18 @@ impl<'a> Impls<'a> {
             asks: self.links.asked_in(&place)?,
             is_const: false,
         };
+        let head = Head {
+            is_safe: !node.header.is_unsafe,
+            is_rust: node.header.abi == Abi::Rust && node.variadic.is_none(),
+            lives: self.links.lives_of_declared(
+                &node.generic_params,
+                &node.parameters,
+                node.return_type,
+                &place,
+            )?,
+        };
         Ok(Scheme::new(
+            (SchemeOf::Function(id), head),
             Vec::new(),
             own_args(&node.generic_params),
             types,
@@ -232,8 +255,19 @@ impl<'a> Impls<'a> {
             asks.push(own.clone().has(of_trait.clone()));
         }
         let (mut receiver, mut inputs) = (None, None);
+        let mut head = Head::without_lives(true, true);
         let output = match node {
             AssocNode::Method(node) => {
+                head = Head {
+                    is_safe: !node.header.is_unsafe,
+                    is_rust: node.header.abi == Abi::Rust && node.variadic.is_none(),
+                    lives: self.links.lives_of_declared(
+                        &node.generic_params,
+                        &node.parameters,
+                        node.return_type,
+                        &place,
+                    )?,
+                };
                 let mut others = Vec::new();
                 for param in &node.parameters {
                     let ty = self.links.lower(param.type_id, &place)?;
@@ -257,7 +291,7 @@ impl<'a> Impls<'a> {
             asks,
             is_const: matches!(id, AssocId::Const(_)),
         };
-        Ok(Scheme::new(around, own, types))
+        Ok(Scheme::new((SchemeOf::Assoc(id), head), around, own, types))
     }
 
     fn declared_in_std(&self, item: StdItem) -> Scheme {
@@ -290,6 +324,19 @@ impl<'a> Impls<'a> {
         }
         let given = known.signature_of(item);
         asks.extend(given.asks.iter().cloned());
+        let taken = given
+            .receiver
+            .into_iter()
+            .chain(given.inputs.unwrap_or_default());
+        let head = Head {
+            is_safe: !given.is_unsafe,
+            // The records have no ABI. The functions of C that `std` uses are not public.
+            is_rust: item.home() == PackageId::STD,
+            lives: match given.inputs {
+                Some(_) => Lives::of_recorded(taken, given.output),
+                None => Lives::UNSEEN,
+            },
+        };
         let types = Declares {
             self_type,
             of_trait,
@@ -301,7 +348,12 @@ impl<'a> Impls<'a> {
         };
         Scheme {
             is_std: item.home() == PackageId::STD,
-            ..Scheme::new(around, known.params_of(item), types)
+            ..Scheme::new(
+                (SchemeOf::Std(item), head),
+                around,
+                known.params_of(item),
+                types,
+            )
         }
     }
 }

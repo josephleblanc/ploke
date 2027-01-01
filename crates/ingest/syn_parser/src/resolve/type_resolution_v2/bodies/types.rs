@@ -15,9 +15,9 @@ use ploke_core::Answer;
 use ploke_mbe::BuiltValue;
 
 use super::super::super::impls::{
-    self, Arg, AssocOf, Called, Candidates, CodeSite, Const, ConstAt, Doubt, FieldLookup, Impls,
-    Kind, MethodName, OpenId, Operation, Outcome, Part, Scheme, Table, Ty, TyAt, TypeKey, Types,
-    VarKind,
+    self, Arg, AssocOf, CallAsked, CallKind, Called, Candidates, CodeId, CodeSite, Const, ConstAt,
+    Doubt, FieldLookup, Head, Impls, Kind, MethodName, OpenId, Operation, Outcome, Part, Scheme,
+    SchemeOf, Table, Ty, TyAt, TypeKey, Types, VarKind,
 };
 use super::names::Constructor;
 use super::*;
@@ -46,8 +46,10 @@ pub enum TypeGap {
     Later,
     /// A number without a suffix, which other expressions decide.
     Number { is_float: bool },
-    /// A closure, or a parameter of one.
+    /// An `async` closure.
     Closure,
+    /// What a closure takes from around it, and what it does with that.
+    Captures,
     /// An `async` block.
     Async,
     /// A function as a value.
@@ -88,6 +90,7 @@ impl TypeGap {
             Self::Later => "type from later code",
             Self::Number { .. } => "number",
             Self::Closure => "closure",
+            Self::Captures => "what a closure captures",
             Self::Async => "async block",
             Self::Function => "function as a value",
             Self::Callee => "function that is called",
@@ -219,8 +222,12 @@ pub(super) fn share<'t>(bodies: impl Iterator<Item = &'t mut CodeTypes>) {
 /// What a path is as a value.
 pub(super) enum Named {
     Is(Ty),
-    /// Something in the code.
-    Called(Called),
+    /// A function in the code.
+    InCode {
+        of: ItemAt,
+        is_safe: bool,
+        called: Called,
+    },
     /// A struct or variant.
     Made {
         of: Constructor,
@@ -228,6 +235,10 @@ pub(super) enum Named {
     },
     Item(OfItem),
 }
+
+/// An item in the code, by the block that it is in and its place there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct ItemAt(pub(super) BlockId, pub(super) usize);
 
 /// A function, method or constant that has a declaration.
 pub(super) struct OfItem {
@@ -329,13 +340,34 @@ struct Loop {
 
 /// What a function or a value takes and gives. `None`: ploke does not know what it takes.
 struct Callee {
+    /// The type arguments of a function.
+    args: Vec<Part>,
     inputs: Option<Vec<TyAt>>,
     output: TyAt,
 }
 
+impl Callee {
+    fn unknown(output: TyAt) -> Self {
+        Self {
+            args: Vec::new(),
+            inputs: None,
+            output,
+        }
+    }
+}
+
 enum Value {
     Is(TyAt),
-    Called(Callee),
+    Called(Callee, FunctionOf, Head),
+}
+
+/// Which function a path names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum FunctionOf {
+    Declared(SchemeOf),
+    InCode(ItemAt),
+    /// A struct, or a variant of an enum.
+    Made(TypeKey, Option<String>),
 }
 
 type Fields = Vec<(Option<String>, TyAt)>;
@@ -388,6 +420,8 @@ struct Typing<'w, 'a, 'g> {
     casts: Vec<(TyAt, TyAt)>,
     /// The structs around the last field that is converted now.
     inside: Vec<(TyAt, TyAt)>,
+    /// Those that are used as values. The place here is the number in their types.
+    functions: Vec<FunctionOf>,
 }
 
 /// The lookup of an `x.name()`.
@@ -432,6 +466,7 @@ pub(super) fn types_in<'a>(impls: &Impls<'a>, code: &Code, meant: &Meant<'a>) ->
         rule: Rule::Equal,
         casts: Vec::new(),
         inside: Vec::new(),
+        functions: Vec::new(),
     };
     for start in &meant.roots {
         typing.start(start)?;
@@ -648,7 +683,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 Some(local) => self.local(*local),
                 None => match self.value(*path)? {
                     Ok(Value::Is(ty)) => ty,
-                    Ok(Value::Called(_)) => self.hole(TypeGap::Function),
+                    Ok(Value::Called(own, of, head)) => self.function(own, of, head),
                     Err(gap) => self.hole(gap),
                 },
             },
@@ -779,10 +814,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 self.casts.push((of, to));
                 to
             }
-            Expr::Closure(own) => {
-                self.closure(own)?;
-                self.hole(TypeGap::Closure)
-            }
+            Expr::Closure(own) => self.closure(id, own, expected)?,
             Expr::Tuple(parts) => {
                 let around = self.shape(expected.is())?;
                 let types = around.and_then(|ty| match self.kind(ty) {
@@ -1058,39 +1090,72 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         };
         Ok(Ok(match named {
             Named::Is(ty) => Value::Is(self.take(ty, &TypeGap::Written)),
-            Named::Called(Called { inputs, output }) => {
+            Named::InCode {
+                of,
+                is_safe,
+                called: Called { inputs, output },
+            } => {
                 let gap = TypeGap::Written;
                 let inputs = inputs.iter().map(|ty| self.take(ty, &gap)).collect();
-                Value::Called(Callee {
+                let callee = Callee {
+                    args: Vec::new(),
                     inputs: Some(inputs),
                     output: self.take(output, &gap),
-                })
+                };
+                let head = Head::without_lives(*is_safe, true);
+                Value::Called(callee, FunctionOf::InCode(*of), head)
             }
             Named::Made { of: own, is_called } => {
                 let output = self.take(&own.of, &TypeGap::Later);
-                match self.fields_with(own, output)? {
-                    Ok(fields) if fields.is_empty() && !is_called => Value::Is(output),
-                    Ok(fields) => Value::Called(Callee {
-                        inputs: Some(fields.into_iter().map(|(_, ty)| ty).collect()),
-                        output,
-                    }),
+                let inputs = match self.fields_with(own, output)? {
+                    Ok(fields) if fields.is_empty() && !is_called => {
+                        return Ok(Ok(Value::Is(output)));
+                    }
+                    Ok(fields) => Some(fields.into_iter().map(|(_, ty)| ty).collect()),
                     Err(gap) => {
                         self.withhold(output, &gap);
-                        Value::Called(Callee {
-                            inputs: None,
-                            output,
-                        })
+                        None
                     }
-                }
+                };
+                let Kind::Item(key) = self.kind(output) else {
+                    return Ok(Err(TypeGap::Missed));
+                };
+                let callee = Callee {
+                    args: self.table.parts(output).to_vec(),
+                    inputs,
+                    output,
+                };
+                let of = FunctionOf::Made(key, own.variant.clone());
+                Value::Called(callee, of, Head::without_lives(true, true))
             }
             Named::Item(own) => {
                 let callee = self.callee_of(own);
-                match own.scheme.types.is_const {
+                let Scheme {
+                    of, head, types, ..
+                } = &*own.scheme;
+                match types.is_const {
                     true => Value::Is(callee.output),
-                    false => Value::Called(callee),
+                    false => Value::Called(callee, FunctionOf::Declared(*of), *head),
                 }
             }
         }))
+    }
+
+    /// The type of a function that is not called but used as a value.
+    fn function(&mut self, own: Callee, of: FunctionOf, head: Head) -> TyAt {
+        let Some(inputs) = own.inputs else {
+            return self.hole(TypeGap::Function);
+        };
+        let known = self.functions.iter().position(|other| *other == of);
+        let number = known.unwrap_or_else(|| {
+            self.functions.push(of);
+            self.functions.len() - 1
+        });
+        let id = CodeId::function(number, own.args.len(), head);
+        let types = std::iter::once(own.output).chain(inputs);
+        let parts = own.args.into_iter().chain(types.map(Part::Type));
+        let parts: Vec<_> = parts.collect();
+        self.table.make(Kind::Code(id), &parts)
     }
 
     fn written(&mut self, id: TypeRefId) -> TyAt {
@@ -1364,12 +1429,9 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 let ty = self.hole(TypeGap::Callee);
                 self.exprs[self.code.number_of(call.callee)] = Some(ty);
                 match self.value(*path)? {
-                    Ok(Value::Called(called)) => called,
+                    Ok(Value::Called(called, ..)) => called,
                     Ok(Value::Is(ty)) => self.called(ty)?,
-                    Err(gap) => Callee {
-                        inputs: None,
-                        output: self.hole(gap),
-                    },
+                    Err(gap) => Callee::unknown(self.hole(gap)),
                 }
             }
             _ => {
@@ -1393,10 +1455,17 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 let output = types.pop().expect("a function gives something");
                 (Some(types), output)
             }
+            Kind::Code(_) => {
+                let (inputs, output) = self.signature(ty);
+                (Some(inputs), output)
+            }
             Kind::Unknown(_) => (None, self.hole_like(ty)),
             _ => (None, self.hole(TypeGap::Value)),
         };
-        Ok(Callee { inputs, output })
+        Ok(Callee {
+            inputs,
+            ..Callee::unknown(output)
+        })
     }
 
     fn method_call(&mut self, id: MethodCallId, expected: Expected) -> Found<TyAt> {
@@ -1431,10 +1500,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 };
                 // The call can say what is open in `x`.
                 self.withhold(of, &gap);
-                Callee {
-                    inputs: None,
-                    output: self.hole(gap),
-                }
+                Callee::unknown(self.hole(gap))
             }
         };
         let is_final = self.unknowns_in(of).is_empty();
@@ -1829,28 +1895,67 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         })
     }
 
-    fn closure(&mut self, own: &Closure) -> Found<()> {
+    /// A closure takes what is written, and what the place asks (`check_expr_closure`, `rustc_hir_typeck/src/closure.rs`). Its
+    /// code is read with that.
+    fn closure(&mut self, id: ExprId, own: &Closure, expected: Expected) -> Found<TyAt> {
         let Closure {
             params,
             output,
-            is_async: _,
+            is_async,
             is_move: _,
             body,
         } = own;
-        for Param { pat, ty } in params {
-            let ty = match ty {
-                Some(ty) => self.written(*ty),
-                None => self.hole(TypeGap::Closure),
-            };
-            self.withhold(ty, &TypeGap::Closure);
-            self.pat(*pat, ty, Taken::Moved)?;
-        }
-        let given = match output {
-            Some(ty) => self.written(*ty),
-            None => self.hole(TypeGap::Closure),
+        let (asked, gap) = match expected.any() {
+            _ if *is_async => (CallAsked::NOTHING, Some(TypeGap::Closure)),
+            Some(place) => self.asked_at(place)?,
+            None => (CallAsked::NOTHING, None),
         };
+        let inputs = asked.inputs.as_ref();
+        let inputs = inputs.filter(|inputs| inputs.len() == params.len());
+        let mut types = Vec::new();
+        for (at, Param { pat, ty }) in params.iter().enumerate() {
+            let asked = inputs.map(|inputs| &inputs[at]);
+            let ty = self.said(*ty, asked, &gap);
+            self.pat(*pat, ty, Taken::Moved)?;
+            types.push(ty);
+        }
+        let given = self.said(*output, asked.output.as_ref(), &gap);
         self.apart(given, |typing| typing.expr_as(*body, given))?;
-        Ok(())
+        if *is_async {
+            return Ok(self.hole(TypeGap::Closure));
+        }
+        let kind = match (asked.kind, gap) {
+            // Nothing can ask for more.
+            (Some(kind @ CallKind::Fn), _) | (Some(kind), None) => {
+                self.table.builtin(kind.builtin())
+            }
+            _ => self.hole(TypeGap::Captures),
+        };
+        let captures = self.hole(TypeGap::Captures);
+        let parts = [kind, captures, given].into_iter().chain(types);
+        let parts: Vec<_> = parts.map(Part::Type).collect();
+        let own = CodeId::closure(self.code.number_of(id), &asked);
+        Ok(self.table.make(Kind::Code(own), &parts))
+    }
+
+    /// What a closure takes or returns. If nothing says it, the rest of the code does, but for a `gap`.
+    fn said(
+        &mut self,
+        written: Option<TypeRefId>,
+        asked: Option<&Ty>,
+        gap: &Option<TypeGap>,
+    ) -> TyAt {
+        let written = written.map(|ty| self.written(ty));
+        let asked = asked.map(|ty| self.take(ty, &TypeGap::Written));
+        match (written, asked, gap) {
+            (Some(written), Some(asked), _) => {
+                self.equal(written, asked);
+                written
+            }
+            (Some(ty), None, _) | (None, Some(ty), _) => ty,
+            (None, None, Some(gap)) => self.hole(gap.clone()),
+            (None, None, None) => self.open(),
+        }
     }
 
     // ---- Patterns ----

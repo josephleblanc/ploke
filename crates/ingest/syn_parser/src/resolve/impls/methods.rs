@@ -627,6 +627,7 @@ fn is_concrete(own: &Ty) -> bool {
         | Ty::Array(..)
         | Ty::Tuple(_)
         | Ty::Function { .. }
+        | Ty::Code(_)
         | Ty::Never => true,
     }
 }
@@ -1386,6 +1387,7 @@ impl<'a> Impls<'a> {
             | Ty::Tuple(_)
             | Ty::Builtin(_)
             | Ty::Never
+            | Ty::Code(_)
             | Ty::Function { .. } => None,
         }
     }

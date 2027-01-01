@@ -374,6 +374,27 @@ fn small<T: Into<f32>>(x: T) -> T { x }
 fn large<T: Into<f64>>(x: T) -> T { x }
 fn floats() { let a = small(0.5); let b = large(0.5); let c = 0.5; let d = small(c); let e = [small(0.5), 0.5]; }
 fn numbers(n: u64) { let tried = usize::try_from(n); let small = [1u64].iter().map(|n| usize::try_from(*n).ok()); }
+fn closures(names: &[String], edges: Vec<Edge<u8>>) {
+    let most = names.iter().map(|name| name.len()).filter(|len| *len > 2).max();
+    let found = edges.iter().find(|edge| edge.weight.is_some()).and_then(|edge| edge.weight);
+    let sum = edges.into_iter().fold(0u32, |sum, edge| sum + edge.next.len() as u32);
+    let first = names.first().ok_or_else(|| 5u8).map_err(|error| error as u16);
+    let mut sorted: Vec<_> = names.iter().enumerate().map(|(at, name)| (name.as_str(), at)).collect();
+    sorted.sort_by_key(|(name, at)| *at);
+    let has = sorted.iter().any(|(name, _)| name.is_empty());
+}
+fn is_long(name: &&String) -> bool { true }
+fn functions(names: &[String], words: &str) {
+    let most = names.iter().map(String::len).max();
+    let texts: Vec<String> = names.iter().map(String::as_str).map(str::to_string).collect();
+    let owned = words.split(' ').map(String::from).next();
+    let some = names.first().map(Some);
+    let boxed = names.first().cloned().map(Box::new);
+    let long = names.iter().filter(|name| true).find(is_long);
+    let list = names.first().map(ToString::to_string).unwrap_or_else(String::new);
+    let digits = words.chars().filter(char::is_ascii_digit).count();
+    let number = words.parse::<u8>().map_err(Some).ok().unwrap_or_else(Default::default);
+}
 ";
 
 /// `text` with `E`, the only parameter in [`CODE`], in place of its ID.
@@ -386,7 +407,7 @@ fn with_param(text: &str) -> String {
     })
 }
 
-/// The types of the names in code. What only a closure says is still open.
+/// The types of the names in code. What a closure captures is still open.
 #[test]
 #[ignore = "needs the component `rust-src` of the toolchain"]
 fn names_in_code_have_the_types_of_the_record() {
@@ -431,8 +452,36 @@ fn names_in_code_have_the_types_of_the_record() {
         "d: f32",
         "e: [f32; 2]",
         "tried: std::result::Result<usize, std::num::TryFromIntError>",
-        "n: [Closure]",
-        "small: [Closure]",
+        "n: &u64",
+        "small: [Captures]",
+        "name: &std::string::String",
+        "len: &usize",
+        "most: std::option::Option<usize>",
+        "edge: &&Edge<u8>",
+        "edge: &Edge<u8>",
+        "found: std::option::Option<u8>",
+        "sum: u32",
+        "edge: Edge<u8>",
+        "sum: u32",
+        "error: u8",
+        "first: std::result::Result<&std::string::String, u16>",
+        "at: usize",
+        "name: &std::string::String",
+        "sorted: std::vec::Vec<(&str, usize), std::alloc::Global>",
+        "name: &&str",
+        "at: &usize",
+        "name: &&str",
+        "has: bool",
+        "most: std::option::Option<usize>",
+        "texts: std::vec::Vec<std::string::String, std::alloc::Global>",
+        "owned: std::option::Option<std::string::String>",
+        "some: std::option::Option<std::option::Option<&std::string::String>>",
+        "boxed: std::option::Option<std::boxed::Box<std::string::String, std::alloc::Global>>",
+        "name: &&std::string::String",
+        "long: std::option::Option<&std::string::String>",
+        "list: std::string::String",
+        "digits: usize",
+        "number: u8",
     ];
     assert_eq!(found, wanted);
 }

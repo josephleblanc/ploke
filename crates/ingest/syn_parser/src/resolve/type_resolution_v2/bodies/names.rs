@@ -10,11 +10,11 @@ use std::rc::Rc;
 use ploke_core::Answer;
 
 use super::super::super::impls::{
-    self, AssocId, Called, Candidates, CodeOwner, CodeSite, Declared, Doubt, Impls, Method,
-    Missing, OpenId, OutsideMethod, Runs, TraitRef, Ty, TypeKey,
+    self, AssocId, Called, Candidates, CodeOwner, CodeSite, Declared, Doubt, FieldTypes, Impls,
+    Method, Missing, OpenId, OutsideMethod, Runs, TraitRef, Ty, TypeKey,
 };
 
-use super::types::{CodeStart, Named, OfItem, TypeGap};
+use super::types::{CodeStart, ItemAt, Named, OfItem, TypeGap};
 use super::*;
 use crate::parser::code::{self, Args, Brings, Code, ExprId, Item, ItemKind, Literal, Name, Path};
 use crate::parser::code::{
@@ -1805,12 +1805,20 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             Ok(to) => to,
             Err(gap) => return Ok(Err(gap)),
         };
-        let constructor = match self.constructor(id, leads, Namespace::Value)? {
-            Ok(of) if impls.fields_of(&of.of, of.variant.as_deref())?.is_some() => {
+        let constructor = self.constructor(id, leads, Namespace::Value)?;
+        if let Ok(of) = &constructor {
+            // `struct flock { .. }` beside `fn flock()`: only the function is a value.
+            let is_value = |fields: &FieldTypes| fields.iter().all(|(name, _)| name.is_none());
+            let is_value = match impls.fields_of(&of.of, of.variant.as_deref())? {
+                Some(Answer::All(fields)) => is_value(&fields),
+                Some(Answer::AtLeast(some)) => is_value(&some.found),
+                None => false,
+            };
+            if is_value {
+                let of = of.clone();
                 return Ok(Ok(Named::Made { of, is_called }));
             }
-            other => other,
-        };
+        }
         let path = &self.code[id];
         let args = self.args_of(path);
         let item = |scheme, on| {
@@ -1917,14 +1925,20 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         };
         // Its names mean what they mean where it stands, not here.
         let mut ribs = self.ribs[..=at].to_vec();
+        let Rib::Block(block) = ribs[at] else {
+            unreachable!("it has items");
+        };
+        let mut items = self.code[block].items.iter();
+        let place = items.position(|own| std::ptr::eq(own, item));
+        let of = ItemAt(block, place.expect("it is in this block"));
         ribs.extend([Rib::Wall, Rib::Params(&item.generics.params)]);
         let here = std::mem::replace(&mut self.ribs, ribs);
-        let found = self.type_of_item(item);
+        let found = self.type_of_item(item, of);
         self.ribs = here;
         found
     }
 
-    fn type_of_item(&self, item: &Item) -> Known<Option<Named>> {
+    fn type_of_item(&self, item: &Item, of: ItemAt) -> Known<Option<Named>> {
         Ok(match &item.kind {
             ItemKind::Value { ty, .. } => Some(Named::Is(self.type_of(*ty)?)),
             ItemKind::Function(own) => {
@@ -1939,7 +1953,11 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                     Some(ty) => self.type_of(ty)?,
                     None => Ty::unit(),
                 };
-                Some(Named::Called(Called { inputs, output }))
+                Some(Named::InCode {
+                    of,
+                    is_safe: !own.is_unsafe,
+                    called: Called { inputs, output },
+                })
             }
             _ => None,
         })

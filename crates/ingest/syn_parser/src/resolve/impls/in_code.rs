@@ -383,6 +383,7 @@ impl InCode {
                 | Ty::Builtin(_)
                 | Ty::Never
                 | Ty::Function { .. }
+                | Ty::Code(_)
                 | Ty::Object(_),
                 _,
             ) => false,

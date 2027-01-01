@@ -227,6 +227,7 @@ pub(super) struct Given<'k> {
     pub(super) receiver: Option<&'k Ty>,
     pub(super) inputs: Option<&'k [Ty]>,
     pub(super) output: &'k Ty,
+    pub(super) is_unsafe: bool,
 }
 
 /// What is known of the body of a function.
@@ -1952,12 +1953,14 @@ impl Known {
                 receiver: of.receiver.as_ref(),
                 inputs: of.inputs.as_deref(),
                 output: &of.output,
+                is_unsafe: of.is_unsafe,
             },
             Err(of) => Given {
                 asks: &[],
                 receiver: None,
                 inputs: Some(&[]),
                 output: &of.ty,
+                is_unsafe: false,
             },
         }
     }

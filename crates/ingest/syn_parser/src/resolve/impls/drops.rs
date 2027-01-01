@@ -73,6 +73,7 @@ impl<'a> Impls<'a> {
                 Ty::Array(_, Const::Written(length)) if length == "0" => {}
                 Ty::Array(inner, _) | Ty::Slice(inner) => next.push((**inner).clone()),
                 Ty::Tuple(parts) => next.extend(parts.iter().cloned()),
+                Ty::Code(own) => next.extend(own.held().cloned()),
                 // rustc has looked at each field, also those of other packages: `struct NodeId(Uuid)`.
                 Ty::Item(TypeKey::Own(_), _) if self.is_copy(solver, &ty)? => {}
                 Ty::Item(TypeKey::Own(id), args) => {

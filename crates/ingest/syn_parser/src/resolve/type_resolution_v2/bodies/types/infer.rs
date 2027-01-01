@@ -7,7 +7,7 @@
 use std::cell::RefCell;
 
 use super::*;
-use crate::resolve::impls::{Declares, Goal, Holds, Hole, Scheme, VarKind};
+use crate::resolve::impls::{CallAsked, Declares, Goal, Holds, Hole, Scheme, VarKind};
 
 /// How often one goal is asked. Each time one more of its unknowns is known, and there can always be new ones.
 const MAX_ASKED: usize = 64;
@@ -424,7 +424,8 @@ impl<'a> Typing<'_, 'a, '_> {
     }
 
     /// What a function declares, with an unknown for each parameter that `written` does not say.
-    pub(super) fn declared(&mut self, scheme: &Scheme, written: &[Arg]) -> Declares {
+    /// What `scheme` declares with new unknowns for its parameters, and these.
+    pub(super) fn declared(&mut self, scheme: &Scheme, written: &[Arg]) -> (Declares, Vec<Arg>) {
         let values = scheme.params.iter().map(|param| match param {
             Arg::Type(_) => {
                 let number = self.add_unknown(State::Open, VarKind::Any, TypeGap::Later);
@@ -463,7 +464,7 @@ impl<'a> Typing<'_, 'a, '_> {
                 self.add_goal(goal);
             }
         }
-        found
+        (found, values)
     }
 
     // ---- Equal types ----
@@ -752,6 +753,7 @@ impl<'a> Typing<'_, 'a, '_> {
     fn is_convertible(&mut self, ty: TyAt) -> bool {
         match self.kind(ty) {
             Kind::Reference(_) | Kind::Pointer(_) | Kind::Never | Kind::Unknown(_) => true,
+            Kind::Code(_) => true,
             Kind::Item(_) | Kind::Other(_) => {
                 let ty = self.tree(ty);
                 self.impls.can_be_converted(&ty)
@@ -789,8 +791,44 @@ impl<'a> Typing<'_, 'a, '_> {
                     None => Ok(self.converted_as(from, to)),
                 }
             }
+            (Kind::Code(_), Kind::Other(rest))
+                if matches!(self.table.rest(rest), Ty::Function { .. }) =>
+            {
+                Ok(self.as_pointer(from, to))
+            }
             _ => Ok(self.converted_as(from, to)),
         }
+    }
+
+    /// The code compiles, so a closure takes nothing from around it (`coerce_closure_to_fn`, `coerce_from_fn_item`).
+    fn as_pointer(&mut self, from: TyAt, to: TyAt) -> Same {
+        let own = self.signature(from);
+        let mut wanted: Vec<_> = self.table.types(to).collect();
+        let output = wanted.pop().expect("a function gives something");
+        if own.0.len() != wanted.len() {
+            return Same::No;
+        }
+        let pairs = own.0.into_iter().zip(wanted).chain([(own.1, output)]);
+        let mut same = Same::Yes;
+        for (own, wanted) in pairs {
+            same = same.max(self.converted_as(own, wanted));
+        }
+        same
+    }
+
+    /// What a closure or function takes and returns.
+    pub(super) fn signature(&self, ty: TyAt) -> (Vec<TyAt>, TyAt) {
+        let Kind::Code(id) = self.table.kind(ty) else {
+            unreachable!("it is one of the two");
+        };
+        let mut types = self.table.parts(ty)[id.first_type()..]
+            .iter()
+            .map(|part| match part {
+                Part::Type(ty) => *ty,
+                Part::Const(_) => unreachable!("only an argument is a value"),
+            });
+        let output = types.next().expect("it gives something");
+        (types.collect(), output)
     }
 
     /// `Box<Lamp>` to `Box<dyn Shape>`, and `Pin<Box<Lamp>>` to `Pin<Box<dyn Shape>>`: an impl of `CoerceUnsized` asks this of
@@ -1039,13 +1077,35 @@ impl<'a> Typing<'_, 'a, '_> {
             Same::No => match self.convert(found, ty)? {
                 Same::Yes => ty,
                 Same::Maybe => self.either(ty, found),
-                Same::No => {
-                    self.not_converted(ty, found);
-                    self.hole(TypeGap::Join)
-                }
+                Same::No => match self.pointer_for(ty, found)? {
+                    Some(pointer) => pointer,
+                    None => {
+                        self.not_converted(ty, found);
+                        self.hole(TypeGap::Join)
+                    }
+                },
             },
         });
         Ok(())
+    }
+
+    /// Two different functions or closures become a pointer (`try_find_coercion_lub`). `None` if one is neither.
+    fn pointer_for(&mut self, ty: TyAt, found: TyAt) -> Found<Option<TyAt>> {
+        let (Kind::Code(_), Kind::Code(_)) = (self.kind(ty), self.kind(found)) else {
+            return Ok(None);
+        };
+        let Ty::Code(own) = self.tree(found) else {
+            unreachable!("it has this kind");
+        };
+        let Some(pointer) = own.pointer() else {
+            return Ok(Some(self.hole(TypeGap::Join)));
+        };
+        let pointer = self.keyed(&pointer);
+        Ok(match self.convert(ty, pointer)? {
+            Same::Yes => Some(pointer),
+            Same::Maybe => Some(self.either(ty, pointer)),
+            Same::No => None,
+        })
     }
 
     /// Of two types, one is not clear.
@@ -1145,6 +1205,36 @@ impl<'a> Typing<'_, 'a, '_> {
             self.settle()?;
         }
         Ok(self.deep(ty))
+    }
+
+    /// What a closure has to be to stand at `place`, and why something of that is not known.
+    pub(super) fn asked_at(&mut self, place: TyAt) -> Found<(CallAsked, Option<TypeGap>)> {
+        self.settle()?;
+        let place = self.head(place);
+        let mut goals = Vec::new();
+        if let Kind::Unknown(number) = self.table.kind(place) {
+            let waiting = &self.unknowns.waiting;
+            let all: Vec<_> = waiting.iter().map(|own| own.goal.clone()).collect();
+            for goal in all {
+                let goal = self.with_known(&goal);
+                let subject = match &goal {
+                    Goal::Has(ty, _) => ty,
+                    Goal::Equal(of, _) => &of.subject,
+                    Goal::Unknown(_) => continue,
+                };
+                if number_of(subject) == Some(number) {
+                    goals.push(goal);
+                }
+            }
+        }
+        let tree = self.tree(place);
+        let asked = self.impls.call_asked(&self.site, &tree, goals)?;
+        let gap = match asked.unread.is_empty() {
+            _ if self.is_withheld(place) => Some(self.gap_of(place)),
+            true => None,
+            false => Some(self.gap_from(&asked.unread)),
+        };
+        Ok((asked, gap))
     }
 
     /// Asks the goals until nothing more follows.
@@ -1468,7 +1558,7 @@ impl<'a> Typing<'_, 'a, '_> {
         on: Option<(Ty, Vec<Arg>)>,
         is_path: bool,
     ) -> Callee {
-        let own = self.declared(scheme, written);
+        let (own, values) = self.declared(scheme, written);
         let gap = TypeGap::declared(scheme);
         let receiver = own.receiver.as_ref().map(|ty| self.take(ty, &gap));
         if let Some((on, args)) = on {
@@ -1500,7 +1590,12 @@ impl<'a> Typing<'_, 'a, '_> {
             let types = types.iter().map(|ty| self.take(ty, &gap));
             first.into_iter().chain(types).collect()
         });
+        let args = values.iter().map(|arg| match arg {
+            Arg::Type(ty) => Part::Type(self.keyed(ty)),
+            Arg::Const(value) => Part::Const(self.table.add_const(value)),
+        });
         Callee {
+            args: args.collect(),
             inputs,
             output: self.take(&own.output, &gap),
         }

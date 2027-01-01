@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use fxhash::FxHashMap;
 
-use super::ty::{Arg, Const, Leaf, OpenId, Parts, Ty, TypeKey};
+use super::ty::{Arg, CodeId, CodeTy, Const, Leaf, OpenId, Parts, Ty, TypeKey};
 
 /// A type, by its place in a [`Table`]. In one table two types are the same only if their keys are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -34,6 +34,8 @@ pub enum Kind {
     Array,
     Tuple,
     Never,
+    /// The arguments, what it returns, then what it takes: [`CodeTy`].
+    Code(CodeId),
     /// What the body does not know, by its number there.
     Unknown(u32),
     /// Every other type. [`Table::rest`] is the type with unknowns in place of its parts.
@@ -152,6 +154,19 @@ impl Types {
             },
             Kind::Tuple => Ty::Tuple(types().collect()),
             Kind::Never => Ty::Never,
+            Kind::Code(id) => {
+                let (args, types) = self.parts(ty).split_at(id.first_type());
+                let mut types = types.iter().map(|part| match self.arg(*part, known) {
+                    Arg::Type(ty) => ty,
+                    Arg::Const(_) => unreachable!("only an argument is a value"),
+                });
+                Ty::Code(Box::new(CodeTy {
+                    id,
+                    args: args.iter().map(|part| self.arg(*part, known)).collect(),
+                    output: types.next().expect("it gives something"),
+                    inputs: types.collect(),
+                }))
+            }
             Kind::Unknown(number) => match known(number) {
                 Some(Arg::Type(ty)) => ty,
                 _ => Ty::Open(Some(OpenId::Code(number))),
@@ -263,6 +278,7 @@ impl Table {
             Ty::Array(..) => Kind::Array,
             Ty::Tuple(_) => Kind::Tuple,
             Ty::Never => Kind::Never,
+            Ty::Code(own) => Kind::Code(own.id),
             Ty::Param(_)
             | Ty::Var(_)
             | Ty::Outside { .. }
@@ -290,6 +306,13 @@ impl Table {
             Ty::Tuple(types) => {
                 let types = types.iter().map(|ty| Part::Type(self.add(ty, open)));
                 types.collect()
+            }
+            Ty::Code(own) => {
+                let args = own.args.iter().map(|arg| self.add_arg(arg, open));
+                let mut parts: Vec<_> = args.collect();
+                let types = std::iter::once(&own.output).chain(&own.inputs);
+                parts.extend(types.map(|ty| Part::Type(self.add(ty, open))));
+                parts
             }
             _ => Vec::new(),
         };

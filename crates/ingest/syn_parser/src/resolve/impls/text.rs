@@ -2,7 +2,7 @@
 
 use super::{
     known::{Home, Known},
-    ty::{Arg, AssocOf, Const, Goal, OpaqueId, ParamKey, TraitKey, TraitRef, Ty, TypeKey},
+    ty::{Arg, AssocOf, CodeOf, Const, Goal, OpaqueId, ParamKey, TraitKey, TraitRef, Ty, TypeKey},
     *,
 };
 
@@ -78,6 +78,14 @@ impl Text<'_> {
                 let more = if *is_variadic { ", ..." } else { "" };
                 let inputs = self.types(parameters);
                 format!("{start}{abi}fn({inputs}{more}){}", self.given(output))
+            }
+            Ty::Code(own) => {
+                let (inputs, output) = (self.types(&own.inputs), self.given(&own.output));
+                let of = match own.id.of {
+                    CodeOf::Closure => "closure",
+                    CodeOf::Function { .. } => "fn",
+                };
+                format!("{{{of}({inputs}){output}}}")
             }
             Ty::Never => "!".to_string(),
             Ty::Object(goals) => format!("dyn {}", self.bounds(goals)),

@@ -112,6 +112,8 @@ pub enum Ty {
         lives: Lives,
     },
     Never,
+    /// A closure, or a function that is used as a value, in the body that is read.
+    Code(Box<CodeTy>),
     /// `dyn Shape + Send`. The bounds are about [`ParamKey::Object`].
     Object(Vec<Goal>),
     /// `impl Shape`, some type of which only the bounds are known. They are about the type itself.
@@ -121,6 +123,189 @@ pub enum Ty {
     /// The source does not say what it is: a macro call, or a name without a link. Without an ID, whoever asks does not
     /// know it.
     Open(Option<OpenId>),
+}
+
+/// A type that belongs to one piece of code, and that nobody can write. Each part can be open.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct CodeTy {
+    pub id: CodeId,
+    /// Of a closure two, as in `ClosureArgs` (`rustc_type_ir/src/ty_kind/closure.rs`): how it can be called, as
+    /// [`CallKind::builtin`], and a tuple of the types that it takes from the code around it. Of a function those that it is
+    /// used with.
+    pub args: Vec<Arg>,
+    pub output: Ty,
+    pub inputs: Vec<Ty>,
+}
+
+impl CodeTy {
+    /// As [`CallKind::builtin`]. `None` for an `unsafe fn`, which has none of these traits.
+    pub(super) fn kind(&self) -> Option<Ty> {
+        match (self.id.of, &self.args[..]) {
+            (CodeOf::Closure, [Arg::Type(kind), _]) => Some(kind.clone()),
+            (CodeOf::Closure, _) => unreachable!("a closure has these parts"),
+            (CodeOf::Function { is_safe, .. }, _) => {
+                is_safe.then(|| Ty::Builtin(CallKind::Fn.builtin()))
+            }
+        }
+    }
+
+    /// What is in a value of this type: what a closure has captured.
+    pub(super) fn held(&self) -> Option<&Ty> {
+        match (self.id.of, &self.args[..]) {
+            (CodeOf::Closure, [_, Arg::Type(captures)]) => Some(captures),
+            (CodeOf::Closure, _) => unreachable!("a closure has these parts"),
+            (CodeOf::Function { .. }, _) => None,
+        }
+    }
+
+    /// The pointer that it becomes beside another function or closure. `None` if the name of its ABI is not known.
+    pub(crate) fn pointer(&self) -> Option<Ty> {
+        let is_unsafe = match self.id.of {
+            CodeOf::Closure => false,
+            CodeOf::Function { is_rust: false, .. } => return None,
+            CodeOf::Function { is_safe, .. } => !is_safe,
+        };
+        Some(Ty::Function {
+            parameters: self.inputs.clone(),
+            output: Box::new(self.output.clone()),
+            is_unsafe,
+            is_variadic: false,
+            abi: None,
+            lives: self.id.lives,
+        })
+    }
+}
+
+/// Which closure or function it is. No two have the same type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct CodeId {
+    pub of: CodeOf,
+    /// Its number in the body, among those of its kind.
+    pub number: u32,
+    /// How many [`CodeTy::args`] it has.
+    pub(super) args: u32,
+    /// Of a closure those of the bound that says what it takes, of a function its own.
+    pub(super) lives: Lives,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CodeOf {
+    Closure,
+    Function {
+        is_safe: bool,
+        /// Whether it is known to have the ABI of Rust.
+        is_rust: bool,
+    },
+}
+
+fn small(number: usize) -> u32 {
+    u32::try_from(number).expect("a body is small")
+}
+
+impl CodeId {
+    pub fn closure(number: usize, asked: &CallAsked) -> Self {
+        Self {
+            of: CodeOf::Closure,
+            number: small(number),
+            args: 2,
+            lives: asked.lives,
+        }
+    }
+
+    pub fn function(number: usize, args: usize, head: Head) -> Self {
+        let Head {
+            is_safe,
+            is_rust,
+            lives,
+        } = head;
+        Self {
+            of: CodeOf::Function { is_safe, is_rust },
+            number: small(number),
+            args: small(args),
+            lives,
+        }
+    }
+
+    /// The types behind the arguments: what it gives, then what it takes.
+    pub(crate) fn first_type(self) -> usize {
+        self.args as usize
+    }
+}
+
+/// What stands before and in a function and is no type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Head {
+    pub is_safe: bool,
+    pub is_rust: bool,
+    pub(super) lives: Lives,
+}
+
+impl Head {
+    /// `inputs`: what the function takes. Which lifetimes are in there is not known.
+    pub fn without_lives(is_safe: bool, is_rust: bool) -> Self {
+        Self {
+            is_safe,
+            is_rust,
+            lives: Lives::UNSEEN,
+        }
+    }
+}
+
+/// What a place asks of a closure that is written there.
+#[derive(Debug)]
+pub struct CallAsked {
+    pub inputs: Option<Vec<Ty>>,
+    pub output: Option<Ty>,
+    pub kind: Option<CallKind>,
+    /// What can ask for more, and is not read.
+    pub unread: Vec<Doubt>,
+    pub(super) lives: Lives,
+}
+
+impl CallAsked {
+    pub const NOTHING: Self = Self {
+        inputs: None,
+        output: None,
+        kind: None,
+        unread: Vec::new(),
+        lives: Lives::UNSEEN,
+    };
+}
+
+/// How a closure can be called, as the trait for it. Each has those behind it too.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum CallKind {
+    Fn,
+    FnMut,
+    FnOnce,
+}
+
+impl CallKind {
+    const ALL: [Self; 3] = [Self::Fn, Self::FnMut, Self::FnOnce];
+
+    /// The type that stands for it in a [`CodeTy`], so that it can be an unknown like any other. rustc has the same ones
+    /// (`Ty::from_closure_kind`).
+    pub fn builtin(self) -> &'static str {
+        match self {
+            Self::Fn => "i8",
+            Self::FnMut => "i16",
+            Self::FnOnce => "i32",
+        }
+    }
+
+    pub(super) fn of(ty: &Ty) -> Option<Self> {
+        let is_own = |kind: &Self| matches!(ty, Ty::Builtin(name) if *name == kind.builtin());
+        Self::ALL.into_iter().find(is_own)
+    }
+
+    pub(super) fn of_path(path: &str) -> Option<Self> {
+        Some(match path {
+            "ops::Fn" => Self::Fn,
+            "ops::FnMut" => Self::FnMut,
+            "ops::FnOnce" => Self::FnOnce,
+            _ => return None,
+        })
+    }
 }
 
 /// What stands where a type is not known.
@@ -412,6 +597,12 @@ impl Ty {
                     },
                 }
             }
+            Ty::Code(own) => Ty::Code(Box::new(CodeTy {
+                id: own.id,
+                args: parts.args(&own.args),
+                output: (parts.ty)(&own.output),
+                inputs: types(&own.inputs),
+            })),
             Ty::Object(bounds) => Ty::Object(goals(bounds)),
             Ty::Opaque(id, bounds) => Ty::Opaque(*id, goals(bounds)),
             Ty::Assoc(of) => Ty::Assoc(Box::new(of.rebuild(parts))),
@@ -511,6 +702,10 @@ impl Ty {
             Ty::Function {
                 parameters, output, ..
             } => parameters.iter().any(|ty| ty.any(is)) || output.any(is),
+            Ty::Code(own) => {
+                let mut types = std::iter::once(&own.output).chain(&own.inputs);
+                in_args(&own.args, is) || types.any(|ty| ty.any(is))
+            }
             Ty::Object(bounds) | Ty::Opaque(_, bounds) => in_goals(bounds, is),
             Ty::Assoc(of) => of.subject.any(is) || in_args(&of.of_trait.args, is),
             Ty::Param(_) | Ty::Var(_) | Ty::Builtin(_) | Ty::Never | Ty::Open(_) => false,

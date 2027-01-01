@@ -4,7 +4,7 @@
 use super::{
     methods::Found,
     solve::{Eval, Solver},
-    ty::{Arg, Const, Goal, Leaf, TraitKey, Ty, TypeKey},
+    ty::{Arg, CallAsked, CallKind, Const, Doubt, Goal, Leaf, TraitKey, Ty, TypeKey},
     *,
 };
 use std::cell::RefCell;
@@ -190,6 +190,74 @@ impl<'a> Impls<'a> {
             Ty::Item(TypeKey::Std(id), _) => self.links.known.type_of(*id).takes_unsized(&sized),
             _ => Vec::new(),
         })
+    }
+
+    /// What a closure has to be where a `place` is needed (`deduce_closure_signature`, `rustc_hir_typeck/src/closure.rs`).
+    /// `goals` are those about the place, if it is an unknown.
+    pub fn call_asked(
+        &self,
+        site: &CodeSite<'a>,
+        place: &Ty,
+        goals: Vec<Goal>,
+    ) -> Found<CallAsked> {
+        let mut asked = CallAsked::NOTHING;
+        let goals = match place {
+            Ty::Function {
+                parameters,
+                output,
+                lives,
+                ..
+            } => {
+                asked.inputs = Some(parameters.clone());
+                asked.output = Some((**output).clone());
+                asked.lives = *lives;
+                return Ok(asked);
+            }
+            Ty::Object(_) | Ty::Opaque(..) => {
+                Solver::new(self, site.known()).bounds_about(place)?
+            }
+            _ => self.with_supertraits(goals)?,
+        };
+        for goal in &goals {
+            let (subject, of) = match goal {
+                Goal::Has(ty, of) => (ty, of),
+                Goal::Equal(of, _) => (&of.subject, &of.of_trait),
+                Goal::Unknown(doubt) => {
+                    asked.unread.push(doubt.clone());
+                    continue;
+                }
+            };
+            if !methods::is_same_type(subject, place) {
+                continue;
+            }
+            let TraitKey::Std(id) = of.key else {
+                if of.key.is_unread() {
+                    asked.unread.push(Doubt::ForeignTrait(of.key.clone()));
+                }
+                continue;
+            };
+            let path = self.links.known.trait_of(id).std_path();
+            let Some(kind) = CallKind::of_path(path) else {
+                continue;
+            };
+            if let Goal::Has(..) = goal {
+                asked.kind = Some(asked.kind.map_or(kind, |own| own.min(kind)));
+            }
+            match &of.args[..] {
+                [Arg::Type(Ty::Tuple(inputs))] if asked.inputs.is_none() => {
+                    asked.inputs = Some(inputs.clone());
+                    asked.lives = of.lives;
+                }
+                [Arg::Type(Ty::Open(id))] => asked.unread.push(Doubt::Type(*id)),
+                _ => {}
+            }
+            if let Goal::Equal(of, ty) = goal
+                && of.name == "Output"
+            {
+                asked.output.get_or_insert_with(|| ty.clone());
+            }
+        }
+        Ok(asked)
     }
 
     /// Whether it only has consequences that nobody can learn from: `T: Sized`, `T: Send`.

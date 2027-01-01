@@ -17,7 +17,7 @@ use super::{
         lives::Lives,
         lower::internal,
         ty::{
-            Arg, AssocOf, Const, Doubt, Goal, OpaqueId, OpenId, PackageId, ParamKey, StdId,
+            Arg, AssocOf, CodeTy, Const, Doubt, Goal, OpaqueId, OpenId, PackageId, ParamKey, StdId,
             TraitKey, TraitRef, Ty, TypeKey,
         },
     },
@@ -700,6 +700,7 @@ macro_rules! never_stored {
 never_stored!(
     AnyNodeId,
     AnyTypeId,
+    CodeTy,
     GenericParamNodeId,
     ImplNodeId,
     MacroCallNodeId,
@@ -898,6 +899,7 @@ stored!(enum Ty {
     13 = Opaque(id, goals),
     14 = Assoc(of),
     15 = Open(id),
+    16 = Code(own),
 });
 stored!(struct AssocOf { subject, of_trait, name });
 

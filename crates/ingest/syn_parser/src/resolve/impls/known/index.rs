@@ -45,7 +45,9 @@ impl Head {
             Ty::Function { .. } => Self::Function,
             Ty::Never => Self::Never,
             Ty::Object(_) => Self::Object,
-            Ty::Item(TypeKey::Own(_), _) | Ty::Param(_) | Ty::Opaque(..) => Self::Other,
+            Ty::Item(TypeKey::Own(_), _) | Ty::Param(_) | Ty::Opaque(..) | Ty::Code(_) => {
+                Self::Other
+            }
             Ty::Outside { .. } | Ty::Assoc(_) | Ty::Var(_) | Ty::Open(_) => return None,
         })
     }

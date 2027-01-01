@@ -63,6 +63,7 @@ impl StdRecord {
             Ty::Array(..) => "array".to_string(),
             Ty::Tuple(parts) => format!("tuple {}", parts.len()),
             Ty::Function { .. } => "fn".to_string(),
+            Ty::Code(_) => "closure".to_string(),
             Ty::Object(_) => "dyn".to_string(),
             Ty::Assoc(_) => "projection".to_string(),
             Ty::Item(TypeKey::Own(_), _) | Ty::Var(_) | Ty::Opaque(..) | Ty::Open(_) => {

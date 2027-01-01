@@ -14,8 +14,8 @@ use super::{
     ImplDef, ImplKey, Impls, VarKind,
     lives::Lives,
     ty::{
-        Arg, AssocOf, Const, Doubt, Goal, Leaf, OpaqueId, OpenId, ParamKey, PutIn, TraitKey,
-        TraitRef, Ty, TypeKey,
+        Arg, AssocOf, CallKind, CodeTy, Const, Doubt, Goal, Leaf, OpaqueId, OpenId, ParamKey,
+        PutIn, TraitKey, TraitRef, Ty, TypeKey,
     },
 };
 use crate::{
@@ -584,6 +584,12 @@ impl<'s, 'a> Solver<'s, 'a> {
                     && self.unify_all(a, b)?
                     && self.unify(own, other)?
                     && (Lives::are_same(*lives, *b_lives) || self.doubt(Doubt::Lifetimes))
+            }
+            (Ty::Code(a), Ty::Code(b)) => {
+                a.id == b.id
+                    && self.unify_args(&a.args, &b.args)?
+                    && self.unify(&a.output, &b.output)?
+                    && self.unify_all(&a.inputs, &b.inputs)?
             }
             (Ty::Never, Ty::Never) => true,
             (Ty::Object(a), Ty::Object(b)) => self.unify_objects(a, b)?,
@@ -1513,6 +1519,12 @@ impl<'s, 'a> Solver<'s, 'a> {
             },
             ("clone::Clone" | "marker::Copy", Ty::Tuple(parts)) => all_have(parts),
             ("clone::Clone" | "marker::Copy", Ty::Function { .. }) => all_have(&[]),
+            ("clone::Clone" | "marker::Copy", Ty::Code(own)) => {
+                all_have(own.held().map_or(&[], std::slice::from_ref))
+            }
+            (path, Ty::Code(own)) if let Some(asked) = CallKind::of_path(path) => {
+                Some(self.code_has(own, of_trait, asked)?)
+            }
             ("clone::Clone" | "marker::Copy", Ty::Builtin(name)) if *name != "str" => all_have(&[]),
             (path, Ty::Function { .. }) if FUNCTION_TRAITS.contains(&path) => {
                 self.of_own_kind(ty, of_trait, &[])?
@@ -1554,6 +1566,40 @@ impl<'s, 'a> Solver<'s, 'a> {
             }
             _ => None,
         })
+    }
+
+    /// Whether a closure or function can be called like this (`assemble_closure_candidates` and `assemble_fn_pointer_candidates`
+    /// of rustc). `FnOnce` holds for each closure, so what it takes and returns is known before it is known how it can be called.
+    fn code_has(&mut self, own: &CodeTy, of_trait: &TraitRef, asked: CallKind) -> Solved<Choice> {
+        let [Arg::Type(args)] = &of_trait.args[..] else {
+            return Ok(Choice::No);
+        };
+        let Some(kind) = own.kind() else {
+            return Ok(Choice::No);
+        };
+        let kind = self.resolve(&kind);
+        let has_kind = match (CallKind::of(&kind), &kind) {
+            (_, _) if asked == CallKind::FnOnce => Ok(()),
+            (Some(kind), _) if kind <= asked => Ok(()),
+            (Some(_), _) => return Ok(Choice::No),
+            (None, Ty::Open(id)) => Err(Doubt::Type(*id)),
+            (None, _) => {
+                let goal = Ty::Code(Box::new(own.clone())).has(of_trait.clone());
+                Err(Doubt::If(Box::new(goal)))
+            }
+        };
+        let mark = self.mark();
+        let doubts = match self.equate(&Ty::Tuple(own.inputs.clone()), args)? {
+            None => return Ok(Choice::No),
+            Some(doubts) if !doubts.is_empty() => doubts,
+            Some(_) if !of_trait.is_met_by_code(own.id) => vec![Doubt::Lifetimes],
+            Some(_) => match has_kind {
+                Ok(()) => return Ok(by_language(By::Language, Vec::new())),
+                Err(doubt) => vec![doubt],
+            },
+        };
+        self.undo(mark);
+        Ok(Choice::Maybe(doubts))
     }
 
     /// `(A, B): PartialEq<(A, B)>`, which asks `A: PartialEq<A>` of the parts, and the same for traits without arguments.
@@ -1620,6 +1666,7 @@ impl<'s, 'a> Solver<'s, 'a> {
             | Ty::Pointer(..)
             | Ty::Array(..)
             | Ty::Function { .. }
+            | Ty::Code(_)
             | Ty::Never => yes,
         })
     }
@@ -1689,6 +1736,7 @@ impl<'s, 'a> Solver<'s, 'a> {
             | Ty::Slice(inner)
             | Ty::Array(inner, _) => vec![(**inner).clone()],
             Ty::Tuple(parts) => parts.clone(),
+            Ty::Code(own) => own.held().into_iter().cloned().collect(),
             Ty::Builtin(_) | Ty::Function { .. } | Ty::Never => Vec::new(),
             Ty::Outside { path, .. } => {
                 return Ok(Choice::Maybe(vec![Doubt::ForeignType(path.clone())]));
@@ -1850,14 +1898,17 @@ impl<'s, 'a> Solver<'s, 'a> {
         if !doubts.is_empty() {
             return Ok(AssocValue::Unknown(doubts));
         }
-        if let (Ty::Function { output, lives, .. }, "Output") = (&subject, of.name.as_str())
-            && matches!(of_trait.key, TraitKey::Std(_))
+        let called = match &subject {
+            Ty::Function { output, lives, .. } => Some((&**output, of_trait.can_give(*lives))),
+            Ty::Code(own) => Some((&own.output, of_trait.can_give_as_code(own.id))),
+            _ => None,
+        };
+        if let (Some((output, can_give)), "Output") = (called, of.name.as_str())
+            && self.impls.links.known.is_function_trait(&of_trait.key)
         {
             return Ok(match self.choose_among(&subject, &of_trait)? {
-                Choice::Found { .. } if !of_trait.can_give(*lives) => {
-                    AssocValue::Unknown(vec![Doubt::Lifetimes])
-                }
-                Choice::Found { .. } => AssocValue::Known((**output).clone()),
+                Choice::Found { .. } if !can_give => AssocValue::Unknown(vec![Doubt::Lifetimes]),
+                Choice::Found { .. } => AssocValue::Known(output.clone()),
                 Choice::No => AssocValue::None,
                 Choice::Maybe(doubts) => AssocValue::Unknown(doubts),
             });

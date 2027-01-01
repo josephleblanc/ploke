@@ -2,7 +2,7 @@
 
 2026-12-31. Boxes **D11** (types of a closure's parameters), **D12** (what it returns, and a closure in a variable), **D13** (what it captures, so `Fn`, `FnMut` or `FnOnce`), **D14** (a function used as a value), **D15** (an async block).
 
-**State: not built.** There is a place for each, which says "not known, because it is a closure". The parts below it are built: unknown types that are filled later, and trait questions that wait.
+**State, 1 Jan: steps 1 to 3 of section 8 are built** (D11, D12, D14). Step 4, captures and kinds, is in work. What is still open: what a closure captures, and its kind if the place does not ask for one; `async` closures and blocks; types written as `dyn ..` or `fn(..)` in code, which are a gap of their own ("written type"). The form in section 5 came out a little different, see there.
 
 It continues rule R10 of [design-inference](design-inference.md). Words from there: an unknown type is *open* if rustc does not know it at that place either, and *withheld* if rustc may know it and ploke does not. A *consequence* must be true because the code compiles. A *choice* depends on what rustc knew at that place.
 
@@ -111,6 +111,8 @@ Kind::Async(ExprId)    // parts: parameters of the function around it, captures,
 - **Which places are captured** (`self.lamp`, by borrow) goes into a list beside the types of the body, one for each closure. Drops (box F5) read it.
 - The trait solver gets the same three forms in `Ty`, next to `Ty::Function`, which stays for pointers.
 
+**As built:** closures and functions are one form, `Kind::Code(CodeId)` and `Ty::Code`, since they answer the same questions. `CodeId` says which closure or function it is. Its parts are the arguments (of a closure: kind and captures; of a function: what it is used with), the result and the inputs.
+
 **Order in one body:** names; signatures of what is called; the code, with closures last in each call; late round; numbers to `i32`; casts; **captures and kinds, inner closures first; waiting questions again**; then what nobody wrote (operators, drops).
 
 **After an edit.** All this belongs to one body and is worked out again with it. Nothing outside names a closure of another body, except behind `-> impl Fn(A)`. From there only the written bounds are seen, and `Send` and `Sync`. Those two stay open with the cause "the type behind `impl`" until box C5 follows them.
@@ -152,7 +154,9 @@ After step 1 I measure again before going on. **I do not know how many of the 22
 
 ## 9. Cost
 
-All guesses until step 1 is measured.
+**Measured on 1 Jan, steps 1 to 3 together,** on one state of the source, with the records of all packages: 69.2 s and 1,820 MB, against 69.0 s and 1,821 MB without them. So there is no cost that can be seen. Complete method calls: 208,503 of 244,971 (85.1%), against 187,842 of 244,850 (76.7%).
+
+What was guessed before:
 - **Memory:** about 2 MB for all of ploke: 22,383 closures with some 80 bytes each. One body holds only its own.
 - **Time:** 122,731 more expressions with a type are 5% of all. More may come from the trait solver: each closure has a type of its own, so no two share a kept answer. I expect 1 to 3 s more with one thread, for one pass over all code, which takes 60 s today.
 - **Captures** go over the code of each closure once more: small.

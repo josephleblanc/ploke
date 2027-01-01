@@ -14,10 +14,10 @@ use std::collections::{HashMap, HashSet};
 use super::{
     ImplDef,
     lower::{Links, Lowered, Place, params_of},
-    ty::{Arg, AssocOf, Goal, TraitRef, Ty},
+    ty::{Arg, AssocOf, CodeId, CodeOf, Goal, TraitRef, Ty},
 };
 use crate::parser::{
-    nodes::{AnyTypeId, ImplNode, OrdinaryTypeUseId, TypeDefNode},
+    nodes::{AnyTypeId, ImplNode, OrdinaryTypeUseId, ParamData, TypeDefNode},
     type_nodes::{
         AssocValue, Bound, FunctionTypeNode, GenericArg, GenericArgs, SegmentArgs, TypeNode,
     },
@@ -94,6 +94,18 @@ impl Lives {
         }
     }
 
+    /// Without those of somebody else. They fit if the types do: rustc compares them after it has chosen.
+    fn without_other(self) -> Self {
+        Self {
+            has_other: false,
+            output: Output {
+                has_other: false,
+                ..self.output
+            },
+            ..self
+        }
+    }
+
     /// Whether each lifetime can be any other, on its own.
     fn is_free(self) -> bool {
         self.is_seen && !self.has_other && self.own == self.places
@@ -120,6 +132,16 @@ impl TraitRef {
         let is_one = |of: Lives| of.is_seen && of.own == 1 && !of.has_other;
         let is_same = is_one(self.lives) && is_one(fact) && self.lives.places == fact.places;
         !self.is_for_all() || fact.is_free() || is_same
+    }
+
+    /// The same for a closure or function. What a closure takes comes from a bound, and it takes that for every lifetime that the
+    /// bound names.
+    pub(super) fn is_met_by_code(&self, id: CodeId) -> bool {
+        self.is_as_closure(id) || self.is_met_by(id.lives)
+    }
+
+    fn is_as_closure(&self, id: CodeId) -> bool {
+        id.of == CodeOf::Closure && self.lives.without_other() == id.lives.without_other()
     }
 
     /// The same for the header of an impl that fits `ty` with this trait.
@@ -154,6 +176,10 @@ impl TraitRef {
             }
             (_, ty) => ty,
         }
+    }
+
+    pub(super) fn can_give_as_code(&self, id: CodeId) -> bool {
+        self.is_as_closure(id) || self.can_give(id.lives)
     }
 
     /// Whether what a function returns can be a type that is the same for every lifetime. `fn(&u8) -> &u8` is no
@@ -478,7 +504,64 @@ impl<'w, 'a> Walk<'w, 'a> {
     }
 }
 
+impl Lives {
+    /// Of a function in a record. One reference is free, as in [`ImplDef::lives_in_record`].
+    pub(super) fn of_recorded<'t>(inputs: impl Iterator<Item = &'t Ty>, output: &Ty) -> Self {
+        let mut references = 0;
+        for ty in inputs {
+            ty.any(&mut |part| {
+                references += match part {
+                    Ty::Reference(..) => 1,
+                    Ty::Object(_) | Ty::Opaque(..) | Ty::Param(_) => 2,
+                    _ => 0,
+                };
+                false
+            });
+        }
+        match references {
+            0 | 1 => Self {
+                own: references,
+                places: references,
+                output: Output {
+                    has_own: output.has_lives(),
+                    has_other: false,
+                },
+                ..Self::NONE
+            },
+            _ => Self::UNSEEN,
+        }
+    }
+}
+
 impl<'a> Links<'a> {
+    /// Of a function or method with these parameters, used as a value. A lifetime with a bound is chosen where the function is
+    /// named, and so is each type, which can have a lifetime in it.
+    pub(super) fn lives_of_declared(
+        &self,
+        params: &[GenericParamNode],
+        inputs: &[ParamData],
+        output: Option<OrdinaryTypeUseId>,
+        place: &Place<'a>,
+    ) -> Lowered<Lives> {
+        let names = params.iter().filter_map(|param| match &param.kind {
+            GenericParamKind::Lifetime { name, bounds } if bounds.is_empty() => Some(name),
+            _ => None,
+        });
+        let mut walk = Walk::new(self, Some(place), names, Unnamed::New);
+        inputs
+            .iter()
+            .try_for_each(|own| walk.ty(own.type_id.into()))?;
+        walk.output(output)?;
+        let has_types = params
+            .iter()
+            .any(|param| matches!(param.kind, GenericParamKind::Type { .. }));
+        let lives = walk.lives();
+        Ok(match has_types {
+            true => lives.with_other(),
+            false => lives,
+        })
+    }
+
     /// Of `for<'a> fn(&'a u8, &u8) -> &'a u8`.
     pub(super) fn lives_of_function(
         &self,
