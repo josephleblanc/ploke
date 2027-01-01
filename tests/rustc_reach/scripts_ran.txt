@@ -325,3 +325,8 @@ quiet_own_script_other_constructor	-	fill; main; start
 quiet_own_script_other_method	-	<Cup as Fill>::fill; fill; main; start
 quiet_own_script_private_to_a_module	-	fill; main; start
 quiet_own_script_same_method_of_another_type	-	<Cup as Fill>::fill; fill; main; start
+own_script_use_with_self_before_a_glob_with_a_derive	door	<Foo as std::ops::Drop>::drop; door; main; start
+own_script_use_with_crate_before_a_glob_with_a_derive	door	<Foo as std::ops::Drop>::drop; door; low::run; main; start
+own_script_use_with_self_before_a_glob_with_a_attribute	door	<Foo as std::ops::Drop>::drop; door; main; start
+own_script_use_with_crate_before_a_glob_with_a_attribute	door	<Foo as std::ops::Drop>::drop; door; low::run; main; start
+own_script_use_of_another_module_before_the_prelude	door	door; low::drop; main; start

@@ -359,9 +359,14 @@ pub(super) enum AskedBy {
     Code,
     /// The type of a field or signature, or a trait in a header. Stays open: what an unread macro can make does not count here.
     Type,
-    /// The path of a `use`. rustc refuses a name there that a macro or a glob import makes and that is also something further out
-    /// (E0659, `AmbiguityKind` in `rustc_resolve`).
+    /// The first name in the path of a `use`, as in `use Mode::go`. rustc refuses it if a macro makes an item with this name and a
+    /// glob import, a module around the block or a package has the name too (E0659, `AmbiguityKind` in `rustc_resolve`). A derive
+    /// or an attribute on the item is such a macro. So what has no node and can have any name does not count here: it is a macro
+    /// call, or an item that only a macro can read. For a newer syntax of a module or an enum, syn refuses the whole file.
     Use,
+    /// Any other name in such a path, as in `use self::Mode::go` and `use low::Mode::go`, and each one in edition 2015. There
+    /// rustc takes the item that a macro makes, and says nothing.
+    UseInside,
 }
 
 impl<'a> GraphIndex<'a> {
@@ -559,9 +564,8 @@ fn names_without_node(graph: &ParsedCodeGraph) -> FxHashMap<Scope, Vec<PerhapsTh
     }
     for call in graph.macro_calls() {
         let is_open = match &call.outcome {
-            // No `name!` of `std` makes an item whose name is not in its brackets, and no name that it makes is a function:
-            // `thread_local!`.
-            CallOutcome::Gap(CallGap::OtherPackage(_)) => call.has_impl,
+            // Of what `std` has, only `thread_local!` makes items of what it would take.
+            CallOutcome::Gap(CallGap::OtherPackage(_)) => call.has_impl || call.statics.is_none(),
             // A built-in derive makes nothing with a name, also when it fails.
             CallOutcome::Gap(gap) => !matches!(gap, CallGap::Derive(_)),
             outcome => is_guess(outcome),
@@ -575,15 +579,17 @@ fn names_without_node(graph: &ParsedCodeGraph) -> FxHashMap<Scope, Vec<PerhapsTh
                 owner, on: None, ..
             } => owner,
         };
-        if is_open
-            && call.known_macro().is_none()
-            && let Some(scope) = scope_of(owner)
-        {
-            let builds = cfg.map(|cfg| cfg.builds(&call.cfgs));
-            let made = PerhapsThere::any(PerhapsNamed::Made, Why::Unread);
-            let names = found.entry(scope).or_default();
-            names.push(PerhapsThere { builds, ..made });
-        }
+        let Some(scope) = scope_of(owner) else {
+            continue;
+        };
+        let is_of_std = matches!(&call.outcome, CallOutcome::Gap(CallGap::OtherPackage(_)));
+        let statics = call.statics.iter().flatten().filter(|_| is_of_std);
+        let any = (is_open && call.known_macro().is_none())
+            .then(|| PerhapsThere::any(PerhapsNamed::Made, Why::Unread));
+        let all = statics.map(PerhapsThere::of_static).chain(any);
+        let builds = cfg.map(|cfg| cfg.builds(&call.cfgs));
+        let all = all.map(|own| PerhapsThere { builds, ..own });
+        found.entry(scope).or_default().extend(all);
     }
     found
 }
@@ -1231,7 +1237,8 @@ impl<'a> ModuleNames<'a> {
             found.extend(binding);
         }
         if is_linked && found.is_empty() && names.tree.are_imports_settled() {
-            return Ok(None);
+            let why = names.tree.perhaps_imported(import_id, namespace);
+            return Ok(why.map(Binding::if_there));
         }
         let has_more = names.has_more(&found);
         let items = found.into_iter().flat_map(|binding| binding.items);
@@ -1582,6 +1589,7 @@ impl<'a> ModuleNames<'a> {
 
         while let Some(name) = names.next() {
             let first = std::mem::take(&mut relative);
+            let user = user.at_name(path.len() - names.len() - 1);
             let found: Vec<_> = place
                 .named(name, user)
                 .filter(|id| skip.is_none_or(|skip| *id != PrimaryNodeId::Import(skip)))
@@ -1785,9 +1793,26 @@ pub(super) struct Binding<'a> {
     undecided: Option<Perhaps>,
 }
 
+/// What an import brings in.
+#[derive(Default)]
+pub(super) struct Targets {
+    pub(super) known: Vec<Importable>,
+    /// The namespaces in which something without a node can have the name that it asks for.
+    pub(super) perhaps: Vec<(Namespace, Perhaps)>,
+}
+
+impl Targets {
+    pub(super) fn known(items: impl IntoIterator<Item = Importable>) -> Self {
+        Self {
+            known: items.into_iter().collect(),
+            perhaps: Vec::new(),
+        }
+    }
+}
+
 /// Why something is perhaps not there.
 #[derive(Debug, Clone, Copy)]
-struct Perhaps {
+pub(super) struct Perhaps {
     /// Where it stands.
     module: ModuleNodeId,
     why: Why,
@@ -1841,6 +1866,10 @@ impl Binding<'_> {
             has_more: false,
             undecided: Some(why),
         }
+    }
+
+    pub(super) fn perhaps(&self) -> Option<Perhaps> {
+        self.undecided
     }
 
     /// Whether it can stand for something that is not in `items`.
@@ -2102,7 +2131,8 @@ impl<'a> Place<'a> {
                 why: Why::Unread,
             })]);
         }
-        let counts_any = names.tree.are_imports_settled() && users[0].asked_by() != AskedBy::Use;
+        let counts_any = names.tree.are_imports_settled()
+            && !matches!(users[0].asked_by(), AskedBy::Use | AskedBy::UseInside);
         if found.is_empty() && self.block.is_none() && counts_any {
             // Another module with this name can have it.
             let own = names.undecided_for(self.module.into(), users[0]);
@@ -2114,7 +2144,8 @@ impl<'a> Place<'a> {
 
     /// Why something without a node can be `name` in this module or block. `with_any`: also what can have any name.
     ///
-    /// That does not count for every [`AskedBy`], nor while imports are linked.
+    /// That does not count for every [`AskedBy`], and for most only when all imports are linked. In a `use` it counts from the
+    /// start, as a link is never taken back.
     fn perhaps_there(
         self,
         name: &str,
@@ -2126,14 +2157,20 @@ impl<'a> Place<'a> {
         let Some(all) = names.index.perhaps_there.get(&self.scope()) else {
             return Ok(None);
         };
-        let with_any = with_any && names.tree.are_imports_settled();
+        let is_settled = names.tree.are_imports_settled();
+        let by = users[0].asked_by();
         'names: for own in all {
-            let counts = match &own.name {
-                PerhapsNamed::One(_) => true,
-                PerhapsNamed::Any | PerhapsNamed::Glob(_) => {
-                    with_any && users[0].asked_by() != AskedBy::Use
-                }
-                PerhapsNamed::Made => with_any && users[0].asked_by() == AskedBy::Code,
+            let counts = match (&own.name, by) {
+                (PerhapsNamed::One(_), _) => true,
+                (_, _) if !with_any => false,
+                (PerhapsNamed::Any, AskedBy::Code | AskedBy::Type) => is_settled,
+                (PerhapsNamed::Made, AskedBy::Code) => is_settled,
+                (PerhapsNamed::Made, AskedBy::Type) => false,
+                (PerhapsNamed::Any | PerhapsNamed::Made, AskedBy::Use) => false,
+                (PerhapsNamed::Any | PerhapsNamed::Made, AskedBy::UseInside) => true,
+                (PerhapsNamed::Glob(_), AskedBy::Code | AskedBy::Type) => is_settled,
+                // Two glob imports: refused at each place in the path.
+                (PerhapsNamed::Glob(_), AskedBy::Use | AskedBy::UseInside) => false,
             };
             if !counts || !own.can_be(name, namespace) {
                 continue;
@@ -2156,7 +2193,7 @@ impl<'a> Place<'a> {
                 && let Some(inner) = self.asking(AskedBy::Use).perhaps_module(path)?
                 && inner.names.knows_globs(inner.module)
                 && inner
-                    .lookup(name, namespace, self.asking(AskedBy::Use), None)?
+                    .lookup(name, namespace, self.asking(AskedBy::UseInside), None)?
                     .is_empty()
             {
                 continue;
@@ -2174,9 +2211,21 @@ impl<'a> Place<'a> {
     }
 
     fn asked_by(self) -> AskedBy {
-        match self.item {
-            Some(PrimaryNodeId::Import(_)) => AskedBy::Use,
-            _ => self.by,
+        match (self.item, self.by) {
+            (_, AskedBy::UseInside) => AskedBy::UseInside,
+            (Some(PrimaryNodeId::Import(_)), _) => AskedBy::Use,
+            (_, by) => by,
+        }
+    }
+
+    /// For the name at this place in the path that is written here. It makes a difference in a `use`. In edition 2015 each name is
+    /// one of a module, also the first.
+    pub(super) fn at_name(self, index: usize) -> Self {
+        match self.asked_by() {
+            AskedBy::Use if index > 0 || self.names.tree.paths_from_root() => {
+                self.asking(AskedBy::UseInside)
+            }
+            _ => self,
         }
     }
 

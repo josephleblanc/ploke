@@ -6320,3 +6320,139 @@ pub trait Fill { fn fill(&self); } pub struct Cup; impl Fill for Cup { fn fill(&
 fn start() { crate::fill(); }
 pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start(); }
+
+== own_script_use_with_self_before_a_glob_with_a_derive
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "make"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+make = { path = "../make" }
+--- app/build.rs
+fn main() { println!("cargo:rustc-cfg=loud"); println!("cargo:rustc-check-cfg=cfg(loud)"); }
+--- app/src/main.rs
+mod all { pub mod Foo { pub fn go(_: u8) {} } } use all::*; #[cfg(loud)] #[derive(make::Make)] enum Foo { go(u8) } #[cfg(loud)] impl Drop for Foo { fn drop(&mut self) { door() } } use self::Foo::go; fn start() { go(1); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- make/Cargo.toml
+[package]
+name = "make"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- make/src/lib.rs
+use proc_macro::TokenStream;
+#[proc_macro] pub fn made(_: TokenStream) -> TokenStream { "".parse().unwrap() }
+#[proc_macro_attribute] pub fn turned(_: TokenStream, _: TokenStream) -> TokenStream { made(TokenStream::new()) }
+#[proc_macro_attribute] pub fn same(_: TokenStream, it: TokenStream) -> TokenStream { it }
+#[proc_macro_derive(Make)] pub fn derived(_: TokenStream) -> TokenStream { TokenStream::new() }
+
+== own_script_use_with_crate_before_a_glob_with_a_derive
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "make"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+make = { path = "../make" }
+--- app/build.rs
+fn main() { println!("cargo:rustc-cfg=loud"); println!("cargo:rustc-check-cfg=cfg(loud)"); }
+--- app/src/main.rs
+mod all { pub mod Foo { pub fn go(_: u8) {} } } use all::*; #[cfg(loud)] #[derive(make::Make)] enum Foo { go(u8) } #[cfg(loud)] impl Drop for Foo { fn drop(&mut self) { door() } } mod low { use crate::Foo::go; pub fn run() { go(1); } } fn start() { low::run() }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- make/Cargo.toml
+[package]
+name = "make"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- make/src/lib.rs
+use proc_macro::TokenStream;
+#[proc_macro] pub fn made(_: TokenStream) -> TokenStream { "".parse().unwrap() }
+#[proc_macro_attribute] pub fn turned(_: TokenStream, _: TokenStream) -> TokenStream { made(TokenStream::new()) }
+#[proc_macro_attribute] pub fn same(_: TokenStream, it: TokenStream) -> TokenStream { it }
+#[proc_macro_derive(Make)] pub fn derived(_: TokenStream) -> TokenStream { TokenStream::new() }
+
+== own_script_use_with_self_before_a_glob_with_a_attribute
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "make"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+make = { path = "../make" }
+--- app/build.rs
+fn main() { println!("cargo:rustc-cfg=loud"); println!("cargo:rustc-check-cfg=cfg(loud)"); }
+--- app/src/main.rs
+mod all { pub mod Foo { pub fn go(_: u8) {} } } use all::*; #[cfg(loud)] #[make::same] enum Foo { go(u8) } #[cfg(loud)] impl Drop for Foo { fn drop(&mut self) { door() } } use self::Foo::go; fn start() { go(1); }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- make/Cargo.toml
+[package]
+name = "make"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- make/src/lib.rs
+use proc_macro::TokenStream;
+#[proc_macro] pub fn made(_: TokenStream) -> TokenStream { "".parse().unwrap() }
+#[proc_macro_attribute] pub fn turned(_: TokenStream, _: TokenStream) -> TokenStream { made(TokenStream::new()) }
+#[proc_macro_attribute] pub fn same(_: TokenStream, it: TokenStream) -> TokenStream { it }
+#[proc_macro_derive(Make)] pub fn derived(_: TokenStream) -> TokenStream { TokenStream::new() }
+
+== own_script_use_with_crate_before_a_glob_with_a_attribute
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "make"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+make = { path = "../make" }
+--- app/build.rs
+fn main() { println!("cargo:rustc-cfg=loud"); println!("cargo:rustc-check-cfg=cfg(loud)"); }
+--- app/src/main.rs
+mod all { pub mod Foo { pub fn go(_: u8) {} } } use all::*; #[cfg(loud)] #[make::same] enum Foo { go(u8) } #[cfg(loud)] impl Drop for Foo { fn drop(&mut self) { door() } } mod low { use crate::Foo::go; pub fn run() { go(1); } } fn start() { low::run() }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- make/Cargo.toml
+[package]
+name = "make"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- make/src/lib.rs
+use proc_macro::TokenStream;
+#[proc_macro] pub fn made(_: TokenStream) -> TokenStream { "".parse().unwrap() }
+#[proc_macro_attribute] pub fn turned(_: TokenStream, _: TokenStream) -> TokenStream { made(TokenStream::new()) }
+#[proc_macro_attribute] pub fn same(_: TokenStream, it: TokenStream) -> TokenStream { it }
+#[proc_macro_derive(Make)] pub fn derived(_: TokenStream) -> TokenStream { TokenStream::new() }
+
+== own_script_use_of_another_module_before_the_prelude
+--- build.rs
+fn main() { println!("cargo:rustc-cfg=loud"); println!("cargo:rustc-check-cfg=cfg(loud)"); }
+--- src/main.rs
+mod low { #[cfg(loud)] pub fn drop(_: u8) { crate::door() } #[cfg(not(loud))] pub mod drop {} } use low::drop; fn start() { drop(1) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }

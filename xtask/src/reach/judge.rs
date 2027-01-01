@@ -161,7 +161,7 @@ pub fn judge(
                     _ => None,
                 })
                 .collect();
-            let mut gaps: Vec<_> = gaps
+            let gaps: Vec<_> = gaps
                 .iter()
                 .chain(outside.iter())
                 .flat_map(|gap| {

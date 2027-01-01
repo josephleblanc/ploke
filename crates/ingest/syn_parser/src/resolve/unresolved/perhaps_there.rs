@@ -9,7 +9,10 @@
 use syn::{ForeignItem, Item, UseTree, ext::IdentExt as _};
 
 use super::*;
-use crate::parser::{nodes::UnreadItem, visitor::attribute_processing::can_be_macro};
+use crate::parser::{
+    nodes::{LocalStatic, UnreadItem, seen_by},
+    visitor::attribute_processing::can_be_macro,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum PerhapsNamed {
@@ -55,6 +58,15 @@ impl PerhapsThere {
             is_package: false,
             builds: None,
             why,
+        }
+    }
+
+    /// A name that `thread_local!` makes: a const of the type `LocalKey`.
+    pub(super) fn of_static(own: &LocalStatic) -> Self {
+        Self {
+            namespaces: Namespaces::VALUES,
+            visibility: own.visibility.clone(),
+            ..Self::any(PerhapsNamed::One(own.name.clone()), Why::Unread)
         }
     }
 
@@ -174,7 +186,8 @@ fn of_left_out(item: &Item) -> Vec<PerhapsThere> {
         _ => return any(),
     };
     match attributes.iter().any(|own| can_be_macro(&own.meta)) {
-        true => any(),
+        // The macro can leave the item as it is, or make others.
+        true => [found, any()].concat(),
         false => found,
     }
 }
@@ -216,18 +229,6 @@ fn add_used(
                 ..PerhapsThere::any(glob, Why::ByScript)
             });
         }
-    }
-}
-
-fn seen_by(visibility: &syn::Visibility) -> VisibilityKind {
-    match visibility {
-        syn::Visibility::Public(_) => VisibilityKind::Public,
-        syn::Visibility::Restricted(to) if to.path.is_ident("crate") => VisibilityKind::Crate,
-        syn::Visibility::Restricted(to) => {
-            let names = to.path.segments.iter();
-            VisibilityKind::Restricted(names.map(|name| name.ident.to_string()).collect())
-        }
-        syn::Visibility::Inherited => VisibilityKind::Inherited,
     }
 }
 
@@ -301,6 +302,17 @@ mod tests {
             "pub macro a() {}",
         ] {
             assert_eq!(names_of(text), None, "{text}");
+        }
+    }
+
+    /// Any name by the macro does not count for each who asks, and the own one does.
+    #[test]
+    fn an_item_with_an_attribute_macro_keeps_its_name() {
+        for text in ["#[make] fn a() {}", "#[derive(Make)] struct a;"] {
+            let all = of_left_out(&syn::parse_str(text).expect("an item"));
+            let names: Vec<_> = all.into_iter().map(|own| own.name).collect();
+            let own = PerhapsNamed::One("a".to_string());
+            assert_eq!(names, [own, PerhapsNamed::Any], "{text}");
         }
     }
 }

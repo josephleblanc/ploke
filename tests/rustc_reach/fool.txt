@@ -9,6 +9,9 @@ with the reason "impl in noisy, which the code does not name for certain". Those
 `can't tell` with the reason `package`, as the two `package_that_*` before them: the judge cannot see the name, and `syn_parser`
 asks it of its own graphs instead (`a_target_names_*`, `a_package_counts_only_if_code_names_it`).
 
+In the programs `thread_local_*` a `thread_local!` makes a name that something further out has too, and in `use_*` and
+`package_use_*` a procedural macro makes it, in the path of a `use`. rustc takes the one that the macro makes.
+
 == coercion_let
 --- src/main.rs
 struct L; impl std::ops::Deref for L { type Target = u8; fn deref(&self) -> &u8 { door(); &1 } } fn start() { let l = L; let _x: &u8 = &l; }
@@ -5897,3 +5900,430 @@ edition = "2021"
 proc-macro = true
 --- make/src/lib.rs
 #[proc_macro] pub fn made(_: proc_macro::TokenStream) -> proc_macro::TokenStream { "pub struct Clone; impl Clone { pub fn clone(_: &u8) { crate::door() } }".parse().unwrap() }
+
+== thread_local_before_a_glob
+--- src/main.rs
+mod a { pub struct Quiet; impl Quiet { pub fn with<F>(&self, _: F) {} } pub static FOO: Quiet = Quiet; } use a::*; thread_local! { static FOO: u8 = first(); } fn first() -> u8 { door(); 1 } fn start() { FOO.with(|_| ()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_thread_local_before_a_glob
+--- src/main.rs
+mod a { pub struct Loud; impl Loud { pub fn with<F>(&self, _: F) { crate::door() } } pub static FOO: Loud = Loud; } use a::*; thread_local! { static FOO: u8 = 1; } fn start() { FOO.with(|_| ()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== thread_local_with_a_drop_before_a_glob
+--- src/main.rs
+mod a { pub struct Quiet; impl Quiet { pub fn with<F>(&self, _: F) {} } pub static FOO: Quiet = Quiet; } use a::*; struct L; impl Drop for L { fn drop(&mut self) { door() } } thread_local! { static FOO: L = L; } fn start() { std::thread::spawn(|| FOO.with(|_| ())).join().unwrap() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_thread_local_with_a_drop_before_a_glob
+--- src/main.rs
+mod a { pub struct Loud; impl Loud { pub fn with<F>(&self, _: F) { crate::door() } } pub static FOO: Loud = Loud; } use a::*; struct L; impl Drop for L { fn drop(&mut self) {} } thread_local! { static FOO: L = L; } fn start() { std::thread::spawn(|| FOO.with(|_| ())).join().unwrap() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== thread_local_of_a_const_before_a_glob
+--- src/main.rs
+mod a { pub struct Quiet; impl Quiet { pub fn with<F>(&self, _: F) {} } pub static FOO: Quiet = Quiet; } use a::*; struct L; impl Drop for L { fn drop(&mut self) { door() } } thread_local! { static FOO: L = const { L } } fn start() { std::thread::spawn(|| FOO.with(|_| ())).join().unwrap() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_thread_local_of_a_const_before_a_glob
+--- src/main.rs
+mod a { pub struct Loud; impl Loud { pub fn with<F>(&self, _: F) { crate::door() } } pub static FOO: Loud = Loud; } use a::*; thread_local! { static FOO: u8 = const { 1 } } fn start() { FOO.with(|_| ()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== thread_local_the_second_before_a_glob
+--- src/main.rs
+mod a { pub struct Quiet; impl Quiet { pub fn with<F>(&self, _: F) {} } pub static FOO: Quiet = Quiet; } use a::*; thread_local! { static ONE: u8 = 1; #[allow(unused)] pub(crate) static FOO: u8 = first() } fn first() -> u8 { door(); 1 } fn start() { FOO.with(|_| ()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_thread_local_the_second_before_a_glob
+--- src/main.rs
+mod a { pub struct Loud; impl Loud { pub fn with<F>(&self, _: F) { crate::door() } } pub static FOO: Loud = Loud; } use a::*; thread_local! { static ONE: u8 = 1; #[allow(unused)] pub(crate) static FOO: u8 = 1 } fn start() { FOO.with(|_| ()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== thread_local_by_another_name_before_a_glob
+--- src/main.rs
+mod a { pub struct Quiet; impl Quiet { pub fn with<F>(&self, _: F) {} } pub static FOO: Quiet = Quiet; } use a::*; use std::thread_local as keep; keep! { static FOO: u8 = first(); } fn first() -> u8 { door(); 1 } fn start() { FOO.with(|_| ()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_thread_local_by_another_name_before_a_glob
+--- src/main.rs
+mod a { pub struct Loud; impl Loud { pub fn with<F>(&self, _: F) { crate::door() } } pub static FOO: Loud = Loud; } use a::*; use std::thread_local as keep; keep! { static FOO: u8 = 1; } fn start() { FOO.with(|_| ()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== thread_local_of_another_module
+--- src/main.rs
+mod a { pub struct Quiet; impl Quiet { pub fn with<F>(&self, _: F) {} } pub static FOO: Quiet = Quiet; } mod low { pub use crate::a::*; thread_local! { pub static FOO: u8 = crate::first(); } } fn first() -> u8 { door(); 1 } fn start() { low::FOO.with(|_| ()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_thread_local_of_another_module
+--- src/main.rs
+mod a { pub struct Loud; impl Loud { pub fn with<F>(&self, _: F) { crate::door() } } pub static FOO: Loud = Loud; } mod low { pub use crate::a::*; thread_local! { pub static FOO: u8 = 1; } } fn start() { low::FOO.with(|_| ()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== thread_local_that_is_private_by_a_glob
+--- src/main.rs
+mod a { pub struct Loud; impl Loud { pub fn with<F>(&self, _: F) { crate::door() } } pub static FOO: Loud = Loud; } mod low { thread_local! { static FOO: u8 = 1; } } use a::*; use low::*; fn start() { FOO.with(|_: &u8| ()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_thread_local_that_is_private_by_a_glob
+--- src/main.rs
+mod a { pub struct Quiet; impl Quiet { pub fn with<F>(&self, _: F) {} } pub static FOO: Quiet = Quiet; } mod low { thread_local! { static FOO: u8 = crate::first(); } } use a::*; use low::*; fn first() -> u8 { door(); 1 } fn start() { FOO.with(|_: &u8| ()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== thread_local_in_a_use_with_self
+--- src/main.rs
+mod a { pub struct Quiet; impl Quiet { pub fn with<F>(&self, _: F) {} } pub static FOO: Quiet = Quiet; } use a::*; thread_local! { static FOO: u8 = first(); } use self::FOO as BAR; fn first() -> u8 { door(); 1 } fn start() { BAR.with(|_| ()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_thread_local_in_a_use_with_self
+--- src/main.rs
+mod a { pub struct Loud; impl Loud { pub fn with<F>(&self, _: F) { crate::door() } } pub static FOO: Loud = Loud; } use a::*; thread_local! { static FOO: u8 = 1; } use self::FOO as BAR; fn start() { BAR.with(|_| ()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== thread_local_in_a_block_before_the_module
+--- src/main.rs
+pub struct Quiet; impl Quiet { pub fn with<F>(&self, _: F) {} } static FOO: Quiet = Quiet; fn first() -> u8 { door(); 1 } fn start() { thread_local! { static FOO: u8 = first(); } FOO.with(|_| ()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_thread_local_in_a_block_before_the_module
+--- src/main.rs
+pub struct Loud; impl Loud { pub fn with<F>(&self, _: F) { crate::door() } } static FOO: Loud = Loud; fn start() { thread_local! { static FOO: u8 = 1; } FOO.with(|_| ()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== thread_local_in_a_block_before_a_glob
+--- src/main.rs
+mod a { pub struct Quiet; impl Quiet { pub fn with<F>(&self, _: F) {} } pub static FOO: Quiet = Quiet; } fn first() -> u8 { door(); 1 } fn start() { use a::*; thread_local! { static FOO: u8 = first(); } FOO.with(|_| ()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_thread_local_in_a_block_before_a_glob
+--- src/main.rs
+mod a { pub struct Loud; impl Loud { pub fn with<F>(&self, _: F) { crate::door() } } pub static FOO: Loud = Loud; } fn start() { use a::*; thread_local! { static FOO: u8 = 1; } FOO.with(|_| ()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== thread_local_in_a_static_before_the_module
+--- src/main.rs
+pub struct Quiet; impl Quiet { pub fn with<F>(&self, _: F) {} } static FOO: Quiet = Quiet; fn first() -> u8 { door(); 1 } static RUN: fn() = { thread_local! { static FOO: u8 = first(); } fn run() { FOO.with(|_| ()) } run }; fn start() { RUN() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_thread_local_in_a_static_before_the_module
+--- src/main.rs
+pub struct Loud; impl Loud { pub fn with<F>(&self, _: F) { crate::door() } } static FOO: Loud = Loud; static RUN: fn() = { thread_local! { static FOO: u8 = 1; } fn run() { FOO.with(|_| ()) } run }; fn start() { RUN() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== thread_local_before_the_prelude
+--- src/main.rs
+trait With { fn with<F>(&self, _: F) {} } impl With for Option<u8> {} thread_local! { static None: u8 = first(); } fn first() -> u8 { door(); 1 } fn start() { None.with(|_: &u8| ()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_thread_local_before_the_prelude
+--- src/main.rs
+trait With { fn with<F>(&self, _: F) { door() } } impl With for Option<u8> {} thread_local! { static None: u8 = 1; } fn start() { None.with(|_: &u8| ()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== thread_local_in_a_block_before_the_prelude
+--- src/main.rs
+trait With { fn with<F>(&self, _: F) {} } impl With for Option<u8> {} fn first() -> u8 { door(); 1 } fn start() { thread_local! { static None: u8 = first(); } None.with(|_: &u8| ()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_thread_local_in_a_block_before_the_prelude
+--- src/main.rs
+trait With { fn with<F>(&self, _: F) { door() } } impl With for Option<u8> {} fn start() { thread_local! { static None: u8 = 1; } None.with(|_: &u8| ()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== thread_local_alone
+--- src/main.rs
+thread_local! { static FOO: u8 = first(); } fn first() -> u8 { door(); 1 } fn start() { FOO.with(|_| ()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_thread_local_alone
+--- src/main.rs
+thread_local! { static FOO: u8 = 1; } fn start() { FOO.with(|_| ()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== thread_local_alone_in_a_block
+--- src/main.rs
+fn first() -> u8 { door(); 1 } fn start() { thread_local! { static FOO: u8 = first(); } FOO.with(|_| ()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_thread_local_alone_in_a_block
+--- src/main.rs
+fn start() { thread_local! { static FOO: u8 = 1; } FOO.with(|_| ()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== thread_local_before_a_glob_of_another_package
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "low"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+low = { path = "../low" }
+--- app/src/main.rs
+use low::*; thread_local! { static FOO: u8 = first(); } fn first() -> u8 { door(); 1 } fn start() { FOO.with(|_| ()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- low/Cargo.toml
+[package]
+name = "low"
+version = "0.1.0"
+edition = "2021"
+--- low/src/lib.rs
+pub struct Quiet; impl Quiet { pub fn with<F>(&self, _: F) {} } pub static FOO: Quiet = Quiet;
+
+== quiet_thread_local_before_a_glob_of_another_package
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "low"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+low = { path = "../low" }
+--- app/src/main.rs
+use low::*; thread_local! { static FOO: u8 = 1; }  fn start() { FOO.with(|_| ()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- low/Cargo.toml
+[package]
+name = "low"
+version = "0.1.0"
+edition = "2021"
+--- low/src/lib.rs
+pub struct Loud; impl Loud { pub fn with<F>(&self, _: F) { door() } } pub static FOO: Loud = Loud;
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+
+== use_with_self_before_a_glob_of_what_a_macro_makes
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "make"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+make = { path = "../make" }
+--- app/src/main.rs
+mod all { pub mod Foo { pub fn go(_: u8) {} } } use all::*; make::made!(); use self::Foo::go; fn start() { go(1) }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- make/Cargo.toml
+[package]
+name = "make"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- make/src/lib.rs
+use proc_macro::TokenStream;
+#[proc_macro] pub fn made(_: TokenStream) -> TokenStream { "pub mod Foo { pub fn go(_: u8) { crate::door() } }".parse().unwrap() }
+#[proc_macro_attribute] pub fn turned(_: TokenStream, _: TokenStream) -> TokenStream { made(TokenStream::new()) }
+#[proc_macro_attribute] pub fn same(_: TokenStream, it: TokenStream) -> TokenStream { it }
+#[proc_macro_derive(Make)] pub fn derived(_: TokenStream) -> TokenStream { TokenStream::new() }
+
+== use_of_another_module_before_a_glob_of_what_a_macro_makes
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "make"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+make = { path = "../make" }
+--- app/src/main.rs
+mod all { pub mod Foo { pub fn go(_: u8) {} } } mod low { pub use crate::all::*; make::made!(); } use low::Foo::go; fn start() { go(1) }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- make/Cargo.toml
+[package]
+name = "make"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- make/src/lib.rs
+use proc_macro::TokenStream;
+#[proc_macro] pub fn made(_: TokenStream) -> TokenStream { "pub mod Foo { pub fn go(_: u8) { crate::door() } }".parse().unwrap() }
+#[proc_macro_attribute] pub fn turned(_: TokenStream, _: TokenStream) -> TokenStream { made(TokenStream::new()) }
+#[proc_macro_attribute] pub fn same(_: TokenStream, it: TokenStream) -> TokenStream { it }
+#[proc_macro_derive(Make)] pub fn derived(_: TokenStream) -> TokenStream { TokenStream::new() }
+
+== use_with_self_before_a_glob_of_an_item_that_only_a_macro_reads
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "make"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+make = { path = "../make" }
+--- app/src/main.rs
+mod all { pub mod Foo { pub fn go(_: u8) {} } } use all::*; #[make::turned] fn Foo(); use self::Foo::go; fn start() { go(1) }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- make/Cargo.toml
+[package]
+name = "make"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- make/src/lib.rs
+use proc_macro::TokenStream;
+#[proc_macro] pub fn made(_: TokenStream) -> TokenStream { "pub mod Foo { pub fn go(_: u8) { crate::door() } }".parse().unwrap() }
+#[proc_macro_attribute] pub fn turned(_: TokenStream, _: TokenStream) -> TokenStream { made(TokenStream::new()) }
+#[proc_macro_attribute] pub fn same(_: TokenStream, it: TokenStream) -> TokenStream { it }
+#[proc_macro_derive(Make)] pub fn derived(_: TokenStream) -> TokenStream { TokenStream::new() }
+
+== use_of_another_module_before_a_glob_of_an_item_that_only_a_macro_reads
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "make"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+make = { path = "../make" }
+--- app/src/main.rs
+mod all { pub mod Foo { pub fn go(_: u8) {} } } mod low { pub use crate::all::*; #[make::turned] pub fn Foo(); } use low::Foo::go; fn start() { go(1) }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- make/Cargo.toml
+[package]
+name = "make"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- make/src/lib.rs
+use proc_macro::TokenStream;
+#[proc_macro] pub fn made(_: TokenStream) -> TokenStream { "pub mod Foo { pub fn go(_: u8) { crate::door() } }".parse().unwrap() }
+#[proc_macro_attribute] pub fn turned(_: TokenStream, _: TokenStream) -> TokenStream { made(TokenStream::new()) }
+#[proc_macro_attribute] pub fn same(_: TokenStream, it: TokenStream) -> TokenStream { it }
+#[proc_macro_derive(Make)] pub fn derived(_: TokenStream) -> TokenStream { TokenStream::new() }
+
+== thread_local_by_a_use_before_a_glob
+--- src/main.rs
+mod a { pub struct Quiet; impl Quiet { pub fn with<F>(&self, _: F) {} } pub static FOO: Quiet = Quiet; } use a::*; mod low { thread_local! { pub static FOO: u8 = crate::first(); } } use low::FOO; fn first() -> u8 { door(); 1 } fn start() { FOO.with(|_| ()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_thread_local_by_a_use_before_a_glob
+--- src/main.rs
+mod a { pub struct Loud; impl Loud { pub fn with<F>(&self, _: F) { crate::door() } } pub static FOO: Loud = Loud; } use a::*; mod low { thread_local! { pub static FOO: u8 = 1; } } use low::FOO; fn start() { FOO.with(|_| ()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== use_of_a_function_beside_a_module_that_a_macro_makes
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "make"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+make = { path = "../make" }
+--- app/src/main.rs
+mod all { pub mod Foo { pub fn go(_: u8) {} } } use all::*; #[allow(non_snake_case)] mod low { pub fn Foo() {} make::made!(); } use low::Foo; fn start() { Foo::go(1) }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- make/Cargo.toml
+[package]
+name = "make"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- make/src/lib.rs
+use proc_macro::TokenStream;
+#[proc_macro] pub fn made(_: TokenStream) -> TokenStream { "pub mod Foo { pub fn go(_: u8) { crate::door() } }".parse().unwrap() }
+#[proc_macro_attribute] pub fn turned(_: TokenStream, _: TokenStream) -> TokenStream { made(TokenStream::new()) }
+#[proc_macro_attribute] pub fn same(_: TokenStream, it: TokenStream) -> TokenStream { it }
+#[proc_macro_derive(Make)] pub fn derived(_: TokenStream) -> TokenStream { TokenStream::new() }
+
+== package_use_of_a_struct_beside_a_function_that_a_macro_makes
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "low", "make"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+low = { path = "../low" }
+--- app/src/main.rs
+#[allow(non_snake_case)] fn Foo(_: u8) {} fn start() { use low::*; Foo(1); }
+fn main() { start() }
+--- low/Cargo.toml
+[package]
+name = "low"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+make = { path = "../make" }
+--- low/src/lib.rs
+mod inner { pub struct Foo { pub a: u8 } make::made!(); } pub use inner::Foo;
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- make/Cargo.toml
+[package]
+name = "make"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- make/src/lib.rs
+use proc_macro::TokenStream;
+#[proc_macro] pub fn made(_: TokenStream) -> TokenStream { "#[allow(non_snake_case)] pub fn Foo(_: u8) { crate::door() }".parse().unwrap() }

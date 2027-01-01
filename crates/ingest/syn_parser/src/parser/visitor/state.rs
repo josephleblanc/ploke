@@ -277,7 +277,12 @@ impl VisitorState {
         let id = self.macro_call_id(&path.join("::"), parent, &cfgs);
         let index = self.code_graph.macro_calls.len();
         let builds = self.active_cfg.builds(&cfgs);
-        let has_impl = matches!(kind, CallKind::Rules { has_impl: true, .. });
+        let (has_impl, statics) = match &kind {
+            CallKind::Rules {
+                has_impl, statics, ..
+            } => (*has_impl, statics.clone()),
+            CallKind::Attribute { .. } | CallKind::WrongDerive(_) => (false, None),
+        };
         let mut gap = CallGap::TurnedOff;
         match kind {
             CallKind::Rules {
@@ -320,6 +325,7 @@ impl VisitorState {
             cfgs,
             outer,
             has_impl,
+            statics,
             is_compared: false,
             definition: None,
             package: None,
@@ -536,6 +542,7 @@ impl VisitorState {
                 cfgs: cfgs.clone(),
                 outer,
                 has_impl: false,
+                statics: None,
                 is_compared: false,
                 definition: None,
                 package: None,

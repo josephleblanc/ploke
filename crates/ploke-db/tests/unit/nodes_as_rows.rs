@@ -827,6 +827,8 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             outer,
             // Only for the search for impls, which reads the parsed graph.
             has_impl: _,
+            // Only for the search for names.
+            statics: _,
             is_compared: _,
             definition,
             package,

@@ -323,11 +323,12 @@ impl<'a> Place<'a> {
         self,
         path: &[String],
     ) -> Result<Option<Place<'a>>, SynParserError> {
-        let Start::Here(mut place, path) = self.start_of_perhaps(path)? else {
+        let Start::Here(mut place, names) = self.start_of_perhaps(path)? else {
             return Ok(None);
         };
-        for name in path {
-            let found = place.lookup(name, Namespace::Type, self, None)?;
+        let start = path.len() - names.len();
+        for (at, name) in names.iter().enumerate() {
+            let found = place.lookup(name, Namespace::Type, self.at_name(start + at), None)?;
             place = match &found[..] {
                 [one] if !one.is_open() => match one.items[..] {
                     [(names, Importable::Item(PrimaryNodeId::Module(id)))] => {
@@ -342,6 +343,7 @@ impl<'a> Place<'a> {
     }
 
     fn perhaps_used(self, path: &[String]) -> Result<Used, SynParserError> {
+        let all = path.len();
         let (mut place, path) = match self.start_of_perhaps(path)? {
             Start::Here(place, path) => (place, path),
             Start::Outside => return Ok(Used::Outside),
@@ -349,7 +351,8 @@ impl<'a> Place<'a> {
         };
         let mut traits = Vec::new();
         for (at, name) in path.iter().enumerate() {
-            let found = place.lookup(name, Namespace::Type, self, None)?;
+            let user = self.at_name(all - path.len() + at);
+            let found = place.lookup(name, Namespace::Type, user, None)?;
             let is_known = !found.is_empty() && found.iter().all(|one| !one.is_open());
             let items: Vec<_> = found.iter().flat_map(|one| &one.items).collect();
             if !is_known {
