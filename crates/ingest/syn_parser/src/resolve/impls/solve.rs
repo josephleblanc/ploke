@@ -402,6 +402,11 @@ impl<'s, 'a> Solver<'s, 'a> {
         }
     }
 
+    /// Whether what fits since then does so without a doubt.
+    pub(super) fn is_sure_since(&self, mark: Mark) -> bool {
+        self.doubts.len() == mark.doubts
+    }
+
     pub(super) fn undo(&mut self, mark: Mark) {
         for var in self.changes.drain(mark.changes..) {
             self.values[var as usize] = None;

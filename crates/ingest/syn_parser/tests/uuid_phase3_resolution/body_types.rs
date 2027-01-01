@@ -1360,6 +1360,7 @@ impl Index<u8> for Wrap { type Output = str; fn index(&self, _: u8) -> &str { \"
 impl Index<u16> for Wrap { type Output = str; fn index(&self, _: u16) -> &str { \"\" } }";
     let by_lamp = "impl Index<&Lamp> for Wrap { type Output = str; fn index(&self, _: &Lamp) -> &str { \"\" } }";
     let hidden = "fn other() { by!(u8); }";
+    let both = format!("{u8_and_u16} fn other() {{ by!(u32); }}");
     for (start, items, code, local, ty, is_open) in [
         (
             WRAP,
@@ -1370,6 +1371,15 @@ impl Index<u16> for Wrap { type Output = str; fn index(&self, _: u16) -> &str { 
             false,
         ),
         (WRAP, hidden, "let at = 1; &w[at];", "at", "u8", true),
+        // `Wrap` has an index whatever is hidden, so `*w` does not count, and later code says which one.
+        (
+            WRAP,
+            &both,
+            "let at = new(); let x = &w[at]; let one: u8 = at;",
+            "x",
+            "&str",
+            false,
+        ),
         (WRAP, "", "let at = 1; &w[at];", "at", "usize", false),
         // One impl says what the index is before the index is converted to it.
         (

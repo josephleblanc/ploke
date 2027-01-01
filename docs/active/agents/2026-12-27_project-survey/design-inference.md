@@ -170,6 +170,17 @@ The pass of section 2 is replaced (step 2 of section 5). The border to the solve
 withheld too (R1, `a_number_in_a_call_that_is_not_known_has_no_default`). `(a, b) = value` is a `let` without a type, then one
 assignment for each place (`lower_expr_assign`, `what_an_assignment_takes_apart_is_not_what_the_value_has_to_be`).
 
+**What a closure takes of `x` in `x[i]` (2027-01-01).** `compare-rustc --between` found 10 wrong types, such as `|at| &self[at]`
+with `&&List` where rustc takes `&List`. The cause was older than the commit that showed it. `Impls::index_step` gave the first type
+that *can* have an `Index`, and dropped the doubt whether it has one. Since 6cd02281a ("Let an unknown macro make any impl") a derive
+that nobody has read can make an `impl Index<usize> for &List`, so the doubt was there for each `&List` of the package, and `&List`
+was taken as the answer. Now the doubt is the answer, unless the type has an `Index` whatever else there is. Before 6cd02281a the
+answer was right because the derive was not counted. It stays open now: with such an impl rustc does take `&&List`
+(`an_index_that_nobody_has_read_can_take_the_reference`). A conversion `&T` to `&U` had the same fault, where a step of `*` is not
+known. **Still wrong:** `&T` to the same `&T` adds no `&*` if both have the same lifetime (`coerce_to_ref`, `coercion.rs:519`), and
+then a closure takes `&&T`. ploke has no lifetimes here and always says `&T`, so `|e| Fault { phase, e }` is wrong for
+`phase: &'static str`.
+
 **What "0 wrong" does not cover.** `compare-rustc --types` does not compare code that a macro made. A fault there shows only as a contradiction, which is counted over whole bodies.
 
 ## 8. The parts that several rules share
