@@ -1238,6 +1238,20 @@ let b: u16 = a; // b: u16";
     check_in(&format!("{lib}\npub fn {x}"), plain);
 }
 
+/// An associated `const` by path with several bounds of one trait is one item too: rustc takes it, and the code says what
+/// `n` is. (`T::Out`, an associated type, rustc refuses: E0221.)
+#[test]
+fn a_const_of_several_bounds_lets_its_type_be_decided_later() {
+    let lib = "pub trait HasN<A> { const N: A; }";
+    let x = "go<T: HasN<u8> + HasN<u16>>()";
+    let body = "let n = T::N; // n: u16\nlet b: u16 = n; // b: u16";
+    check_in(&format!("{lib}\npub fn {x}"), body);
+    let text = format!("{lib}\npub fn {x} {{\nlet n = T::N;\n}}");
+    let found = locals(&parse_in("2021", &text));
+    let n = &found.iter().find(|(name, _)| name == "n").expect("`n`").1;
+    assert!(n.starts_with("? "), "{text}: {found:?}");
+}
+
 /// The same name in two traits is two methods, and rustc refuses the call (E0034, see the programs of the commit). So the
 /// first bound is not taken either.
 #[test]
