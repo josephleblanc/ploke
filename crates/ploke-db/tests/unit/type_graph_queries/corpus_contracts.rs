@@ -95,8 +95,9 @@ use super::common::{
     function_id_by_name_in_file_suffix, function_id_by_name_in_module,
     impl_id_by_trait_and_self_type_names, method_id_by_impl_self_type_name,
     method_id_by_impl_trait_and_self_type_names, setup_typed_backup_db, setup_typed_corpus_db,
-    static_id_by_name_in_file_suffix, struct_id_by_name, struct_id_by_name_in_file_suffix,
-    struct_id_by_name_in_module, trait_id_by_name_in_module, type_alias_row_by_name,
+    setup_typed_db_from_parser_output, static_id_by_name_in_file_suffix, struct_id_by_name,
+    struct_id_by_name_in_file_suffix, struct_id_by_name_in_module, trait_id_by_name_in_module,
+    type_alias_row_by_name,
 };
 
 mod ordinary_reachability {
@@ -105,7 +106,7 @@ mod ordinary_reachability {
     #[test]
     #[ignore = "corpus graphRAG contract: parses and transforms dtolnay__semver"]
     fn semver_matches_req_reaches_both_public_model_types() -> Result<(), DbError> {
-        let db = setup_typed_corpus_db("dtolnay__semver")?;
+        let db = setup_typed_corpus_db(&CORPUS_SEMVER_TYPE_GRAPH)?;
         assert_semver_matches_req_reaches_both_public_model_types(&db)
     }
 
@@ -150,7 +151,7 @@ mod ordinary_reachability {
 
     #[test]
     fn memchr_iter_return_reaches_iterator_struct() -> Result<(), DbError> {
-        let db = setup_typed_corpus_db("BurntSushi__memchr")?;
+        let db = setup_typed_corpus_db(&CORPUS_MEMCHR_TYPE_GRAPH)?;
         assert_memchr_iter_return_reaches_iterator_struct(&db)
     }
 
@@ -188,7 +189,7 @@ mod structural_containment {
     #[test]
     #[ignore = "corpus graphRAG contract: parses and transforms dtolnay__semver"]
     fn semver_version_req_comparators_field_reaches_comparator() -> Result<(), DbError> {
-        let db = setup_typed_corpus_db("dtolnay__semver")?;
+        let db = setup_typed_corpus_db(&CORPUS_SEMVER_TYPE_GRAPH)?;
         assert_semver_version_req_comparators_field_reaches_comparator(&db)
     }
 
@@ -253,7 +254,12 @@ mod structural_containment {
     #[test]
     #[ignore = "corpus graphRAG contract: parses and transforms hyperium__hyper"]
     fn hyper_watch_channel_tuple_return_reaches_sender_and_receiver() -> Result<(), DbError> {
-        let db = setup_typed_corpus_db("hyperium__hyper")?;
+        // hyper has no registry pin, so only the repository's corpus folder is
+        // looked at.
+        let root = ploke_common::fixture_github_clones_dir().join("hyperium__hyper");
+        let output = syn_parser::try_run_phases_and_merge(&root)
+            .map_err(|err| DbError::QueryExecution(err.to_string()))?;
+        let db = setup_typed_db_from_parser_output(output)?;
         let file_suffix = "src/common/watch.rs";
         let owner_id = function_id_by_name_in_file_suffix(&db, file_suffix, "channel")?;
         let sender_id = struct_id_by_name_in_file_suffix(&db, file_suffix, "Sender")?;
@@ -422,7 +428,7 @@ mod alias_expansion {
     #[test]
     #[ignore = "corpus graphRAG contract: parses and transforms fizyk20__generic-array"]
     fn generic_array_const_generic_alias_reaches_generic_array() -> Result<(), DbError> {
-        let db = setup_typed_corpus_db("fizyk20__generic-array")?;
+        let db = setup_typed_corpus_db(&CORPUS_GENERIC_ARRAY_TYPE_GRAPH)?;
         assert_generic_array_const_generic_alias_reaches_generic_array(&db)
     }
 
@@ -458,7 +464,7 @@ mod alias_expansion {
     #[test]
     #[ignore = "corpus graphRAG contract: parses and transforms chronotope__chrono"]
     fn chrono_mapped_local_time_alias_reaches_local_result() -> Result<(), DbError> {
-        let db = setup_typed_corpus_db("chronotope__chrono")?;
+        let db = setup_typed_corpus_db(&CORPUS_CHRONO_TYPE_GRAPH)?;
         assert_chrono_mapped_local_time_alias_reaches_local_result(&db)
     }
 

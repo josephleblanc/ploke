@@ -17,11 +17,11 @@ pub use fixture_dbs::{
     FIXTURE_NODES_CANONICAL, FIXTURE_NODES_LOCAL_EMBEDDINGS,
     FIXTURE_NODES_MULTI_EMBEDDING_SCHEMA_V1, FixtureAutomation, FixtureCreationStrategy, FixtureDb,
     FixtureEmbeddingExpectation, FixtureImportMode, FixtureManualRecreation, FixturePathScope,
-    FixtureStatus, LoadedBackupFixture, PLOKE_DB_ORPHANED, PLOKE_DB_PRIMARY,
-    PLOKE_DB_SNAPSHOT_FIXTURE_DIR_ENV, WS_FIXTURE_01_CANONICAL, WS_FIXTURE_01_MEMBER_SINGLE,
-    backup_db_fixture, backup_db_snapshot_fixture_dir, backup_fixture_path_or_seed,
-    fresh_backup_fixture_db, load_backup_fixture_db, shared_backup_fixture_db,
-    validate_backup_fixture_contract,
+    FixtureStatus, GITHUB_FIXTURE_SERDE_REV, LoadedBackupFixture, PLOKE_DB_ORPHANED,
+    PLOKE_DB_PRIMARY, PLOKE_DB_SNAPSHOT_FIXTURE_DIR_ENV, WS_FIXTURE_01_CANONICAL,
+    WS_FIXTURE_01_MEMBER_SINGLE, backup_db_fixture, backup_db_snapshot_fixture_dir,
+    backup_fixture_path_or_seed, fresh_backup_fixture_db, github_corpus_checkout,
+    load_backup_fixture_db, shared_backup_fixture_db, validate_backup_fixture_contract,
 };
 pub use type_shape_matrix::{
     ContainingOwnerSelector, CoordinateSpec, CorpusFixture, OwnerSelector, ShapePipelineCoverage,
