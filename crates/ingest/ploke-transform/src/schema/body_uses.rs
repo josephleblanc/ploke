@@ -181,6 +181,8 @@ stored_names! {
         OneOf,
         /// The item of a trait, or that of any impl of it.
         AnyImpl,
+        /// This one of the standard library, which runs nothing else. The path names the trait.
+        Quiet,
     }
 }
 

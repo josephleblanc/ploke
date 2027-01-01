@@ -5,9 +5,13 @@ use std::collections::BTreeMap;
 use quote::ToTokens;
 
 use super::super::super::ty::{Goal, TraitKey, TypeKey};
-use super::super::{Known, flat, known};
+use super::super::{Code, Known, flat, known};
 use super::*;
-use crate::resolve::{impls::impls_of_trees, type_resolution_v2::bodies::resolve_types_and_bodies};
+use crate::parser::bodies::UseKind;
+use crate::resolve::{
+    impls::impls_of_trees,
+    type_resolution_v2::bodies::{How, Lead, LeadTo, resolve_types_and_bodies},
+};
 
 pub(in crate::resolve) static WHOLE: LazyLock<Arc<StdRecord>> =
     LazyLock::new(|| record_of(&whole()));
@@ -484,4 +488,280 @@ fn names_in_code_have_the_types_of_the_record() {
         "number: u8",
     ];
     assert_eq!(found, wanted);
+}
+
+/// What the record says runs nothing, by trait and type.
+fn quiet() -> BTreeMap<(String, String), Vec<&'static str>> {
+    let known = WHOLE.0.std();
+    let mut found: BTreeMap<_, Vec<_>> = BTreeMap::new();
+    for (def, items) in known.impls.iter().zip(known.items.iter()) {
+        let Some(TraitKey::Std(of_trait)) = def.of_trait.as_ref().map(|of| &of.key) else {
+            continue;
+        };
+        let named = |ty: &Ty| match ty {
+            Ty::Builtin(name) => name.to_string(),
+            Ty::Never => "!".to_string(),
+            Ty::Tuple(parts) if parts.is_empty() => "()".to_string(),
+            Ty::Param(_) => "u8".to_string(),
+            Ty::Slice(_) => "[u8]".to_string(),
+            Ty::Item(TypeKey::Std(id), _) => format!("std::{}", WHOLE.0.type_of(*id).std_path()),
+            other => panic!("{other:?}"),
+        };
+        for own in items.methods.iter().filter(|own| own.code == Code::Quiet) {
+            let ty = match &def.self_type {
+                Ty::Reference(false, inner) => format!("&{}", named(inner)),
+                ty => named(ty),
+            };
+            let of_trait = WHOLE.0.trait_of(*of_trait).std_path().to_string();
+            found.entry((of_trait, ty)).or_default().push(&own.name[..]);
+        }
+    }
+    found
+}
+
+/// Each group of types, and what runs nothing for it. What is missing calls something: an intrinsic for `cmp` of a number, the
+/// `Hasher` for `hash`, or `std` for `cmp` of a `bool`. `partial_cmp` of a float is missing only because of `Some`: see
+/// `is_quiet_use`.
+#[test]
+#[ignore = "needs the component `rust-src` of the toolchain"]
+fn what_scalars_run_is_read_from_their_code() {
+    let mut groups: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for ((of_trait, ty), names) in quiet() {
+        let names = format!("{of_trait}: {}", names.join(" "));
+        groups.entry(names).or_default().push(ty);
+    }
+    let groups = groups.iter();
+    let found = groups.map(|(names, types)| format!("{names} | {}", types.join(" ")));
+    let signed = "f128 f16 f32 f64 i128 i16 i32 i64 i8 isize";
+    let all = format!("bool char {signed} u128 u16 u32 u64 u8 usize");
+    let order = "lt le gt ge __chaining_less __chaining_greater";
+    let wanted = [
+        format!("clone::Clone: clone | ! &u8 {all}"),
+        "cmp::Ord: cmp | ! ()".to_string(),
+        "cmp::PartialEq: eq | !".to_string(),
+        format!("cmp::PartialEq: eq ne | () {all}"),
+        format!("cmp::PartialOrd: {order} | {all}"),
+        "cmp::PartialOrd: partial_cmp | !".to_string(),
+        format!("default::Default: default | &[u8] &std::ffi::CStr &str () {all}"),
+        "hash::Hash: hash | ! ()".to_string(),
+    ];
+    assert_eq!(found.collect::<Vec<_>>(), wanted);
+}
+
+/// rustc makes the code for all of these in one package. If one of them called or dropped something, that would be there too.
+#[test]
+#[ignore = "needs the component `rust-src` of the toolchain"]
+fn rustc_makes_nothing_else_for_what_runs_nothing() {
+    let quiet = quiet();
+    let mut names = Vec::new();
+    for ((of_trait, ty), methods) in &quiet {
+        names.extend(methods.iter().map(|name| match *name {
+            "hash" => format!("<{ty} as std::{of_trait}>::hash::<Own>"),
+            name => format!("<{ty} as std::{of_trait}>::{name}"),
+        }));
+    }
+    let values = names.iter().map(|name| format!("{name} as *const ()"));
+    let code = format!(
+        "#![feature(f16, f128, partial_ord_chaining_methods, core_intrinsics)]\n#![allow(warnings)]\n\
+         pub struct Own; impl std::hash::Hasher for Own {{ fn finish(&self) -> u64 {{ 0 }} fn write(&mut self, _: &[u8]) {{}} }}\n\
+         pub fn all() -> [*const (); {}] {{ [{}] }}",
+        names.len(),
+        values.collect::<Vec<_>>().join(",\n")
+    );
+    let folder = tempfile::tempdir().expect("a folder");
+    let file = folder.path().join("lib.rs");
+    std::fs::write(&file, code).expect("source");
+    let output = std::process::Command::new("rustc")
+        .args([
+            "--edition=2024",
+            "--crate-type=lib",
+            "-Zprint-mono-items=yes",
+        ])
+        .args(["-Zinline-mir=no", "-Copt-level=0"])
+        .env("RUSTC_BOOTSTRAP", "1")
+        .current_dir(folder.path())
+        .arg(&file)
+        .output()
+        .expect("rustc runs");
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{errors}");
+    let made = String::from_utf8_lossy(&output.stdout);
+    let made = made.lines().filter_map(|line| {
+        let item = line.strip_prefix("MONO_ITEM ")?;
+        Some(item.split(" @@ ").next().unwrap_or(item).to_string())
+    });
+    // `fn <u8 as std::clone::Clone>::clone` or `fn std::cmp::impls::<impl std::cmp::Ord for !>::cmp`
+    let is_asked = |item: &String| {
+        let asked = quiet.keys().any(|(of_trait, _)| {
+            item.contains(&format!(" as std::{of_trait}"))
+                || item.contains(&format!("<impl std::{of_trait}"))
+        });
+        asked && !item.contains("<Own as")
+    };
+    let (asked, mut other): (Vec<_>, Vec<_>) = made.partition(is_asked);
+    other.sort();
+    let own = ["finish", "write"].map(|name| format!("fn <Own as std::hash::Hasher>::{name}"));
+    assert_eq!(other, [&own[..], &["fn all".to_string()]].concat());
+    assert_eq!(asked.len(), names.len(), "{asked:#?}");
+}
+
+/// What each use of a trait leads to: `quiet` if its code runs nothing else.
+#[test]
+#[ignore = "needs the component `rust-src` of the toolchain"]
+fn code_that_runs_only_what_scalars_have_is_known() {
+    let quiet = [
+        ("fn a(x: &u8) { x.clone(); }", "clone::Clone::clone"),
+        ("fn a(x: &u8) { Clone::clone(x); }", "clone::Clone::clone"),
+        (
+            "fn a(x: &u8) { <u8 as Clone>::clone(x); }",
+            "clone::Clone::clone",
+        ),
+        ("fn a(x: &u8) { u8::clone(x); }", "clone::Clone::clone"),
+        ("fn a(x: &()) { Clone::clone(x); }", "clone::Clone::clone"),
+        // That of the reference, and not ours.
+        ("fn a(x: &&Own) { x.clone(); }", "clone::Clone::clone"),
+        (
+            "fn a<T>(x: &&T) { Clone::clone(x); }",
+            "clone::Clone::clone",
+        ),
+        (
+            "fn a() { let f = <u8 as Clone>::clone; }",
+            "clone::Clone::clone",
+        ),
+        (
+            "fn a() { let _: usize = Default::default(); }",
+            "default::Default::default",
+        ),
+        ("fn a() { i8::default(); }", "default::Default::default"),
+        ("fn a() { <()>::default(); }", "default::Default::default"),
+        ("fn a(x: u8, y: u8) { x.eq(&y); }", "cmp::PartialEq::eq"),
+        (
+            "fn a(x: u8, y: u8) { PartialEq::ne(&x, &y); }",
+            "cmp::PartialEq::ne",
+        ),
+        ("fn a() { ().eq(&()); }", "cmp::PartialEq::eq"),
+        (
+            "fn a() { PartialOrd::lt(&1.0f64, &2.0); }",
+            "cmp::PartialOrd::lt",
+        ),
+        ("fn a() { 'a'.ge(&'b'); }", "cmp::PartialOrd::ge"),
+        (
+            "fn a(o: &mut Own) { Hash::hash(&(), o); }",
+            "hash::Hash::hash",
+        ),
+    ];
+    for (code, path) in quiet {
+        assert_eq!(
+            leads_with_std(code),
+            [format!("quiet std::{path}")],
+            "{code}"
+        );
+    }
+    let other = [
+        // Our impl.
+        ("fn a(x: &Own) { x.clone(); }", "here"),
+        ("fn a(x: &&Own) { Own::clone(x); }", "here"),
+        ("fn a(x: u16, o: &Own) { PartialEq::eq(&x, o); }", "here"),
+        // Only the argument says which one: ours, and that of `std`. It is looked at after the method, so both stay open.
+        (
+            "fn a(x: u16, o: &Own) { x.eq(o); }",
+            "any std::cmp::PartialEq::eq",
+        ),
+        (
+            "fn a(x: u16, y: u16) { x.eq(&y); }",
+            "any std::cmp::PartialEq::eq",
+        ),
+        // The default in the trait, which calls our `eq`.
+        (
+            "fn a(x: u16, o: &Own) { x.ne(o); }",
+            "std::cmp::PartialEq::ne",
+        ),
+        // Each of these can run one of ours.
+        (
+            "fn a<T: Clone>(x: &T) { x.clone(); }",
+            "any std::clone::Clone::clone",
+        ),
+        (
+            "fn a(x: &Own) { PartialEq::eq(&x, &x); }",
+            "any std::cmp::PartialEq::eq",
+        ),
+        (
+            "fn a(x: &((), Own)) { x.clone(); }",
+            "std::clone::Clone::clone",
+        ),
+        (
+            "fn a(x: &[Own; 1]) { x.clone(); }",
+            "std::clone::Clone::clone",
+        ),
+        (
+            "fn a(x: u8, o: &mut Own) { x.hash(o); }",
+            "std::hash::Hash::hash",
+        ),
+        (
+            "fn a<H: Hasher>(x: u8, o: &mut H) { x.hash(o); }",
+            "std::hash::Hash::hash",
+        ),
+        // Of an intrinsic, of more of `std`, and of a method that the impl leaves out.
+        ("fn a(x: u8, y: u8) { x.cmp(&y); }", "std::cmp::Ord::cmp"),
+        (
+            "fn a(x: bool, y: bool) { x.cmp(&y); }",
+            "std::cmp::Ord::cmp",
+        ),
+        (
+            "fn a(x: f64, y: f64) { x.partial_cmp(&y); }",
+            "std::cmp::PartialOrd::partial_cmp",
+        ),
+        ("fn a(x: char, y: char) { x.max(y); }", "std::cmp::Ord::max"),
+        (
+            "fn a(x: &mut u8, y: &u8) { x.clone_from(y); }",
+            "std::clone::Clone::clone_from",
+        ),
+        (
+            "fn a(x: &mut (), y: &()) { x.clone_from(y); }",
+            "std::clone::Clone::clone_from",
+        ),
+    ];
+    let found = other.map(|(code, _)| (code, leads_with_std(code).join(", ")));
+    assert_eq!(
+        found,
+        other.map(|(code, expected)| (code, expected.to_string()))
+    );
+}
+
+/// What the calls and values in `code` lead to, read with the record of the real `std`.
+fn leads_with_std(code: &str) -> Vec<String> {
+    let folder = tempfile::tempdir().expect("a folder");
+    std::fs::create_dir(folder.path().join("src")).expect("a folder");
+    let manifest = "[package]\nname = \"ask\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
+    std::fs::write(folder.path().join("Cargo.toml"), manifest).expect("a file");
+    let own = "use std::hash::{Hash, Hasher}; pub struct Own;
+        impl Clone for Own { fn clone(&self) -> Own { loop {} } }
+        impl PartialEq for Own { fn eq(&self, _: &Own) -> bool { true } }
+        impl PartialEq<Own> for u16 { fn eq(&self, _: &Own) -> bool { true } }
+        impl Hasher for Own { fn finish(&self) -> u64 { 0 } fn write(&mut self, _: &[u8]) {} }";
+    std::fs::write(folder.path().join("src/lib.rs"), format!("{own}\n{code}")).expect("a file");
+    let mut output = try_run_phases_and_merge(folder.path()).expect("a package");
+    let mut graph = output.extract_merged_graph().expect("a graph");
+    let trees = output.extract_module_trees();
+    read_with(&mut graph, &WHOLE);
+    let (_, all) = resolve_types_and_bodies(&graph, &trees).expect("the code");
+    let uses = all.bodies.iter().flat_map(|body| &body.uses);
+    let uses = uses.filter(|one| {
+        let kinds = [UseKind::Call, UseKind::MethodCall, UseKind::Value];
+        kinds.contains(&one.kind)
+    });
+    uses.map(|one| match &one.leads {
+        Answer::All(leads) => match &leads[..] {
+            [Lead { how, to }] => match (how, to) {
+                (How::One, LeadTo::Item(_)) => "here".to_string(),
+                (How::One, LeadTo::Outside(path)) => path.join("::"),
+                (How::Quiet, LeadTo::Outside(path)) => format!("quiet {}", path.join("::")),
+                (How::AnyImpl, LeadTo::Outside(path)) => format!("any {}", path.join("::")),
+                other => format!("{other:?}"),
+            },
+            other => format!("{other:?}"),
+        },
+        open => format!("{open:?}"),
+    })
+    .collect()
 }

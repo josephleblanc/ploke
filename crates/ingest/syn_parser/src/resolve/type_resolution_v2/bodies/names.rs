@@ -175,17 +175,20 @@ impl Leads {
     }
 
     /// One of these or of `other`.
-    fn or(mut self, other: Self) -> Self {
+    pub(super) fn or(mut self, other: Self) -> Self {
         let is_any = |lead: &Lead| lead.how == How::AnyImpl;
         for lead in other.found {
-            let is_same = |own: &Lead| own.to == lead.to && is_any(own) == is_any(&lead);
-            if !self.found.iter().any(is_same) {
-                self.found.push(lead);
+            let is_same = |own: &&mut Lead| own.to == lead.to && is_any(own) == is_any(&lead);
+            match self.found.iter_mut().find(is_same) {
+                // Two impls of one trait have the same path, and only one of them runs nothing.
+                Some(own) if own.how == How::Quiet => own.how = lead.how,
+                Some(_) => {}
+                None => self.found.push(lead),
             }
         }
         if self.found.len() > 1 {
             let all = self.found.iter_mut();
-            all.filter(|lead| lead.how == How::One)
+            all.filter(|lead| matches!(lead.how, How::One | How::Quiet))
                 .for_each(|lead| lead.how = How::OneOf);
         }
         self.gaps.extend(other.gaps);
@@ -1533,7 +1536,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                     }
                 }
                 for lead in leads.found.iter_mut().filter(|_| has_other) {
-                    if lead.how == How::One {
+                    if matches!(lead.how, How::One | How::Quiet) {
                         lead.how = How::OneOf;
                     }
                 }
@@ -1722,6 +1725,10 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 [own] => (how, ["std", "primitive", own].map(str::to_string).to_vec()),
                 _ => (how, path.clone()),
             });
+            let how_trait = match one.as_ref().map(|one| &one.runs) {
+                Some(Runs::Nothing) => How::Quiet,
+                _ => how_trait,
+            };
             let traits = traits.iter().map(|path| (how_trait, path.clone()));
             found.extend(types.chain(traits).map(|(how, mut path)| {
                 path.push(name.to_string());
@@ -1808,13 +1815,9 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         let Answer::All(found) = &found else {
             return Ok(None);
         };
-        Ok(match found.one().map(|method| &method.runs) {
-            Some(Runs::One(id)) => Some(Lead {
-                how: How::One,
-                to: target_of(*id),
-            }),
-            _ => None,
-        })
+        let found = found.meant();
+        let found = found.filter(|own| matches!(own.runs, Runs::One(_) | Runs::Nothing));
+        Ok(found.map(|method| self.lead_of(method, How::One)))
     }
 
     fn lead_of(&self, method: &Method, how: How) -> Lead {
@@ -1833,6 +1836,10 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         let (how, to) = match method.runs {
             Runs::One(id) => (how, target_of(id)),
             Runs::Outside => (how, outside(&method.declared)),
+            Runs::Nothing => match how {
+                How::One => (How::Quiet, outside(&method.declared)),
+                how => (how, outside(&method.declared)),
+            },
             Runs::Open(_) => (how_open, outside(&method.declared)),
         };
         Lead { how, to }

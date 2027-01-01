@@ -32,3 +32,8 @@ quiet_attribute_in_the_trait_of_another	-	S::go; main; start
 quiet_attribute_in_a_trait_and_an_own_method	-	S::go; main; start
 quiet_path_to_a_reference	-	main; start
 quiet_path_other_argument	-	<L as Give<u8>>::give; main; start
+quiet_scalar_clone	-	<H as std::clone::Clone>::clone; main; start
+quiet_scalar_default	-	<H as std::default::Default>::default; <bool as std::default::Default>::default; <char as std::default::Default>::default; <f32 as std::default::Default>::default; <i8 as std::default::Default>::default; <usize as std::default::Default>::default; main; start
+quiet_scalar_compared	-	main; start
+quiet_scalar_as_a_value	-	main; start
+quiet_unit_hash	-	main; start

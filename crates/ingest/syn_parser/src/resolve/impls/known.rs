@@ -35,6 +35,7 @@ mod make;
 mod names;
 mod packages;
 mod process;
+mod quiet;
 mod shared;
 mod stored;
 #[cfg(test)]
@@ -237,6 +238,8 @@ pub(super) enum Code {
     NotRead,
     /// It has none: a method that each impl has to give, a function of the system, or one of the compiler.
     None,
+    /// It calls nothing, drops nothing and cannot panic.
+    Quiet,
 }
 
 struct KnownConst {
@@ -1954,6 +1957,16 @@ impl Known {
     /// What is known of its body. `None` for a const.
     pub(super) fn code_of(&self, item: StdItem) -> Option<Code> {
         self.function(item).ok().map(|of| of.code)
+    }
+
+    /// Whether the code of `name` in this impl runs nothing else. What the impl leaves out is that of the trait, which is not
+    /// looked at.
+    pub(super) fn is_quiet(&self, of: StdId, name: &str) -> bool {
+        // The table that is written by hand has no items.
+        let items = &self.record(of).items;
+        let items = (of.at() < items.len()).then(|| &items[of.at()]);
+        let mut methods = items.into_iter().flat_map(|items| &items.methods);
+        methods.any(|own| own.name == name && own.code == Code::Quiet)
     }
 
     /// The parameters of the item itself.

@@ -98,7 +98,7 @@ pub(super) fn name_of(graph: &ParsedCodeGraph, method: &Method) -> Option<String
     let id = match &method.runs {
         Runs::One(AssocId::Method(id)) => id,
         Runs::One(AssocId::Const(_)) => panic!("a const does not run"),
-        Runs::Outside => return None,
+        Runs::Outside | Runs::Nothing => return None,
         Runs::Open(_) => return Some("open".to_string()),
     };
     let mut methods = graph.impls().iter().flat_map(|node| &node.methods);

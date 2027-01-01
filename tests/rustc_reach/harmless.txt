@@ -272,3 +272,33 @@ fn main() { start() }
 trait Give<T> { fn give(&self, _: T) {} } struct L; impl Give<u8> for L {} impl Give<u16> for L { fn give(&self, _: u16) { door() } } fn start() { Give::give(&L, 1u8) } #[allow(dead_code)] fn more() { Give::give(&L, 1u16) }
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
+
+== quiet_scalar_clone
+--- src/main.rs
+#[allow(dead_code)] fn more() { door() } #[derive(Clone)] struct H(u8, f64, bool, char, &'static str); fn start() { let h = H(1, 2.0, true, 'a', "a"); let _ = h.clone(); let _ = Clone::clone(&1u64); let _ = (&&5i128).clone(); let u = (); let _ = Clone::clone(&u); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_scalar_default
+--- src/main.rs
+#[allow(dead_code)] fn more() { door() } #[derive(Default)] struct H { a: u8, b: f32, c: bool, d: char, e: (), f: &'static str } fn start() { let _ = H::default(); let _: usize = Default::default(); let _ = i8::default(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_scalar_compared
+--- src/main.rs
+#[allow(dead_code)] fn more() { door() } fn start() { let (a, b) = (1u8, 2u8); let _ = a.eq(&b); let _ = PartialEq::ne(&a, &b); let _ = PartialOrd::lt(&1.0f64, &2.0); let _ = 'a'.ge(&'b'); let _ = ().eq(&()); let _ = true.le(&false); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_scalar_as_a_value
+--- src/main.rs
+#[allow(dead_code)] fn more() { door() } fn start() { let f = <u8 as Clone>::clone; let _ = f(&1); let _ = Some(1u8).as_ref().map(Clone::clone); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_unit_hash
+--- src/main.rs
+#[allow(dead_code)] fn more() { door() } struct Own; impl std::hash::Hasher for Own { fn finish(&self) -> u64 { 0 } fn write(&mut self, _: &[u8]) { door() } } fn start() { std::hash::Hash::hash(&(), &mut Own) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }

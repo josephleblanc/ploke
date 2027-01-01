@@ -1,4 +1,5 @@
 use super::super::super::impls::{WHOLE, read_with};
+use super::names::Leads;
 use super::*;
 use crate::try_run_phases_and_merge;
 
@@ -165,12 +166,12 @@ pub fn take(_: G) {}
             "3",
         ),
         ("Clone::clone(m);", "derive Made"),
-        // `Self` is `&G`, whose impl is in `std`.
-        ("Clone::clone(&g);", clone),
+        // `Self` is `&G`, whose impl is in `std` and only copies it.
+        ("Clone::clone(&g);", "quiet clone::Clone::clone"),
         // This one calls ours in turn.
         ("Clone::clone(&h.all);", clone),
         ("Clone::clone(t);", clone),
-        ("Clone::clone(&1u8);", clone),
+        ("Clone::clone(&1u8);", "quiet clone::Clone::clone"),
         ("let _: G = Default::default();", "4"),
         ("take(Default::default());", "4"),
         ("let g = Default::default(); take(g);", "4"),
@@ -206,6 +207,7 @@ pub fn take(_: G) {}
     let (_, all) = resolve_types_and_bodies(&graph, &trees).expect("the code");
     let meant = |lead: &Lead| match (lead.how, &lead.to) {
         (How::AnyImpl, LeadTo::Outside(path)) => path[1..].join("::"),
+        (How::Quiet, LeadTo::Outside(path)) => format!("quiet {}", path[1..].join("::")),
         (How::One, LeadTo::Item(BodyTargetId::Method(id))) => {
             let mut impls = graph.impls().iter();
             let of = impls.find(|node| node.methods.iter().any(|own| own.id == *id));
@@ -238,4 +240,46 @@ pub fn take(_: G) {}
         }
     }
     assert_eq!(wrong, []);
+}
+
+/// Two impls of one trait have the same path. If either can be meant, it is not sure that nothing else runs.
+#[test]
+fn one_that_runs_nothing_hides_no_other() {
+    let path = |name: &str| ["std", "clone", "Clone", name].map(str::to_string).to_vec();
+    let lead = |how, name| Leads {
+        found: vec![Lead {
+            how,
+            to: LeadTo::Outside(path(name)),
+        }],
+        ..Leads::default()
+    };
+    let cases = [
+        ((How::Quiet, "clone"), (How::One, "clone"), vec![How::One]),
+        ((How::One, "clone"), (How::Quiet, "clone"), vec![How::One]),
+        (
+            (How::Quiet, "clone"),
+            (How::Quiet, "clone"),
+            vec![How::Quiet],
+        ),
+        (
+            (How::Quiet, "clone"),
+            (How::OneOf, "clone"),
+            vec![How::OneOf],
+        ),
+        (
+            (How::Quiet, "clone"),
+            (How::AnyImpl, "clone"),
+            vec![How::OneOf, How::AnyImpl],
+        ),
+        (
+            (How::Quiet, "clone"),
+            (How::One, "clone_from"),
+            vec![How::OneOf, How::OneOf],
+        ),
+    ];
+    for (one, other, expected) in cases {
+        let found = lead(one.0, one.1).or(lead(other.0, other.1)).found;
+        let found: Vec<_> = found.iter().map(|lead| lead.how).collect();
+        assert_eq!(found, expected, "{one:?} {other:?}");
+    }
 }

@@ -65,6 +65,7 @@ fn name_of(lead: &Lead, line: impl Fn(AnyNodeId) -> String) -> String {
     };
     match lead.how {
         How::AnyImpl => format!("any {name}"),
+        How::Quiet => format!("quiet {name}"),
         How::One | How::OneOf => name,
     }
 }

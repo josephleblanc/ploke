@@ -62,8 +62,8 @@ pub struct CodeUse<'g> {
     pub leads: Answer<Vec<Lead>, BodyCause>,
 }
 
-/// Something that a use leads to. All of those with [`How::One`] and [`How::AnyImpl`] are meant, and one of those with
-/// [`How::OneOf`].
+/// Something that a use leads to. All of those with [`How::One`], [`How::AnyImpl`] and [`How::Quiet`] are meant, and one of
+/// those with [`How::OneOf`].
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Lead {
     pub how: How,
@@ -76,6 +76,8 @@ pub enum How {
     OneOf,
     /// This item of a trait, or that of any impl.
     AnyImpl,
+    /// This one of `std`. Its code is known: it runs nothing else. The path is that of the trait, and the types say which impl.
+    Quiet,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -337,6 +339,37 @@ fn uses_in_target<'g>(
     });
     // Code can be nested deeply, above all what macros make
     parse_threads()?.install(|| uses.collect())
+}
+
+/// What the code in `codes` names, as far as it is in the library of `graph`. `impls` has to know that package.
+pub(in crate::resolve) fn uses_in_library<'a, 'g>(
+    graph: &'a ParsedCodeGraph,
+    trees: &'a [ModuleTree],
+    impls: &Impls<'a>,
+    codes: &'g [Arc<Code>],
+) -> Result<Vec<BodyReport<'g>>, SynParserError> {
+    let Some(tree) = graph.library_tree(trees) else {
+        return Ok(Vec::new());
+    };
+    let index = GraphIndex::new(graph);
+    let resolver = TypeRelationResolver::new(&index, tree, None);
+    let (tables, elsewhere) = (Tables::read(&[graph]), Elsewhere::default());
+    let found = uses_in_target(&tables.names(&resolver, impls, &elsewhere), codes)?;
+    let reports = found.into_iter().zip(codes).filter_map(|(found, code)| {
+        let walk::Named {
+            uses,
+            locals,
+            types,
+        } = found?;
+        Some(BodyReport {
+            owner: code.owner,
+            uses,
+            locals,
+            types,
+            code,
+        })
+    });
+    Ok(reports.collect())
 }
 
 /// What the names in the code of a package need besides the modules.

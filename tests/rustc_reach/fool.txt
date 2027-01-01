@@ -4359,3 +4359,69 @@ fn main() { start() }
 use std::ops::Deref; struct L; static X: L = L; fn still(_: &'static L) {} impl Drop for L { fn drop(&mut self) { door() } } struct H { x: &'static L } fn start() { let x: &'static L = &X; let own = L; let f = move || { let g = || H { x }; g(); let _own = &own; }; f() }
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
+
+== scalar_hash_runs_our_hasher
+--- src/main.rs
+struct Own; impl std::hash::Hasher for Own { fn finish(&self) -> u64 { 0 } fn write(&mut self, _: &[u8]) {} fn write_u8(&mut self, _: u8) { door() } } fn start() { std::hash::Hash::hash(&1u8, &mut Own) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== scalar_hash_runs_our_write
+--- src/main.rs
+use std::hash::Hash; struct Own; impl std::hash::Hasher for Own { fn finish(&self) -> u64 { 0 } fn write(&mut self, _: &[u8]) { door() } } fn start() { true.hash(&mut Own); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== scalar_hash_in_a_derive
+--- src/main.rs
+use std::hash::Hash; #[derive(Hash)] struct H(u32); struct Own; impl std::hash::Hasher for Own { fn finish(&self) -> u64 { 0 } fn write(&mut self, _: &[u8]) { door() } } fn start() { H(1).hash(&mut Own); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== scalar_compared_with_ours
+--- src/main.rs
+struct L; impl PartialEq<L> for u8 { fn eq(&self, _: &L) -> bool { door(); true } } fn start() { let _ = 1u8.eq(&L); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== scalar_order_with_ours
+--- src/main.rs
+struct L; impl PartialEq<L> for f64 { fn eq(&self, _: &L) -> bool { true } } impl PartialOrd<L> for f64 { fn partial_cmp(&self, _: &L) -> Option<std::cmp::Ordering> { door(); None } } fn start() { let _ = PartialOrd::lt(&1.0f64, &L); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== scalar_beside_ours_clone
+--- src/main.rs
+struct L; impl Clone for L { fn clone(&self) -> L { door(); L } } impl Default for L { fn default() -> L { door(); L } } #[derive(Clone)] struct H(u8, L); fn start() { let _ = H(1, L).clone(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== scalar_beside_ours_default
+--- src/main.rs
+struct L; impl Clone for L { fn clone(&self) -> L { door(); L } } impl Default for L { fn default() -> L { door(); L } } #[derive(Default)] struct H { _a: u8, _b: L } fn start() { let _ = H::default(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== scalar_reference_to_ours_clone
+--- src/main.rs
+struct L; impl Clone for L { fn clone(&self) -> L { door(); L } } impl Default for L { fn default() -> L { door(); L } } fn start() { let l = &&L; let _ = Clone::clone(*l); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== scalar_tuple_with_ours_clone
+--- src/main.rs
+struct L; impl Clone for L { fn clone(&self) -> L { door(); L } } impl Default for L { fn default() -> L { door(); L } } fn start() { let _ = Clone::clone(&((), L)); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== scalar_reference_to_ours_compared
+--- src/main.rs
+struct L; impl PartialEq for L { fn eq(&self, _: &L) -> bool { door(); true } } fn start() { let _ = PartialEq::eq(&&L, &&L); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== scalar_chosen_later
+--- src/main.rs
+struct L; impl Clone for L { fn clone(&self) -> L { door(); L } } impl Default for L { fn default() -> L { door(); L } } fn start() { let x = Default::default(); let _: &L = &x; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }

@@ -450,7 +450,7 @@ fn what_std_runs_of_what_it_is_given() {
                 match &run.runs {
                     Runs::One(_) => Some(name),
                     Runs::Open(_) => Some(format!("any {name}")),
-                    Runs::Outside => None,
+                    Runs::Outside | Runs::Nothing => None,
                 }
             });
             let mut names: Vec<_> = names.collect();
