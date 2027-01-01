@@ -253,6 +253,6 @@ cases! {
     dyn_in_static Open["a value that other code can put in a static: V"]
     own_dyn_in_static InList
     function_in_static Open["a value that other code can put in a static: H"]
-    derive_in_body Open["a derive that is not expanded: ext::Go"]
+    derive_in_body Open["a derive that is not expanded: ext::Go", "a name without a link: g"]
 
 }
