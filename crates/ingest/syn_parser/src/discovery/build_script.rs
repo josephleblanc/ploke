@@ -803,6 +803,7 @@ impl CargoSettings {
     fn folders(&mut self, workspace: &Path) -> Result<Folders, GapCause> {
         let mut target = self.target.as_ref().map(|path| workspace.join(path));
         let mut build = self.build.as_ref().map(|path| workspace.join(path));
+        let mut env = BTreeMap::new();
         for files in config_files(workspace, self.home.as_deref()) {
             let Some(file) = files.into_iter().find(|file| file.is_file()) else {
                 continue;
@@ -817,19 +818,23 @@ impl CargoSettings {
             target = target.or_else(|| path(config.build.target_dir));
             build = build.or_else(|| path(config.build.build_dir));
             for (key, value) in config.env {
-                // `{ value = "...", force = true }` or the value alone.
-                let value = match value {
-                    toml::Value::String(value) => Some(value),
-                    toml::Value::Table(mut table) => match table.remove("value") {
-                        Some(toml::Value::String(value)) => Some(value),
-                        _ => None,
-                    },
-                    _ => None,
-                };
+                // `{ value = "...", force = true, relative = true }` or the value alone.
+                let is_set = |name| value.get(name).and_then(toml::Value::as_bool) == Some(true);
+                let text = value.as_str().or_else(|| value.get("value")?.as_str());
+                let text = text.map(|text| match is_set("relative") {
+                    true => base.join(text).to_string_lossy().into_owned(),
+                    false => text.to_string(),
+                });
                 // A file nearer to the workspace comes first, and counts.
-                self.env.entry(key).or_insert(value);
+                env.entry(key).or_insert((text, is_set("force")));
             }
         }
+        // As `GlobalContext::env_config` of Cargo: a variable of the process counts before one of a file that does not say `force`.
+        env.retain(|key, (_, is_forced)| *is_forced || std::env::var_os(key).is_none());
+        self.env = env
+            .into_iter()
+            .map(|(key, (text, _))| (key, text))
+            .collect();
         let target = target.unwrap_or_else(|| workspace.join("target"));
         let build = match build {
             Some(build) => self.filled_in(&build, workspace)?,

@@ -198,7 +198,7 @@ impl<'a> Question<'a> {
         package: &Package,
         when: SystemTime,
     ) -> Option<ScriptDoubt> {
-        if !self.fresh.insert(unit.records.clone()) {
+        if self.fresh.contains(&unit.records) {
             return None;
         }
         for (_, name, _, number) in &record.deps {
@@ -249,6 +249,7 @@ impl<'a> Question<'a> {
                 }
             }
         }
+        self.fresh.insert(unit.records.clone());
         None
     }
 

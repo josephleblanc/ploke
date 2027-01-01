@@ -688,6 +688,31 @@ fn main() {
     );
 }
 
+/// A variable of the process counts before one of the settings, unless that says `force` (`GlobalContext::env_config` of
+/// Cargo). `HOME` is one that each process has.
+#[test]
+fn a_variable_of_the_process_counts_before_one_of_the_settings() {
+    let script = "fn main() { println!(\"cargo:rerun-if-env-changed=HOME\"); println!(\"cargo:rustc-cfg=probed\"); }";
+    let plain = "[env]\nHOME = \"/other\"\n";
+    let forced = "[env]\nHOME = { value = \"/other\", force = true }\n";
+    let relative = "[env]\nHOME = { value = \"other\", force = true, relative = true }\n";
+    let files = [
+        ("build.rs", script),
+        ("src/lib.rs", SIMPLE_LIBRARY),
+        (".cargo/config.toml", plain),
+    ];
+    let package = Package::new("2021", &files);
+    let changed = Some(ScriptDoubt::EnvChanged("HOME".into()));
+    package.cargo(&["check"]);
+    assert_eq!(doubt(&package.parse("")), None);
+    for settings in [forced, relative, plain] {
+        package.write(".cargo/config.toml", settings);
+        assert_eq!(doubt(&package.parse("")), changed, "{settings}");
+        package.cargo(&["check"]);
+        assert_eq!(doubt(&package.parse("")), None, "{settings}");
+    }
+}
+
 /// A package with `links` is joined to the scripts of the packages that depend on it
 /// (`connect_run_custom_build_deps` of `src/compiler/unit_dependencies.rs`): when Cargo runs that script again,
 /// or ran it later, this one's result is not what it would give now.
