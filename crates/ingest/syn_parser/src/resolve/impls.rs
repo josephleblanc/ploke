@@ -1903,18 +1903,18 @@ impl<'a> Impls<'a> {
         doubts
     }
 
-    /// What is behind `&` and `Box`, which count as their inside where Rust asks whose type it is.
+    /// What is behind `&`, `Box` and `Pin`, which count as their inside where Rust asks whose type it is. Of `Box<T, A>` only
+    /// `T` counts, whoever the allocator is; `Pin<P>` counts as `P` (`OrphanChecker::visit_ty` in
+    /// `rustc_next_trait_solver/src/coherence.rs`).
     fn without_wrappers<'t>(&self, ty: &'t Ty) -> &'t Ty {
         match ty {
             Ty::Reference(_, inner) => self.without_wrappers(inner),
-            Ty::Item(TypeKey::Std(id), args)
-                if matches!(
-                    self.links.known.type_of(*id).std_path(),
-                    "boxed::Box" | "pin::Pin"
-                ) =>
-            {
-                match &args[..] {
-                    [Arg::Type(inner)] => self.without_wrappers(inner),
+            Ty::Item(TypeKey::Std(id), args) => {
+                let path = self.links.known.type_of(*id).std_path();
+                match (path, args.first()) {
+                    ("boxed::Box" | "pin::Pin", Some(Arg::Type(inner))) => {
+                        self.without_wrappers(inner)
+                    }
                     _ => ty,
                 }
             }

@@ -1106,6 +1106,19 @@ let b: u16 = a; // b: u16";
     check_in(&format!("{lib}\npub fn {x}"), body);
 }
 
+/// The same where the method gives nothing, so only the code after the call says what `a` is.
+#[test]
+#[ignore = "a method that several bounds have takes the first bound as certain: `a` is `u8`, not `u16`"]
+fn a_method_of_several_bounds_lets_its_argument_be_decided_later() {
+    let lib = "pub trait Give<A> { fn plain(&self, a: A); }";
+    let x = "go<T: Give<u8> + Give<u16>>(x: T)";
+    let body = "\
+let a = Default::default(); // a: u16
+x.plain(a);
+let b: u16 = a; // b: u16";
+    check_in(&format!("{lib}\npub fn {x}"), body);
+}
+
 /// The build script never ran, so nobody knows which of the two types is there.
 #[test]
 fn a_type_that_only_the_build_script_decides_is_open() {
