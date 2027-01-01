@@ -128,6 +128,8 @@ pub(crate) fn asks_script(text: &str, active: &ActiveCfg) -> bool {
             let asks = match (&name[..], is_call.is_some()) {
                 ("cfg", false) => is_open(),
                 ("cfg_attr", false) => added.iter().any(has_effect) && is_open(),
+                // Its conditions are not read here, so any of them counts.
+                ("cfg_select", true) => active.has_open_settings(),
                 ("include", true) => has_env(group.stream()),
                 _ => false,
             };

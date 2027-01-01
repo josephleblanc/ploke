@@ -165,3 +165,6 @@ quiet_own_script_says_nothing	-	fill; main; start
 quiet_package_script_says_nothing	-	main; start
 quiet_own_script_says_no	-	fill; main; start
 quiet_package_script_says_no	-	main; start
+outside_script_select_items	door	main; start
+outside_script_select_in_body	door	main; start
+outside_script_select_by_path	door	main; start
