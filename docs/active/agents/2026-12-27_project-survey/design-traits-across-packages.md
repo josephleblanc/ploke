@@ -157,8 +157,8 @@ Names > signatures > **types** (here) > calls > check.
 - Never say "no" because of a lifetime.
 - Never decide by the order or the name of packages. That was so once, and is case 12 in the same record.
 
-**Two faults, found by reading, not tried yet.** Both can give a wrong "no":
-- **`Box<Lamp>`.** `without_wrappers` in `impls.rs` looks into a `Box` only if it has one argument. With the full record of `std` it has two, `Box<Lamp, Global>`. Then an unread macro call in the package of `Lamp` does not leave `Box<Lamp>: Add<u8>` open. `*x` on a `Box` has the same pattern (`operation.rs`, `step`); what follows there was not looked at. rustc looks at the first argument only.
+**Two faults, found by reading.** Both can give a wrong "no":
+- **`Box<Lamp>`.** `without_wrappers` in `impls.rs` looked into a `Box` only if it had one argument. Both records of `std` give it two, `Box<Lamp, Global>`. Then an unread macro call in the package of `Lamp` did not leave `Box<Lamp>: Add<u8>` open. **Repaired** (`6658fada8`): the first argument is taken, as rustc does; `*x` on a `Box` already did. The tests are `a_box_with_its_allocator_counts_as_what_is_in_it` and `what_a_box_and_a_pin_box_give_by_a_star`.
 - **`Send` for a type of another package.** `by_parts` looks for unread code in our own packages, and not in that of the type (`unread_on` is not asked). `noisy::Loud(*const u8)` with an unread macro call beside it is "not `Send`", although the macro can write `unsafe impl Send for Loud`.
 
 **Open on purpose:**
@@ -171,7 +171,7 @@ Names > signatures > **types** (here) > calls > check.
 
 | | Step | Test that fails first | Judge |
 |---|---|---|---|
-| 1 | `Box` with its allocator counts as what is in it | `Box<Lamp>: Add<u8>` with the full record and an unread macro call in our package is open. Today, as read: "no" | `compare-rustc --whole-std <library> --impls`. With the list of `std` written by hand the fault is not there, since that has no allocator |
+| 1 | `Box` with its allocator counts as what is in it | `Box<Lamp>: Add<u8>` with the full record and an unread macro call in our package is open. Before, as read: "no" | **Built** (`6658fada8`). `compare-rustc --whole-std <library> --impls`. With the list of `std` written by hand the fault was there too: it has the allocator since `Box<T, A: Allocator = Global>` |
 | 2 | Unread code in the package of a type, for auto traits | In `known/tests/packages.rs`: `noisy::Loud: Send` with a `*const u8` in `Loud` is open; `still::Calm: Send` stays "yes" | `--impls` cannot use records of other packages today (`--methods` and `--types` can, with `--records`), so it has to learn that, or small programs run by rustc |
 | 3 | One method for several bounds (C4) | `a_method_of_several_bounds_waits_for_its_argument` in `body_types.rs`. It is written and switched off: `a` is `u16`, `out` is `String` | `--types` and `--calls` |
 | 4 | The same without a result | `let a = Default::default(); x.plain(a); let b: u16 = a;` gives `a: u16`. When it was last reported it was "types that contradict each other" | `--types` |
