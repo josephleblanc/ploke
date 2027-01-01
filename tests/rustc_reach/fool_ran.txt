@@ -267,3 +267,18 @@ path_to_a_const	door	door; main; start
 path_for_a_type_parameter	door	<L as std::clone::Clone>::clone; door; main; run::<L>; start
 path_as_a_value	door	<L as std::clone::Clone>::clone; door; main; start
 path_to_a_trait_of_a_member	door	<L as ext::Shine>::glow; door; main; start
+closure_same_lifetime_copied	door	<{closure@src/main.rs:1:199: 1:201} as Go>::go; door; main; start
+closure_same_lifetime_clone	door	<L as std::clone::Clone>::clone; door; main; start; start::{closure#0}
+closure_same_lifetime_later	door	<L as std::ops::Deref>::deref; door; main; start; start::{closure#0}; still
+closure_same_lifetime_inner	door	<L as std::ops::Drop>::drop; door; main; start; start::{closure#0}; start::{closure#0}::{closure#0}
+scalar_hash_runs_our_hasher	door	<Own as std::hash::Hasher>::write_u8; door; main; start
+scalar_hash_runs_our_write	door	<Own as std::hash::Hasher>::write; <Own as std::hash::Hasher>::write_u8; door; main; start
+scalar_hash_in_a_derive	door	<H as std::hash::Hash>::hash::<Own>; <Own as std::hash::Hasher>::write; <Own as std::hash::Hasher>::write_u32; door; main; start
+scalar_compared_with_ours	door	<impl std::cmp::PartialEq<L> for u8>::eq; door; main; start
+scalar_order_with_ours	door	<f64 as std::cmp::PartialOrd<L>>::lt; <impl std::cmp::PartialOrd<L> for f64>::partial_cmp; door; main; start
+scalar_beside_ours_clone	door	<H as std::clone::Clone>::clone; <L as std::clone::Clone>::clone; door; main; start
+scalar_beside_ours_default	door	<H as std::default::Default>::default; <L as std::default::Default>::default; door; main; start
+scalar_reference_to_ours_clone	door	<L as std::clone::Clone>::clone; door; main; start
+scalar_tuple_with_ours_clone	door	<L as std::clone::Clone>::clone; door; main; start
+scalar_reference_to_ours_compared	door	<L as std::cmp::PartialEq>::eq; door; main; start
+scalar_chosen_later	door	<L as std::default::Default>::default; door; main; start

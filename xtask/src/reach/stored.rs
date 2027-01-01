@@ -179,6 +179,8 @@ struct End {
     is_sure: bool,
     /// Whether it is an item of a trait, for which any impl can run.
     is_any_impl: bool,
+    /// Whether it runs nothing else.
+    is_quiet: bool,
     /// Why it does not lead to an item.
     cause: Option<Cause>,
 }
@@ -1185,6 +1187,7 @@ fn bodies(rows: &Rows) -> Result<HashMap<Id, Body>, XtaskError> {
                             path: path.clone(),
                             is_sure: one.how != Meant::OneOf && one.kind != UseKind::Drop,
                             is_any_impl: one.how == Meant::AnyImpl,
+                            is_quiet: one.how == Meant::Quiet,
                             cause: None,
                         },
                     ),
@@ -1214,6 +1217,7 @@ fn bodies(rows: &Rows) -> Result<HashMap<Id, Body>, XtaskError> {
                             path: gap.path.split("::").map(str::to_string).collect(),
                             is_sure: false,
                             is_any_impl: false,
+                            is_quiet: false,
                             cause: Some(cause.clone()),
                         },
                     ),
@@ -1660,6 +1664,9 @@ impl Joining<'_> {
         let gaps = &mut self.drafts[draft].gaps;
         let path = &end.path;
         let full = path.join("::");
+        if end.is_quiet && self.list.forbidden.kind_of(&full).is_none() {
+            return;
+        }
         let is_std = is_std(path);
         if is_std {
             let last = path.last().map_or("", String::as_str);

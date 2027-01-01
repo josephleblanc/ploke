@@ -4,6 +4,7 @@ use std::process::Command;
 
 use ploke_core::Answer;
 use syn_parser::GraphAccess;
+use syn_parser::parser::bodies::BodyOwnerId;
 use syn_parser::parser::nodes::GraphNode;
 use syn_parser::resolve::impls::{Arg, ParamKey, Ty, impls_of_trees};
 
@@ -56,6 +57,13 @@ pub fn edit(x: &mut Text) {}
 pub fn lamp() -> Lamp { loop {} }
 pub fn guard() -> Guard { loop {} }
 pub fn mode() -> Mode { loop {} }
+pub struct Tag { pub text: &'static Text } pub struct Mark(&'static Text); pub type Alias = Link<'static>;
+pub struct Link<'a> { pub text: &'a Text } pub struct Loop<'a>(&'a Text); pub enum Knot<'a> { One(&'a Text), Two { text: &'a Text }, Three(&'static Text) }
+pub struct Any<T> { pub text: T } pub struct Both { pub all: &'static &'static Text } pub struct Row { pub all: &'static [Text] }
+pub fn still(x: &'static Text) {} pub fn named<'a>(x: &'a Text) {} pub fn early<'a>(x: &'a Text) where 'a: 'static {}
+pub fn alike_to<T>(x: &mut T, y: T) {}
+pub trait Hold<'a> { fn hold(&self, x: &'a Text) {} fn lend(&self, x: &Text) {} fn keep(&self, x: &'static Text) {} }
+pub struct Hand; impl Hold<'_> for Hand { fn keep(&self, x: &Text) {} }
 ";
 
 /// Each line `let a = || ..; // Fn(&u8)` has a closure. Behind `//` stands how it can be called and what it takes, or
@@ -68,14 +76,30 @@ fn check(edition: &str, head: &str, body: &str) {
 /// The same with items that only rustc sees, such as a `mod other` that is a package for ploke, which nobody has read.
 #[track_caller]
 fn check_beside(edition: &str, unread: &str, head: &str, body: &str) {
-    let text = format!("#![allow(warnings)]\n{ITEMS}pub fn go{head} {{\n{body}\n}}\n");
+    check_in(edition, ("pub fn", unread, ""), head, body);
+}
+
+/// The same with what stands before `go`, such as the start of an impl, and after it.
+#[track_caller]
+fn check_in(edition: &str, (before, unread, after): (&str, &str, &str), head: &str, body: &str) {
+    let text = format!("#![allow(warnings)]\n{ITEMS}{before} go{head} {{\n{body}\n}}\n{after}");
     let output = parse_in(edition, &text);
     let graph = output.merged_graph.as_ref().expect("a graph");
     let impls = impls_of_trees(graph, &output.module_trees).expect("impls");
-    let mut functions = graph.functions().iter();
-    let go = functions.find(|node| node.name() == "go").expect("`fn go`");
+    let functions = graph.functions().iter();
+    let functions = functions.map(|node| {
+        (
+            node.name(),
+            BodyOwnerId::from(node.id),
+            &node.generic_params,
+        )
+    });
+    let methods = graph.impls().iter().flat_map(|node| &node.methods);
+    let methods = methods.map(|node| (node.name(), node.id.into(), &node.generic_params));
+    let go = functions.chain(methods).find(|(name, ..)| *name == "go");
+    let (_, go, params) = go.expect("`fn go`");
     let all = reports(&output);
-    let report = all.iter().find(|one| one.owner == go.id.into());
+    let report = all.iter().find(|one| one.owner == go);
     let report = report.expect("the code of `go`");
     let ploke = |name: &str| {
         let mut locals = report.code.locals.iter();
@@ -91,7 +115,7 @@ fn check_beside(edition: &str, unread: &str, head: &str, body: &str) {
         match &own.args[..] {
             [Arg::Type(Ty::Builtin(kind)), Arg::Type(captures)] => {
                 let mut captures = short(&impls[0].text(captures));
-                for param in &go.generic_params {
+                for param in params {
                     let own = impls[0].text(&Ty::Param(ParamKey::Own(param.id)));
                     captures = captures.replace(&own, param.kind.name().expect("a name"));
                 }
@@ -122,6 +146,10 @@ fn check_beside(edition: &str, unread: &str, head: &str, body: &str) {
     let tree = run(&["-Zunpretty=thir-tree"]);
     let tree = String::from_utf8_lossy(&tree.stdout).into_owned();
 
+    let within = match before.contains("async") {
+        true => "go::{closure#0}",
+        false => "go",
+    };
     let mut wrong = Vec::new();
     let lines = body.lines().filter_map(|line| line.split_once(" // "));
     let mut count = 0;
@@ -129,7 +157,7 @@ fn check_beside(edition: &str, unread: &str, head: &str, body: &str) {
         let name = line.trim_start_matches("let ").trim_start_matches("mut ");
         let name = name.split(' ').next().expect("a name");
         let (own, judge) = said.split_once(" = ").unwrap_or((said, said));
-        let found = (ploke(name), rustc_type(&tree, number));
+        let found = (ploke(name), rustc_type(&tree, within, number));
         if (own, judge) != (found.0.as_str(), found.1.as_str()) {
             wrong.push(format!("{line}\n  ploke {}\n  rustc {}", found.0, found.1));
         }
@@ -149,8 +177,9 @@ fn trait_of(kind: &str) -> &'static str {
 }
 
 /// From `Closure(DefId(0:31 ~ lib[abd5]::go::{closure#1}), [i8, Binder { .. }, (u8,)])`.
-fn rustc_type(tree: &str, number: usize) -> String {
-    let id = format!("::go::{{closure#{number}}}), [");
+/// `within` is the code around it: that of an `async fn` is a closure itself.
+fn rustc_type(tree: &str, within: &str, number: usize) -> String {
+    let id = format!("::{within}::{{closure#{number}}}), [");
     let mut starts = tree.match_indices(&id);
     let is_type = |at: usize| {
         tree[..at]
@@ -515,6 +544,128 @@ let t04 = || to.level; // Fn(&&mut Lamp,)
 let t05 = || { let _ = name; }; // Fn(&Text,)
 let t06 = move || { let _ = pair.1; }; // Fn((Text, u8),)
 let t07 = || { lamp.name; }; // FnOnce(Lamp,)",
+    );
+}
+
+/// A `&T` that goes to a `&T` is a new reference, and then only `*x` is taken, unless both have the same lifetime where they are
+/// declared (`coerce_to_ref`). It is that of `x` itself that counts, and not that of its value.
+#[test]
+fn a_reference_with_the_same_lifetime_is_taken_itself() {
+    check(
+        "2021",
+        "<'a>(x: &'static Text, y: &Text, z: &'a Text, tag: Tag, any: Any<&'static Text>, all: &'static &'static Text, row: &'static [Text])",
+        "\
+let t01 = || { Tag { text: x }; }; // Fn(&&Text,)
+let t02 = || { Mark(x); }; // Fn(&&Text,)
+let t03 = || { Knot::Three(x); }; // Fn(&&Text,)
+let t04 = || still(x); // Fn(&&Text,)
+let t05 = || { let y: &'static Text = x; }; // Fn(&&Text,)
+let t06 = || { let y: &'static Text = { { x } }; }; // Fn(&&Text,)
+let t07 = || -> &'static Text { x }; // Fn(&&Text,)
+let t08 = || -> &'static Text { return x; }; // Fn(&&Text,)
+let t09 = || { x as &'static Text; }; // Fn(&&Text,)
+let t10 = || { Tag { text: tag.text }; }; // Fn(&&Text,)
+let t11 = || { Row { all: row }; }; // Fn(&&[Text],)
+let t12 = || { let inner = || still(x); inner() }; // Fn(&&Text,)
+let t13 = || { Link { text: x }; }; // Fn(&Text,)
+let t14 = || { Loop(x); }; // Fn(&Text,)
+let t15 = || { Knot::One(x); Knot::Two { text: x }; }; // Fn(&Text,)
+let t16 = || named(x); // Fn(&Text,)
+let t17 = || early(x); // Fn(&Text,)
+let t18 = || { let y: &Text = x; }; // Fn(&Text,)
+let t19 = || -> &Text { x }; // Fn(&Text,)
+let t20 = || { x as &Text; }; // Fn(&Text,)
+let t21 = || Hand.lend(x); // Fn(&Text,)
+let t22 = || { fn own(x: &Text) {} own(x) }; // Fn(&Text,)
+let t23 = || { fn own(x: &'static Text) {} own(x) }; // Fn(&&Text,)
+let t24 = || named(z); // Fn(&Text,)
+let t25 = || { Link { text: z }; }; // Fn(&Text,)
+let t26 = || { still(x); eat(x) }; // Fn(&&Text,)
+let t27 = || { still(x); named(x) }; // Fn(&&Text,)
+let t28 = move || still(x); // Fn(&Text,)
+let t29 = |own: &'static Text| { let t = || still(own); }; // Fn()
+let t30 = || { view(x); x.len() }; // Fn(&Text,)
+let t31 = || { [Text::new()]; if x.len() == 1 { x } else { x }; }; // Fn(&&Text,)",
+    );
+    check(
+        "2018",
+        "(x: &'static Text)",
+        "\
+let t01 = || { Tag { text: x }; }; // Fn(&&Text,)
+let t02 = || { Link { text: x }; }; // Fn(&&Text,)
+let t03 = || { Alias { text: x }; }; // Fn(&&Text,)",
+    );
+}
+
+/// A `let` without a type has a lifetime of its own, and so has each name in an `async fn`.
+#[test]
+fn a_name_without_a_written_lifetime_has_a_new_one() {
+    check(
+        "2021",
+        "(x: &'static Text, tag: Tag)",
+        "\
+let a = x; let b: &Text = x; let c: &'static Text = x; let d = tag.text;
+let t01 = || still(a); // Fn(&Text,)
+let t02 = || { let y: &'static Text = d; }; // Fn(&Text,)
+let t03 = || still(c); // Fn(&&Text,)",
+    );
+}
+
+/// What nobody has written, or only for a type parameter or an alias, can be either.
+#[test]
+fn a_lifetime_that_is_not_written_is_open() {
+    const WHY: &str = "? whether two lifetimes are the same = ";
+    let code = "\
+let (own, _) = (x, 1); let c = x;
+let t01 = || { Alias { text: x }; }; // Fn(&&Text,)
+let t02 = || { Link::<'static> { text: x }; }; // Fn(&&Text,)
+let t03 = || early::<'static>(x); // Fn(&&Text,)
+let t04 = || still(own); // Fn(&Text,)
+let t05 = || still(any.text); // Fn(&&Text,)
+let t06 = || { Both { all }; }; // Fn(&&&Text,)
+let t07 = || eat::<&Text>(x); // Fn(&Text,)
+let t08 = || eat::<&'static Text>(x); // Fn(&&Text,)
+let t09 = |at: &Text, mut z: &'static Text| { alike_to(&mut z, x); }; // Fn(&&Text,)
+let t10 = || { let mut all = [Text::new().len(); 1]; let y: &'static Text; y = x; }; // Fn(&&Text,)
+let t11 = || h.hold(y); // Fn(&H, &&Text)
+let t12 = || Hand.keep(x); // Fn(&&Text,)
+let t13 = |at: &&u8| *at <= id; // Fn(&u8,)";
+    let code = code.replace("// ", &format!("// {WHY}"));
+    // Here the method of the trait says it.
+    let code = code.replace(&format!("keep(x); // {WHY}"), "keep(x); // ");
+    check(
+        "2021",
+        "<'a, H: Hold<'a>>(x: &'static Text, y: &'a Text, any: Any<&'static Text>, all: &'static &'static Text, h: H, id: &'static u8)",
+        &code,
+    );
+}
+
+/// `Self` has the lifetimes of the impl, and the name of the struct new ones. That two of an impl are the same is not asked.
+#[test]
+fn the_lifetimes_of_an_impl_are_not_those_of_its_struct() {
+    check_in(
+        "2021",
+        ("impl<'a> Link<'a> { pub fn", "", "}"),
+        "(&self, x: &'a Text, y: &Text, z: &'static Text)",
+        "\
+let t01 = || { Link { text: x }; }; // Fn(&Text,)
+let t02 = || { Self { text: x }; }; // ? whether two lifetimes are the same = Fn(&&Text,)
+let t03 = || { let y: &'a Text = x; }; // ? whether two lifetimes are the same = Fn(&&Text,)
+let t04 = || { Tag { text: z }; }; // Fn(&&Text,)",
+    );
+}
+
+/// The code of an `async fn` starts with a `let` without a type for each parameter.
+#[test]
+fn the_parameters_of_an_async_function_have_new_lifetimes() {
+    check_in(
+        "2021",
+        ("pub async fn", "", ""),
+        "(x: &'static Text)",
+        "\
+let y: &'static Text = x;
+let t01 = || { Tag { text: x }; }; // Fn(&Text,)
+let t02 = || { Tag { text: y }; }; // Fn(&&Text,)",
     );
 }
 

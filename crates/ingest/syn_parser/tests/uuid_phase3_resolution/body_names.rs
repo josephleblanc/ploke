@@ -153,6 +153,7 @@ pub(super) fn leads_of(
             How::One => to,
             How::OneOf => format!("or {to}"),
             How::AnyImpl => format!("any {to}"),
+            How::Quiet => format!("quiet {to}"),
         });
     }
     leads.extend(gaps.iter().map(|gap| format!("? {}", gap.label())));

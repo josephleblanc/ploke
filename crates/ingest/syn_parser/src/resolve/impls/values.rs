@@ -173,17 +173,8 @@ impl<'a> Impls<'a> {
         variant: Option<&str>,
     ) -> Found<Option<FieldTypes>> {
         let node = self.links.def(id)?;
-        let fields: &[FieldNode] = match (node, variant) {
-            (TypeDefNode::Struct(node), None) => &node.fields,
-            (TypeDefNode::Union(node), None) => &node.fields,
-            (TypeDefNode::Enum(node), Some(name)) => {
-                let mut variants = node.variants.iter();
-                match variants.find(|own| own.name == name) {
-                    Some(own) => &own.fields,
-                    None => return Ok(None),
-                }
-            }
-            _ => return Ok(None),
+        let Some(fields) = fields_of_node(node, variant) else {
+            return Ok(None);
         };
         let place = self.links.in_def(id)?;
         let own = own_args(params_of(node));
@@ -194,5 +185,22 @@ impl<'a> Impls<'a> {
             Ok((field.name.clone(), self.as_written(&mut solver, &ty)?))
         });
         fields.collect::<Found<_>>().map(Some)
+    }
+}
+
+/// `None` if it has no fields, or no such variant.
+pub(super) fn fields_of_node<'n>(
+    node: &'n TypeDefNode,
+    variant: Option<&str>,
+) -> Option<&'n [FieldNode]> {
+    match (node, variant) {
+        (TypeDefNode::Struct(node), None) => Some(&node.fields),
+        (TypeDefNode::Union(node), None) => Some(&node.fields),
+        (TypeDefNode::Enum(node), Some(name)) => {
+            let mut variants = node.variants.iter();
+            let own = variants.find(|own| own.name == name);
+            own.map(|own| &own.fields[..])
+        }
+        _ => None,
     }
 }

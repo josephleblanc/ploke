@@ -14,7 +14,7 @@ use ploke_core::Answer;
 use ploke_mbe::Edition;
 
 use super::{
-    By, Choice, ImplKey, Impls, VarKind, counts,
+    By, Choice, ImplDef, ImplKey, Impls, VarKind, counts,
     known::{Known, StdItem},
     lives::Lives,
     lower::{Place, internal, own_args},
@@ -197,7 +197,8 @@ impl Method {
 
     /// Whether it can run a method of this package. For `T: From<Lamp>` that is one of any impl.
     pub fn can_be_ours(&self) -> bool {
-        !matches!(self.runs, Runs::Outside) || matches!(self.declared, Declared::Here(_))
+        !matches!(self.runs, Runs::Outside | Runs::Nothing)
+            || matches!(self.declared, Declared::Here(_))
     }
 
     /// Whether a type of `std` has it without a trait.
@@ -216,6 +217,8 @@ pub enum Runs {
     One(AssocId),
     /// One of `std` or of another package. It can call ours in turn: `vec.sort()` calls `Lamp::cmp`.
     Outside,
+    /// One of `std` whose code runs nothing else.
+    Nothing,
     /// That of some impl of this trait, as for `T: Shape` and `dyn Shape`. `Impls::reach` lists them.
     Open(TraitKey),
 }
@@ -2234,7 +2237,14 @@ impl<'a> Impls<'a> {
                         None if self.unread.in_impls.contains_key(&id) => None,
                         None => default,
                     },
-                    By::Impl(ImplKey::Std(_)) | By::Language => Some(Runs::Outside),
+                    By::Impl(ImplKey::Std(id)) if self.links.known.is_quiet(id, name) => {
+                        Some(Runs::Nothing)
+                    }
+                    By::Impl(ImplKey::Std(_)) => Some(Runs::Outside),
+                    By::Language => {
+                        let of_trait = of_trait.replace(&|leaf| solver.known_of(leaf));
+                        Some(self.run_by_language(&subject, &of_trait, name))
+                    }
                     By::Bound => None,
                 };
                 runs = known.unwrap_or(runs);
@@ -2252,6 +2262,33 @@ impl<'a> Impls<'a> {
         Ok(Some(Fit { method, doubts }))
     }
 
+    /// What runs where a rule of the solver has answered. That a `u8` has `Clone` is one, and `std` has the impl, as it has
+    /// those of `()`. Only for `()` and `Clone` there is none: rustc makes the code, which copies it (`build_clone_shim`,
+    /// `rustc_mir_transform/src/shim.rs`).
+    fn run_by_language(&self, of: &Ty, of_trait: &TraitRef, name: &str) -> Runs {
+        let known = self.links.known;
+        let TraitKey::Std(id) = of_trait.key else {
+            return Runs::Outside;
+        };
+        if *of == Ty::unit() && known.trait_of(id).std_path() == "clone::Clone" && name == "clone" {
+            return Runs::Nothing;
+        }
+        // The same type and the same `Rhs`, and not an impl that is for more types.
+        let is_it = |def: &ImplDef| {
+            let same = |own: &TraitRef| own.args == of_trait.args;
+            def.self_type == *of && def.of_trait.as_ref().is_some_and(same)
+        };
+        let mut impls = known.impls_of(id, Some(of)).filter(|def| is_it(def));
+        let is_quiet = impls.any(|def| match def.key {
+            ImplKey::Std(at) => known.is_quiet(at, name),
+            ImplKey::Own(_) => false,
+        });
+        match is_quiet {
+            true => Runs::Nothing,
+            false => Runs::Outside,
+        }
+    }
+
     pub(super) fn given_by(&self, id: ImplNodeId, name: &str) -> Option<AssocId> {
         let mut given = AssocNode::of_impl(self.links.impl_nodes[&id]);
         given.find(|own| own.name() == name).map(AssocNode::id)
@@ -2264,6 +2301,7 @@ impl<'a> Impls<'a> {
         let key = match &method.runs {
             Runs::One(id) => return Answer::All(vec![*id]),
             Runs::Outside => return Answer::new(Vec::new(), vec![Unlisted::Outside]),
+            Runs::Nothing => return Answer::All(Vec::new()),
             Runs::Open(key) => key,
         };
         let mut methods = Vec::new();

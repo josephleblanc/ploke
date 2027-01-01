@@ -104,6 +104,7 @@ impl Row {
                 How::One => Meant::One,
                 How::OneOf => Meant::OneOf,
                 How::AnyImpl => Meant::AnyImpl,
+                How::Quiet => Meant::Quiet,
             };
             let front = [kind, how.as_str()].map(DataValue::from).to_vec();
             let mut add_path = |path: DataValue| {

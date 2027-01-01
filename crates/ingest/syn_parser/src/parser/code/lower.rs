@@ -483,8 +483,16 @@ impl<'a> Lowering<'a> {
             }
         }
         let place = self.place_of_path(qself, path);
+        let has_lifetime = path
+            .segments
+            .iter()
+            .any(|segment| match &segment.arguments {
+                syn::PathArguments::AngleBracketed(own) => is_with_lifetime(own),
+                _ => false,
+            });
         let path = Path {
             start,
+            has_lifetime,
             names: names.into(),
             args: (!args.is_empty()).then(|| args.into()),
         };
@@ -551,6 +559,10 @@ impl<'a> Lowering<'a> {
             syn::Type::Reference(ty) => TypeRef::Ref {
                 is_mut: ty.mutability.is_some(),
                 of: self.ty(&ty.elem),
+                lifetime: match &ty.lifetime {
+                    Some(name) if name.ident != "_" => Some(self.word(&name.ident.to_string())),
+                    _ => None,
+                },
             },
             syn::Type::Ptr(ty) => TypeRef::Pointer {
                 is_mut: ty.mutability.is_some(),
@@ -736,6 +748,7 @@ impl<'a> Lowering<'a> {
                     name,
                     edition: self.edition_at(own.method.span()),
                     types,
+                    has_lifetime: own.turbofish.as_ref().is_some_and(is_with_lifetime),
                     args,
                 };
                 let whole = self.from(of, own.paren_token.span.close());
@@ -1447,6 +1460,7 @@ impl<'a> Lowering<'a> {
                             start: PathStart::Names,
                             names: [name].into(),
                             args: None,
+                            has_lifetime: false,
                         };
                         let place = self.at(own.ident.span());
                         let path = self.keep_at(place, path);
@@ -1798,6 +1812,12 @@ impl Attributes {
 }
 
 /// `name` in `macro name { .. }`, which only nightly Rust and the standard library have.
+/// Whether one of the arguments is a lifetime.
+fn is_with_lifetime(args: &syn::AngleBracketedGenericArguments) -> bool {
+    let mut args = args.args.iter();
+    args.any(|arg| matches!(arg, syn::GenericArgument::Lifetime(_)))
+}
+
 fn name_of_macro(tokens: &TokenStream) -> Option<Ident> {
     let mut words = tokens.clone().into_iter().filter_map(|token| match token {
         TokenTree::Ident(word) => Some(word),

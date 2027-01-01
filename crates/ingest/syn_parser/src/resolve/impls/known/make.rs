@@ -24,6 +24,7 @@ use super::{
     AssocType, Code, Field, Gap, Home, Index, Items, Known, KnownConst, KnownFn, KnownTrait,
     KnownType, Param, Record,
     names::{Named, Shelf},
+    quiet::quiet_methods,
     stored::Ours,
     tree::{Module, NamedItem, Tree},
 };
@@ -35,7 +36,7 @@ use crate::{
         graph::GraphAccess,
         nodes::{
             AnyNodeId, AssocConstNode, Attribute, ConstNodeId, FieldNode, FnHeader, FunctionNode,
-            FunctionNodeId, GenericParamNodeId, GraphNode, MethodNode, ModuleNodeId,
+            FunctionNodeId, GenericParamNodeId, GraphNode, MethodNode, MethodNodeId, ModuleNodeId,
             OrdinaryTypeDefId, OrdinaryTypeUseId, ParamData, PrimaryNodeId, StaticNodeId,
             TraitNode, TraitNodeId, TypeDefNode, VariantNodeId,
         },
@@ -285,6 +286,8 @@ struct Maker<'i, 'a> {
     /// How often something of a package below was found.
     found: Cell<usize>,
     gaps: RefCell<Vec<Gap>>,
+    /// See [`Code::Quiet`].
+    quiet: HashSet<MethodNodeId>,
 }
 
 impl<'i, 'a> Maker<'i, 'a> {
@@ -307,10 +310,12 @@ impl<'i, 'a> Maker<'i, 'a> {
             open: RefCell::default(),
             found: Cell::default(),
             gaps: RefCell::default(),
+            quiet: HashSet::new(),
         };
         if !maker.is_std() {
             return Ok(maker);
         }
+        maker.quiet = quiet_methods(impls, sources, shelf)?;
         let known = impls.links.known;
         for path in ["marker::Sized", "future::Future"] {
             let full: Vec<_> = format!("std::{path}")
@@ -919,7 +924,11 @@ impl<'i, 'a> Maker<'i, 'a> {
 
     fn method(&self, node: &'a MethodNode, around: &Place<'a>) -> Made<KnownFn> {
         let place = around.with(&node.generic_params, &node.where_predicates);
-        self.function(&written!(node), &place)
+        let mut made = self.function(&written!(node), &place)?;
+        if self.quiet.contains(&node.id) {
+            made.code = Code::Quiet;
+        }
+        Ok(made)
     }
 
     fn free_function(&self, node: &'a FunctionNode) -> Made<KnownFn> {

@@ -46,6 +46,7 @@ pub(super) fn calls(lib: &str, files: &[(&str, &str)]) -> Vec<String> {
                     let own = own.expect("docs").1;
                     match lead.how {
                         How::AnyImpl => format!("any {own}"),
+                        How::Quiet => format!("quiet {own}"),
                         _ => own.to_string(),
                     }
                 }

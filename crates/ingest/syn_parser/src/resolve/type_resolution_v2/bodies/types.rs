@@ -6,6 +6,7 @@
 
 mod captures;
 mod infer;
+mod lives;
 mod unwritten;
 
 use std::collections::HashMap;
@@ -18,7 +19,7 @@ use ploke_mbe::BuiltValue;
 
 use super::super::super::impls::{
     self, Arg, AssocOf, CallAsked, CallKind, Called, Candidates, CodeId, CodeOf, CodeSite, Const,
-    ConstAt, Declared, Doubt, Erased, FieldLookup, Head, Impls, Kind, MethodName, OpenId,
+    ConstAt, Declared, Doubt, Erased, FieldLookup, Head, Impls, Kind, Life, MethodName, OpenId,
     Operation, Outcome, Part, Scheme, SchemeOf, Table, Ty, TyAt, TypeKey, Types, VarKind,
 };
 use super::names::Constructor;
@@ -31,6 +32,7 @@ use crate::parser::code::{
 use captures::{Parts, Taking, Turned};
 use infer::{Closing, Joined, Unknowns};
 pub use infer::{Rule, Rules};
+use lives::{Taker, Wanted};
 use unwritten::{ErasedAt, ValueCallAt};
 pub(super) use unwritten::{Unwritten, What};
 
@@ -55,6 +57,8 @@ pub enum TypeGap {
     Closure,
     /// What a closure takes from around it, and what it does with that.
     Captures,
+    /// Whether two lifetimes are the same, on which depends whether a closure takes `x` or `*x`.
+    Lifetime,
     /// An `async` block.
     Async,
     /// A function as a value.
@@ -96,6 +100,7 @@ impl TypeGap {
             Self::Number { .. } => "number",
             Self::Closure => "closure",
             Self::Captures => "what a closure captures",
+            Self::Lifetime => "whether two lifetimes are the same",
             Self::Async => "async block",
             Self::Function => "function as a value",
             Self::Callee => "function that is called",
@@ -434,6 +439,8 @@ struct Callee {
     args: Vec<Part>,
     inputs: Option<Vec<TyAt>>,
     output: TyAt,
+    /// Whose declaration says it. `None` if that is not known, or if the call writes a lifetime.
+    of: Option<Taker>,
 }
 
 impl Callee {
@@ -442,6 +449,7 @@ impl Callee {
             args: Vec::new(),
             inputs: None,
             output,
+            of: None,
         }
     }
 }
@@ -498,6 +506,8 @@ struct Typing<'w, 'a, 'g> {
     basic: Basic,
     /// What `return` gives.
     given: TyAt,
+    /// Where a closure says that.
+    said: Option<TypeRefId>,
     loops: Vec<Loop>,
     ends: Ends,
     exprs: Vec<Option<TyAt>>,
@@ -524,6 +534,10 @@ struct Typing<'w, 'a, 'g> {
     closures: Vec<Taking<'a>>,
     /// What is done to a value between its expression and the place where it stands.
     turned: FxHashMap<ExprId, Turned>,
+    /// Where that type is declared, if the value is converted to one.
+    wanted: FxHashMap<ExprId, Wanted>,
+    /// The lifetimes that are written for names.
+    lives: FxHashMap<LocalId, Life>,
     /// For each place on the left of `(a, b) = value` the type of what comes there.
     parts: FxHashMap<ExprId, TyAt>,
     unwritten: Vec<Unwritten>,
@@ -589,6 +603,9 @@ pub(super) fn types_in<'a>(impls: &Impls<'a>, code: &Code, meant: &Meant<'a>) ->
         bound: Vec::new(),
         closures: Vec::new(),
         turned: FxHashMap::default(),
+        wanted: FxHashMap::default(),
+        lives: FxHashMap::default(),
+        said: None,
         parts: FxHashMap::default(),
         unwritten: Vec::new(),
         erased: Vec::new(),
@@ -778,6 +795,9 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             self.add_goal(goal);
         }
         let mut taken = Vec::new();
+        if std::ptr::eq(start, &self.meant.roots[0]) {
+            self.note_own_params(params)?;
+        }
         for (pat, ty) in params {
             let ty = self.take(ty, &TypeGap::Written);
             self.pat(*pat, ty, Taken::Moved)?;
@@ -1000,8 +1020,8 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 };
                 self.table.make(kind, &[Part::Type(of)])
             }
-            Expr::Cast { of, to } => {
-                let to = self.written(*to);
+            Expr::Cast { of, to: written } => {
+                let to = self.written(*written);
                 let turned = match self.kind(to) {
                     // `x as _` is looked at when all of the code is read (`deferred_cast_checks`).
                     Kind::Unknown(_) if !self.is_withheld(to) => Some(Turned::To(to)),
@@ -1010,6 +1030,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 if let Some(turned) = turned {
                     self.turned.insert(*of, turned);
                 }
+                self.wanted.insert(*of, Wanted::Said(*written));
                 let of = self.expr(*of, Expected::Cast(to))?;
                 self.casts.push((of, to));
                 to
@@ -1070,6 +1091,9 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             Expr::Return(value) => {
                 match value {
                     Some(value) => {
+                        if let Some(written) = self.said {
+                            self.note_said(*value, written);
+                        }
                         self.expr_as(*value, self.given)?;
                     }
                     None => self.coerce(unit, self.given)?,
@@ -1299,6 +1323,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                     args: Vec::new(),
                     inputs: Some(inputs),
                     output: self.take(output, &gap),
+                    of: Some(Taker::InCode(*of)),
                 };
                 let head = Head::without_lives(*is_safe, true);
                 Value::Called(callee, FunctionOf::InCode(*of), head)
@@ -1322,12 +1347,16 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                     args: self.table.parts(output).to_vec(),
                     inputs,
                     output,
+                    of: Some(Taker::Made(path)),
                 };
                 let of = FunctionOf::Made(key, own.variant.clone());
                 Value::Called(callee, of, Head::without_lives(true, true))
             }
             Named::Item(own) => {
-                let callee = self.callee_of(own);
+                let mut callee = self.callee_of(own);
+                if self.code[path].has_lifetime {
+                    callee.of = None;
+                }
                 if meant.of_traits.contains_key(&path) {
                     self.of_traits.push((path, callee.args.clone()));
                 }
@@ -1568,6 +1597,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
     /// Arguments are converted to `inputs`, or to what these are if the call has to give an `expected`
     /// (`FnCtxt::check_argument_types`).
     fn args(&mut self, args: &[ExprId], callee: &Callee, expected: Expected) -> Found<()> {
+        self.note_params(args, callee.of);
         let around = self.shape(expected.is())?;
         // `None` if nobody can tell.
         let is_hint = |typing: &mut Self, ty| {
@@ -1721,7 +1751,10 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             false => self.method_for(of, name, args)?,
         };
         let callee = match callee {
-            Some(callee) => callee,
+            Some(callee) => Callee {
+                of: callee.of.filter(|_| !call.has_lifetime),
+                ..callee
+            },
             None => {
                 let gap = match &found {
                     Answer::All(all) => TypeGap::of(all),
@@ -1895,6 +1928,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             true => None,
             false => Some(self.ask_operator(left, (of_trait, right), name)),
         };
+        self.note_operand(left, other);
         self.expr_as(other, right)?;
         if is_scalar {
             let bare_right = self.known(right)?;
@@ -1985,6 +2019,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         let types = self.fields_in(path, ty)?;
         for (name, value) in fields {
             let ty = self.field_of(&types, self.code.text(*name));
+            self.wanted.insert(*value, Wanted::Field(path, *name));
             self.expr_as(*value, ty)?;
         }
         if let Some(rest) = rest {
@@ -2086,10 +2121,13 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
     }
 
     fn block_apart(&mut self, id: BlockId, given: TyAt) -> Found<()> {
+        let said = self.said.take();
         self.apart(given, |typing| {
             let ty = typing.block(id, Expected::Is(given))?;
             typing.coerce(ty, given)
-        })
+        })?;
+        self.said = said;
+        Ok(())
     }
 
     /// For code with a `return` of its own.
@@ -2117,6 +2155,14 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                     value,
                     other,
                 } => {
+                    if let (Some(ty), Some(value)) = (ty, value) {
+                        self.note_said(*value, *ty);
+                    }
+                    match (ty, value) {
+                        (Some(ty), _) => self.note_life(*pat, self.life_written(*ty, Life::New)),
+                        (None, Some(_)) => self.note_life(*pat, Life::New),
+                        (None, None) => {}
+                    }
                     let written = ty.map(|ty| self.written(ty));
                     let found = match (value, written) {
                         (Some(value), Some(ty)) => Some(self.expr_as(*value, ty)?),
@@ -2215,12 +2261,23 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         let given = self.said(*output, asked.output.as_ref(), &gap);
         let mut read = |typing: &mut Self| {
             for (at, Param { pat, ty }) in params.iter().enumerate() {
+                if let (Some(ty), None) = (ty, inputs) {
+                    typing.note_life(*pat, typing.life_written(*ty, Life::Unknown));
+                }
                 let asked = inputs.map(|inputs| &inputs[at]);
                 let ty = typing.said(*ty, asked, &gap);
                 typing.pat(*pat, ty, Taken::Moved)?;
                 types.push(ty);
             }
-            typing.apart(given, |typing| typing.expr_as(*body, given).map(|_| ()))
+            // Of a type that the place asks for too, rustc takes the lifetimes that are there.
+            let output = output.filter(|_| asked.output.is_none());
+            if let Some(written) = output {
+                typing.note_said(*body, written);
+            }
+            let said = std::mem::replace(&mut typing.said, output);
+            typing.apart(given, |typing| typing.expr_as(*body, given).map(|_| ()))?;
+            typing.said = said;
+            Ok(())
         };
         if *is_async {
             read(self)?;

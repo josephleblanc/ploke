@@ -163,6 +163,7 @@ fn how(how: Meant) -> &'static str {
         Meant::One => "",
         Meant::OneOf => " one of",
         Meant::AnyImpl => " any impl",
+        Meant::Quiet => " quiet",
     }
 }
 

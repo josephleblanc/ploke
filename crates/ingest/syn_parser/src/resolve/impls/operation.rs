@@ -629,6 +629,10 @@ impl<'a> Impls<'a> {
                 let asked = || of.clone().has(of_trait.clone());
                 is_left_out.then(asked).into_iter().collect()
             }
+            By::Impl(ImplKey::Std(id)) if known.is_quiet(*id, name) => {
+                method.runs = Runs::Nothing;
+                more
+            }
             By::Impl(ImplKey::Std(_)) | By::Language => more,
             By::Impl(ImplKey::Own(id)) => {
                 let mut own = self.links.impl_nodes[id].methods.iter();

@@ -175,17 +175,20 @@ impl Leads {
     }
 
     /// One of these or of `other`.
-    fn or(mut self, other: Self) -> Self {
+    pub(super) fn or(mut self, other: Self) -> Self {
         let is_any = |lead: &Lead| lead.how == How::AnyImpl;
         for lead in other.found {
-            let is_same = |own: &Lead| own.to == lead.to && is_any(own) == is_any(&lead);
-            if !self.found.iter().any(is_same) {
-                self.found.push(lead);
+            let is_same = |own: &&mut Lead| own.to == lead.to && is_any(own) == is_any(&lead);
+            match self.found.iter_mut().find(is_same) {
+                // Two impls of one trait have the same path, and only one of them runs nothing.
+                Some(own) if own.how == How::Quiet => own.how = lead.how,
+                Some(_) => {}
+                None => self.found.push(lead),
             }
         }
         if self.found.len() > 1 {
             let all = self.found.iter_mut();
-            all.filter(|lead| lead.how == How::One)
+            all.filter(|lead| matches!(lead.how, How::One | How::Quiet))
                 .for_each(|lead| lead.how = How::OneOf);
         }
         self.gaps.extend(other.gaps);
@@ -218,6 +221,9 @@ pub(super) struct Values {
 pub(super) struct Constructor {
     pub(super) of: Ty,
     pub(super) variant: Option<String>,
+    /// Whether the code names the struct or enum, and not `Self` or an alias, and no lifetime. Then each lifetime in its fields
+    /// is a new one.
+    pub(super) is_itself: bool,
 }
 
 /// Where the code of an owner stands.
@@ -1023,7 +1029,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                     PathStart::Type(_) | PathStart::Trait { .. } => self.type_in(path, 0)?,
                 }
             }
-            TypeRef::Ref { is_mut, of } => Ty::Reference(*is_mut, boxed(*of)?),
+            TypeRef::Ref { is_mut, of, .. } => Ty::Reference(*is_mut, boxed(*of)?),
             TypeRef::Pointer { is_mut, of } => Ty::Pointer(*is_mut, boxed(*of)?),
             TypeRef::Slice(of) => Ty::Slice(boxed(*of)?),
             TypeRef::Array { of, len } => Ty::Array(boxed(*of)?, self.constant(*len)?),
@@ -1530,7 +1536,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                     }
                 }
                 for lead in leads.found.iter_mut().filter(|_| has_other) {
-                    if lead.how == How::One {
+                    if matches!(lead.how, How::One | How::Quiet) {
                         lead.how = How::OneOf;
                     }
                 }
@@ -1719,6 +1725,10 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 [own] => (how, ["std", "primitive", own].map(str::to_string).to_vec()),
                 _ => (how, path.clone()),
             });
+            let how_trait = match one.as_ref().map(|one| &one.runs) {
+                Some(Runs::Nothing) => How::Quiet,
+                _ => how_trait,
+            };
             let traits = traits.iter().map(|path| (how_trait, path.clone()));
             found.extend(types.chain(traits).map(|(how, mut path)| {
                 path.push(name.to_string());
@@ -1805,13 +1815,9 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         let Answer::All(found) = &found else {
             return Ok(None);
         };
-        Ok(match found.one().map(|method| &method.runs) {
-            Some(Runs::One(id)) => Some(Lead {
-                how: How::One,
-                to: target_of(*id),
-            }),
-            _ => None,
-        })
+        let found = found.meant();
+        let found = found.filter(|own| matches!(own.runs, Runs::One(_) | Runs::Nothing));
+        Ok(found.map(|method| self.lead_of(method, How::One)))
     }
 
     fn lead_of(&self, method: &Method, how: How) -> Lead {
@@ -1830,6 +1836,10 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         let (how, to) = match method.runs {
             Runs::One(id) => (how, target_of(id)),
             Runs::Outside => (how, outside(&method.declared)),
+            Runs::Nothing => match how {
+                How::One => (How::Quiet, outside(&method.declared)),
+                how => (how, outside(&method.declared)),
+            },
             Runs::Open(_) => (how_open, outside(&method.declared)),
         };
         Lead { how, to }
@@ -1851,6 +1861,14 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             Err(gap) => return Ok(Err(gap)),
         };
         let args = self.args_of(path);
+        let is_itself = !path.has_lifetime
+            && matches!(path.start, PathStart::Names | PathStart::Colons)
+            && match self.end_of(path, namespace)? {
+                // An alias has no variants to import.
+                End::Own(Importable::Variant(_)) => true,
+                End::Member(of, _) => self.is_type_itself(&of),
+                end => self.is_type_itself(&end),
+            };
         let open = Missing::Open;
         let (of, variant) = match to {
             LeadTo::Item(BodyTargetId::Variant(id)) => {
@@ -1916,8 +1934,26 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         };
         Ok(match of {
             Ty::Open(_) => Err(TypeGap::Written),
-            of => Ok(Constructor { of, variant }),
+            of => Ok(Constructor {
+                of,
+                variant,
+                is_itself,
+            }),
         })
+    }
+
+    /// Whether it is a struct, enum or union of the workspace, and no `Self` or alias.
+    fn is_type_itself(&self, end: &End<'g>) -> bool {
+        let id = match end {
+            End::Own(Importable::Item(id)) => Some(*id),
+            End::Outside(paths) => match self.names.elsewhere.item(paths, Namespace::Type) {
+                Some(Importable::Item(id)) => Some(id),
+                _ => None,
+            },
+            _ => None,
+        };
+        let id = id.and_then(type_def);
+        id.is_some_and(|id| !matches!(id, OrdinaryTypeDefId::TypeAlias(_)))
     }
 
     /// What `path` is as a value, or why nobody knows it.

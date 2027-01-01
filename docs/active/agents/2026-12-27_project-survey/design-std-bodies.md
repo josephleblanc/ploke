@@ -1,6 +1,6 @@
 # Design: what the functions of the standard library do
 
-2026-12-30, lane `std`. Second half of [design-std.md](design-std.md); nothing of this is built. Question: for a function of `std` that ploke or one of its packages calls, what does it reach by itself, down to the foreign functions, intrinsics and assembly at the bottom? Until its body is read, `std::cmp::max` is "can't tell" like an unknown function.
+2026-12-30, lane `std`. Second half of [design-std.md](design-std.md). Built is one small part, [the functions with no steps](#built-the-functions-with-no-steps-2027-01-01). Question: for a function of `std` that ploke or one of its packages calls, what does it reach by itself, down to the foreign functions, intrinsics and assembly at the bottom? Until its body is read, `std::cmp::max` is "can't tell" like an unknown function.
 
 ## The idea
 
@@ -148,6 +148,25 @@ What rustc and rust-analyzer do, read in their source (rustc at the commit of 1.
 3. Answers for groups, used by `check-reach` in place of "a path outside".
 4. The other packages linked into `std` (`object`, `addr2line`, `unwind`, ..). `hashbrown` and `libc` are in the record.
 5. Both witnesses with planted faults, then the ways up from the ground against the list of doors.
+
+## Built: the functions with no steps (2027-01-01)
+
+`fn clone(&self) -> Self { *self }` of `u8` has an empty list of steps: it calls nothing, drops nothing and cannot panic. The record says so (`Code::Quiet`, `impls/known/quiet.rs`), and a use of it is stored as `quiet` in place of "any impl of `Clone`". It needs no ground, no list of edges and no answer of a person.
+
+**How it is found.** When the record is made, ploke's reader of code goes over the bodies in `core`, for six traits (`Clone`, `Default`, `PartialEq`, `PartialOrd`, `Ord`, `Hash`) and the impls for types of the language: numbers, `bool`, `char`, `!`, `()`, `&T`. They come from macros there, which are expanded as in any package. Quiet is a body whose every expression and use is named as harmless (`is_quiet_expr`, `is_quiet_use`). An open use, arithmetic, an index, a loop, a macro or a call makes it one that is not read, as before. No impl is listed by hand.
+
+| Trait | Runs nothing for | Stays open |
+|---|---|---|
+| `Clone` | each of these. For `()` the code is made by rustc | `clone_from`; tuples with parts and arrays, which clone their parts |
+| `Default` | numbers, `bool`, `char`, `()`, `&str`, `&[T]`, `&CStr` | |
+| `PartialEq` | `eq` and `ne` of numbers, `bool`, `char`, `()`; `eq` of `!` | `&T`, which calls that of `T` |
+| `PartialOrd` | `<`, `<=`, `>`, `>=` of numbers, `bool`, `char` | `partial_cmp`: of an integer it calls an intrinsic. Of a float and `()` it does not, but `Some` of the prelude leads out of the source, and then nothing in the body has a known type |
+| `Ord` | `cmp` of `()`, `!` | `cmp` of numbers and `char` calls an intrinsic, `three_way_compare` (the ground, H3); that of `bool` does arithmetic; `max`, `min`, `clamp` |
+| `Hash` | `()`, `!` | All others: they call a method of the `Hasher`, which can be ours |
+
+**How it is judged.** `what_scalars_run_is_read_from_their_code` has the whole list. `rustc_makes_nothing_else_for_what_runs_nothing` takes the address of each in one package and lets rustc print what it makes code for: these functions and no other. Programs on both sides are in `tests/rustc_reach` (`quiet_scalar_..`, `scalar_..`).
+
+This is the first answer of step 2. The later kinds of steps take the place of "not read" and leave `Quiet` as it is.
 
 ## The bottom: what a second tool does (2027-01-01)
 

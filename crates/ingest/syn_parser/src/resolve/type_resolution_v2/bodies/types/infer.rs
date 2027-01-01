@@ -1575,6 +1575,10 @@ impl<'a> Typing<'_, 'a, '_> {
             args: args.collect(),
             inputs,
             output: self.take(&own.output, &gap),
+            of: Some(Taker::Declared(
+                scheme.of,
+                usize::from(receiver.is_some() && !is_path),
+            )),
         }
     }
 
