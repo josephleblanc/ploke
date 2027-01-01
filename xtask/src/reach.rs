@@ -207,12 +207,14 @@ fn index(dir: &Path, config: &ParseWorkspaceConfig) -> Result<(Database, Trees),
     let mut parsed =
         info_span!("index/parse").in_scope(|| parsed.map_err(|e| failed(dir.display(), e)))?;
     info_span!("index/records: add to members").in_scope(|| add_packages(&mut parsed))?;
-    let trees = info_span!("index/read code").in_scope(|| stored::trees(&parsed))?;
+    let codes = stored::without_code(&mut parsed)?;
+    let (trees, typed) =
+        info_span!("index/read code").in_scope(|| stored::trees(&parsed, &codes))?;
     let db = info_span!("index/init database")
         .in_scope(Database::init_with_schema)
         .map_err(|e| failed("the database", e))?;
     info_span!("index/store")
-        .in_scope(|| db.store_workspace(parsed))
+        .in_scope(|| db.store_workspace_typed(parsed, typed))
         .map_err(|e| failed(dir.display(), e))?;
     Ok((db, trees))
 }
