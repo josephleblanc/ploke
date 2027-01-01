@@ -978,3 +978,417 @@ fn the_programs_of_the_review_have_a_doubt_before_cargo_runs_the_script_again() 
         );
     }
 }
+
+/// The program of the experiments on what Cargo builds a build script with: `start` runs the door under `loud`, and
+/// prints the moment at which the script ran. A script that runs again gives another moment.
+const RUN_DOOR: &str = "#![allow(warnings)]\n#[cfg(loud)] fn fill() { door(); }\n\
+    #[cfg(not(loud))] fn fill() {}\npub fn door() { println!(\"DOOR\"); }\n\
+    fn start() { fill(); }\nfn main() { println!(\"RUN={}\", env!(\"RUN\")); start(); }\n";
+const RUN_HEAD: &str = "println!(\"cargo:rerun-if-changed=build.rs\"); \
+    println!(\"cargo:rustc-check-cfg=cfg(loud)\"); \
+    println!(\"cargo:rustc-env=RUN={}\", \
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()); ";
+const APP: &str = "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+const DEP: &str = "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\
+    [features]\nloud = []\n";
+
+/// `true` when the code of `dep` says so under the feature, and `false` without it.
+fn loud_under_feature(is: &str) -> String {
+    format!(
+        "#[cfg(feature = \"loud\")] pub fn is_loud() -> bool {{ {is} }}\n\
+         #[cfg(not(feature = \"loud\"))] pub fn is_loud() -> bool {{ false }}\n"
+    )
+}
+
+fn files(items: &[(&str, &str)]) -> Vec<(String, String)> {
+    let items = items
+        .iter()
+        .map(|(path, text)| ((*path).to_string(), (*text).to_string()))
+        .collect::<Vec<_>>();
+    std::iter::once(("src/lib.rs".to_string(), String::new()))
+        .chain(items)
+        .collect()
+}
+
+fn texts(files: &[(String, String)]) -> Vec<(&str, &str)> {
+    files
+        .iter()
+        .map(|(path, text)| (path.as_str(), text.as_str()))
+        .collect()
+}
+
+/// What `cargo run -q` printed, when it could build.
+fn cargo_run(package: &Package, extra: &[&str]) -> Result<String, String> {
+    let mut arguments = vec!["run", "-q"];
+    arguments.extend(extra);
+    let done = Command::new("cargo")
+        .args(&arguments)
+        .current_dir(package.path())
+        .env_remove("RUSTFLAGS")
+        .output()
+        .expect("cargo runs");
+    let text = || String::from_utf8_lossy(&done.stdout);
+    done.status
+        .success()
+        .then(|| {
+            text()
+                .lines()
+                .find(|line| line.starts_with("RUN="))
+                .unwrap_or("no RUN")
+                .to_string()
+        })
+        .ok_or_else(|| String::from_utf8_lossy(&done.stderr).to_string())
+}
+
+fn ran_again(first: &str, second: &Result<String, String>) -> bool {
+    matches!(second, Ok(second) if second != first)
+}
+
+/// A package that uses a build dependency under a feature, with `dep` beside it in both forms.
+fn with_build_dep(manifest: &str, lib: &str, script: &str) -> Package {
+    Package::new(
+        "2021",
+        &texts(&files(&[
+            ("Cargo.toml", manifest),
+            ("build.rs", &script.replace("RUN_HEAD", RUN_HEAD)),
+            ("src/main.rs", RUN_DOOR),
+            ("dep/Cargo.toml", DEP),
+            ("dep/src/lib.rs", lib),
+            ("dep2/Cargo.toml", DEP),
+            ("dep2/src/lib.rs", &loud_under_feature("true")),
+            ("extra/Cargo.toml", &DEP.replace("\"dep\"", "\"extra\"")),
+            ("extra/src/lib.rs", ""),
+        ])),
+    )
+}
+
+const BY_FEATURE: &str =
+    "fn main() { RUN_HEAD if dep::is_loud() { println!(\"cargo::rustc-cfg=loud\"); } }";
+
+/// Cargo makes another unit for the build of a script when a build dependency is asked for with other features
+/// (`compute_metadata`: the features of every unit it needs are in the hash of its folder), and runs the script
+/// again. A feature of a dependency that has no `links` does not reach the script.
+#[test]
+fn a_build_dependency_with_other_features_makes_cargo_run_the_script_again() {
+    let plain = format!("{APP}[workspace]\n[build-dependencies]\ndep = {{ path = \"dep\" }}\n");
+    let loud = format!(
+        "{APP}[workspace]\n[build-dependencies]\ndep = {{ path = \"dep\", features = [\"loud\"] }}\n"
+    );
+    let package = with_build_dep(&plain, &loud_under_feature("true"), BY_FEATURE);
+    let first = cargo_run(&package, &[]).expect("calm build");
+    assert_eq!(doubt(&package.parse("")), None);
+    package.write("Cargo.toml", &loud);
+    assert_eq!(
+        doubt(&package.parse("")),
+        Some(ScriptDoubt::BuiltWith(
+            "`dep` with the features `loud`, and the last build had nothing".into()
+        ))
+    );
+    let second = cargo_run(&package, &[]);
+    assert!(ran_again(&first, &second), "{}", second.unwrap_or_default());
+    assert_eq!(doubt(&package.parse("")), None, "after the build");
+
+    // Without `links`, a feature of a dependency is not joined to the script.
+    let quiet = format!("{APP}[workspace]\n[build-dependencies]\ndep = {{ path = \"dep\" }}\n");
+    let normal = format!("{quiet}[dependencies]\nextra = {{ path = \"extra\" }}\n");
+    let normal_loud =
+        format!("{quiet}[dependencies]\nextra = {{ path = \"extra\", features = [\"loud\"] }}\n");
+    package.write("Cargo.toml", &normal);
+    let first = cargo_run(&package, &[]).expect("calm build");
+    assert_eq!(doubt(&package.parse("")), None);
+    package.write("Cargo.toml", &normal_loud);
+    assert_eq!(
+        doubt(&package.parse("")),
+        None,
+        "a feature of a dependency without `links`"
+    );
+    assert!(
+        !ran_again(&first, &cargo_run(&package, &[])),
+        "cargo does not run the script again"
+    );
+}
+
+/// The version of a `path` build dependency is the one of its manifest, and has to be the one of `Cargo.lock`; a
+/// requirement of a line has to be met by `Cargo.lock`. Cargo resolves again and makes other units.
+#[test]
+fn a_build_dependency_in_another_version_makes_cargo_run_the_script_again() {
+    let manifest = format!("{APP}[workspace]\n[build-dependencies]\ndep = {{ path = \"dep\" }}\n");
+    let lib = "pub fn is_loud() -> bool { env!(\"CARGO_PKG_VERSION\").starts_with(\"2\") }\n";
+    let package = with_build_dep(&manifest, lib, BY_FEATURE);
+    let first = cargo_run(&package, &[]).expect("calm build");
+    assert_eq!(doubt(&package.parse("")), None);
+    package.write("dep/Cargo.toml", &DEP.replace("0.1.0", "0.2.0"));
+    assert_eq!(
+        doubt(&package.parse("")),
+        Some(ScriptDoubt::BuiltWith(
+            "`dep` is version 0.2.0 now, and `Cargo.lock` has `0.1.0`".into()
+        ))
+    );
+    let second = cargo_run(&package, &[]);
+    assert!(ran_again(&first, &second), "{}", second.unwrap_or_default());
+    assert_eq!(doubt(&package.parse("")), None, "after the build");
+}
+
+/// A `path` build dependency from another folder: the place of a package is in the hash of its unit, whatever
+/// its name and version.
+#[test]
+fn a_build_dependency_from_another_folder() {
+    let here = format!("{APP}[workspace]\n[build-dependencies]\ndep = {{ path = \"dep\" }}\n");
+    let there = format!("{APP}[workspace]\n[build-dependencies]\ndep = {{ path = \"dep2\" }}\n");
+    let package = with_build_dep(&here, &loud_under_feature("false"), BY_FEATURE);
+    let first = cargo_run(&package, &[]).expect("calm build");
+    assert_eq!(doubt(&package.parse("")), None);
+    package.write("Cargo.toml", &there);
+    assert_eq!(
+        doubt(&package.parse("")),
+        Some(ScriptDoubt::BuiltWith(format!(
+            "`dep` was built from {}, and the manifest names {} now",
+            package.path().join("dep").display(),
+            package.path().join("dep2").display()
+        )))
+    );
+    let second = cargo_run(&package, &[]);
+    assert!(ran_again(&first, &second), "{}", second.unwrap_or_default());
+    assert_eq!(doubt(&package.parse("")), None, "after the build");
+}
+
+/// A dependency of the registry, from a folder that stands in for it: the requirement `0.2` is not met by the
+/// `0.1.0` of `Cargo.lock`.
+#[test]
+fn a_build_dependency_asked_for_in_another_version_of_the_registry() {
+    let root = tempfile::tempdir().expect("a folder");
+    let root = root.path().canonicalize().expect("a folder");
+    let registry = root.join("registry");
+    for (version, is) in [("0.1.0", "false"), ("0.2.0", "true")] {
+        let dir = registry.join(format!("dep-{version}"));
+        for (path, text) in [
+            ("Cargo.toml", DEP.replace("0.1.0", version)),
+            ("src/lib.rs", loud_under_feature(is)),
+            (".cargo-ok", String::new()),
+            (".cargo-checksum.json", "{\"files\":{}}".to_string()),
+        ] {
+            let file = dir.join(path);
+            fs::create_dir_all(file.parent().expect("a folder")).expect("a folder");
+            fs::write(file, text).expect("a file");
+        }
+    }
+    let config = format!(
+        "[source.crates-io]\nreplace-with = \"here\"\n[source.here]\ndirectory = \"{}\"\n",
+        registry.display()
+    );
+    let first = format!("{APP}[workspace]\n[build-dependencies]\ndep = \"0.1\"\n");
+    let second = format!("{APP}[workspace]\n[build-dependencies]\ndep = \"0.2\"\n");
+    let package = with_build_dep(&first, "", BY_FEATURE);
+    package.write(".cargo/config.toml", &config);
+    let calm = cargo_run(&package, &["--offline"]).expect("calm build");
+    assert_eq!(doubt(&package.parse("")), None);
+    package.write("Cargo.toml", &second);
+    assert_eq!(
+        doubt(&package.parse("")),
+        Some(ScriptDoubt::BuiltWith(
+            "`dep` is asked for in a version 0.2 now, and `Cargo.lock` has `0.1.0`".into()
+        ))
+    );
+    let loud = cargo_run(&package, &["--offline"]);
+    assert!(ran_again(&calm, &loud), "{}", loud.unwrap_or_default());
+    assert_eq!(doubt(&package.parse("")), None, "after the build");
+}
+
+/// A build dependency that the manifest adds was not in the build of the script: Cargo makes another unit and
+/// runs the script again. One that it takes away: Cargo uses the unit of an earlier build again.
+#[test]
+fn a_build_dependency_added_or_removed_makes_cargo_run_the_script_again() {
+    let one = format!("{APP}[workspace]\n[build-dependencies]\ndep = {{ path = \"dep\" }}\n");
+    let two = format!("{one}extra = {{ path = \"extra\" }}\n");
+    let package = with_build_dep(&one, &loud_under_feature("true"), BY_FEATURE);
+    let first = cargo_run(&package, &[]).expect("calm build");
+    assert_eq!(doubt(&package.parse("")), None);
+    package.write("Cargo.toml", &two);
+    assert_eq!(
+        doubt(&package.parse("")),
+        Some(ScriptDoubt::BuiltWith(
+            "`extra` is a build dependency now, and was not when the script was built".into()
+        ))
+    );
+    let second = cargo_run(&package, &[]);
+    assert!(ran_again(&first, &second), "{}", second.unwrap_or_default());
+    assert_eq!(doubt(&package.parse("")), None, "after the build");
+
+    // Taken away: Cargo builds nothing and uses the unit of the first build again, which is still fresh. The
+    // unit that had `extra` is not one that anything asks for now, and its result is not a second answer.
+    package.write("Cargo.toml", &one);
+    assert_eq!(doubt(&package.parse("")), None);
+    assert_eq!(
+        cargo_run(&package, &[]),
+        Ok(first.clone()),
+        "the first moment again"
+    );
+    assert_eq!(doubt(&package.parse("")), None, "after the build");
+}
+
+/// A package with `links` that a dependency asks for with other features: its script is another unit, and so is
+/// the script that reads what it gives. The name under `links` is in no hash: Cargo does not run the script again.
+#[test]
+fn a_feature_of_a_package_with_links_makes_cargo_run_the_script_again() {
+    let links = |name: &str| {
+        DEP.replace(
+            "edition = \"2021\"\n",
+            &format!("edition = \"2021\"\nlinks = \"{name}\"\n"),
+        )
+    };
+    let manifest = |features: &str| {
+        format!("{APP}[workspace]\n[dependencies]\ndep = {{ path = \"dep\"{features} }}\n")
+    };
+    let script = "fn main() { RUN_HEAD if std::env::var(\"DEP_DEP_KIND\").unwrap_or_default() == \"loud\" \
+        { println!(\"cargo::rustc-cfg=loud\"); } }";
+    let package = Package::new(
+        "2021",
+        &texts(&files(&[
+            ("Cargo.toml", &manifest("")),
+            ("build.rs", &script.replace("RUN_HEAD", RUN_HEAD)),
+            (
+                "src/main.rs",
+                &RUN_DOOR.replace("start(); }", "let _ = dep::nothing(); start(); }"),
+            ),
+            ("dep/Cargo.toml", &links("dep")),
+            (
+                "dep/build.rs",
+                "fn main() { println!(\"cargo:rerun-if-changed=build.rs\"); \
+                 println!(\"cargo::metadata=KIND={}\", if cfg!(feature = \"loud\") { \"loud\" } else { \"calm\" }); }",
+            ),
+            ("dep/src/lib.rs", "pub fn nothing() {}\n"),
+        ])),
+    );
+    let first = cargo_run(&package, &[]).expect("calm build");
+    assert_eq!(doubt(&package.parse("")), None);
+    package.write("Cargo.toml", &manifest(", features = [\"loud\"]"));
+    assert_eq!(
+        doubt(&package.parse("")),
+        Some(ScriptDoubt::DependencyChanged("dep".into()))
+    );
+    let second = cargo_run(&package, &[]);
+    assert!(ran_again(&first, &second), "{}", second.unwrap_or_default());
+    assert_eq!(doubt(&package.parse("")), None, "after the build");
+
+    // The name under `links` alone: no hash has it.
+    let quiet = cargo_run(&package, &[]).expect("calm build");
+    package.write("dep/Cargo.toml", &links("other"));
+    assert_eq!(
+        doubt(&package.parse("")),
+        None,
+        "another name under `links`"
+    );
+    assert!(!ran_again(&quiet, &cargo_run(&package, &[])));
+}
+
+/// `[patch]` in the workspace: the package of the registry is taken from the patch, which is another unit.
+#[test]
+fn a_patch_of_a_build_dependency_makes_cargo_run_the_script_again() {
+    let root = tempfile::tempdir().expect("a folder");
+    let root = root.path().canonicalize().expect("a folder");
+    let registry = root.join("registry");
+    let dir = registry.join("dep-0.1.0");
+    for (path, text) in [
+        ("Cargo.toml", DEP.to_string()),
+        ("src/lib.rs", loud_under_feature("false")),
+        (".cargo-ok", String::new()),
+        (".cargo-checksum.json", "{\"files\":{}}".to_string()),
+    ] {
+        let file = dir.join(path);
+        fs::create_dir_all(file.parent().expect("a folder")).expect("a folder");
+        fs::write(file, text).expect("a file");
+    }
+    let config = format!(
+        "[source.crates-io]\nreplace-with = \"here\"\n[source.here]\ndirectory = \"{}\"\n",
+        registry.display()
+    );
+    let plain = format!("{APP}[workspace]\n[build-dependencies]\ndep = \"0.1\"\n");
+    let patched = format!(
+        "{APP}[workspace]\n[patch.crates-io]\ndep = {{ path = \"dep2\" }}\n[build-dependencies]\ndep = \"0.1\"\n"
+    );
+    let package = with_build_dep(&plain, "", BY_FEATURE);
+    package.write(".cargo/config.toml", &config);
+    let calm = cargo_run(&package, &["--offline"]).expect("calm build");
+    assert_eq!(doubt(&package.parse("")), None);
+    package.write("Cargo.toml", &patched);
+    assert_eq!(
+        doubt(&package.parse("")),
+        Some(ScriptDoubt::BuiltWith(
+            "`dep` is named under `[patch]` now, and `Cargo.lock` has it from the registry".into()
+        ))
+    );
+    let loud = cargo_run(&package, &["--offline"]);
+    assert!(ran_again(&calm, &loud), "{}", loud.unwrap_or_default());
+}
+
+/// The flags of rustc are in the hash of the folder of a unit and in its record.
+#[test]
+fn rustflags_in_the_settings_make_cargo_run_the_script_again() {
+    let script = "fn main() { RUN_HEAD if cfg!(loud) { println!(\"cargo::rustc-cfg=loud\"); } }";
+    let package = with_build_dep(&format!("{APP}[workspace]\n"), "", script);
+    let first = cargo_run(&package, &[]).expect("calm build");
+    assert_eq!(doubt(&package.parse("")), None);
+    package.write(
+        ".cargo/config.toml",
+        "[build]\nrustflags = [\"--cfg\", \"loud\"]\n",
+    );
+    assert_eq!(
+        doubt(&package.parse("")),
+        Some(ScriptDoubt::BuiltWith(
+            "rustc was given nothing, and `--cfg`, `loud` now".into()
+        ))
+    );
+    let second = cargo_run(&package, &[]);
+    assert!(ran_again(&first, &second), "{}", second.unwrap_or_default());
+    assert_eq!(doubt(&package.parse("")), None, "after the build");
+}
+
+/// `rust-toolchain` names the compiler of the next build. Another one than that of the last build makes every
+/// unit another one. Nothing is built here: the toolchain is not installed.
+#[test]
+fn a_toolchain_file_that_names_another_compiler() {
+    let package = with_build_dep(&format!("{APP}[workspace]\n"), "", "fn main() { RUN_HEAD }");
+    cargo_run(&package, &[]).expect("calm build");
+    assert_eq!(doubt(&package.parse("")), None);
+    package.write(
+        "rust-toolchain.toml",
+        "[toolchain]\nchannel = \"1.100.0\"\n",
+    );
+    assert_eq!(
+        doubt(&package.parse("")),
+        Some(ScriptDoubt::BuiltWith(
+            "`rust-toolchain` names 1.100.0, and the last build was with 1.101.0".into()
+        ))
+    );
+    fs::remove_file(package.path().join("rust-toolchain.toml")).expect("a file");
+    package.write("rust-toolchain", "1.101\n");
+    assert_eq!(
+        doubt(&package.parse("")),
+        None,
+        "the version of the last build"
+    );
+}
+
+/// `build = "other.rs"`: another target is another unit. What the old unit has is not the result of that script.
+#[test]
+fn another_build_script_file_leaves_no_result() {
+    let package = with_build_dep(&format!("{APP}[workspace]\n"), "", "fn main() { RUN_HEAD }");
+    let first = cargo_run(&package, &[]).expect("calm build");
+    package.write(
+        "other.rs",
+        &"fn main() { RUN_HEAD }".replace("RUN_HEAD", RUN_HEAD),
+    );
+    package.write(
+        "Cargo.toml",
+        &format!("{APP}build = \"other.rs\"\n[workspace]\n"),
+    );
+    let graph = package.parse("");
+    assert!(
+        matches!(script(&graph), BuildScript::Gap(_)),
+        "{}",
+        script(&graph).kind_str()
+    );
+    let second = cargo_run(&package, &[]);
+    assert!(ran_again(&first, &second), "{}", second.unwrap_or_default());
+    assert_eq!(doubt(&package.parse("")), None, "after the build");
+}
