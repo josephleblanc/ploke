@@ -333,3 +333,8 @@ own_script_impl_in_a_module_in_code	door	door; fill; main; never::m::<impl Cup>:
 own_script_arm_around_an_impl	door	door; fill; main; never::<impl Cup>::fill; start
 own_script_select_around_an_impl	door	door; fill; main; never::<impl Cup>::fill; start
 quiet_own_script_block_without_an_impl	-	<Cup as Fill>::fill; fill; main; start
+own_script_use_with_self_before_a_glob_with_a_derive	door	<Foo as std::ops::Drop>::drop; door; main; start
+own_script_use_with_crate_before_a_glob_with_a_derive	door	<Foo as std::ops::Drop>::drop; door; low::run; main; start
+own_script_use_with_self_before_a_glob_with_a_attribute	door	<Foo as std::ops::Drop>::drop; door; main; start
+own_script_use_with_crate_before_a_glob_with_a_attribute	door	<Foo as std::ops::Drop>::drop; door; low::run; main; start
+own_script_use_of_another_module_before_the_prelude	door	door; low::drop; main; start

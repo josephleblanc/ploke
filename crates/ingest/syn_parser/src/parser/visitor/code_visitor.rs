@@ -43,6 +43,7 @@ use ploke_mbe::DeriveInput;
 use crate::parser::code::lower::can_have_impl;
 use crate::parser::expand::{CallKind, Entered, Entry, Hides, Marks, Source, StdMacro, Step};
 use crate::parser::nodes::AttributeInputId;
+use crate::parser::nodes::local_statics;
 use crate::parser::relations::*;
 use crate::parser::types::*;
 use crate::parser::visitor::calculate_cfg_hash_bytes;
@@ -1193,6 +1194,7 @@ impl<'a> CodeVisitor<'a> {
             argument: inside(&call.delimiter),
             in_extern_block: block.is_some(),
             has_impl: can_have_impl(call.tokens.clone()),
+            statics: local_statics(call.tokens.clone()),
         };
         let cfgs = [block.unwrap_or_default(), &cfgs].concat();
         if refused_derive(attrs, &self.state.decided).is_some() {

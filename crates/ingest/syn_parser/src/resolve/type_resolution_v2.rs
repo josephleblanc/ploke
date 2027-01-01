@@ -52,7 +52,7 @@ use super::{
     module_tree::ModuleTree,
     unresolved::{
         BUILTIN_TYPES, Binding, Cause, FirstWord, GraphIndex, Importable, ModuleNames, Namespace,
-        Namespaces, Place, UnresolvedType, UnresolvedTypeSource, has_own_names,
+        Namespaces, Place, Targets, UnresolvedType, UnresolvedTypeSource, has_own_names,
         outside::{Exports, OutsidePath},
         traits_here::TraitsHere,
     },
@@ -774,11 +774,9 @@ impl<'a> TypeRelationResolver<'a> {
         let Some((start, mut place)) = self.start_of_import(module, import)? else {
             return Ok(None);
         };
-        for name in import.source_path()[start..]
-            .iter()
-            .filter(|name| *name != "self")
-        {
-            match self.resolve_module(place, name, user, skip)? {
+        let names = import.source_path()[start..].iter();
+        for (at, name) in names.filter(|name| *name != "self").enumerate() {
+            match self.resolve_module(place, name, user.at_name(start + at), skip)? {
                 Inner::One(inner) => place = inner,
                 Inner::None | Inner::Several => return Ok(None),
             }
@@ -814,19 +812,20 @@ impl<'a> TypeRelationResolver<'a> {
         &self,
         module: ModuleNodeId,
         import: &ImportNode,
-    ) -> Result<Vec<Importable>, SynParserError> {
+    ) -> Result<Targets, SynParserError> {
         let path = import.source_path();
         if let ImportKind::ExternCrate(_) = import.kind {
             let root = self.names.root_of_extern_crate(import);
             let root = root.map(|root| Importable::Item(root.module.into()));
-            return Ok(root.into_iter().collect());
+            return Ok(Targets::known(root));
         }
         let user = self.names.around(import.id.into(), module);
         // An import does not hide what its own path goes through: `use error::error;`.
         let skip = Some(import.id);
         let Some((start, mut place)) = self.start_of_import(module, import)? else {
-            return Ok(Vec::new());
+            return Ok(Targets::default());
         };
+        let mut user = user.at_name(start);
         let mut names = path[start..].iter().filter(|name| *name != "self");
         let last = names.next_back();
         while let Some(name) = names.next() {
@@ -838,23 +837,26 @@ impl<'a> TypeRelationResolver<'a> {
                 {
                     let found = place.lookup(name, Namespace::Type, user, skip)?;
                     if self.names.has_more(&found) {
-                        return Ok(Vec::new());
+                        return Ok(Targets::default());
                     }
                     let variants = self.variants_of(&found);
                     let variants = variants.filter(|node| Some(&node.name) == last);
-                    return Ok(variants.map(|node| Importable::Variant(node.id)).collect());
+                    return Ok(Targets::known(
+                        variants.map(|node| Importable::Variant(node.id)),
+                    ));
                 }
-                Inner::None | Inner::Several => return Ok(Vec::new()),
+                Inner::None | Inner::Several => return Ok(Targets::default()),
             }
+            user = user.at_name(1);
         }
         if import.is_glob {
             let Some(name) = last else {
-                return Ok(Vec::new());
+                return Ok(Targets::default());
             };
             let mut found = place.lookup(name, Namespace::Type, user, skip)?;
             let inner = self.resolve_module(place, name, user, skip)?;
             if matches!(inner, Inner::Several) || self.names.has_more(&found) {
-                return Ok(Vec::new());
+                return Ok(Targets::default());
             }
             found.retain(|binding| {
                 let mut items = binding.items.iter();
@@ -865,15 +867,12 @@ impl<'a> TypeRelationResolver<'a> {
             });
             let variants = self.variants_of(&found);
             let variants = variants.map(|node| Importable::Variant(node.id));
-            return Ok(found
-                .iter()
-                .map(|binding| binding.id)
-                .chain(variants)
-                .collect());
+            let enums = found.iter().map(|binding| binding.id);
+            return Ok(Targets::known(enums.chain(variants)));
         }
         // `use self as other` and `use my_library as other`
         let Some(name) = last else {
-            return Ok(vec![Importable::Item(place.module.into())]);
+            return Ok(Targets::known([Importable::Item(place.module.into())]));
         };
         let is_self = import.is_self_import;
         // In edition 2015 a single name is a path from the root.
@@ -885,11 +884,16 @@ impl<'a> TypeRelationResolver<'a> {
             true => &[Namespace::Type][..],
             false => &Namespace::ALL[..],
         };
-        let mut found = Vec::new();
+        let (mut found, mut perhaps) = (Vec::new(), Vec::new());
         for &namespace in namespaces {
             // As in rustc, a macro from further up in the text hides those of the module.
             if namespace != Namespace::Macro || by_text.is_none() {
-                found.extend(place.lookup(name, namespace, user, skip)?);
+                for binding in place.lookup(name, namespace, user, skip)? {
+                    match binding.perhaps() {
+                        Some(why) => perhaps.push((namespace, why)),
+                        None => found.push(binding),
+                    }
+                }
             }
         }
         if is_self {
@@ -921,7 +925,10 @@ impl<'a> TypeRelationResolver<'a> {
         }
         targets.sort_unstable();
         targets.dedup();
-        Ok(targets)
+        Ok(Targets {
+            known: targets,
+            perhaps,
+        })
     }
 
     /// The variants of the enums that a name stands for.

@@ -216,6 +216,7 @@ impl VisitorState {
             cfgs,
             outer,
             has_impl: false,
+            statics: None,
             is_compared: false,
             definition: None,
             package: None,

@@ -1410,7 +1410,11 @@ fn what_is_not_read_can_hide_a_name_from_outside() {
 
 /// With a build script that never ran: what each use says that is called `name`, as it is written.
 fn uses_beside_a_script(text: &str, name: &str) -> Vec<String> {
-    let output = parse_with("2021", text, |folder| {
+    uses_in_edition("2021", text, name)
+}
+
+fn uses_in_edition(edition: &str, text: &str, name: &str) -> Vec<String> {
+    let output = parse_with(edition, text, |folder| {
         pin("1.101.0")(folder);
         std::fs::write(folder.join("build.rs"), "fn main() {}").expect("file");
     });
@@ -1535,6 +1539,15 @@ fn a_name_that_an_item_behind_a_script_can_have_is_open() {
             "#[cfg(loud)] mod low { pub fn drop(_: u8) {} } #[cfg(not(loud))] mod low {}",
             "{ use low::*; drop(1) }",
         ),
+        // By a `use` of this package
+        (
+            "mod low { #[cfg(loud)] pub fn drop(_: u8) {} } use low::drop;",
+            "drop(1)",
+        ),
+        (
+            "mod low { #[cfg(loud)] pub fn drop(_: u8) {} #[cfg(not(loud))] pub mod drop {} } use low::drop;",
+            "drop(1)",
+        ),
         // In the code itself
         ("fn on() {}", "{ #[cfg(loud)] fn on() {} on() }"),
         // Any name
@@ -1542,6 +1555,125 @@ fn a_name_that_an_item_behind_a_script_can_have_is_open() {
         ("#[cfg(loud)] #[other::make] fn on() {}", "drop(1)"),
     ];
     all_are_open(cases.map(|(around, call)| (around.to_string(), call)));
+}
+
+/// `thread_local!` of `std` makes a const for each name in its brackets. In the programs `thread_local_*` of
+/// tests/rustc_reach/fool.txt rustc takes it, and runs its first value.
+#[test]
+fn a_name_that_thread_local_makes_is_open() {
+    let all = "mod all { pub struct Cup; pub static FOO: Cup = Cup; }";
+    let made = "thread_local! { static ONE: u8 = 1; pub static FOO: u8 = 2 }";
+    let code = "fn go() { FOO.with(|_| {}); }";
+    for text in [
+        format!("{all} use all::*; {made} {code}"),
+        format!("{all} mod low {{ pub use crate::all::*; {made} }} use low::*; {code}"),
+        format!("{all} use all::*; {made} use self::FOO as BAR; fn go() {{ BAR.with(|_| {{}}); }}"),
+        format!("{all} use all::*; mod low {{ {made} }} use low::FOO; {code}"),
+        format!("{all} use all::*; fn go() {{ {made} FOO.with(|_| {{}}); }}"),
+        format!("{all} use all::*; thread_local! {{ static FOO: u8 }} {code}"),
+    ] {
+        let name = if text.contains("BAR.") { "BAR" } else { "FOO" };
+        let found = uses_beside_a_script(&text, name);
+        let is_open = |one: &String| one.contains(" ? ");
+        assert!(
+            !found.is_empty() && found.iter().all(is_open),
+            "{text}: {found:?}"
+        );
+    }
+    // It makes no other name, no type, and none that is seen elsewhere.
+    for (text, name) in [
+        (format!("{made} fn go() {{ drop(1); }}"), "drop"),
+        (
+            format!(
+                "{all} use all::*; mod low {{ thread_local! {{ static FOO: u8 = 1; }} }} use low::*; {code}"
+            ),
+            "FOO",
+        ),
+        (
+            "thread_local! { static String: u8 = 1; } fn go() { String::new(); }".to_string(),
+            "String::new",
+        ),
+    ] {
+        let found = uses_beside_a_script(&text, name);
+        let is_known = |one: &String| !one.contains(" ? ") && !one.contains(" any ");
+        assert!(
+            !found.is_empty() && found.iter().all(is_known),
+            "{text}: {found:?}"
+        );
+    }
+}
+
+/// What a derive on an item in code makes stands in the same block, and comes before what is further out. See
+/// `own_function_hidden_in_code_by_what_a_derive_makes` of tests/rustc_reach/hidden.txt.
+#[test]
+fn a_name_that_a_derive_in_code_can_make_is_open() {
+    for (code, is_open) in [
+        ("#[derive(other::Make)] struct Z; open();", true),
+        ("{ open(); } #[derive(other::Make)] struct Z;", true),
+        ("#[derive(other::Make)] struct Z; || open();", true),
+        ("#[derive(Debug)] struct Z; open();", false),
+        ("{ #[derive(other::Make)] struct Z; } open();", false),
+        ("#[derive(other::Make)] struct Z; crate::open();", false),
+    ] {
+        let text = format!("fn open() {{}} fn go() {{ {code} }}");
+        let name = match code.contains("crate::") {
+            true => "crate::open",
+            false => "open",
+        };
+        let found = uses_beside_a_script(&text, name);
+        assert!(
+            !found.is_empty() && found.iter().all(|one| one.contains(" ? ") == is_open),
+            "{text}: {found:?}"
+        );
+    }
+}
+
+/// rustc refuses a `use` whose first name is made by a macro and also brought by a glob import (E0659). It says nothing for a name
+/// further on, nor in edition 2015, and takes the nearer one. See the programs `use_*` of tests/rustc_reach/fool.txt.
+#[test]
+fn a_name_further_on_in_a_use_that_a_macro_can_make_is_open() {
+    let all = "mod all { pub mod Foo { pub fn go(_: u8) {} } pub fn val(_: u8) {} } use all::*;";
+    for hidden in [
+        "other::make!();",
+        "#[other::make] fn Foo();",
+        "#[cfg(loud)] #[other::make] enum Foo { go(u8) }",
+        "#[cfg(loud)] #[derive(other::Make)] enum Foo { go(u8) }",
+        "#[cfg(loud)] other::make!();",
+    ] {
+        for (edition, rest) in [
+            ("2021", "use self::Foo::go; fn on() { go(1); }"),
+            ("2021", "mod low { use crate::Foo::go; fn on() { go(1); } }"),
+            ("2021", "mod low { use super::Foo::go; fn on() { go(1); } }"),
+            (
+                "2021",
+                "use self::Foo::{self as Bar, go}; fn on() { go(1); }",
+            ),
+            ("2021", "mod low { use crate::Foo::*; fn on() { go(1); } }"),
+            ("2015", "use Foo::go; fn on() { go(1); }"),
+        ] {
+            let text = format!("{all} {hidden} {rest}");
+            let found = uses_in_edition(edition, &text, "go");
+            let is_open = |one: &String| one.contains(" ? ");
+            assert!(
+                !found.is_empty() && found.iter().all(is_open),
+                "{edition} {text}: {found:?}"
+            );
+        }
+    }
+    // Another kind of name in the same `use`
+    let text = format!(
+        "{all} mod low {{ pub fn Foo() {{}} other::make!(); }} use low::Foo; fn on() {{ Foo(); Foo::go(1); }}"
+    );
+    let found = uses_beside_a_script(&text, "Foo::go");
+    assert!(
+        found.iter().all(|one| one.contains(" ? ")) && !found.is_empty(),
+        "{found:?}"
+    );
+    let found = uses_beside_a_script(&text, "Foo");
+    assert!(
+        found.iter().all(|one| !one.contains(" ? ")) && !found.is_empty(),
+        "{found:?}"
+    );
 }
 
 /// A name that no nearer item can have stays certain.

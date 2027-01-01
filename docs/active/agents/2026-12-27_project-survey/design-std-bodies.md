@@ -280,7 +280,11 @@ For a tuple rustc makes the code of `clone`, one call for each part (`build_clon
 | A file that is missing | Open for each name | Open for each name |
 | A macro call that is not expanded | Open for each name | **Still taken as that of `std`.** A wrong "clear" needs a macro that makes a type called `Option` or `u16` |
 
-The rule is asked in one place, where a lookup goes on to what is further out (`Place::lookup_once`, `resolve/unresolved.rs`), so it also holds for a block, for the path of a `use` (there only for names that are written: rustc refuses the others, E0659), and for a `#[cfg(loud)] extern crate self as core;` in the whole package. A macro of `std` such as `thread_local!` makes only the names in its brackets, and these are not looked for.
+The rule is asked in one place, where a lookup goes on to what is further out (`Place::lookup_once`, `resolve/unresolved.rs`), so it also holds for a block, for the path of a `use`, and for a `#[cfg(loud)] extern crate self as core;` in the whole package. In a `use`, what can have any name does not count for the first name, as in `use Mode::go`: rustc refuses it if a macro makes a `Mode` and a `*` import has one too (E0659). In `use self::Mode::go`, in `use low::Mode::go` and in edition 2015 rustc takes the nearer one and says nothing, so there it counts.
+
+`thread_local!` makes a value for each name in its brackets. These are read from the text, each with its visibility (`local_statics`, `parser/nodes/unread.rs`); any name counts if the text is not what `thread_local!` takes. Whoever uses such a static has a gap with its name, and its first value and its `Drop` are behind that gap. There is no link to them.
+
+In the block of a const this costs a little: `proptest` has `#[macro_use] extern crate rusty_fork`, a package with dependencies, so a derive called `Clone` can be that of a procedural macro there, and could make a second `FloatTypes` beside the impls of `bitflags!`. rustc takes the one in the block (`own_type_hidden_in_a_block_by_what_a_derive_makes` in `tests/rustc_reach/hidden.txt`). So the header of `impl FromIterator for FloatTypes` is open, and with it `Vec<_>: FromIterator<&str>` in the members that use `proptest`.
 
 Members are the same: `#[cfg(loud)] fn fill(&self)` in an impl without a trait leaves the `fill` of a trait and of `Deref` open (`Unread::members`, `resolve/impls.rs`).
 

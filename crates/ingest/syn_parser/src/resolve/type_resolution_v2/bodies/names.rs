@@ -559,6 +559,11 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             if own.made_names.iter().any(is_first) {
                 maybe.push(End::Gap(BodyCause::MaybeMade));
             }
+            if let Some(key) = self.key_of(block) {
+                let names = &self.names.names.names;
+                let cause = names.doubt_in_block(key, (word, namespace_here), self.site.user)?;
+                maybe.extend(cause.map(|cause| End::Gap(BodyCause::Name(cause))));
+            }
             // Names that are written out come before those of `*`.
             let mut sure = Vec::new();
             for (number, import) in own.imports.iter().enumerate() {

@@ -45,6 +45,7 @@ use super::visitor::{MadePlace, OpenFile, visit_made_items, with_texts};
 use crate::discovery::{CrateContext, TargetKind};
 use crate::parser::code::lower::{calls_in_item, calls_without_impl};
 use crate::parser::graph::CodeGraph;
+use crate::parser::nodes::LocalStatic;
 use crate::parser::std_source::has_same_names;
 use crate::resolve::ModuleTreeError;
 use crate::resolve::module_files::Place;
@@ -296,6 +297,8 @@ pub(crate) enum CallKind {
         in_extern_block: bool,
         /// Whether `impl` or another call stands in the brackets. What the calls mean is only known later.
         has_impl: bool,
+        /// See [`MacroCall::statics`](crate::parser::nodes::MacroCall::statics).
+        statics: Option<Vec<LocalStatic>>,
     },
     /// `#[name]` on an item.
     Attribute {

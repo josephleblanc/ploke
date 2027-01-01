@@ -8,7 +8,7 @@ use crate::parser::types::VisibilityKind;
 use crate::parser::visitor::ActiveCfg;
 
 use super::type_resolution_v2::TypeRelationResolver;
-use super::unresolved::{Cause, GraphIndex, Importable, UnresolvedImport};
+use super::unresolved::{Cause, GraphIndex, Importable, Namespace, Perhaps, UnresolvedImport};
 use super::*;
 
 #[cfg(feature = "validate")]
@@ -91,6 +91,8 @@ pub struct ModuleTree {
     relations_by_target: FxHashMap<AnyNodeId, Vec<usize>>,
     /// The module that each glob import reads.
     glob_modules: FxHashMap<ImportNodeId, ModuleNodeId>,
+    /// What each import can bring in beside its links.
+    perhaps_imported: FxHashMap<(ImportNodeId, Namespace), Perhaps>,
     /// Whether each import has all its links.
     are_imports_settled: bool,
     /// The imports that `link_imports` could not link.
@@ -299,6 +301,7 @@ impl ModuleTree {
             relations_by_source: FxHashMap::default(),
             relations_by_target: FxHashMap::default(),
             glob_modules: FxHashMap::default(),
+            perhaps_imported: FxHashMap::default(),
             are_imports_settled: false,
             unresolved_imports: Vec::new(),
             paths_from_root: edition == Edition::E2015,
@@ -861,6 +864,7 @@ impl ModuleTree {
         loop {
             let resolver = TypeRelationResolver::new(index, self, library);
             let (mut found, mut globs) = (Vec::new(), Vec::new());
+            let mut perhaps = FxHashMap::default();
             for (module, id) in &imports {
                 let import = resolver.import(*id)?;
                 if self.module_of_glob(*id).is_some() {
@@ -876,7 +880,10 @@ impl ModuleTree {
                     found.extend(items.into_iter().map(|source| (source.into(), *id, true)));
                     continue;
                 }
-                for source in resolver.import_targets(*module, import)? {
+                let targets = resolver.import_targets(*module, import)?;
+                let all = targets.perhaps.into_iter();
+                perhaps.extend(all.map(|(namespace, why)| ((*id, namespace), why)));
+                for source in targets.known {
                     if !links.contains(&(source, *id)) {
                         found.push((source, *id, false));
                     }
@@ -884,6 +891,7 @@ impl ModuleTree {
             }
             let mut is_done = globs.is_empty();
             self.glob_modules.extend(globs);
+            self.perhaps_imported = perhaps;
             for (source, target, is_glob) in found {
                 // Without the item, which may come from a macro, imports can seem to stand for each other.
                 if is_glob || !self.leads_to(source, target) {
@@ -928,6 +936,15 @@ impl ModuleTree {
 
     pub(super) fn are_imports_settled(&self) -> bool {
         self.are_imports_settled
+    }
+
+    /// Why an import that leads to items can also bring in something in `namespace`, where none of them has a name.
+    pub(super) fn perhaps_imported(
+        &self,
+        import: ImportNodeId,
+        namespace: Namespace,
+    ) -> Option<Perhaps> {
+        self.perhaps_imported.get(&(import, namespace)).copied()
     }
 
     /// The module that a glob import reads, once it is linked.

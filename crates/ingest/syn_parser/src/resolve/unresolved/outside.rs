@@ -313,6 +313,7 @@ impl<'a> ModuleNames<'a> {
 
         while let [name, after @ ..] = rest {
             place = place.definition();
+            let user = user.at_name(path.len() - rest.len());
             let is_last = after.iter().all(|name| name == "self");
             let namespaces = match is_last {
                 true => namespaces,
