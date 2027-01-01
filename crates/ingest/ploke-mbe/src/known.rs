@@ -2,7 +2,7 @@
 //! anything: also an impl for a type that it does not stand on.
 
 /// A derive or attribute of a package that adds nothing to the program but impls of `traits` for the item that it is on. It
-/// makes no impl without a trait and no other item, and it leaves the names of functions as they are.
+/// makes no impl without a trait, no `fn drop` and no other item, and it leaves the names of functions as they are.
 ///
 /// What the user writes in its attributes is not counted: `#[arg(default_value_t = { impl Lamp { .. } 1 })]`.
 #[derive(Debug, PartialEq, Eq)]
@@ -11,7 +11,7 @@ pub struct KnownMacro {
     pub package: &'static str,
     /// For a derive the one in `#[proc_macro_derive(name)]`.
     pub name: &'static str,
-    /// The last names of the traits, as the macro writes them.
+    /// The last names of the traits, as the macro writes them. Where it is used, such a name can lead to another trait.
     pub traits: &'static [&'static str],
     /// The function or method that it is on keeps all but the code in its braces, word for word: its other attributes, its
     /// visibility and its signature. So whoever calls it gets what is written.

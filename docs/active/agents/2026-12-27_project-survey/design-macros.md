@@ -267,6 +267,8 @@ The rules give all that the macro writes: the second struct (`ExpectedLamp`, `La
 
 **A function under `instrument`** is for its callers what is written: the macro changes the code in the braces and nothing else (`KnownMacro::keeps_signature`, compared word for word with what rustc has after it). That holds for a function or method only, and only if no other attribute macro stands on it or around it. Its own code stays unknown, as the macro adds calls that depend on who listens to `tracing`.
 
+**What a line leaves open.** A known derive makes impls of traits for its own item. So the item has no other method without a trait, no `Drop`, and its fields are those that are written (`Impls::can_implement`). Whether it has a trait stays open for each trait, not only for those in `traits`: the macro writes a path such as `clap::Parser`, and where it is used that can be `pub use crate::Glow as Parser`. A known attribute adds no item to an impl or trait. `async_trait` writes another signature, so what such a method gives back is open, and which method is called is not.
+
 **In the database** a package is stored with what the macro made then. So an edit of the macro, or of the lock file, makes its users outdated (`Database::crates_with_other_macros`).
 
 **Not chosen:** a line by hand without a hash, since it would be wrong after the next edit. Running the macro, which is question 23 of the owner. Reading the code of the macro to see what it can make: what `quote!` gets is known at run time only, and a wrong "cannot make an impl" would be a wrong "clear".

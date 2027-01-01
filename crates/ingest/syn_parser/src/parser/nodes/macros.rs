@@ -184,14 +184,6 @@ impl MacroCall {
         is_made && is_derive && self.package.is_some() && self.has_impl
     }
 
-    /// Whether this derive or attribute, which is not expanded, can make an impl of a trait with this name, or one without a
-    /// trait. `is_own`: for the item that it is on, and not for another type.
-    pub fn can_implement(&self, of_trait: Option<&str>, is_own: bool) -> bool {
-        self.known_macro().is_none_or(|known| {
-            is_own && of_trait.is_some_and(|of_trait| known.traits.contains(&of_trait))
-        })
-    }
-
     /// What the made items belong to, or the item that has the type.
     pub fn owner(&self) -> AnyNodeId {
         match self.place {

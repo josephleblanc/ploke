@@ -1,16 +1,25 @@
 //! What others see of a function under an attribute macro that is known: `KnownMacro::keeps_signature`.
 
+use ploke_core::Answer;
 use syn_parser::parser::bodies::UseKind;
-use syn_parser::{KnownPackages, parse_crate_with_packages};
+use syn_parser::{KnownPackages, ParserOutput, parse_crate_with_packages};
 
-use super::body_names::{pin, uses_of_parsed};
+use super::body_names::{pin, reports, uses_of_parsed};
 use super::dependency_macros::write_files;
 
 const TRACING: &str = "tracing-attributes 0.1.31";
 
-/// Whether all method calls are certain in an app with this code. The macros are those of four packages of crates.io, where
-/// `tracing` is the name and version of the one with `instrument`.
+/// Whether all method calls are certain in an app with this code. `tracing`: as in [`parsed`].
 fn is_certain(tracing: &str, code: &str) -> bool {
+    let output = parsed(tracing, code);
+    let found = uses_of_parsed(&output, code, |kind| kind == UseKind::MethodCall);
+    assert!(!found.is_empty(), "{code}");
+    found.iter().all(|one| !one.contains('?'))
+}
+
+/// An app with this code. The macros are those of packages of crates.io, where `tracing` is the name and version of the one
+/// with `instrument`.
+fn parsed(tracing: &str, code: &str) -> ParserOutput {
     let dir = tempfile::tempdir().expect("a folder");
     let attributes = |names: &[&str]| {
         let one = |name: &&str| {
@@ -22,6 +31,12 @@ fn is_certain(tracing: &str, code: &str) -> bool {
         (tracing, attributes(&["instrument", "other"])),
         ("tokio-macros 2.7.0", attributes(&["main", "test"])),
         ("async-trait 0.1.88", attributes(&["async_trait"])),
+        (
+            "clap_derive 4.5.49",
+            "#[proc_macro_derive(Parser)] pub fn parser(_: T) -> T { panic!() }\n\
+             #[proc_macro_derive(Other)] pub fn other(_: T) -> T { panic!() }\n"
+                .to_string(),
+        ),
         (
             "serde_derive 1.0.228",
             "#[proc_macro_derive(Serialize, attributes(serde))] pub fn serialize(_: T) -> T { panic!() }\n\
@@ -62,10 +77,7 @@ fn is_certain(tracing: &str, code: &str) -> bool {
     let app = dir.path().join("app");
     pin("1.101.0")(&app);
     let known = KnownPackages::in_home(dir.path().join("home"));
-    let output = parse_crate_with_packages(&app, &known).expect("parses");
-    let found = uses_of_parsed(&output, code, |kind| kind == UseKind::MethodCall);
-    assert!(!found.is_empty(), "{code}");
-    found.iter().all(|one| !one.contains('?'))
+    parse_crate_with_packages(&app, &known).expect("parses")
 }
 
 /// `around` stands on a module, `places` on the five functions in it, and `rest` on the items around those.
@@ -192,9 +204,15 @@ fn a_known_macro_makes_no_trait_for_the_code_beside_it() {
         ),
         ("#[tracing_attributes::instrument] fn z() {}", true),
         ("#[tokio_macros::main] async fn z() {}", true),
-        ("#[async_trait::async_trait] trait Z { async fn z(&self); }", true),
+        (
+            "#[async_trait::async_trait] trait Z { async fn z(&self); }",
+            true,
+        ),
         ("#[tracing_attributes::other] fn z() {}", false),
-        ("trait Z { #[tracing_attributes::other] fn z(&self); }", false),
+        (
+            "trait Z { #[tracing_attributes::other] fn z(&self); }",
+            false,
+        ),
         ("#[derive(serde_derive::Other)] struct Z;", false),
         // Only nightly Rust has it, and nothing here says what it makes.
         ("#[derive_const(Clone)] struct Z;", false),
@@ -204,5 +222,74 @@ fn a_known_macro_makes_no_trait_for_the_code_beside_it() {
              fn go(cup: Cup) {{ {item} cup.glow(); }}\n"
         );
         assert_eq!(is_certain(TRACING, &code), expected, "{item}");
+    }
+}
+
+/// A known derive makes impls of traits for the type that it is on, and nothing else: no method without a trait, no `Drop` and no
+/// field. Which traits these are stays open. rustc 1.101.0 with clap 4.5.53 runs `Glow::glow` for the last call here, since the
+/// derive writes `impl clap::Parser for Cup {}`, and `clap` is the module.
+#[test]
+fn a_known_derive_makes_no_method_without_a_trait() {
+    let code = |derives: &str, call: &str| {
+        format!(
+            "#[derive({derives})] pub struct Cup {{ a: u8 }}\n\
+             pub mod clap {{ pub use crate::Glow as Parser; }}\n\
+             pub trait Glow {{ fn glow(&self) -> u8 {{ 1 }} }}\n\
+             pub trait Calm {{ fn glow(&self) -> u8; }}\n\
+             impl Calm for &Cup {{ fn glow(&self) -> u8 {{ 2 }} }}\n\
+             pub trait Shade {{ fn shade(&self) -> u8; }}\n\
+             impl Shade for Cup {{ fn shade(&self) -> u8 {{ 3 }} }}\n\
+             fn go(cup: Cup) {{ {call}; }}\n"
+        )
+    };
+    let (parser, other) = ("clap_derive::Parser", "clap_derive::Other");
+    for (derives, call, expected) in [
+        (parser, "cup.shade()", true),
+        ("Debug, clap_derive::Parser", "cup.shade()", true),
+        (other, "cup.shade()", false),
+        (
+            "clap_derive::Parser, clap_derive::Other",
+            "cup.shade()",
+            false,
+        ),
+        ("Debug", "(&cup).glow()", true),
+        (parser, "(&cup).glow()", false),
+    ] {
+        let found = is_certain(TRACING, &code(derives, call));
+        assert_eq!(found, expected, "{derives}: {call}");
+    }
+    // A drop that runs nothing is no use at all.
+    for (derives, is_open) in [(parser, false), (other, true)] {
+        let output = parsed(TRACING, &code(derives, "cup.shade()"));
+        let reports = reports(&output);
+        let mut uses = reports.iter().flat_map(|report| &report.uses);
+        let found =
+            uses.any(|one| one.kind == UseKind::Drop && matches!(one.leads, Answer::AtLeast(_)));
+        assert_eq!(found, is_open, "the drop of a type with {derives}");
+    }
+}
+
+/// `async_trait` makes another signature of each `async fn`, and no more items. So the method that is called is known, and what it
+/// gives is not.
+#[test]
+fn async_trait_adds_no_item() {
+    let code = |attribute: &str, call: &str| {
+        format!(
+            "pub struct Lamp; pub struct Cup;\n\
+             impl Cup {{ pub fn glow(&self) {{}} }}\n\
+             {attribute} pub trait Give {{ async fn give(&self) -> Cup; fn same(&self) -> Cup {{ Cup }} }}\n\
+             {attribute} impl Give for Lamp {{ async fn give(&self) -> Cup {{ Cup }} }}\n\
+             fn go(lamp: Lamp) {{ {call}; }}\n"
+        )
+    };
+    let known = "#[async_trait::async_trait]";
+    for (attribute, call, expected) in [
+        (known, "lamp.give()", true),
+        (known, "lamp.same()", true),
+        (known, "lamp.same().glow()", false),
+        ("#[tracing_attributes::other]", "lamp.give()", false),
+    ] {
+        let found = is_certain(TRACING, &code(attribute, call));
+        assert_eq!(found, expected, "{attribute}: {call}");
     }
 }

@@ -179,7 +179,8 @@ impl<'a> Impls<'a> {
             }
         }
         // An attribute can also change the fields.
-        running.doubt(self.macros_on(id).map(Doubt::Macro));
+        let drop = self.trait_of_std("ops", "Drop");
+        running.doubt(self.macros_on(id, &drop).map(Doubt::Macro));
         if !has_one {
             let of_trait = TraitRef {
                 key: self.trait_of_std("ops", "Drop"),
@@ -246,7 +247,7 @@ impl<'a> Impls<'a> {
         Ok(())
     }
 
-    fn trait_of_std(&self, module: &str, name: &str) -> TraitKey {
+    pub(super) fn trait_of_std(&self, module: &str, name: &str) -> TraitKey {
         let path = ["std", module, name].map(str::to_string);
         let id = self.links.known.trait_at(&path);
         TraitKey::Std(id.unwrap_or_else(|| panic!("`std_items.rs` has no `{module}::{name}`")))

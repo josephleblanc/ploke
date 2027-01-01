@@ -135,9 +135,9 @@ impl<'a> Visit<'a> for Found {
             self.add_head(&item.attrs, &item.sig, has_code);
         }
         self.add(associated(match item {
-            syn::TraitItem::Fn(item) => &item.sig.ident,
-            syn::TraitItem::Const(item) => &item.ident,
-            syn::TraitItem::Type(item) => &item.ident,
+            syn::TraitItem::Fn(item) => ("fn", &item.sig.ident, item.default.is_some()),
+            syn::TraitItem::Const(item) => ("const", &item.ident, item.default.is_some()),
+            syn::TraitItem::Type(item) => ("type", &item.ident, item.default.is_some()),
             item => panic!("an item more: {}", item.to_token_stream()),
         }));
         visit::visit_trait_item(self, item);
@@ -145,14 +145,16 @@ impl<'a> Visit<'a> for Found {
 
     fn visit_impl_item(&mut self, item: &'a syn::ImplItem) {
         if let syn::ImplItem::Fn(item) = item {
+            // ploke takes from this that a type with such a macro has no `Drop` from it.
+            assert_ne!(item.sig.ident, "drop", "a known macro makes this");
             let vis = item.vis.to_token_stream();
             let rest = format!("{} {vis}", item.defaultness.to_token_stream());
             self.add_head(&item.attrs, &item.sig, &rest);
         }
         self.add(associated(match item {
-            syn::ImplItem::Fn(item) => &item.sig.ident,
-            syn::ImplItem::Const(item) => &item.ident,
-            syn::ImplItem::Type(item) => &item.ident,
+            syn::ImplItem::Fn(item) => ("fn", &item.sig.ident, true),
+            syn::ImplItem::Const(item) => ("const", &item.ident, true),
+            syn::ImplItem::Type(item) => ("type", &item.ident, true),
             item => panic!("an item more: {}", item.to_token_stream()),
         }));
         visit::visit_impl_item(self, item);
@@ -164,8 +166,9 @@ impl<'a> Visit<'a> for Found {
     }
 }
 
-fn associated(name: &syn::Ident) -> String {
-    format!("item {name}")
+/// `has_value`: an impl can leave out the item of the trait.
+fn associated((kind, name, has_value): (&str, &syn::Ident, bool)) -> String {
+    format!("item {kind} {name} {has_value}")
 }
 
 fn is_marker(attribute: &syn::Attribute) -> bool {
