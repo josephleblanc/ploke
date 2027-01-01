@@ -3420,3 +3420,81 @@ pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 #![allow(warnings)]
 fn start() { cup::fill(); }
 fn main() { start(); }
+
+== outside_script_select_items
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+cfg_select! { loud => { pub fn fill() { door() } } _ => { pub fn fill() {} } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== outside_script_select_in_body
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub fn fill() { cfg_select! { loud => { door() } _ => {} } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }
+
+== outside_script_select_by_path
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+cup = { path = "cup" }
+[workspace]
+exclude = ["cup"]
+--- cup/Cargo.toml
+[package]
+name = "cup"
+version = "0.1.0"
+edition = "2021"
+--- cup/build.rs
+fn main() { println!("cargo:rustc-check-cfg=cfg(loud)"); println!("cargo:rustc-cfg=loud"); }
+--- cup/src/lib.rs
+#![allow(warnings)]
+pub fn fill() { core::cfg_select! { not(loud) => {} _ => { door() } } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- src/main.rs
+#![allow(warnings)]
+fn start() { cup::fill(); }
+fn main() { start(); }

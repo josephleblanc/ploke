@@ -786,6 +786,28 @@ mod tests {
         assert_eq!(builds("", "not(proc_macro)"), (true, true, false));
     }
 
+    /// A package whose text asks its build script gets no record while nobody knows what the script says.
+    #[test]
+    fn a_text_asks_the_script_by_each_form_of_a_condition() {
+        use crate::parser::visitor::cfg_attr::asks_script;
+        let (unknown, none) = (active("", true), active("", false));
+        for (text, expected) in [
+            ("#[cfg(loud)] fn a() {}", true),
+            ("#[cfg_attr(loud, path = \"b.rs\")] mod a;", true),
+            ("#[cfg_attr(loud, inline)] fn a() {}", false),
+            ("cfg_select! { loud => { fn a() {} } _ => {} }", true),
+            ("fn a() { core::cfg_select! { not(loud) => {} _ => { b() } } }", true),
+            ("include!(concat!(env!(\"OUT_DIR\"), \"/a.rs\"));", true),
+            ("include!(\"a.rs\");", false),
+            ("macro_rules! m { () => { #[cfg(loud)] fn a() {} } }", true),
+            ("#[cfg(any(windows, unix))] fn a() {}", false),
+        ] {
+            assert_eq!(asks_script(text, &unknown), expected, "{text}");
+            let without = expected && text.starts_with("include!");
+            assert_eq!(asks_script(text, &none), without, "no script: {text}");
+        }
+    }
+
     #[test]
     fn an_unknown_target_is_named_with_where_it_comes_from() {
         let Err(unknown) = target_info("no-such-target") else {
