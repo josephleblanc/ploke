@@ -101,6 +101,8 @@ pub struct Program {
     /// A bit for each entry, `width` numbers for each function.
     reached: Vec<u64>,
     width: usize,
+    /// Whether what a function reaches is only in tables that it fills: see [`Self::only_fills_tables`].
+    fills_tables: Vec<bool>,
     by_key: ByName,
     by_loose: ByName,
 }
@@ -151,16 +153,30 @@ impl Program {
         found
     }
 
-    /// The functions that a piece has become.
-    pub fn named(&self, name: &Name) -> Vec<usize> {
-        let exact = self.by_key.get(&name.key());
-        let found = exact.or_else(|| self.by_loose.get(&name.loose_key()?));
-        found.into_iter().flatten().map(|at| *at as usize).collect()
+    /// The functions that a piece has become. `is_other`: whether a piece has this key. Two types can have one name in two modules,
+    /// and then a function that is the other's by its whole path is not this one's.
+    pub fn named(&self, name: &Name, is_other: impl Fn(&str) -> bool) -> Vec<usize> {
+        let to_place = |at: &u32| *at as usize;
+        if let Some(exact) = self.by_key.get(&name.key()) {
+            return exact.iter().map(to_place).collect();
+        }
+        let loose = name
+            .loose_key()
+            .and_then(|key| self.by_loose.get(&key))
+            .into_iter();
+        let mut found: Vec<_> = loose.flatten().map(to_place).collect();
+        found.retain(|at| !is_other(&self.functions[*at].name.key()));
+        found
     }
 
     /// Those of them that can be this closure.
-    pub fn numbered(&self, name: &Name, number: &Number) -> Vec<usize> {
-        let mut found = self.named(name);
+    pub fn numbered(
+        &self,
+        name: &Name,
+        number: &Number,
+        is_other: impl Fn(&str) -> bool,
+    ) -> Vec<usize> {
+        let mut found = self.named(name, is_other);
         found.retain(|at| {
             let numbers = numbers(&self.functions[*at].name.path);
             numbers.is_none_or(|numbers| number.can_be(&numbers))
@@ -169,9 +185,9 @@ impl Program {
     }
 
     /// How many different closures a function has here. All have one name in the pieces.
-    pub fn versions(&self, closure: &Name) -> usize {
+    pub fn versions(&self, closure: &Name, is_other: impl Fn(&str) -> bool) -> usize {
         let paths = self
-            .named(closure)
+            .named(closure, is_other)
             .into_iter()
             .map(|at| &self.functions[at].name.path);
         paths.collect::<HashSet<_>>().len()
@@ -185,6 +201,13 @@ impl Program {
             .flat_map(|(_, at)| at)
             .map(|at| *at as usize)
             .collect()
+    }
+
+    /// `n as &dyn Node` puts the methods of a type into a table and runs none of them. They count as reached, as somebody can call
+    /// them from there. But such a call has no known target. So where neither a function that is called leads to the list nor
+    /// something unknown runs, also not in a panic or in what `cut.txt` accepts, they do not run.
+    pub fn only_fills_tables(&self, function: usize) -> bool {
+        self.fills_tables[function]
     }
 
     pub fn reached(&self, function: usize) -> BTreeSet<Entry> {
@@ -283,8 +306,11 @@ struct Code {
 }
 
 /// A call after its target was looked up.
+#[derive(Clone)]
 enum Target {
     Function(u32),
+    /// One in a table whose address is taken, such as that of a `dyn`.
+    InTable(u32),
     Named(String),
     Open,
     System,
@@ -360,7 +386,7 @@ impl Code {
         };
         let is_empty = |number: u64| !self.slots.contains_key(&(place + 8 * number));
         let first = function(0);
-        found.extend(first.map(Target::Function));
+        found.extend(first.map(Target::InTable));
         let start = match () {
             // Without the first condition the place in the source that a panic names is taken for a table.
             () if (is_empty(0) || first.is_some()) && is_empty(1) && is_empty(2) => 3,
@@ -368,7 +394,7 @@ impl Code {
             () => return,
         };
         let others = (start..).map_while(function);
-        found.extend(others.map(Target::Function));
+        found.extend(others.map(Target::InTable));
     }
 
     /// Code of Rust that `std` can only run because somebody gave it to the program, such as an allocator of ours or of a package.
@@ -395,8 +421,10 @@ impl Code {
                 match target {
                     Target::Open => hiding[at] = true,
                     // Such as an allocator.
-                    Target::Function(to) if self.is_foreign_to_std(*to) => hiding[at] = true,
-                    Target::Function(to) => {
+                    Target::Function(to) | Target::InTable(to) if self.is_foreign_to_std(*to) => {
+                        hiding[at] = true;
+                    }
+                    Target::Function(to) | Target::InTable(to) => {
                         let to = *to as usize;
                         above[to].push(at);
                         if !closed[to] && self.functions[to].is_rust() {
@@ -440,7 +468,7 @@ impl Code {
             }
             for target in self.targets(function) {
                 let name = match target {
-                    Target::Function(to) => {
+                    Target::Function(to) | Target::InTable(to) => {
                         let callee = &self.functions[to as usize];
                         let path = &callee.name.path;
                         let arch = path.strip_prefix("core::core_arch::");
@@ -462,25 +490,54 @@ impl Code {
                 }
             }
         }
-        self.walked(calls, direct, entries, ours)
+        let fills_tables = vec![false; self.functions.len()];
+        self.walked(calls, direct, entries, fills_tables, ours)
     }
 
     fn program(self, doors: &Doors, cut: &Cuts, ours: &HashSet<String>) -> Program {
         let count = self.functions.len();
         let targets = self.functions.iter().map(|function| self.targets(function));
-        let targets: Vec<_> = targets.collect();
+        let mut targets: Vec<_> = targets.collect();
         let names = self.functions.iter().map(|function| &function.name);
         let mut cuts: Vec<_> = names.map(|name| cut.of(&name.path)).collect();
-        let is_given =
-            |target: &Target| matches!(target, Target::Function(at) if self.is_foreign_to_std(*at));
+        let is_given = |target: &Target| matches!(target, Target::Function(at) | Target::InTable(at) if self.is_foreign_to_std(*at));
         // With another allocator than that of `std`, nearly all of `std` runs it, so nothing but panics is left out.
         let mut memory = (0..count).filter(|at| cuts[*at] == Some(Cut::Memory));
         if memory.any(|at| targets[at].iter().any(is_given)) {
             cuts.iter_mut()
                 .for_each(|cut| *cut = cut.filter(|cut| *cut == Cut::Panic));
         }
+        let (calls, direct, entries) = self.graph(&targets, &cuts, doors, cut);
+
+        // The same without tables, and with nothing left out that runs what it is given: `unwrap` prints the error from a table.
+        for all in &mut targets {
+            all.retain(|target| !matches!(target, Target::InTable(_)));
+        }
+        for cut in &mut cuts {
+            *cut = cut.filter(|cut| *cut == Cut::Memory);
+        }
+        let (mut by_calls, by_itself, _) = self.graph(&targets, &cuts, doors, cut);
+        self.add_closures(&mut by_calls);
+        let by_itself: Vec<_> = by_itself
+            .iter()
+            .map(|all| if all.is_empty() { vec![] } else { vec![0] })
+            .collect();
+        let runs = spread(&by_calls, &by_itself, 1);
+        let fills_tables = runs.iter().map(|runs| *runs == 0).collect();
+        self.walked(calls, direct, entries, fills_tables, ours)
+    }
+
+    /// For each function those of its calls that are followed, and what it reaches by itself.
+    fn graph(
+        &self,
+        targets: &[Vec<Target>],
+        cuts: &[Option<Cut>],
+        doors: &Doors,
+        cut: &Cuts,
+    ) -> (Vec<Vec<u32>>, Vec<Vec<usize>>, Entries) {
+        let count = self.functions.len();
         let is_left_out = |at: usize| cuts[at].is_some_and(|cut| cut != Cut::Given);
-        let (closed, hiding) = self.closed(&targets, &cuts);
+        let (closed, hiding) = self.closed(targets, cuts);
 
         let mut entries = Entries::default();
         let mut calls = vec![Vec::new(); count];
@@ -507,8 +564,10 @@ impl Code {
                         }
                         continue;
                     }
-                    Target::Function(to) if is_left_out(*to as usize) => continue,
-                    Target::Function(to) => *to,
+                    Target::Function(to) | Target::InTable(to) if is_left_out(*to as usize) => {
+                        continue;
+                    }
+                    Target::Function(to) | Target::InTable(to) => *to,
                 };
                 let callee = &self.functions[to as usize];
                 if !callee.is_rust() {
@@ -534,7 +593,7 @@ impl Code {
                 }
             }
         }
-        self.walked(calls, direct, entries, ours)
+        (calls, direct, entries)
     }
 
     fn walked(
@@ -542,6 +601,7 @@ impl Code {
         mut calls: Vec<Vec<u32>>,
         direct: Vec<Vec<usize>>,
         entries: Entries,
+        fills_tables: Vec<bool>,
         ours: &HashSet<String>,
     ) -> Program {
         self.add_closures(&mut calls);
@@ -572,6 +632,7 @@ impl Code {
             entries: entries.all,
             reached,
             width,
+            fills_tables,
             by_key,
             by_loose,
         }

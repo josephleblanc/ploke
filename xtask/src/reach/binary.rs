@@ -5,7 +5,8 @@
 //! `dyn` or of a function in a value is unknown to it. A piece without a function in the programs is not judged at all.
 //!
 //! Run it after each merge that lets something new be `clear`: `cargo xtask check-reach --binary ploke-tui ploke-eval`. A `clear`
-//! piece that reaches something on the list is a hole, and an error. After a change of the walk itself run `--binary --programs`.
+//! piece that reaches something on the list is a hole, and an error. Closures that it cannot tell from others of their function are
+//! only listed, unless all of these are `clear`. After a change of the walk itself run `--binary --programs`.
 //!
 //! `xtask/reach/cut.txt` loosens the judge. A new line there needs a reason, and a second person or agent who has checked it.
 
@@ -30,6 +31,7 @@ use self::doors::Doors;
 use self::drops::Below;
 use self::names::Name;
 use self::program::{Entry, Program};
+use super::closures::Number;
 use super::facts::{Facts, Piece, PieceKind};
 use super::lists::{Forbidden, Guard};
 use super::spread::{Verdict, spread};
@@ -136,6 +138,8 @@ enum Judged {
     /// A const or static: rustc works it out while it compiles, and it leaves no function.
     Value,
     NotThere,
+    /// What is reached stands in tables that it fills, and it calls nothing from a table.
+    OnlyTables,
     /// Nothing is reached, but the code of an `async fn` or of a closure is missing, as nobody runs it.
     InPart,
     Nothing,
@@ -144,8 +148,9 @@ enum Judged {
 }
 
 impl Judged {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::Nothing,
+        Self::OnlyTables,
         Self::Unknown,
         Self::OnList,
         Self::InPart,
@@ -157,6 +162,7 @@ impl Judged {
         match self {
             Self::Value => "const or static",
             Self::NotThere => "not in the programs",
+            Self::OnlyTables => "only fills tables",
             Self::InPart => "only a part is there",
             Self::Nothing => "reaches nothing",
             Self::Unknown => "none, more is unknown",
@@ -172,7 +178,10 @@ struct Compared {
     mixed: usize,
     /// `clear` pieces that reach something on the list, with the way.
     holes: Vec<String>,
-    /// The same if that is only `ARCH`.
+    /// Closures that are `clear`, and cannot be told from others of their function that are not. One of all these, or the code of
+    /// an `async` block or `async fn` around them, reaches the list.
+    together: Vec<String>,
+    /// The same as `holes` if that is only `ARCH`.
     by_arch: Vec<String>,
     /// All pieces that reach only `ARCH` of the list.
     only_arch: BTreeMap<Verdict, usize>,
@@ -193,6 +202,7 @@ fn compare(facts: &Facts, forbidden: &Forbidden, programs: &[Program]) -> Compar
             by_name.entry(key).or_default().push(number);
         }
     }
+    let is_other = |key: &str| by_name.contains_key(key);
     let mut compared = Compared::default();
     let of_name = by_name.values().flat_map(|pieces| {
         let number = |piece: &&usize| facts.pieces[**piece].closure.clone();
@@ -206,8 +216,8 @@ fn compare(facts: &Facts, forbidden: &Forbidden, programs: &[Program]) -> Compar
         let mut found = Vec::new();
         for program in programs {
             let own = match &closure {
-                Some(number) => program.numbered(&name, number),
-                None => program.named(&name),
+                Some(number) => program.numbered(&name, number, is_other),
+                None => program.named(&name, is_other),
             };
             found.extend(own.into_iter().map(|at| (program, at)));
         }
@@ -219,6 +229,13 @@ fn compare(facts: &Facts, forbidden: &Forbidden, programs: &[Program]) -> Compar
         let judged = match () {
             () if piece.kind == PieceKind::Value => Judged::Value,
             () if found.is_empty() => Judged::NotThere,
+            () if !doors.is_empty()
+                && found
+                    .iter()
+                    .all(|(program, at)| program.only_fills_tables(*at)) =>
+            {
+                Judged::OnlyTables
+            }
             () if !doors.is_empty() => Judged::OnList,
             () if !reached.is_empty() => Judged::Unknown,
             () if by.is_some_and(|by| FORMATS.contains(&names::last(by))) => Judged::Unknown,
@@ -239,7 +256,11 @@ fn compare(facts: &Facts, forbidden: &Forbidden, programs: &[Program]) -> Compar
             format!("{place}\n      {entry}\n      {way}")
         };
         if verdicts.contains(&Verdict::Clear) {
+            let is_certain = closure.as_ref().is_none_or(Number::is_certain);
             match judged {
+                Judged::OnList if !is_certain && verdicts.len() > 1 => {
+                    compared.together.push(way(doors[0]));
+                }
                 Judged::OnList => match doors.iter().find(|door| !is_arch(door)) {
                     Some(door) => compared.holes.push(way(door)),
                     None => compared.by_arch.push(way(doors[0])),
@@ -279,7 +300,10 @@ fn is_in_part(
         of_trait: name.of_trait.clone(),
     };
     let written = by_name.get(&inner.key()).map_or(0, Vec::len) + usize::from(is_async(piece));
-    let made = programs.iter().map(|program| program.versions(&inner));
+    let is_other = |key: &str| by_name.contains_key(key);
+    let made = programs
+        .iter()
+        .map(|program| program.versions(&inner, is_other));
     piece.kind != PieceKind::Closure && made.max().unwrap_or(0) < written
 }
 
@@ -331,7 +355,12 @@ impl Compared {
             "Not in the table, as pieces with one name have different answers: {}",
             self.mixed
         ));
-        let judged = [Judged::Nothing, Judged::Unknown, Judged::OnList];
+        let judged = [
+            Judged::Nothing,
+            Judged::OnlyTables,
+            Judged::Unknown,
+            Judged::OnList,
+        ];
         let judged = judged
             .into_iter()
             .map(|judged| count(Verdict::Clear, judged));
@@ -354,6 +383,11 @@ impl Compared {
         list(
             "`clear`, and on the list only through `std::arch`",
             &self.by_arch,
+            SHOWN,
+        );
+        list(
+            "Closures that are `clear`, and cannot be told from others of their function, one of which is on the list. Not judged",
+            &self.together,
             SHOWN,
         );
         list("`clear`, and something unknown runs", &self.unknown, SHOWN);

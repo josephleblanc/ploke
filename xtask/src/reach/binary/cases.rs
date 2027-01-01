@@ -4,7 +4,6 @@
 
 use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
-use std::process::Command;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -14,8 +13,8 @@ use super::cut::Cuts;
 use super::doors::Doors;
 use super::program::{Entry, Program};
 use crate::XtaskError;
-use crate::compare_rustc::failed;
 use crate::compare_rustc::reach::write_case;
+use crate::compare_rustc::{failed, pinned_cargo};
 use crate::reach::lists::{Forbidden, is_below};
 use crate::reach::programs::{FILES, truth};
 
@@ -34,9 +33,10 @@ const DOORS: [&str; 7] = [
 const FOREIGN: &str = "abs";
 /// Doors that this walk cannot see: it does not follow a panic, and `result_of_main` runs behind `main`. What a macro package has
 /// runs in rustc, and is not in the program. The `tokio` of `takes_the_signal` is not the one that rustc was asked about.
-const NOT_SEEN: [&str; 4] = [
+const NOT_SEEN: [&str; 5] = [
     "function_only_in_a_macro_package",
     "outside_panic_hook_from_before",
+    "outside_unwrap_prints_error",
     "result_of_main",
     "takes_the_signal",
 ];
@@ -85,13 +85,14 @@ pub fn run(forbidden: &Forbidden, cut: &Cuts) -> Result<(), XtaskError> {
         let Walked {
             reached,
             is_protected,
+            only_tables,
         } = walked?;
         let is_door = |entry: &Entry| match entry {
             Entry::Door(door) => DOORS.contains(&&door.path[..]),
             Entry::Foreign(name) => name == FOREIGN,
             _ => false,
         };
-        let doors = is_protected || reached.iter().any(is_door);
+        let doors = is_protected || !only_tables && reached.iter().any(is_door);
         let result = match (case.opens_door, doors, !reached.contains(&Entry::Unknown)) {
             (true, true, _) => "found",
             (true, _, true) if NOT_SEEN.contains(&&case.name[..]) => "not seen",
@@ -123,7 +124,7 @@ pub fn run(forbidden: &Forbidden, cut: &Cuts) -> Result<(), XtaskError> {
 fn built(folder: &Path, files: &str, doors: &Doors, cut: &Cuts) -> Result<Program, XtaskError> {
     let name = folder.display();
     write_case(folder, files).map_err(|e| failed(&name, e))?;
-    let output = Command::new("cargo")
+    let output = pinned_cargo()
         .args(["build", "--offline", "--quiet", "-p", "app"])
         .current_dir(folder)
         .env("CARGO_INCREMENTAL", "0")
@@ -142,6 +143,8 @@ struct Walked {
     reached: BTreeSet<Entry>,
     /// Whether it gets to code that `protect.txt` keeps for itself.
     is_protected: bool,
+    /// What it reaches is only in tables that it fills.
+    only_tables: bool,
 }
 
 /// Builds a program, and says what its `start` reaches, or its `main` if it has none.
@@ -170,6 +173,7 @@ fn walked(folder: &Path, files: &str, doors: &Doors, cut: &Cuts) -> Result<Walke
     let mut starts = start.iter();
     Ok(Walked {
         is_protected: starts.any(|at| program.steps_into(*at, is_protected, is_entry)),
+        only_tables: start.iter().all(|at| program.only_fills_tables(*at)),
         reached: start.iter().flat_map(|at| program.reached(*at)).collect(),
     })
 }
@@ -221,6 +225,53 @@ mod tests {
             manifest("loud", "")
         ));
         assert!(of_package.contains("unknown"), "{of_package}");
+    }
+
+    /// Who only makes a `dyn` has the methods in a table, and runs none.
+    #[test]
+    fn a_table_that_is_filled_runs_nothing() {
+        let only_tables = |start: &str| {
+            let root = &Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+            let forbidden = Forbidden::read(&root.join(crate::reach::FORBIDDEN)).expect("the list");
+            let cut = Cuts::read(root).expect("the list");
+            let doors = Doors::ask(root, &forbidden, false).expect("rustc knows the entries");
+            let folder = tempfile::tempdir().expect("a folder");
+            let files = format!(
+                "--- src/main.rs\ntrait Node {{ fn kind(&self); }} struct Loud; impl Node for Loud {{ fn kind(&self) {{ drop(std::fs::remove_file(\"none\")) }} }}
+                 impl std::fmt::Display for Loud {{ fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result {{ self.kind(); Ok(()) }} }}
+                 static LOUD: Loud = Loud; fn take(n: &dyn Node) {{ n.kind() }}
+                 {start} fn main() {{ let _ = start(); }}"
+            );
+            let walked = walked(folder.path(), &files, &doors, &cut).expect("it builds");
+            let reached = walked.reached.iter().join(", ");
+            // What is given to a panic is left out.
+            let is_seen = reached.contains("std::fs::remove_file") || start.contains("unwrap");
+            assert!(is_seen, "{start}: {reached}");
+            walked.only_tables
+        };
+        assert!(only_tables("fn start() -> &'static dyn Node { &LOUD }"));
+        for start in [
+            "fn start() { let n: &dyn Node = &LOUD; n.kind() }",
+            "fn start() { take(&LOUD) }",
+            "fn start() { LOUD.kind() }",
+            "fn start() -> String { format!(\"{}\", &LOUD as &dyn std::fmt::Display) }",
+            "impl std::fmt::Debug for Loud { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { self.kind(); Ok(()) } }
+             fn run(r: Result<u8, Loud>) { r.unwrap(); } fn start() { run(Ok(1)) }",
+            "fn start() { let n: Box<dyn Fn()> = Box::new(|| LOUD.kind()); n() }",
+        ] {
+            assert!(!only_tables(start), "{start}");
+        }
+    }
+
+    /// Two types with one name in two modules. The `clone` of the one that is not in the program is not that of the other.
+    #[test]
+    fn a_type_of_another_module_is_another_one() {
+        let code = "
+            mod one { #[derive(Clone)] pub struct Cup(pub u8); }
+            mod two { pub struct Cup(pub u8); impl Clone for Cup { fn clone(&self) -> Cup { crate::gone(); Cup(1) } } }
+            fn main() { let _ = two::Cup(1).clone(); }";
+        let [right, _, together] = holes(&(GONE.to_string() + code));
+        assert_eq!((right, together), (vec![], vec![]));
     }
 
     /// From outside, each step to protected code counts that is not to an entry point. What an entry point runs does not.
@@ -281,8 +332,8 @@ mod tests {
     }
 
     /// The functions with a closure that is `clear`, although one with its name reaches the list. In the second answer, each closure
-    /// that reaches it was taken for `clear`: the judge has to find all of these.
-    fn holes(code: &str) -> [Vec<String>; 2] {
+    /// that reaches it was taken for `clear`: the judge has to find all of these. The third has those that it cannot tell from others.
+    fn holes(code: &str) -> [Vec<String>; 3] {
         let root = &Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let forbidden = Forbidden::read(&root.join(crate::reach::FORBIDDEN)).expect("the list");
         let cut = Cuts::read(root).expect("the list");
@@ -292,20 +343,22 @@ mod tests {
         let program = [built(folder.path(), &files, &doors, &cut).expect("it builds")];
         let mut facts = crate::reach::facts_of(folder.path(), &forbidden).expect("ploke reads it");
         let names = |facts: &_| {
-            let found = compare(facts, &forbidden, &program).holes.into_iter();
+            let compared = compare(facts, &forbidden, &program);
             let name = |hole: String| {
                 let path = hole.split(" ").next().expect("a path").to_string();
                 path.replace("app::", "").replace("::{closure}", "")
             };
-            found.map(name).sorted().collect()
+            [compared.holes, compared.together]
+                .map(|found| found.into_iter().map(name).sorted().collect())
         };
-        let right = names(&facts);
+        let [right, together] = names(&facts);
         for piece in &mut facts.pieces {
             if piece.kind == PieceKind::Closure {
                 piece.runs = Answer::All(Vec::new());
             }
         }
-        [right, names(&facts)]
+        let [wrong, _] = names(&facts);
+        [right, wrong, together]
     }
 
     const GONE: &str = "fn gone() { let _ = std::fs::remove_file(\"none\"); }\n";
@@ -317,8 +370,8 @@ mod tests {
             fn after() { let a = || gone(); let b = || 1; a(); b(); }
             fn nested() { let a = || { let b = || gone(); let c = || 1; b(); c() }; let d = || 2; a(); d(); }
             fn main() { before(); after(); nested(); }";
-        let [right, wrong] = holes(&(GONE.to_string() + code));
-        assert_eq!(right, [""; 0]);
+        let [right, wrong, together] = holes(&(GONE.to_string() + code));
+        assert_eq!((right, together), (vec![], vec![]));
         // The closure, and who calls it. In `nested` it is the inner one, and the outer one with it.
         let all = [
             "after", "after", "before", "before", "main", "nested", "nested", "nested",
@@ -340,8 +393,8 @@ mod tests {
             fn last() { let (a, _) = twice!(|| gone()); let b = || 1; a(); b(); }
             fn deep() { let (a, _) = twice!(|| { let c = || gone(); c() }); let b = || { let d = || 2; d() }; a(); b(); }
             fn main() { run(code()); block(); asks(); first(); last(); deep(); }";
-        let [right, wrong] = holes(&(GONE.to_string() + code));
-        assert_eq!(right, [""; 0]);
+        let [right, wrong, together] = holes(&(GONE.to_string() + code));
+        assert_eq!((right, together), (vec![], vec![]));
         // One for each closure, or for all that a macro makes together, and the function that calls it.
         let all = [
             "asks", "asks", "block", "block", "code", "code", "deep", "deep", "first", "first",
@@ -350,15 +403,17 @@ mod tests {
         assert_eq!(wrong, all);
     }
 
-    /// Where the number of a closure is not certain, all of a function are judged together.
+    /// Where the number of a closure is not certain, all of a function are judged together. That is a hole if all are `clear`, and
+    /// else it is only said.
     #[test]
     fn closures_without_a_certain_number_stay_together() {
         let code = "
             fn with_cfg() { #[cfg(debug_assertions)] let _c = || 3; let a = || 1; let b = || gone(); a(); b(); }
             fn with_item() { fn inner() { let c = || 3; c(); } let a = || 1; let b = || gone(); a(); b(); inner(); }
             fn main() { with_cfg(); with_item(); }";
-        let [right, wrong] = holes(&(GONE.to_string() + code));
-        assert_eq!(right, ["with_cfg", "with_item"]);
+        let [right, wrong, together] = holes(&(GONE.to_string() + code));
+        assert_eq!(together, ["with_cfg", "with_item"]);
+        assert_eq!(right, [""; 0]);
         assert_eq!(wrong, ["with_cfg", "with_cfg", "with_item"]);
     }
 }
