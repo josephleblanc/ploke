@@ -1,3 +1,5 @@
+> Reviewed and replaced by [What the loop may edit](../../../../active/agents/2027-01-01_edit-surface/edit-surface.typ) (2027-01-01). Kept as it was.
+
 Let an artifact-bound code graph be:
 
 ```text
