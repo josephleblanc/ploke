@@ -72,6 +72,16 @@ pub struct Lead {
     pub to: LeadTo,
 }
 
+impl Lead {
+    /// Those in `leads` that the code itself names. A function of `std` is the first, and after it is what it runs of ours.
+    pub fn named_in(leads: &[Lead]) -> &[Lead] {
+        match leads {
+            [first, ..] if first.how == How::Quiet => std::slice::from_ref(first),
+            leads => leads,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum How {
     One,

@@ -140,9 +140,8 @@ pub(super) fn uses_in<'g, 'a>(
             to: leads.remove(0).to,
         };
         *leads = walk.scope.leads_to(ran.methods, How::One);
-        if !leads.contains(&itself) {
-            leads.insert(0, itself);
-        }
+        leads.retain(|lead| *lead != itself);
+        leads.insert(0, itself);
         if !ran.dropped.is_empty() {
             // Whether the value is still there then is not known, as for a value of the code itself.
             let leads = walk.scope.leads_to(ran.dropped, How::OneOf);
