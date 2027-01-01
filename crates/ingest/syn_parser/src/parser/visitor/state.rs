@@ -2,8 +2,8 @@
 
 use crate::parser::code::lower::{argument_can_have_impl, item_can_have_impl};
 use crate::parser::expand::{
-    AttributeCall, Call, CallKind, Definition, Derives, Entered, Entry, Home, Marks, Reserved,
-    RestatedItems, Site, Source, Step, TypesOfCalls, Use,
+    AttributeCall, Call, CallKind, Definition, Derives, Entered, Entry, Hides, Home, Marks,
+    Reserved, RestatedItems, Site, Source, Step, TypesOfCalls, Use,
 };
 use crate::parser::graph::CodeGraph;
 use crate::parser::nodes::{
@@ -35,6 +35,7 @@ use super::attribute_processing::{
     refused_derive, should_include_item, unclear_attribute,
 };
 use super::calculate_cfg_hash_bytes;
+use super::cfg_attr::is_by_script;
 use super::new_words::NewWords;
 use super::type_processing::{as_written, for_lifetimes, get_or_create_type, split_bounds};
 
@@ -563,9 +564,15 @@ impl VisitorState {
         };
         // If they cannot be read either, no condition is known, and the item is reported.
         let (attributes, code) = split.parse2(item.clone()).unwrap_or((Vec::new(), item));
-        if !should_include_item(&attributes, &self.active_cfg) {
-            return;
-        }
+        let own_cfgs = self.with_call_cfgs(extract_cfg_strings(&attributes));
+        let cause = match should_include_item(&attributes, &self.active_cfg) {
+            true => UnreadCause::Syntax,
+            false if self.active_cfg.is_by_script(&own_cfgs) => {
+                self.hide_names(&attributes, &code);
+                UnreadCause::Script
+            }
+            false => return,
+        };
         let scope = self.current_primary_defn_scope.last().copied();
         let Some(owner) = scope.and_then(MacroCallOwner::in_scope) else {
             return;
@@ -573,16 +580,115 @@ impl VisitorState {
         let is_doc = |attribute: &&Attribute| attribute.path().is_ident("doc");
         let shown = attributes.iter().filter(|attribute| !is_doc(attribute));
         let shown = shown.map(ToTokens::to_token_stream).chain([code]);
-        let own_cfgs = self.with_call_cfgs(extract_cfg_strings(&attributes));
         let item = UnreadItem {
             text: shown.collect::<TokenStream>().to_string(),
             file: self.current_file_path.as_path().to_path_buf(),
             owner,
             span: self.item_span(range),
             cfgs: [&self.current_scope_cfgs[..], &own_cfgs].concat(),
-            cause: UnreadCause::Syntax,
+            cause,
         };
         self.code_graph.unread_items.push(item);
+    }
+
+    /// Records an item that is not there as far as is known, if nobody knows what the build script says about it. Nothing else of
+    /// it is in the graph. `false` if it is there, or if it is sure that it is not.
+    pub(super) fn is_left_open(
+        &mut self,
+        attributes: &[syn::Attribute],
+        item: impl ToTokens,
+    ) -> bool {
+        if self.active_cfg.is_settled() {
+            return false;
+        }
+        let conditions = extract_cfg_strings(attributes);
+        let is_open =
+            self.active_cfg.is_by_script(&conditions) && !self.active_cfg.includes(&conditions);
+        if is_open {
+            self.record_unread_item(item);
+        }
+        is_open
+    }
+
+    /// The same for a file whose own `#![cfg(..)]` only the build script could set. Comes before all in it.
+    pub(super) fn hide_names_of_file(&mut self, conditions: &[String]) {
+        if self.active_cfg.is_by_script(conditions) && !self.active_cfg.includes(conditions) {
+            let hides = [Hides::Below(None), Hides::Any];
+            let steps = hides.map(|hides| Step::Hide {
+                hides,
+                is_made: false,
+            });
+            self.entries.extend(steps.map(Entry::Step));
+        }
+    }
+
+    /// Only the build script can say whether a `cfg_attr` adds `#[macro_use]`. Then nobody knows what comes out of a module, or
+    /// into the prelude.
+    pub(super) fn hide_if_macro_use(&mut self, attributes: &[syn::Attribute], hides: Hides) {
+        if self.active_cfg.is_settled() {
+            return;
+        }
+        let adds = |own: &&syn::Attribute| is_by_script(own, &self.active_cfg);
+        let mut added = attributes.iter().filter(adds);
+        if added.any(|own| own.to_token_stream().to_string().contains("macro_use")) {
+            let is_made = matches!(self.source, Source::Made(_));
+            self.entries
+                .push(Entry::Step(Step::Hide { hides, is_made }));
+        }
+    }
+
+    /// For the macros: what an item that is left out could mean for the names beside and below it.
+    fn hide_names(&mut self, attributes: &[syn::Attribute], code: &TokenStream) {
+        let has = |name: &str| attributes.iter().any(|own| own.path().is_ident(name));
+        let scope = self.current_primary_defn_scope.last();
+        if matches!(
+            scope,
+            Some(PrimaryNodeId::Impl(_) | PrimaryNodeId::Trait(_))
+        ) {
+            return;
+        }
+        let any = Hides::Below(None);
+        let hides = match syn::parse2::<syn::Item>(code.clone()) {
+            Ok(syn::Item::Macro(item)) => match &item.ident {
+                Some(name) => vec![Hides::Below(Some(name.to_string()))],
+                None => vec![any, Hides::Any],
+            },
+            Ok(syn::Item::Mod(item)) => {
+                let name = Hides::Name(item.ident.to_string());
+                [name]
+                    .into_iter()
+                    .chain(has("macro_use").then_some(any))
+                    .collect()
+            }
+            Ok(syn::Item::ExternCrate(item)) => {
+                let name = item.rename.as_ref().map_or(&item.ident, |(_, name)| name);
+                let name = Hides::Name(name.to_string());
+                let prelude = has("macro_use").then_some(Hides::Prelude);
+                [name].into_iter().chain(prelude).collect()
+            }
+            Ok(syn::Item::Use(item)) => {
+                let mut names = Vec::new();
+                add_names(&item.tree, &mut names);
+                names
+            }
+            Ok(
+                syn::Item::Const(_)
+                | syn::Item::Enum(_)
+                | syn::Item::Fn(_)
+                | syn::Item::ForeignMod(_)
+                | syn::Item::Impl(_)
+                | syn::Item::Static(_)
+                | syn::Item::Struct(_)
+                | syn::Item::Trait(_)
+                | syn::Item::TraitAlias(_)
+                | syn::Item::Type(_)
+                | syn::Item::Union(_),
+            ) => Vec::new(),
+            _ => vec![any, Hides::Any, Hides::Prelude],
+        };
+        let is_made = matches!(self.source, Source::Made(_));
+        let steps = hides.into_iter().map(|hides| Step::Hide { hides, is_made });
+        self.entries.extend(steps.map(Entry::Step));
     }
 
     /// Whether a macro call makes a second item with this name. `macro_rules!` cannot put names together, so
@@ -621,8 +727,9 @@ impl VisitorState {
         hash: TrackingHash,
         rules: Range<usize>,
         cfgs: &[String],
-        marks: Marks,
+        mut marks: Marks,
     ) {
+        marks.is_sure &= !self.active_cfg.is_by_script(cfgs);
         self.entries.push(Entry::Step(Step::Define(Definition::new(
             id,
             name,
@@ -649,6 +756,7 @@ impl VisitorState {
             return;
         }
         let builds = self.active_cfg.builds(cfgs);
+        let is_open = self.active_cfg.is_by_script(cfgs);
         for (count, path_start) in parts {
             // A tree that could not be read has no nodes.
             let last = (first + count).min(self.code_graph.use_statements.len());
@@ -656,6 +764,7 @@ impl VisitorState {
                 imports: first..last,
                 home: self.crate_at(*path_start),
                 builds,
+                is_open,
             })));
             first = last;
         }
@@ -931,4 +1040,26 @@ impl VisitorState {
 fn lifetime_names<'a>(names: impl IntoIterator<Item = &'a syn::Lifetime>) -> Vec<String> {
     let names = names.into_iter();
     names.map(|name| name.ident.to_string()).collect()
+}
+
+/// What a `use` gives a name to.
+fn add_names(tree: &syn::UseTree, names: &mut Vec<Hides>) {
+    match tree {
+        syn::UseTree::Path(path) => match &*path.tree {
+            syn::UseTree::Name(own) if own.ident == "self" => {
+                names.push(Hides::Name(path.ident.to_string()));
+            }
+            tree => add_names(tree, names),
+        },
+        syn::UseTree::Group(group) => {
+            for tree in &group.items {
+                add_names(tree, names);
+            }
+        }
+        syn::UseTree::Glob(_) => names.push(Hides::Any),
+        // `a::{self}`
+        syn::UseTree::Name(own) if own.ident == "self" => names.push(Hides::Any),
+        syn::UseTree::Name(own) => names.push(Hides::Name(own.ident.to_string())),
+        syn::UseTree::Rename(own) => names.push(Hides::Name(own.rename.to_string())),
+    }
 }

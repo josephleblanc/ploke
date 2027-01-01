@@ -953,6 +953,7 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
         let cause = match cause {
             UnreadCause::Syntax => "Syntax",
             UnreadCause::NoFile(_) => "NoFile",
+            UnreadCause::Script => "Script",
         };
         let owner = AnyNodeId::from(*owner);
         let index = counts.entry(owner).or_default();

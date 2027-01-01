@@ -117,6 +117,8 @@ pub enum MoreNames {
     Glob(OutsidePath),
     /// A macro call that is not expanded, or an item that is not read.
     Macro,
+    /// A macro call that is not expanded, and makes no item with a name as far as ploke knows the macro. So it hides none.
+    OnlyImpls,
 }
 
 type Offered = BTreeMap<String, Vec<ExportTo>>;
@@ -574,8 +576,11 @@ impl<'a> ModuleNames<'a> {
             let named = self.index.items.get(&id);
             named.is_some_and(|named| *named.visibility == VisibilityKind::Public)
         };
-        if self.index.with_unread.contains(&place.module) {
+        let has_unread = self.index.hides_globs.contains(&place.module);
+        if has_unread {
             more.push(MoreNames::Macro);
+        } else if self.index.with_unread.contains(&place.module) {
+            more.push(MoreNames::OnlyImpls);
         }
         // A name of the module hides the same name of a glob import, also if others cannot see it.
         let mut hidden: FxHashSet<(&str, Option<Namespace>)> = FxHashSet::default();
@@ -652,6 +657,10 @@ impl<'a> ModuleNames<'a> {
                             && self.variant(id, namespace).is_some()
                             && self.sees_variant(id, namespace, user)? == Sight::Yes
                         {
+                            if has_unread {
+                                private.insert((node.name.clone(), Hidden::Unsure));
+                                continue;
+                            }
                             let targets = offered.entry(node.name.clone()).or_default();
                             targets.push(in_namespace(namespace, source));
                         }
@@ -668,6 +677,13 @@ impl<'a> ModuleNames<'a> {
             more.extend(inner.more);
             globs.extend(inner.globs);
             for (name, targets) in inner.names {
+                // As in `lookup_once`: an item that is not read would hide it.
+                if has_unread {
+                    if !hidden.iter().any(|(own, _)| *own == name) {
+                        private.insert((name, Hidden::Unsure));
+                    }
+                    continue;
+                }
                 let targets = targets.into_iter().filter(|to| {
                     let namespace = match to {
                         ExportTo::Type(_) => Some(Namespace::Type),

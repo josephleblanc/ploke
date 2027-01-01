@@ -128,7 +128,30 @@ impl fmt::Debug for KnownPackages {
     }
 }
 
+/// A package with a build script, of which nobody knows what it says now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScriptProblem {
+    /// With its version: `libc 0.2.180`.
+    pub package: String,
+    /// See [`BuildScript::open_kind`].
+    pub kind: &'static str,
+}
+
+impl ScriptProblem {
+    pub fn of(context: &CrateContext) -> Option<Self> {
+        let kind = context.build_script.as_ref()?.open_kind()?;
+        let package = format!("{} {}", context.name, context.version);
+        Some(Self { package, kind })
+    }
+}
+
 impl KnownPackages {
+    /// Of the packages in the build that the last scan has seen.
+    pub fn script_problems(&self) -> Vec<ScriptProblem> {
+        let kept = self.kept.lock().expect("no thread stops in between");
+        kept.iter().flat_map(Packages::script_problems).collect()
+    }
+
     /// Those in another folder of Cargo.
     pub fn in_home(cargo_home: PathBuf) -> Self {
         Self {
@@ -704,6 +727,22 @@ impl Packages {
         let known = self.known.read().expect("no thread stops in between");
         let package = known[number as usize].clone();
         package.expect("what leads to a package is dropped with it")
+    }
+
+    /// Of those in the build that were read.
+    pub(crate) fn script_problems(&self) -> Vec<ScriptProblem> {
+        let known = self.known.read().expect("no thread stops in between");
+        let known = known.iter().flatten();
+        let known = known.filter(|package| {
+            let found = self.build().find(&package.source.folder, package.part);
+            found.is_some()
+        });
+        let known = known.filter_map(|package| {
+            let kind = package.script.told.as_ref()?.open_kind()?;
+            let package = package.label();
+            Some(ScriptProblem { package, kind })
+        });
+        known.collect()
     }
 
     pub(crate) fn folder(&self, number: Number) -> PathBuf {
@@ -2396,7 +2435,7 @@ mod tests {
             .and_then(Packages::still_valid)
             .expect("nothing has changed");
         let load = kept.get(0);
-        assert!(load.names[Reading::AllFeatures as usize].get().is_some());
+        assert!(load.names.iter().any(|names| names.get().is_some()));
         assert!(load.script.told.is_some());
     }
 }

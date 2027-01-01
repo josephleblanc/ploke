@@ -282,3 +282,5 @@ scalar_reference_to_ours_clone	door	<L as std::clone::Clone>::clone; door; main;
 scalar_tuple_with_ours_clone	door	<L as std::clone::Clone>::clone; door; main; start
 scalar_reference_to_ours_compared	door	<L as std::cmp::PartialEq>::eq; door; main; start
 scalar_chosen_later	door	<L as std::default::Default>::default; door; main; start
+glob_hidden_by_what_a_macro_makes	door	all::fill; door; main; start
+glob_hidden_by_what_a_derive_makes	door	all::fill; door; main; start

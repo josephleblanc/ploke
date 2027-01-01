@@ -77,7 +77,9 @@ pub(crate) use names_only::{keep_names, keep_names_syn1};
 pub use packages::KnownPackages;
 use packages::Needed;
 pub(crate) use packages::{AsDependency, BUILT_IN, Below, Number, Packages, Scan, is_unique_name};
-pub use packages::{Dependency, DependencyKind, Lost, PackageSource, UnreadFile, Unrecorded};
+pub use packages::{
+    Dependency, DependencyKind, Lost, PackageSource, ScriptProblem, UnreadFile, Unrecorded,
+};
 use scope::Found;
 pub(crate) use scope::{Builds, Definition, Marks, Scope, StdMacro};
 pub(crate) use types::{FailedCall, Reserved, TypesOfCalls, Waiting};
@@ -220,6 +222,13 @@ pub(crate) enum Step {
         module: usize,
         keeps_macros: bool,
         builds: Builds,
+        /// As [`Use::is_open`].
+        is_open: bool,
+    },
+    /// Something is left out that only the build script could bring, and nobody knows what it says.
+    Hide {
+        hides: Hides,
+        is_made: bool,
     },
     /// A call that is expanded. What it makes follows, up to its [`Self::Made`].
     Called(Lookup),
@@ -229,10 +238,29 @@ pub(crate) enum Step {
     Body(Arc<OpenBody>),
 }
 
+/// What can have another meaning because of something that is not read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Hides {
+    /// The macro of this name, or any, in the text below.
+    Below(Option<String>),
+    /// This name in the module.
+    Name(String),
+    /// Every name that a glob brings into the module. For a name of the prelude, rustc refuses that:
+    /// `AmbiguityKind::GlobVsOuter` and `MoreExpandedVsOuter` in rustc_resolve/src/ident.rs.
+    Any,
+    /// The names of the prelude: `#[macro_use] extern crate`.
+    Prelude,
+}
+
 /// `mod name { .. }` by its place in `CodeGraph::modules`, or a block with a number of its own in the file.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Entered {
-    Module { module: usize, builds: Builds },
+    Module {
+        module: usize,
+        builds: Builds,
+        /// As [`Use::is_open`].
+        is_open: bool,
+    },
     Block(usize),
 }
 
@@ -244,6 +272,8 @@ pub(crate) struct Use {
     /// The crate that `$crate` means, if the path starts with it.
     pub(crate) home: Option<Home>,
     pub(crate) builds: Builds,
+    /// Whether only the build script could say that it is there.
+    pub(crate) is_open: bool,
 }
 
 /// What the visitor finds in a text, in the order of the text.
@@ -332,6 +362,8 @@ pub(crate) struct Lookup {
     home: Option<Home>,
     builds: Builds,
     found: Expanded,
+    /// Whether what the call makes is certain, as far as the first walk could tell.
+    is_sure: bool,
 }
 
 /// The macro that a call was expanded with.
@@ -521,6 +553,8 @@ struct Walk {
     is_first: bool,
     /// The builds that have the file.
     builds: Builds,
+    /// See [`Mount::is_open`].
+    is_open: bool,
     scope: Scope,
     /// Where the files of the modules declared here are.
     place: Place,
@@ -568,6 +602,8 @@ struct Mount {
     module: Module,
     scope: Scope,
     builds: Builds,
+    /// Whether nobody knows if the line is there, or one around it.
+    is_open: bool,
     keeps_macros: bool,
     /// The walk that has passed the line, and which of its steps that was.
     above: Option<(usize, usize)>,
@@ -609,24 +645,38 @@ fn names_of(
         Step::Enter(Entered::Module {
             module: index,
             builds,
+            is_open,
         })
         | Step::File {
             module: index,
             builds,
-            ..
+            is_open,
+            keeps_macros: _,
         } => {
             let node = module_of(file, *index);
-            let name = Named::module(node, module, around.and(*builds));
+            let name = Named::module(node, module, around.and(*builds), *is_open || !is_sure);
             vec![(name, node.span.call().is_some())]
         }
         Step::Use(line) => {
             let builds = around.and(line.builds);
             let nodes = file.state.code_graph.use_statements[line.imports.clone()].iter();
             let names = nodes.map(|node| {
-                let name = Named::import(node, line.home, module, builds);
+                let is_open = line.is_open || !is_sure;
+                let name = Named::import(node, line.home, module, builds, is_open);
                 (name, node.span.call().is_some())
             });
             names.collect()
+        }
+        Step::Hide { hides, is_made } => {
+            let name = match hides {
+                // It can have `#[macro_export]`.
+                Hides::Below(Some(name)) => {
+                    Named::hidden(Module::root(module.target), Hides::Name(name.clone()))
+                }
+                Hides::Below(None) => return Vec::new(),
+                hides => Named::hidden(module.clone(), hides.clone()),
+            };
+            vec![(name, *is_made)]
         }
         _ => Vec::new(),
     }
@@ -654,7 +704,13 @@ fn names_in_text(
         };
         let found = builds.each().filter_map(|builds| {
             let found = scope.find(name, builds)?;
-            Some(Named::import_from_text(node, found, module, builds))
+            Some(Named::import_from_text(
+                node,
+                found,
+                module,
+                builds,
+                line.is_open,
+            ))
         });
         Some((index, found.collect()))
     });
@@ -809,6 +865,7 @@ impl<'a> Expansion<'a> {
                 module: Module::root(target),
                 scope: Scope::default(),
                 builds,
+                is_open: false,
                 keeps_macros: false,
                 above: None,
             });
@@ -1012,7 +1069,7 @@ impl<'a> Expansion<'a> {
             if let Step::Define(definition) = step {
                 self.names.add_definition(definition);
             }
-            let names = names_of(step, &open[file], &module, mount.builds, true);
+            let names = names_of(step, &open[file], &module, mount.builds, !mount.is_open);
             for name in names.into_iter().filter(|(_, is_made)| !is_made) {
                 self.names.add(name.0);
             }
@@ -1021,7 +1078,7 @@ impl<'a> Expansion<'a> {
                 Step::Define(definition)
                     if !definition.is_made() && definition.item().is_none() =>
                 {
-                    scope = scope.with(definition.clone(), mount.builds, true);
+                    scope = scope.with(definition.clone(), mount.builds, !mount.is_open);
                 }
                 Step::Enter(_) => around.push(scope.clone()),
                 Step::Leave { keeps_macros } => {
@@ -1035,7 +1092,13 @@ impl<'a> Expansion<'a> {
                     builds,
                     ..
                 } if *keeps_macros => {
-                    scope = scope.with_unread(mount.builds.and(*builds));
+                    scope = scope.with_unread(None, mount.builds.and(*builds));
+                }
+                Step::Hide {
+                    hides: Hides::Below(name),
+                    is_made: false,
+                } => {
+                    scope = scope.with_unread(name.as_deref().map(Arc::from), mount.builds);
                 }
                 Step::Use(line) => {
                     let file = &open[file];
@@ -1061,6 +1124,7 @@ impl<'a> Expansion<'a> {
             next: 0,
             is_first: !steps.has_walk,
             builds: mount.builds,
+            is_open: mount.is_open,
             scope: mount.scope,
             place,
             around: Vec::new(),
@@ -1364,7 +1428,9 @@ impl Walk {
 
     /// Whether a text above that is not read can have the name.
     fn can_be_in_text(&self, question: &Question) -> bool {
-        question.path.len() == 1 && question.home.is_none() && self.scope.is_open(question.builds)
+        question.path.len() == 1
+            && question.home.is_none()
+            && self.scope.is_open(&question.path[0], question.builds)
     }
 
     /// What a macro path at this place means.
@@ -1417,13 +1483,17 @@ impl Walk {
             Answer::Found(Meant::BuiltIn(built_in))
                 if Expanded::BuiltIn(built_in) == lookup.found =>
             {
-                Some(Meaning::Same { is_sure: true })
+                Some(Meaning::Same {
+                    is_sure: lookup.is_sure,
+                })
             }
             Answer::Found(_) => Some(Meaning::Other),
             Answer::Unknown => {
                 self.does_without(&question, names, rules)
                     .then(|| match lookup.found {
-                        Expanded::BuiltIn(_) => Meaning::Same { is_sure: true },
+                        Expanded::BuiltIn(_) => Meaning::Same {
+                            is_sure: lookup.is_sure,
+                        },
                         Expanded::Rules(_) => Meaning::Other,
                     })
             }
@@ -1538,7 +1608,7 @@ impl Walk {
     ) -> Result<(), ModuleTreeError> {
         let line = self.next;
         self.next += 1;
-        let is_sure = self.calls.last() != Some(&false);
+        let is_sure = self.calls.last() != Some(&false) && !self.is_open;
         let names = names_of(step, file, &self.module, self.builds, is_sure).into_iter();
         // Those that are written are known since the file was opened.
         let made = names.filter_map(|(name, is_made)| is_made.then_some(name));
@@ -1577,6 +1647,7 @@ impl Walk {
                 module,
                 keeps_macros,
                 builds,
+                is_open,
             } => {
                 if !self.is_first && self.builds.has_any() && !self.builds.and(*builds).has_any() {
                     return Ok(());
@@ -1592,6 +1663,7 @@ impl Walk {
                     module: self.module.child(&module.name),
                     scope: self.scope.clone(),
                     builds: self.builds.and(*builds),
+                    is_open: *is_open || !is_sure,
                     keeps_macros: *keeps_macros,
                     above: Some((number, line)),
                 };
@@ -1607,9 +1679,15 @@ impl Walk {
                 }
                 if *keeps_macros && open.is_none() {
                     // If the file does open, its macros replace this scope.
-                    self.scope = self.scope.with_unread(mount.builds);
+                    self.scope = self.scope.with_unread(None, mount.builds);
                 }
                 gained.mounts.push(mount);
+            }
+            Step::Hide { hides, is_made: _ } => {
+                if let Hides::Below(name) = hides {
+                    let name = name.as_deref().map(Arc::from);
+                    self.scope = self.scope.with_unread(name, self.builds);
+                }
             }
             Step::Body(body) => {
                 if rules.as_dependency.is_none() {
@@ -1662,7 +1740,9 @@ impl Walk {
         let meant = match meant.or_else(|| names.fallback(rules.packages, &question)) {
             Some(_) if !is_in_text && self.can_be_in_text(&question) => Err(CallGap::Unreadable {
                 package: names.package_of_text().to_string(),
-                error: "a file with `#[macro_use]` above the call is not found".to_string(),
+                error: "something above the call can define it, and is not read: a file with `#[macro_use]`, or what only the \
+                    build script could bring"
+                    .to_string(),
             }),
             Some(Meant::Elsewhere(elsewhere)) => Err(CallGap::from(elsewhere)),
             Some(found) => Ok(found),
@@ -1714,9 +1794,13 @@ impl Walk {
                     BuiltIn::CfgSelect => self.select(&call, file, rules, names),
                 };
                 match made {
-                    Ok(Some(made)) => {
+                    Ok(Some((made, is_sure))) => {
                         let found = Expanded::BuiltIn(built_in);
-                        Ok((made, found, true, CallOutcome::Expanded))
+                        let outcome = match is_sure {
+                            true => CallOutcome::Expanded,
+                            false => CallOutcome::ExpandedUnsure,
+                        };
+                        Ok((made, found, is_sure, outcome))
                     }
                     // Nothing in it is of use to others.
                     Ok(None) => return None,
@@ -1760,6 +1844,7 @@ impl Walk {
             home: question.home,
             builds,
             found,
+            is_sure,
         }))
     }
 
@@ -1812,21 +1897,21 @@ impl Walk {
         (!questions.is_empty()).then_some(questions)
     }
 
-    /// The file that a call includes. `None` if a package that is only read for its macros has none in there.
+    /// The file that a call includes, and whether it is sure to be that one. `None` if a package that is only read for its macros has none in there.
     fn include(
         &self,
         call: &Call,
         file: &mut OpenFile,
         rules: &Rules,
         names: &Names,
-    ) -> Result<Option<Made>, CallGap> {
+    ) -> Result<Option<(Made, bool)>, CallGap> {
         let from = match &call.source {
             Source::Made(made) => made.included.as_ref().map(|found| found.path.as_path()),
             Source::File(_) => None,
         };
         let from = from.unwrap_or(file.path());
         let argument = call.source.text(call.argument.clone());
-        let path = include::file(argument, from, rules.package)?;
+        let (path, is_sure) = include::file(argument, from, rules.package)?;
         let (included, text) = include::read(path.clone());
         let hash = included.hash;
         file.state.code_graph.macro_calls[call.index].included = Some(included);
@@ -1843,12 +1928,13 @@ impl Walk {
             hash: hash.expect("a file that is read has a hash"),
             path,
         };
-        Ok(Some(Made {
+        let made = Made {
             tokens: tokens.without_origins(),
             marks: Vec::new(),
             argument: argument_of(call)?,
             included: Some(Arc::new(included)),
-        }))
+        };
+        Ok(Some((made, is_sure)))
     }
 
     /// The arm of a `cfg_select!`. `None` as for [`Self::include`].
@@ -1858,7 +1944,7 @@ impl Walk {
         file: &mut OpenFile,
         rules: &Rules,
         names: &Names,
-    ) -> Result<Option<Made>, CallGap> {
+    ) -> Result<Option<(Made, bool)>, CallGap> {
         let argument = argument_of(call)?;
         let path = file.state.code_graph.macro_calls[call.index]
             .path
@@ -1869,12 +1955,13 @@ impl Walk {
         if rules.as_dependency.is_some() && !names.has_declaration(selected.tokens.text()) {
             return Ok(None);
         }
-        Ok(Some(Made {
+        let made = Made {
             tokens: selected.tokens,
             marks: call.source.marks().to_vec(),
             argument,
             included: None,
-        }))
+        };
+        Ok(Some((made, !selected.is_open)))
     }
 
     fn expand(

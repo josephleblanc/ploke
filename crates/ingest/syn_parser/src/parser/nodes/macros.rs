@@ -239,7 +239,8 @@ pub enum CallOutcome {
     Expanded,
     Gap(CallGap),
     /// Between the call and the definition above it is a `#[macro_use]` file that is not read. If that defines
-    /// a macro of the same name, the items are not the right ones.
+    /// a macro of the same name, the items are not the right ones. Or only a build script could say whether the
+    /// definition is there.
     ExpandedUnsure,
     /// No `Cargo.lock` names the version of the package that has the macro, or the one that it names is not on
     /// disk. The items are those of the highest version on disk that the manifest takes. Or the version is right,

@@ -32,10 +32,11 @@ fn with_others(here: &TraitsHere, others: &Others<'_, '_>) -> TraitsHere {
         ..TraitsHere::default()
     };
     for (id, path) in &here.outside {
-        if !others.can_be(AnyNodeId::from(*id).uuid(), path, &[]) {
+        let uuid = id.map(|id| AnyNodeId::from(id).uuid());
+        if uuid.is_some_and(|id| !others.can_be(id, path, &[])) {
             continue;
         }
-        match others.target(AnyNodeId::from(*id).uuid()) {
+        match uuid.and_then(|id| others.target(id)) {
             Some(items) => {
                 let traits = items
                     .iter()
@@ -46,9 +47,8 @@ fn with_others(here: &TraitsHere, others: &Others<'_, '_>) -> TraitsHere {
         }
     }
     for (id, glob) in &here.globs {
-        let items = others
-            .target(AnyNodeId::from(*id).uuid())
-            .unwrap_or_default();
+        let uuid = id.map(|id| AnyNodeId::from(id).uuid());
+        let items = uuid.and_then(|id| others.target(id)).unwrap_or_default();
         let modules = items
             .iter()
             .filter_map(|item| ModuleNodeId::try_from(*item).ok());
@@ -139,7 +139,8 @@ impl<'a> Scopes<'a> {
         all.flat_map(|here| {
             let globs = here.globs.iter().map(|(id, glob)| (*id, &glob.path));
             let outside = here.outside.iter().map(|(id, path)| (*id, path));
-            outside.chain(globs)
+            let all = outside.chain(globs);
+            all.filter_map(|(id, path)| Some((id?, path)))
         })
     }
 

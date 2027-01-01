@@ -163,7 +163,7 @@ pub(super) fn transform_exports(
         for (position, (_, more)) in more.enumerate() {
             let outside = match more {
                 MoreNames::Glob(path) => cozo_path(path),
-                MoreNames::Macro => DataValue::Null,
+                MoreNames::Macro | MoreNames::OnlyImpls => DataValue::Null,
             };
             let row = BTreeMap::from([
                 (

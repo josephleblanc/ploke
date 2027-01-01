@@ -664,7 +664,7 @@ fn can_make_impl(code: &Code, call: &MacroCall) -> bool {
 
 /// Whether an expression, as it is written, can have an impl in it: in a block, or in what a macro makes. Of a macro of the
 /// package, its rules tell.
-fn can_have_impl(text: &str, graph: &ParsedCodeGraph) -> bool {
+pub(super) fn can_have_impl(text: &str, graph: &ParsedCodeGraph) -> bool {
     // The last name of each call, or `None` if there can be an impl beside them.
     let calls = |text: &str| {
         let calls = calls_without_impl(text.parse().ok()?)?.into_iter();

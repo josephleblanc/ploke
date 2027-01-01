@@ -40,7 +40,7 @@ use ploke_core::ItemKind;
 use ploke_mbe::DeriveInput;
 
 use crate::parser::code::lower::can_have_impl;
-use crate::parser::expand::{CallKind, Entered, Entry, Marks, Source, StdMacro, Step};
+use crate::parser::expand::{CallKind, Entered, Entry, Hides, Marks, Source, StdMacro, Step};
 use crate::parser::nodes::AttributeInputId;
 use crate::parser::relations::*;
 use crate::parser::types::*;
@@ -139,6 +139,7 @@ impl<'a> CodeVisitor<'a> {
         for statement in statements {
             match statement {
                 syn::Stmt::Item(item) => self.visit_item(item),
+                syn::Stmt::Macro(call) if self.state.is_left_open(&call.attrs, call) => {}
                 syn::Stmt::Macro(call) => {
                     let range = call.span().byte_range();
                     self.record_macro_call(&call.attrs, &call.mac, range, None);
@@ -300,6 +301,10 @@ impl<'a> CodeVisitor<'a> {
         let mut methods = Vec::new();
         let mut assoc_consts = Vec::new();
         let mut assoc_types = Vec::new();
+        for item in items {
+            let attributes = super::attribute_processing::impl_item_attributes(item);
+            self.state.is_left_open(attributes, item);
+        }
         for item in self.active(
             items.iter(),
             super::attribute_processing::impl_item_attributes,
@@ -397,6 +402,10 @@ impl<'a> CodeVisitor<'a> {
         let mut assoc_consts = Vec::new();
         let mut assoc_types = Vec::new();
         let mut type_bounds = Vec::new();
+        for item in items {
+            let attributes = super::attribute_processing::trait_item_attributes(item);
+            self.state.is_left_open(attributes, item);
+        }
         for item in self.active(
             items.iter(),
             super::attribute_processing::trait_item_attributes,
@@ -1362,6 +1371,10 @@ impl<'a> CodeVisitor<'a> {
 #[allow(clippy::needless_lifetimes)]
 impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
     fn visit_item(&mut self, item: &'ast syn::Item) {
+        let attributes = super::attribute_processing::item_attributes(item);
+        if self.state.is_left_open(attributes, item) {
+            return;
+        }
         if self.waits_for_types(item, None) {
             return;
         }
@@ -1522,6 +1535,16 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 // `supported_syntax` has refused the file.
                 continue;
             };
+            let attributes = match &item {
+                ForeignItem::Fn(item) => &item.attrs[..],
+                ForeignItem::Static(item) => &item.attrs,
+                ForeignItem::Type(item) => &item.attrs,
+                ForeignItem::Macro(item) => &item.attrs,
+                _ => &[],
+            };
+            if self.state.is_left_open(attributes, &item) {
+                continue;
+            }
             match &item {
                 ForeignItem::Fn(item) if self.is_active(&item.attrs) => {
                     let (kind, name) = (ItemKind::Function, &item.sig.ident);
@@ -2794,11 +2817,19 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             Some(_) => Step::Enter(Entered::Module {
                 module: module_index,
                 builds: self.state.active_cfg.builds(&provisional_effective_cfgs),
+                is_open: self
+                    .state
+                    .active_cfg
+                    .is_by_script(&provisional_effective_cfgs),
             }),
             None => Step::File {
                 module: module_index,
                 keeps_macros,
                 builds: self.state.active_cfg.builds(&provisional_effective_cfgs),
+                is_open: self
+                    .state
+                    .active_cfg
+                    .is_by_script(&provisional_effective_cfgs),
             },
         }));
         // Continue visiting children.
@@ -2808,6 +2839,8 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 .entries
                 .push(Entry::Step(Step::Leave { keeps_macros }));
         }
+        self.state
+            .hide_if_macro_use(&module.attrs, Hides::Below(None));
 
         // Pop the module's scope using the helper *after* visiting children
         self.pop_primary_scope(&module_name);
@@ -3057,6 +3090,8 @@ use statement ident: {:?}
         }
         let first = self.state.code_graph.use_statements.len();
         self.state.code_graph.use_statements.push(import_node);
+        self.state
+            .hide_if_macro_use(&extern_crate.attrs, Hides::Prelude);
         // A macro cannot put `$crate` here.
         self.state.record_uses(
             first,

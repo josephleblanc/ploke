@@ -28,7 +28,7 @@ use crate::parser::{
 
 use super::{
     RelationIndexer,
-    builds::{Conditional, Has, OfModules, conditional, has},
+    builds::{Conditional, Has, OfModules, There, conditional, has, is_guess},
     module_tree::ModuleTree,
     switched_off::{not_for_others, switched_off, undecided},
 };
@@ -97,13 +97,13 @@ pub enum Cause {
     OtherKind(PrimaryNodeId),
     /// The name is brought in by an import that has a link, but not to something that fits.
     ThroughImport(ImportNodeId),
-    /// `module` has no such name. It has macro calls that are not expanded, or items that are not read, and they may
-    /// define it.
+    /// `module` has macro calls that are not expanded, or items that are not read, and they may define the name. Without them
+    /// it has none, or one of a glob import, which an item hides.
     MaybeFromMacro { module: ModuleNodeId },
     /// `module` has no such name. It has glob imports that may bring it in.
     MaybeFromGlob { module: ModuleNodeId },
     /// The code that names it is in this module, which no build has: `#![cfg(windows)]` elsewhere. Or what has the name is in
-    /// this module, and nobody knows whether that is there. See [`super::switched_off`].
+    /// this module, and nobody knows whether that is there. See [`super::switched_off`] and [`super::builds`].
     SwitchedOff { module: ModuleNodeId },
     /// What has the name is in this module, and only one of two builds has it: the normal one, or that of the unit tests. The
     /// code that names it is in both. See [`super::builds`].
@@ -334,6 +334,11 @@ pub(crate) struct GraphIndex<'a> {
     call_spans: FxHashMap<MacroCallNodeId, ItemSpan>,
     /// Those that can have names which nobody has read: a macro call in it is not expanded, or an item is not read.
     with_unread: FxHashSet<ModuleNodeId>,
+    /// Those among them where what is not read can define a name that is known by a glob import. Not for a macro that makes only
+    /// impls: [`KnownMacro`](ploke_mbe::KnownMacro).
+    hides_globs: FxHashSet<ModuleNodeId>,
+    /// What [`UnreadItem::perhaps_used`](crate::parser::nodes::UnreadItem::perhaps_used) says for each module.
+    perhaps_used: FxHashMap<ModuleNodeId, Vec<Vec<String>>>,
     /// The names of primitive types that an item or import of the package has too.
     shadowed: FxHashSet<&'a str>,
     /// The name of the library in this package, by which its programs and tests import it.
@@ -416,16 +421,19 @@ impl<'a> GraphIndex<'a> {
             .filter_map(|item| match (item.cause, item.owner) {
                 // The name of the module itself is known.
                 (UnreadCause::NoFile(module), _) => Some(module),
-                (UnreadCause::Syntax, MacroCallOwner::Module(module)) => Some(module),
-                (UnreadCause::Syntax, _) => None,
+                (UnreadCause::Syntax | UnreadCause::Script, MacroCallOwner::Module(module)) => {
+                    Some(module)
+                }
+                (UnreadCause::Syntax | UnreadCause::Script, _) => None,
             });
-        let with_unread = graph
+        let items_unread: Vec<_> = items_unread.collect();
+        let calls_unread = graph
             .macro_calls()
             .iter()
             // A built-in derive makes nothing with a name, also when it fails.
             .filter(|call| match &call.outcome {
                 CallOutcome::Gap(gap) => !matches!(gap, CallGap::Derive(_)),
-                _ => false,
+                outcome => is_guess(outcome),
             })
             .filter_map(|call| match call.place {
                 // The item is there as it is written. That would excuse each wrong name beside an `#[instrument]`.
@@ -435,7 +443,7 @@ impl<'a> GraphIndex<'a> {
                 | CallPlace::Attribute {
                     owner, on: None, ..
                 } => match owner {
-                    MacroCallOwner::Module(module) => Some(module),
+                    MacroCallOwner::Module(module) => Some((module, call.known_macro().is_some())),
                     // Only the block sees what is defined there.
                     MacroCallOwner::Impl(_)
                     | MacroCallOwner::Trait(_)
@@ -444,8 +452,19 @@ impl<'a> GraphIndex<'a> {
                 // It defines nothing.
                 CallPlace::Type { .. } => None,
             })
-            .chain(items_unread)
-            .collect();
+            .collect::<Vec<_>>();
+        let own = calls_unread.iter().map(|(module, _)| *module);
+        let with_unread = own.chain(items_unread.iter().copied()).collect();
+        let with_items = calls_unread.iter().filter(|(_, only_impls)| !only_impls);
+        let with_items = with_items.map(|(module, _)| *module);
+        let hides_globs = with_items.chain(items_unread).collect();
+        let mut perhaps_used = FxHashMap::<_, Vec<_>>::default();
+        for item in graph.unread_items() {
+            if let (MacroCallOwner::Module(module), Some(paths)) = (item.owner, item.perhaps_used())
+            {
+                perhaps_used.entry(module).or_default().extend(paths);
+            }
+        }
         let generics = generics_of_owners(graph);
         let params = generics.values().flat_map(|generics| generics.params);
         let types = graph.type_graph().iter();
@@ -467,6 +486,8 @@ impl<'a> GraphIndex<'a> {
             macro_rules: macro_rules.map(|node| (node.id, node)).collect(),
             call_spans: calls.map(|call| (call.id, call.span)).collect(),
             with_unread,
+            hides_globs,
+            perhaps_used,
             own_library: context.and_then(|context| {
                 let mut targets = context.targets.iter();
                 let library = targets.find(|target| target.kind == TargetKind::Lib)?;
@@ -664,7 +685,7 @@ impl<'a> ModuleNames<'a> {
     }
 
     /// The builds that have `id`, those of this target or of `others` that use it.
-    fn builds_of(&self, id: PrimaryNodeId, others: bool) -> Builds {
+    fn builds_of(&self, id: PrimaryNodeId, others: bool) -> There {
         let module = match id {
             PrimaryNodeId::Module(id) => Some(id),
             _ => self.homes.get(&id).copied(),
@@ -675,7 +696,8 @@ impl<'a> ModuleNames<'a> {
 
     /// The same for all who are not in this target.
     fn is_off_for_others(&self, id: PrimaryNodeId) -> bool {
-        self.is_in_one_of(&self.off_for_others, id) || !self.builds_of(id, true).has_any()
+        let There { builds, is_open } = self.builds_of(id, true);
+        self.is_in_one_of(&self.off_for_others, id) || !is_open && !builds.has_any()
     }
 
     /// Why `id` can be missing where the code of `user` is.
@@ -687,9 +709,13 @@ impl<'a> ModuleNames<'a> {
             let is_open =
                 self.tree.are_imports_settled() && self.has_for(id, user) == Has::OneOfTwo;
             let home = self.homes.get(&id).copied();
+            let why = match self.builds_of(id, !user.is_in(self)).is_open {
+                true => Why::ByScript,
+                false => Why::InOneBuild,
+            };
             is_open.then(|| Perhaps {
                 module: home.unwrap_or(self.tree.root()),
-                is_in_one: true,
+                why,
             })
         })
     }
@@ -989,7 +1015,7 @@ impl<'a> ModuleNames<'a> {
             }));
         };
         match undecided {
-            Some(why) if why.is_in_one => {
+            Some(why) if why.why.needs_name() => {
                 let there = self.binding_of_import(import_id, namespace, user, depth)?;
                 Ok(there.map(|_| Binding::if_there(why)))
             }
@@ -1094,12 +1120,14 @@ impl<'a> ModuleNames<'a> {
             let named = self.index.items.get(&id);
             named.map(|named| context.cfg.builds(named.cfgs))
         };
+        let own_id = own;
         let (Some(own_scope), Some(own), Some(import_builds)) =
             (scope(own), builds(own), builds(import))
         else {
             return false;
         };
-        scope(import) == Some(own_scope) && own.has_all_of(import_builds)
+        let is_open = OfModules::is_open(&self.index.conditional, own_id.as_any());
+        scope(import) == Some(own_scope) && !is_open && own.has_all_of(import_builds)
     }
 
     /// The variant `id`, if it has a name in `namespace`.
@@ -1134,7 +1162,7 @@ impl<'a> ModuleNames<'a> {
                 Some(match is_in_one {
                     true => Binding::if_there(Perhaps {
                         module: *self.homes.get(&glob.into())?,
-                        is_in_one,
+                        why: Why::InOneBuild,
                     }),
                     false => there,
                 })
@@ -1587,23 +1615,45 @@ pub(super) struct Binding<'a> {
 struct Perhaps {
     /// Where it stands.
     module: ModuleNodeId,
-    /// Only one of the two builds of the code that asks has it. Else nobody knows whether any build has the module.
-    is_in_one: bool,
+    why: Why,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Why {
+    /// Only one of the two builds of the code that asks has it, for all that is known.
+    InOneBuild,
+    /// Only the build script could say whether it is there.
+    ByScript,
+    /// Nobody knows whether any build has the module.
+    SwitchedOff,
+    /// Something in the module that is not read can have the name too, and hides what is known.
+    Unread,
+}
+
+impl Why {
+    /// Whether the thing itself is known, so that it can be seen whether it has the name.
+    fn needs_name(self) -> bool {
+        match self {
+            Self::InOneBuild | Self::ByScript => true,
+            Self::SwitchedOff | Self::Unread => false,
+        }
+    }
 }
 
 impl Perhaps {
     fn unknown(module: ModuleNodeId) -> Self {
         Self {
             module,
-            is_in_one: false,
+            why: Why::SwitchedOff,
         }
     }
 
     fn cause(self) -> Cause {
         let module = self.module;
-        match self.is_in_one {
-            true => Cause::InOneBuild { module },
-            false => Cause::SwitchedOff { module },
+        match self.why {
+            Why::InOneBuild => Cause::InOneBuild { module },
+            Why::ByScript | Why::SwitchedOff => Cause::SwitchedOff { module },
+            Why::Unread => Cause::MaybeFromMacro { module },
         }
     }
 }
@@ -1688,7 +1738,9 @@ impl<'a> Place<'a> {
         let parts: Vec<_> = item.into_iter().chain(self.part).collect();
         let conditional = &self.names.index.conditional;
         let builds = &self.names.builds;
-        let own = builds.of(conditional, Some(self.module), &parts, false);
+        let own = builds
+            .of(conditional, Some(self.module), &parts, false)
+            .builds;
         self.only.map_or(own, |only| own.and(only))
     }
 
@@ -1827,7 +1879,7 @@ impl<'a> Place<'a> {
             }
             let why = self.names.undecided_glob(glob, users[0]);
             let through: Vec<_> = match (self.names.read_by(glob), why) {
-                (_, Some(why)) if !why.is_in_one => vec![Binding::if_there(why)],
+                (_, Some(why)) if !why.why.needs_name() => vec![Binding::if_there(why)],
                 (Some(place), _) => place.lookup_once(name, namespace, &inner_users, seen)?,
                 (None, _) => {
                     let mut through = Vec::new();
@@ -1854,6 +1906,17 @@ impl<'a> Place<'a> {
                     found.push(binding);
                 }
             }
+        }
+        // An item comes before a glob, also if a macro makes it: `resolve_ident_in_module_globs_unadjusted` in
+        // rustc_resolve/src/ident.rs, "cannot be shadowed by some new item/import expanded from a macro". Not while imports are
+        // linked.
+        let names = self.names;
+        let can_be_hidden = names.index.hides_globs.contains(&self.module);
+        if can_be_hidden && !found.is_empty() && names.tree.are_imports_settled() {
+            return Ok(vec![Binding::if_there(Perhaps {
+                module: self.module,
+                why: Why::Unread,
+            })]);
         }
         Ok(found)
     }

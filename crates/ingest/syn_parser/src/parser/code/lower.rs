@@ -14,6 +14,7 @@ use super::*;
 use crate::parser::visitor::attribute_processing::{
     AttributePath, can_be_macro, can_change_code, extract_cfg_strings,
 };
+use crate::parser::visitor::cfg_attr::is_by_script;
 use crate::parser::visitor::cfg_evaluator::ActiveCfg;
 use crate::parser::visitor::supported_syntax::known_foreign_item;
 
@@ -282,6 +283,11 @@ impl<'a> Lowering<'a> {
 
     /// Notes what is not. So each part is asked for once.
     fn is_active(&mut self, attributes: &[syn::Attribute]) -> bool {
+        let mut added = attributes.iter();
+        if let Some(open) = added.find(|one| is_by_script(one, self.active_cfg)) {
+            let place = self.at_some(span_of(open));
+            self.code.in_one.push(place);
+        }
         let mut conditions = attributes.iter().filter(|one| one.path().is_ident("cfg"));
         let Some(first) = conditions.next() else {
             return true;
@@ -291,9 +297,13 @@ impl<'a> Lowering<'a> {
         if !is_active {
             self.code.left_out.push(LeftOut {
                 place: self.at_some(span_of(first)),
-                conditions: conditions.into_iter().map(String::into).collect(),
+                conditions: conditions.iter().map(|one| one.as_str().into()).collect(),
             });
-        } else if self.active_cfg.builds(&conditions) != self.active_cfg.all_builds() {
+        }
+        // Nobody knows whether another `let` with its name is there instead, so what is left out counts here too
+        let is_open = self.active_cfg.is_by_script(&conditions);
+        let is_in_all = self.active_cfg.builds(&conditions) == self.active_cfg.all_builds();
+        if is_open || is_active && !is_in_all {
             let place = self.at_some(span_of(first));
             self.code.in_one.push(place);
         }
@@ -1324,8 +1334,7 @@ impl<'a> Lowering<'a> {
                     });
                 }
                 syn::Stmt::Item(syn::Item::Use(own)) => {
-                    let conditions = extract_cfg_strings(&own.attrs);
-                    if self.active_cfg.includes(&conditions) {
+                    if self.is_active(&own.attrs) {
                         only_last_is_value(&mut statements, true);
                     }
                 }

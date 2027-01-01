@@ -157,8 +157,9 @@ pub(in crate::transform) fn seen_of(
                 output: _,
                 // `kind_str` says it.
                 doubt: _,
+                differing,
             } = run;
-            seen.push(format!("settings {settings:?}"));
+            seen.push(format!("settings {settings:?} {differing:?}"));
         }
     }
     seen

@@ -7,17 +7,53 @@
 //! This covers files, the items in modules, impls, traits and the block of a const, as in
 //! `const _: () = { impl .. };`, and fields and variants.
 
-use proc_macro2::{TokenStream, TokenTree};
+use proc_macro2::{Group, Span, TokenStream, TokenTree};
 use quote::ToTokens;
 
 use super::cfg_evaluator::ActiveCfg;
 use super::rustversion::{Active, Declared, Inner};
 
-/// The attributes in `condition, first, second` if the condition holds in a normal build.
-fn active_attributes(
-    arguments: TokenStream,
-    active: &ActiveCfg,
-) -> Result<Vec<TokenStream>, String> {
+/// Attributes of rustc and its tools that change no name, impl or body. Without `test`, `macro_use`, `path` and others that do.
+/// `no_std` is here since code that compiles without the prelude of `std` means the same with it: a name that it has not is an
+/// error, and its own names go first.
+const WITHOUT_EFFECT: &[&str] = &[
+    "allow",
+    "automatically_derived",
+    "clippy",
+    "cold",
+    "deny",
+    "deprecated",
+    "diagnostic",
+    "doc",
+    "expect",
+    "feature",
+    "forbid",
+    "ignore",
+    "inline",
+    "link",
+    "must_use",
+    "no_main",
+    "no_std",
+    "optimize",
+    "recursion_limit",
+    "rustfmt",
+    "should_panic",
+    "target_feature",
+    "track_caller",
+    "type_length_limit",
+    "warn",
+    "windows_subsystem",
+];
+
+fn has_effect(attribute: &TokenStream) -> bool {
+    match attribute.clone().into_iter().next() {
+        Some(TokenTree::Ident(name)) => !WITHOUT_EFFECT.contains(&name.to_string().as_str()),
+        _ => true,
+    }
+}
+
+/// What stands between the commas. At least one.
+fn parts_of(arguments: TokenStream) -> Vec<TokenStream> {
     let mut parts = vec![TokenStream::new()];
     for token in arguments {
         match token {
@@ -25,13 +61,132 @@ fn active_attributes(
             token => parts.last_mut().expect("never empty").extend([token]),
         }
     }
-    let condition = parts.remove(0).to_string();
-    active.read(&condition)?;
-    if !active.includes_without_tests(&[condition]) {
-        return Ok(Vec::new());
-    }
+    parts
+}
+
+/// The attributes in `condition, first, second` if the condition holds in a normal build.
+///
+/// If only the build script could decide that, nobody knows what the item is. That is the same as an item of which nobody knows
+/// whether it is there, so it gets a `cfg` that says so, and holds whatever the script says.
+fn active_attributes(
+    arguments: TokenStream,
+    active: &ActiveCfg,
+) -> Result<Vec<TokenStream>, String> {
+    let mut parts = parts_of(arguments);
+    let tokens = parts.remove(0);
+    let condition = [tokens.to_string()];
+    active.read(&condition[0])?;
     parts.retain(|part| !part.is_empty());
+    let is_open = active.is_by_script(&condition) && parts.iter().any(has_effect);
+    if !active.includes_without_tests(&condition) {
+        parts.clear();
+    }
+    if is_open {
+        parts.push(quote::quote!(cfg(any(#tokens, not(#tokens)))));
+    }
     Ok(parts)
+}
+
+/// Whether nobody knows if the body of a function has what this `cfg_attr` adds, and it can change what the code means.
+pub(in crate::parser) fn is_by_script(attribute: &syn::Attribute, active: &ActiveCfg) -> bool {
+    let Some(list) =
+        (attribute.meta.require_list().ok()).filter(|list| list.path.is_ident("cfg_attr"))
+    else {
+        return false;
+    };
+    let parts = parts_of(list.tokens.clone());
+    let (condition, added) = parts.split_first().expect("never empty");
+    active.is_by_script(&[condition.to_string()]) && added.iter().any(has_effect)
+}
+
+/// Whether something in the text of a file can mean something else if the build script says something else: a condition, also in the
+/// rules of a macro, or an `include!` whose path comes from a variable. Not `cfg!(..)`, which is a value: both ways of an `if`
+/// with it count.
+pub(crate) fn asks_script(text: &str, active: &ActiveCfg) -> bool {
+    fn asks(tokens: TokenStream, active: &ActiveCfg) -> bool {
+        let tokens: Vec<_> = tokens.into_iter().collect();
+        let mut next = tokens.iter().peekable();
+        while let Some(token) = next.next() {
+            let name = match token {
+                TokenTree::Group(group) if asks(group.stream(), active) => return true,
+                TokenTree::Ident(name) => name.to_string(),
+                _ => continue,
+            };
+            let is_call = next
+                .next_if(|sign| matches!(sign, TokenTree::Punct(sign) if sign.as_char() == '!'));
+            let Some(TokenTree::Group(group)) = next.peek() else {
+                continue;
+            };
+            let parts = parts_of(group.stream());
+            let (condition, added) = parts.split_first().expect("never empty");
+            let condition = condition.to_string();
+            let is_open = || match active.read(&condition) {
+                Ok(_) => active.is_by_script(&[&condition]),
+                // `$name` in a macro
+                Err(_) => active.has_open_settings(),
+            };
+            let asks = match (&name[..], is_call.is_some()) {
+                ("cfg", false) => is_open(),
+                ("cfg_attr", false) => added.iter().any(has_effect) && is_open(),
+                ("include", true) => has_env(group.stream()),
+                _ => false,
+            };
+            if asks {
+                return true;
+            }
+        }
+        false
+    }
+    let code = text
+        .strip_prefix("#!")
+        .filter(|rest| !rest.trim_start().starts_with('['));
+    let code = code.map_or(text, |rest| {
+        rest.split_once('\n').map_or("", |(_, rest)| rest)
+    });
+    let tokens = code.trim_start_matches('\u{feff}').parse();
+    tokens.map_or(true, |tokens| asks(tokens, active))
+}
+
+/// Whether `env!` or `option_env!` can stand there.
+fn has_env(tokens: TokenStream) -> bool {
+    tokens.into_iter().any(|token| match token {
+        TokenTree::Ident(name) => name == "env" || name == "option_env",
+        TokenTree::Group(group) => has_env(group.stream()),
+        _ => false,
+    })
+}
+
+/// `cfg(..)` for an item that has a part under these conditions, if only the build script could decide them: nobody knows what
+/// the item is. It counts as part of its first token.
+fn open_part(
+    conditions: &[String],
+    item: impl ToTokens,
+    active: &ActiveCfg,
+) -> Option<TokenStream> {
+    if conditions.is_empty() || !active.is_by_script(conditions) {
+        return None;
+    }
+    let first = item.to_token_stream().into_iter().next();
+    let start = first.map_or_else(Span::call_site, |token| token.span());
+    let all = format!("all({})", conditions.join(", "));
+    let open = format!("#[cfg(any({all}, not({all})))]").parse();
+    Some(at(open.expect("made of conditions that were read"), start))
+}
+
+fn at(tokens: TokenStream, place: Span) -> TokenStream {
+    let tokens = tokens.into_iter().map(|token| match token {
+        TokenTree::Group(group) => {
+            let inside = at(group.stream(), place);
+            let mut group = Group::new(group.delimiter(), inside);
+            group.set_span(place);
+            group.into()
+        }
+        mut token => {
+            token.set_span(place);
+            token
+        }
+    });
+    tokens.collect()
 }
 
 /// The names in a path, and where it starts in the text. The first name is empty for `::name`.
@@ -48,10 +203,10 @@ fn names_of<'a>(
 }
 
 macro_rules! add_active_attributes {
-    ($edition:ident, $syn:ident, $method:ident, $path:expr, $arguments:expr, $others:expr) => {
+    ($edition:ident, $syn:ident, $method:ident, $path:expr, $arguments:expr, $others:expr, $conditions:path, $param:path) => {
         pub(super) mod $edition {
             use $syn::{
-                Attribute, Expr, ForeignItem, ImplItem, Item, Stmt, TraitItem, UseTree,
+                Attribute, Expr, FnArg, ForeignItem, ImplItem, Item, Signature, Stmt, TraitItem, UseTree,
                 parse::Parser,
             };
 
@@ -160,6 +315,22 @@ macro_rules! add_active_attributes {
                 Ok(())
             }
 
+            /// Marks an item if nobody knows whether it has one of its parts, by the attributes of each. See [`open_part`].
+            macro_rules! mark {
+                ($item:expr, $parts:expr, $active:expr) => {
+                    if !$active.cfg.is_settled() {
+                        let parts = $parts.map(|part| $conditions(part));
+                        let mut open =
+                            parts.filter_map(|part: Vec<String>| open_part(&part, &*$item, $active.cfg));
+                        if let Some(tokens) = open.next() {
+                            drop(open);
+                            let attribute = Attribute::parse_outer.parse2(tokens);
+                            $item.attrs.extend(attribute.expect("one attribute"));
+                        }
+                    }
+                };
+            }
+
             /// An item that `syn` gives back as plain tokens. Some of them ploke can read.
             fn add_to_tokens(item: &mut TokenStream, active: &mut Active) -> Result<(), syn::Error> {
                 let split = |input: $syn::parse::ParseStream| {
@@ -198,6 +369,20 @@ macro_rules! add_active_attributes {
                 })
             }
 
+            macro_rules! params {
+                ($item:expr) => {
+                    $item.generics.params.iter().map($param)
+                };
+            }
+
+            fn parts_of_signature(signature: &Signature) -> impl Iterator<Item = &[Attribute]> {
+                let inputs = signature.inputs.iter().map(|input| match input {
+                    FnArg::Receiver(own) => &own.attrs[..],
+                    FnArg::Typed(own) => &own.attrs[..],
+                });
+                inputs.chain(params!(signature))
+            }
+
             fn add_to_items(items: &mut [Item], active: &mut Active) -> Result<(), syn::Error> {
                 for item in items {
                     match item {
@@ -213,14 +398,24 @@ macro_rules! add_active_attributes {
                                     add_to(&mut field.attrs, active)?;
                                 }
                             }
+                            let fields = item.variants.iter().flat_map(|own| &own.fields);
+                            let fields = fields.map(|field| &field.attrs[..]);
+                            let variants = item.variants.iter().map(|own| &own.attrs[..]);
+                            mark!(item, variants.chain(fields).chain(params!(item)), active);
                         }
                         Item::ExternCrate(item) => add_to(&mut item.attrs, active)?,
-                        Item::Fn(item) => add_to(&mut item.attrs, active)?,
+                        Item::Fn(item) => {
+                            add_to(&mut item.attrs, active)?;
+                            mark!(item, parts_of_signature(&item.sig), active);
+                        }
                         Item::ForeignMod(item) => {
                             add_to(&mut item.attrs, active)?;
                             for item in &mut item.items {
                                 match item {
-                                    ForeignItem::Fn(item) => add_to(&mut item.attrs, active)?,
+                                    ForeignItem::Fn(item) => {
+                                        add_to(&mut item.attrs, active)?;
+                                        mark!(item, parts_of_signature(&item.sig), active);
+                                    }
                                     ForeignItem::Static(item) => add_to(&mut item.attrs, active)?,
                                     ForeignItem::Type(item) => add_to(&mut item.attrs, active)?,
                                     ForeignItem::Macro(item) => add_to(&mut item.attrs, active)?,
@@ -239,14 +434,21 @@ macro_rules! add_active_attributes {
                             for field in &mut item.fields {
                                 add_to(&mut field.attrs, active)?;
                             }
+                            let fields = item.fields.iter().map(|field| &field.attrs[..]);
+                            mark!(item, fields.chain(params!(item)), active);
                         }
                         Item::TraitAlias(item) => add_to(&mut item.attrs, active)?,
-                        Item::Type(item) => add_to(&mut item.attrs, active)?,
+                        Item::Type(item) => {
+                            add_to(&mut item.attrs, active)?;
+                            mark!(item, params!(item), active);
+                        }
                         Item::Union(item) => {
                             add_to(&mut item.attrs, active)?;
                             for field in &mut item.fields.named {
                                 add_to(&mut field.attrs, active)?;
                             }
+                            let fields = item.fields.named.iter().map(|field| &field.attrs[..]);
+                            mark!(item, fields.chain(params!(item)), active);
                         }
                         Item::Use(item) => add_to(&mut item.attrs, active)?,
                         Item::Verbatim(item) => add_to_tokens(item, active)?,
@@ -267,11 +469,13 @@ macro_rules! add_active_attributes {
                                     ImplItem::Macro(item) => add_to(&mut item.attrs, active)?,
                                     ImplItem::Verbatim(item) => add_to_tokens(item, active)?,
                                     ImplItem::$method(item) => {
-                                        add_to(&mut item.attrs, active)?
+                                        add_to(&mut item.attrs, active)?;
+                                        mark!(item, parts_of_signature(&item.sig), active);
                                     }
                                     _ => {}
                                 }
                             }
+                            mark!(item, params!(item), active);
                         }
                         Item::Trait(item) => {
                             add_to(&mut item.attrs, active)?;
@@ -282,11 +486,13 @@ macro_rules! add_active_attributes {
                                     TraitItem::Macro(item) => add_to(&mut item.attrs, active)?,
                                     TraitItem::Verbatim(item) => add_to_tokens(item, active)?,
                                     TraitItem::$method(item) => {
-                                        add_to(&mut item.attrs, active)?
+                                        add_to(&mut item.attrs, active)?;
+                                        mark!(item, parts_of_signature(&item.sig), active);
                                     }
                                     _ => {}
                                 }
                             }
+                            mark!(item, params!(item), active);
                         }
                         _ => {}
                     }
@@ -314,7 +520,9 @@ add_active_attributes!(
     |attribute: &syn::Attribute| {
         let list = attribute.meta.require_list();
         list.map(|list| list.tokens.clone()).unwrap_or_default()
-    }
+    },
+    super::super::attribute_processing::extract_cfg_strings,
+    super::super::attribute_processing::generic_param_attributes
 );
 
 add_active_attributes!(
@@ -330,7 +538,9 @@ add_active_attributes!(
         let is_condition = attribute.path.is_ident("cfg_attr");
         is_condition.then(|| arguments_syn1(attribute)).flatten()
     },
-    |attribute: &syn1::Attribute| arguments_syn1(attribute).unwrap_or_default()
+    |attribute: &syn1::Attribute| arguments_syn1(attribute).unwrap_or_default(),
+    super::super::attribute_processing_syn1::extract_cfg_strings,
+    super::super::attribute_processing::generic_param_attributes_syn1
 );
 
 fn arguments_syn1(attribute: &syn1::Attribute) -> Option<TokenStream> {
