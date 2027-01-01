@@ -60,14 +60,23 @@ pub struct Setting {
     pub value: Option<String>,
 }
 
-/// Why a saved result may not be what the script would give now. It is used all the same: it is what the last
-/// build had, and without it every edit of the script would take the items away until the next build.
+/// Why a saved result may not be what the script would give now: because Cargo runs the script again. It is used
+/// all the same: it is what the last build had, and without it every edit of the script would take the items away
+/// until the next build.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, thiserror::Error)]
 pub enum ScriptDoubt {
     #[error("the build script has changed since it ran (`{}`)", .0.display())]
     ScriptChanged(PathBuf),
     #[error("a file that the build script reads has changed since it ran (`{}`)", .0.display())]
     InputChanged(PathBuf),
+    #[error("the build script reads a variable that has another value than when it ran (`{0}`)")]
+    EnvChanged(String),
+    #[error("`{}` has a version that `Cargo.lock` does not name, so Cargo builds the package as another one", .0.display())]
+    ManifestChanged(PathBuf),
+    #[error("Cargo runs the build script of `{0}` again first, and this one reads what it gives")]
+    DependencyChanged(String),
+    #[error("the record of Cargo that says whether the build script runs again cannot be read (`{}`)", .0.display())]
+    Unread(PathBuf),
     #[error("the build script gave other results in an earlier build with the same features")]
     Disagrees,
 }
@@ -125,6 +134,10 @@ impl BuildScript {
                 None => "Read",
                 Some(ScriptDoubt::ScriptChanged(_)) => "ScriptChanged",
                 Some(ScriptDoubt::InputChanged(_)) => "InputChanged",
+                Some(ScriptDoubt::EnvChanged(_)) => "EnvChanged",
+                Some(ScriptDoubt::ManifestChanged(_)) => "ManifestChanged",
+                Some(ScriptDoubt::DependencyChanged(_)) => "DependencyChanged",
+                Some(ScriptDoubt::Unread(_)) => "Unread",
                 Some(ScriptDoubt::Disagrees) => "Disagrees",
             },
             Self::Gap(gap) => gap.cause.kind_str(),
@@ -137,7 +150,14 @@ impl BuildScript {
             Self::Gap(_) => true,
             Self::Ran(run) => match run.doubt {
                 None => false,
-                Some(ScriptDoubt::ScriptChanged(_) | ScriptDoubt::InputChanged(_)) => true,
+                Some(
+                    ScriptDoubt::ScriptChanged(_)
+                    | ScriptDoubt::InputChanged(_)
+                    | ScriptDoubt::EnvChanged(_)
+                    | ScriptDoubt::ManifestChanged(_)
+                    | ScriptDoubt::DependencyChanged(_)
+                    | ScriptDoubt::Unread(_),
+                ) => true,
                 Some(ScriptDoubt::Disagrees) => !run.differing.is_empty(),
             },
         };
@@ -181,14 +201,14 @@ impl Wanted<'_> {
     pub(crate) fn find(&self, workspace: &Path) -> BuildScript {
         // `OUT_DIR` is absolute, wherever ploke was started.
         let workspace = &absolute(workspace);
-        let settings = CargoSettings::of_process();
+        let mut settings = CargoSettings::of_process();
         let mut command = format!("cargo check -p {}@{}", self.name, self.version);
         let found = settings.folders(workspace).and_then(|folders| {
             let host = folders.host();
             if host.as_ref().is_some_and(|host| host != self.triple) {
                 command += &format!(" --target {}", self.triple);
             }
-            self.choose(workspace, &folders, host.as_deref())
+            self.choose(workspace, &folders, host.as_deref(), &settings)
         });
         found.map_or_else(
             |cause| {
@@ -207,6 +227,7 @@ impl Wanted<'_> {
         workspace: &Path,
         folders: &Folders,
         host: Option<&str>,
+        settings: &CargoSettings,
     ) -> Result<ScriptRun, GapCause> {
         let for_target = folders.build.join(self.triple).join(PROFILE);
         let for_host = folders.build.join(PROFILE);
@@ -267,13 +288,13 @@ impl Wanted<'_> {
         let (fitting, others): (Vec<_>, Vec<_>) =
             runs.into_iter().partition(|(_, build)| fits(build));
         let mut read = Vec::new();
-        for (unit, build) in fitting {
+        for (unit, _) in fitting {
             let run = unit.read().map_err(GapCause::Records)?;
-            read.push((run, build));
+            read.push((unit, run));
         }
         // After an update of rustc, the outputs for the last one stay. The newest is of the last build.
-        read.sort_by_key(|(run, _)| run.when);
-        let Some((newest, build)) = read.pop() else {
+        read.sort_by_key(|(_, run)| run.when);
+        let Some((newest_unit, newest)) = read.pop() else {
             let built: BTreeSet<_> = others.iter().map(|(_, build)| &build.features).collect();
             let list = |features: &BTreeSet<String>| features.iter().cloned().collect::<Vec<_>>();
             return Err(GapCause::OtherFeatures {
@@ -281,30 +302,21 @@ impl Wanted<'_> {
                 wanted: self.features.iter().map(ToString::to_string).collect(),
             });
         };
-        let files = build.files.iter().map(|file| workspace.join(file));
-        let changed = |mut files: Box<dyn Iterator<Item = PathBuf> + '_>| {
-            files.find(|file| changed_at(file).is_some_and(|time| time > newest.when))
-        };
-        let inputs = newest.printed.inputs.iter().flat_map(|input| {
-            let all = WalkDir::new(self.root.join(input)).into_iter();
-            let all = all.filter_entry(|entry| !entry.path().starts_with(&folders.build));
-            all.flatten()
-                .filter(|entry| entry.file_type().is_file())
-                .map(|entry| entry.into_path())
-        });
-        let differing = read.iter().flat_map(|(other, _)| {
+        let differing = read.iter().flat_map(|(_, other)| {
             let (now, before) = (&newest.printed.settings, &other.printed.settings);
             now.symmetric_difference(before)
         });
         let differing = differing.cloned().collect();
-        let disagrees = || read.iter().any(|(other, _)| !other.says_the_same(&newest));
-        let doubt = if let Some(file) = changed(Box::new(files)) {
-            Some(ScriptDoubt::ScriptChanged(file))
-        } else if let Some(file) = changed(Box::new(inputs)) {
-            Some(ScriptDoubt::InputChanged(file))
-        } else {
-            disagrees().then_some(ScriptDoubt::Disagrees)
-        };
+        let disagrees = || read.iter().any(|(_, other)| !other.says_the_same(&newest));
+        let doubt = lock_doubt(workspace, self.name, self.version).or_else(|| {
+            let mut question = fresh::Question::new(workspace, folders, self.triple, settings);
+            let manifest = self.root.join("Cargo.toml");
+            let doubt = match fresh::Package::load(self.root, workspace) {
+                Some(package) => question.doubt(newest_unit, &package),
+                None => Some(ScriptDoubt::Unread(manifest)),
+            };
+            doubt.or_else(|| disagrees().then_some(ScriptDoubt::Disagrees))
+        });
         Ok(ScriptRun {
             settings: newest.printed.settings,
             variables: newest.printed.variables,
@@ -314,6 +326,30 @@ impl Wanted<'_> {
             differing,
         })
     }
+}
+
+mod fresh;
+
+/// `Cargo.lock` names the version of every package of the workspace. One in the manifest that is not there means
+/// that Cargo builds the package as another one, with its build script again (`compute_metadata` of
+/// `src/compiler/build_runner/mod.rs` has the version in it).
+fn lock_doubt(workspace: &Path, name: &str, version: &str) -> Option<ScriptDoubt> {
+    let lock = workspace.join("Cargo.lock");
+    let text = std::fs::read_to_string(&lock).ok()?;
+    let parsed: toml::Value = toml::from_str(&text).ok()?;
+    let versions: Vec<&str> = parsed
+        .get("package")?
+        .as_array()?
+        .iter()
+        .filter_map(|package| {
+            (package.get("name")?.as_str()? == name)
+                .then(|| package.get("version")?.as_str())
+                .flatten()
+        })
+        .collect();
+    // A package that the lock does not name is not of this workspace: nothing to compare with.
+    (!versions.is_empty() && !versions.contains(&version))
+        .then_some(ScriptDoubt::ManifestChanged(lock))
 }
 
 pub(crate) fn absolute(path: &Path) -> PathBuf {
@@ -350,8 +386,6 @@ fn reads_feature(text: &str, feature: &str) -> bool {
 struct Printed {
     settings: BTreeSet<Setting>,
     variables: BTreeMap<String, String>,
-    /// `cargo::rerun-if-changed`
-    inputs: Vec<String>,
 }
 
 impl Printed {
@@ -376,7 +410,6 @@ impl Printed {
                         printed.variables.insert(name, value);
                     }
                 }
-                "rerun-if-changed" => printed.inputs.push(value.to_string()),
                 _ => {}
             }
         }
@@ -437,6 +470,7 @@ struct ScriptBuild {
 }
 
 /// One thing that Cargo has built or run for a package.
+#[derive(Clone)]
 struct Unit {
     /// The folder with the records.
     records: PathBuf,
@@ -487,6 +521,24 @@ struct Record {
     features: String,
     /// What this was built with: the package, the name, whether it is public, and the number.
     deps: Vec<(u64, String, bool, u64)>,
+    /// The rule that Cargo saved for the unit (`LocalFingerprint` of `src/compiler/fingerprint/mod.rs`).
+    /// A Cargo before the one that saved it has an empty list.
+    #[serde(default)]
+    local: Vec<Local>,
+}
+
+/// What makes a unit stale for Cargo. The paths that are not read are left out.
+#[derive(Deserialize)]
+enum Local {
+    /// `<seconds>.<nanoseconds>s (<file>)`: a script that named no input, and the newest file of its package then.
+    /// Or the version, for a package from the registry or from Git.
+    Precalculated(String),
+    /// The sources of the build of the script, in the `dep-*` file.
+    CheckDepInfo {},
+    /// What the script named with `rerun-if-changed`, from the folder of the package.
+    RerunIfChanged { paths: Vec<PathBuf> },
+    /// What the script named with `rerun-if-env-changed`, and the value of that run.
+    RerunIfEnvChanged { var: String, val: Option<String> },
 }
 
 fn read_text(file: &Path) -> Result<String, String> {
@@ -706,6 +758,8 @@ struct CargoSettings {
     target: Option<OsString>,
     /// `CARGO_BUILD_BUILD_DIR`
     build: Option<OsString>,
+    /// The `[env]` table of the settings: a variable and its value, when it is a string.
+    env: BTreeMap<String, Option<String>>,
 }
 
 /// `.cargo/config.toml`
@@ -713,6 +767,8 @@ struct CargoSettings {
 struct ConfigFile {
     #[serde(default)]
     build: ConfigOfBuild,
+    #[serde(default)]
+    env: BTreeMap<String, toml::Value>,
 }
 
 #[derive(Default, Deserialize)]
@@ -739,13 +795,15 @@ impl CargoSettings {
             home: cargo_home(),
             target: variable("CARGO_TARGET_DIR").or_else(|| variable("CARGO_BUILD_TARGET_DIR")),
             build: variable("CARGO_BUILD_BUILD_DIR"),
+            env: BTreeMap::new(),
         }
     }
 
     /// Variables come before files, and a file nearer to the workspace before one further up.
-    fn folders(&self, workspace: &Path) -> Result<Folders, GapCause> {
+    fn folders(&mut self, workspace: &Path) -> Result<Folders, GapCause> {
         let mut target = self.target.as_ref().map(|path| workspace.join(path));
         let mut build = self.build.as_ref().map(|path| workspace.join(path));
+        let mut env = BTreeMap::new();
         for files in config_files(workspace, self.home.as_deref()) {
             let Some(file) = files.into_iter().find(|file| file.is_file()) else {
                 continue;
@@ -759,7 +817,24 @@ impl CargoSettings {
             let path = |path: Option<String>| path.map(|path| base.join(path));
             target = target.or_else(|| path(config.build.target_dir));
             build = build.or_else(|| path(config.build.build_dir));
+            for (key, value) in config.env {
+                // `{ value = "...", force = true, relative = true }` or the value alone.
+                let is_set = |name| value.get(name).and_then(toml::Value::as_bool) == Some(true);
+                let text = value.as_str().or_else(|| value.get("value")?.as_str());
+                let text = text.map(|text| match is_set("relative") {
+                    true => base.join(text).to_string_lossy().into_owned(),
+                    false => text.to_string(),
+                });
+                // A file nearer to the workspace comes first, and counts.
+                env.entry(key).or_insert((text, is_set("force")));
+            }
         }
+        // As `GlobalContext::env_config` of Cargo: a variable of the process counts before one of a file that does not say `force`.
+        env.retain(|key, (_, is_forced)| *is_forced || std::env::var_os(key).is_none());
+        self.env = env
+            .into_iter()
+            .map(|(key, (text, _))| (key, text))
+            .collect();
         let target = target.unwrap_or_else(|| workspace.join("target"));
         let build = match build {
             Some(build) => self.filled_in(&build, workspace)?,
