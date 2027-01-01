@@ -229,6 +229,14 @@ struct OnItem {
     is_known: bool,
 }
 
+/// What an impl without a trait can have besides its nodes.
+struct UnreadMember {
+    of: ImplNodeId,
+    /// `None` if it can have any name.
+    name: Option<String>,
+    because: Doubt,
+}
+
 /// Macro calls that are not expanded, and items that are not read. Both can make impls.
 #[derive(Default)]
 struct Unread {
@@ -240,6 +248,8 @@ struct Unread {
     on_items: HashMap<AnyNodeId, Vec<OnItem>>,
     /// Those in an impl or on it, which can give it more methods.
     in_impls: HashMap<ImplNodeId, Doubt>,
+    /// Those of them in impls without a trait.
+    members: Vec<UnreadMember>,
     /// Those in a trait or on it. rustc takes any items from them too (`AstFragmentKind::TraitItems` in
     /// `rustc_expand/src/expand.rs`), and each type with the trait has them.
     in_traits: HashMap<TraitNodeId, Doubt>,
@@ -1381,6 +1391,17 @@ impl<'a> Impls<'a> {
                 }
             }
         }
+        let nodes = &impls.links.impl_nodes;
+        let has_no_trait = |id| nodes.get(&id).is_some_and(|node| node.trait_type.is_none());
+        let macros = impls.unread.in_impls.iter();
+        let macros = macros.filter(|(id, _)| has_no_trait(**id));
+        let members = macros.map(|(id, because)| UnreadMember {
+            of: *id,
+            name: None,
+            because: because.clone(),
+        });
+        impls.unread.members = members.collect();
+        impls.unread.members.sort_by_key(|member| member.of);
         for (package, graph) in graphs.iter().enumerate() {
             let cfg = graph.crate_context.as_ref().map(|context| &context.cfg);
             for item in graph.unread_items() {
@@ -1396,6 +1417,13 @@ impl<'a> Impls<'a> {
                 match item.owner {
                     MacroCallOwner::Impl(id) => {
                         impls.unread.in_impls.entry(id).or_insert_with(doubt);
+                        if has_no_trait(id) {
+                            impls.unread.members.push(UnreadMember {
+                                of: id,
+                                name: item.name_in_impl(),
+                                because: doubt(),
+                            });
+                        }
                     }
                     MacroCallOwner::Trait(id) => {
                         impls.unread.in_traits.entry(id).or_insert_with(doubt);

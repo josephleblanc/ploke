@@ -675,6 +675,10 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             let items = found.iter().flat_map(|binding| &binding.items);
             let mut ends: Vec<_> = items.map(|(_, id)| End::Own(*id)).collect();
             if ends.is_empty() {
+                // Something nearer than what the name would mean without it
+                if let Some(cause) = found.iter().find_map(Binding::doubt) {
+                    return Ok(End::Gap(BodyCause::Name(cause)));
+                }
                 let cause = match self.explain(path)? {
                     // A glob import brought in the module.
                     Cause::MaybeFromGlob { .. } if !of.is_empty() => place.not_named(name)?,

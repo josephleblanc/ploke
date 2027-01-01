@@ -1358,16 +1358,39 @@ impl<'a> Impls<'a> {
 
     /// Why something without a node can have the method of an `x` with these types, if nothing with a node has the name.
     fn unread_for(&self, types: &[Ty], search: &Search<'_, 'a>) -> Option<Doubt> {
-        let on_type = types.iter().find_map(|own| self.unread_on(own));
+        let on_type = types
+            .iter()
+            .find_map(|own| self.unread_on(own, search.name));
         on_type.or_else(|| search.unread_trait.clone())
     }
 
-    /// Why there can be an impl without a trait that has no node and whose methods take `own` as `self`.
-    fn unread_on(&self, own: &Ty) -> Option<Doubt> {
+    /// Why an impl without a trait can have `name` and no node for it, in a method that takes `own` as `self`.
+    fn unread_on(&self, own: &Ty, name: &str) -> Option<Doubt> {
         let ours = self.ours_in(own)?;
+        let mut members = self.unread.members.iter();
+        let member = members.find(|member| {
+            member.name.as_ref().is_none_or(|own| own == name)
+                && self.can_be_impl_of(member.of, ours)
+        });
+        if let Some(member) = member {
+            return Some(member.because.clone());
+        }
         let mut packages = self.packages_with(ours).into_iter();
         let hidden = packages.find_map(|package| self.hidden_in(package));
         hidden.or_else(|| self.macro_on(ours))
+    }
+
+    /// Whether the impl, which has no trait, can be one of the type `ours` of [`Self::ours_in`].
+    fn can_be_impl_of(&self, id: ImplNodeId, ours: &Ty) -> bool {
+        if !self.places.contains_key(&id) {
+            return false;
+        }
+        match (&self.def(ImplKey::Own(id)).self_type, ours) {
+            (Ty::Item(header, _), Ty::Item(asked, _)) => {
+                header == asked || self.if_there.contains_key(&id)
+            }
+            _ => true,
+        }
     }
 
     /// The type of an impl without a trait that the packages can have and whose methods take `own` as `self`. What is not
@@ -1509,7 +1532,7 @@ impl<'a> Impls<'a> {
                 // An impl from a macro call, or one of `std`, comes before the traits.
                 if is_first && !search.has_trait {
                     more_own.iter().for_each(|doubt| search.add(doubt.clone()));
-                    if let Some(doubt) = self.unread_on(own)
+                    if let Some(doubt) = self.unread_on(own, search.name)
                         && !self.has_inherent(solver, candidates, own, search)?
                     {
                         search.add(doubt);

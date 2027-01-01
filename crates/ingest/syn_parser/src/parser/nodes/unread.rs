@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use super::{ItemSpan, MacroCallOwner, ModuleNodeId};
+use crate::parser::visitor::{attribute_processing::unclear_attribute, rustversion::Decided};
 
 /// Code in the place of an item for which the graph has no node, or not all of what it stands for.
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
@@ -46,6 +47,19 @@ impl UnreadItem {
             }
             _ => None,
         }
+    }
+
+    /// The name that it gives to the impl in which it stands. `None` if that can be any: a macro call, or what an attribute changes.
+    pub(crate) fn name_in_impl(&self) -> Option<String> {
+        let (attributes, name) = match syn::parse_str::<syn::ImplItem>(&self.text).ok()? {
+            syn::ImplItem::Const(item) => (item.attrs, item.ident),
+            syn::ImplItem::Fn(item) => (item.attrs, item.sig.ident),
+            syn::ImplItem::Type(item) => (item.attrs, item.ident),
+            // `ImplItem::Macro`, `ImplItem::Verbatim`, and what a later version of `syn` knows
+            _ => return None,
+        };
+        let is_changed = unclear_attribute(&attributes, &Decided::default()).is_some();
+        (!is_changed).then(|| name.to_string())
     }
 
     /// `trait Name = Bounds;` makes no impl and no value. It is a name for the bounds, and nobody can implement it.

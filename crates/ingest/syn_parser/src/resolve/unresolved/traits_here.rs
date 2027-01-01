@@ -18,7 +18,7 @@ enum Used {
     Unknown,
 }
 
-fn is_path_word(name: &str) -> bool {
+pub(super) fn is_path_word(name: &str) -> bool {
     matches!(name, "crate" | "self" | "super")
 }
 

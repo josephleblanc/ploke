@@ -488,6 +488,9 @@ impl<'a> TypeRelationResolver<'a> {
         if let Some(id) = self.const_param(context, path) {
             return Ok(Cause::ConstParam(id));
         }
+        if let Some(cause) = user.doubt_about_start(path)? {
+            return Ok(cause);
+        }
         self.names
             .explain(self.names.at(module), path, None, |id| match source {
                 UnresolvedTypeSource::Ordinary(_) => {
