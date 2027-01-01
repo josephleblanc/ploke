@@ -77,6 +77,8 @@ pub enum ScriptDoubt {
     DependencyChanged(String),
     #[error("the record of Cargo that says whether the build script runs again cannot be read (`{}`)", .0.display())]
     Unread(PathBuf),
+    #[error("what Cargo builds the build script with has changed since it ran ({0})")]
+    BuiltWith(String),
     #[error("the build script gave other results in an earlier build with the same features")]
     Disagrees,
 }
@@ -119,6 +121,21 @@ impl GapCause {
     }
 }
 
+impl ScriptDoubt {
+    /// Whether Cargo would make another unit for the script now, so that the result is not one of two answers:
+    /// it is of a unit that nothing asks for. The other kinds are about a unit that stays and has to be built
+    /// again.
+    fn is_other_unit(&self) -> bool {
+        matches!(
+            self,
+            Self::BuiltWith(_)
+                | Self::DependencyChanged(_)
+                | Self::ManifestChanged(_)
+                | Self::Unread(_)
+        )
+    }
+}
+
 impl BuildScript {
     pub fn run(&self) -> Option<&ScriptRun> {
         match self {
@@ -138,6 +155,7 @@ impl BuildScript {
                 Some(ScriptDoubt::ManifestChanged(_)) => "ManifestChanged",
                 Some(ScriptDoubt::DependencyChanged(_)) => "DependencyChanged",
                 Some(ScriptDoubt::Unread(_)) => "Unread",
+                Some(ScriptDoubt::BuiltWith(_)) => "BuiltWith",
                 Some(ScriptDoubt::Disagrees) => "Disagrees",
             },
             Self::Gap(gap) => gap.cause.kind_str(),
@@ -156,7 +174,8 @@ impl BuildScript {
                     | ScriptDoubt::EnvChanged(_)
                     | ScriptDoubt::ManifestChanged(_)
                     | ScriptDoubt::DependencyChanged(_)
-                    | ScriptDoubt::Unread(_),
+                    | ScriptDoubt::Unread(_)
+                    | ScriptDoubt::BuiltWith(_),
                 ) => true,
                 Some(ScriptDoubt::Disagrees) => !run.differing.is_empty(),
             },
@@ -248,8 +267,10 @@ impl Wanted<'_> {
             first.is_some_and(|file| real_path(&workspace.join(file)) == script)
         };
         let mut builds = HashMap::new();
+        let mut compiles: HashMap<u64, &Unit> = HashMap::new();
         for unit in &units {
             if let Some(build) = unit.build().map_err(GapCause::Records)? {
+                compiles.insert(build.number, unit);
                 builds.insert(build.number, build);
             }
         }
@@ -292,31 +313,81 @@ impl Wanted<'_> {
             let run = unit.read().map_err(GapCause::Records)?;
             read.push((unit, run));
         }
-        // After an update of rustc, the outputs for the last one stay. The newest is of the last build.
+        // After an update of rustc, the outputs for the last one stay. The newest is of the last build, unless
+        // Cargo would not build its unit now: then the newest of the units that it would.
         read.sort_by_key(|(_, run)| run.when);
-        let Some((newest_unit, newest)) = read.pop() else {
+        if read.is_empty() {
             let built: BTreeSet<_> = others.iter().map(|(_, build)| &build.features).collect();
             let list = |features: &BTreeSet<String>| features.iter().cloned().collect::<Vec<_>>();
             return Err(GapCause::OtherFeatures {
                 built: built.into_iter().map(|one| list(one).join(", ")).collect(),
                 wanted: self.features.iter().map(ToString::to_string).collect(),
             });
+        }
+        let features = self
+            .features
+            .iter()
+            .map(|feature| feature.to_string())
+            .collect();
+        let mut question =
+            fresh::Question::new(workspace, folders, self.triple, settings, features);
+        let manifest = self.root.join("Cargo.toml");
+        let features: Vec<&str> = self.features.iter().copied().collect();
+        let doubt_of = |question: &mut fresh::Question, unit: &Unit| {
+            fresh::Package::load(self.root, workspace, Some(&features))
+                .map_or(Some(ScriptDoubt::Unread(manifest.clone())), |package| {
+                    question.doubt(unit, &package)
+                })
         };
-        let differing = read.iter().flat_map(|(_, other)| {
-            let (now, before) = (&newest.printed.settings, &other.printed.settings);
-            now.symmetric_difference(before)
+        // The newest result of the units that Cargo would build now, or of all when it would build none.
+        let chosen_at = read.iter().rposition(|(unit, _)| {
+            doubt_of(&mut question, unit).is_none_or(|doubt| !doubt.is_other_unit())
         });
-        let differing = differing.cloned().collect();
-        let disagrees = || read.iter().any(|(_, other)| !other.says_the_same(&newest));
-        let doubt = lock_doubt(workspace, self.name, self.version).or_else(|| {
-            let mut question = fresh::Question::new(workspace, folders, self.triple, settings);
-            let manifest = self.root.join("Cargo.toml");
-            let doubt = match fresh::Package::load(self.root, workspace) {
-                Some(package) => question.doubt(newest_unit, &package),
-                None => Some(ScriptDoubt::Unread(manifest)),
-            };
-            doubt.or_else(|| disagrees().then_some(ScriptDoubt::Disagrees))
-        });
+        let at = chosen_at.unwrap_or(read.len() - 1);
+        read.truncate(at + 1);
+        let (newest_unit, newest) = read.pop().expect("a result");
+        let differing: BTreeSet<_> = read
+            .iter()
+            .flat_map(|(_, other)| {
+                let (now, before) = (&newest.printed.settings, &other.printed.settings);
+                now.symmetric_difference(before)
+            })
+            .cloned()
+            .collect();
+        let doubt = lock_doubt(workspace, self.name, self.version)
+            .or_else(|| toolchain_doubt(self.root, &folders.target))
+            .or_else(|| doubt_of(&mut question, newest_unit))
+            .or_else(|| {
+                // An earlier result that says something else is a doubt when nothing says why. The reason
+                // can only be that Cargo would not build its unit now (`ScriptDoubt::is_other_unit`): a
+                // result that is older than its inputs keeps its unit, and Cargo runs it again with the
+                // settings of that unit, which may say something else than the newest result, built with
+                // other settings. A result whose script was built before `Cargo.lock` was last written,
+                // while the newest was built after, is of a resolution that Cargo has replaced.
+                let resolved = changed_at(&workspace.join("Cargo.lock"));
+                let built_before = |unit: &Unit| {
+                    let compile = unit
+                        .built_by()
+                        .ok()?
+                        .into_iter()
+                        .find_map(|number| compiles.get(&number))?;
+                    Some(fresh::made_at(compile)? < resolved?)
+                };
+                read.iter()
+                    .any(|(unit, other)| {
+                        if other.says_the_same(&newest) {
+                            return false;
+                        }
+                        match doubt_of(&mut question, unit) {
+                            Some(doubt) => !doubt.is_other_unit(),
+                            None => {
+                                built_before(unit) != Some(true)
+                                    || built_before(newest_unit) != Some(false)
+                            }
+                        }
+                    })
+                    .then_some(ScriptDoubt::Disagrees)
+            });
         Ok(ScriptRun {
             settings: newest.printed.settings,
             variables: newest.printed.variables,
@@ -350,6 +421,93 @@ fn lock_doubt(workspace: &Path, name: &str, version: &str) -> Option<ScriptDoubt
     // A package that the lock does not name is not of this workspace: nothing to compare with.
     (!versions.is_empty() && !versions.contains(&version))
         .then_some(ScriptDoubt::ManifestChanged(lock))
+}
+
+/// `rust-toolchain` names the compiler of the next build in a folder and all below it. When that is not the one
+/// of the last build (`rustc -vV` in `.rustc_info.json`), every unit is another one (`hash_rustc_version` of
+/// `src/compiler/build_runner/compilation_files.rs`), and the script runs again.
+fn toolchain_doubt(root: &Path, target: &Path) -> Option<ScriptDoubt> {
+    let file = root.ancestors().find_map(|folder| {
+        ["rust-toolchain.toml", "rust-toolchain"]
+            .map(|name| folder.join(name))
+            .into_iter()
+            .find(|file| file.is_file())
+    })?;
+    let text = std::fs::read_to_string(&file).ok()?;
+    let channel = match file.file_name().and_then(|name| name.to_str()) {
+        Some("rust-toolchain.toml") => {
+            #[derive(Deserialize)]
+            struct Toolchain {
+                channel: Option<String>,
+            }
+            #[derive(Deserialize)]
+            struct File {
+                toolchain: Option<Toolchain>,
+            }
+            let file: File = toml::from_str(&text).ok()?;
+            file.toolchain?.channel?
+        }
+        _ => text.trim().to_string(),
+    };
+    let compiler = Folders {
+        build: target.to_path_buf(),
+        target: target.to_path_buf(),
+    }
+    .compiler()?;
+    let built = line_of(&compiler, "release: ")?;
+    let host = line_of(&compiler, "host: ")?;
+    let version = toolchain_version(&channel, &host);
+    let same = version
+        .as_deref()
+        .is_some_and(|version| is_version(&built, version));
+    (!same).then(|| {
+        let now = match version {
+            Some(version) if version == channel => String::new(),
+            Some(version) => format!(" (now {version})"),
+            None => " (a compiler that ploke cannot name)".to_string(),
+        };
+        ScriptDoubt::BuiltWith(format!(
+            "`rust-toolchain` names {channel}{now}, and the last build was with {built}"
+        ))
+    })
+}
+
+/// Whether `built` is the version that `channel` names: `1.101` names every `1.101.x`.
+fn is_version(built: &str, channel: &str) -> bool {
+    let parts = |version: &str| {
+        version
+            .split('.')
+            .map(str::parse::<u32>)
+            .collect::<Vec<_>>()
+    };
+    let (built, channel) = (parts(built), parts(channel));
+    let given = channel.iter().take_while(|part| part.is_ok()).count();
+    given > 0
+        && given <= built.len()
+        && built
+            .iter()
+            .zip(&channel)
+            .take(given)
+            .all(|(a, b)| a.is_ok() && a == b)
+}
+
+/// The version of the toolchain that `rust-toolchain` names: a number, or what rustup installed under that name
+/// (`multirust-channel-manifest.toml` in the folder of the toolchain).
+fn toolchain_version(channel: &str, host: &str) -> Option<String> {
+    if !channel.is_empty() && channel.chars().all(|c| c.is_ascii_digit() || c == '.') {
+        return Some(channel.to_string());
+    }
+    let home = std::env::var_os("RUSTUP_HOME")
+        .map(PathBuf::from)
+        .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".rustup")))?;
+    let manifest = home
+        .join("toolchains")
+        .join(format!("{channel}-{host}"))
+        .join("lib/rustlib/multirust-channel-manifest.toml");
+    let text = std::fs::read_to_string(manifest).ok()?;
+    let parsed: toml::Value = toml::from_str(&text).ok()?;
+    let version = parsed.get("pkg")?.get("rust")?.get("version")?.as_str()?;
+    version.split(' ').next().map(ToString::to_string)
 }
 
 pub(crate) fn absolute(path: &Path) -> PathBuf {
@@ -525,6 +683,12 @@ struct Record {
     /// A Cargo before the one that saved it has an empty list.
     #[serde(default)]
     local: Vec<Local>,
+    /// Sorted list of all the features that the package declares, as `{:?}`.
+    #[serde(default)]
+    declared_features: String,
+    /// `RUSTFLAGS` or the `rustflags` of the settings, as they were given to rustc.
+    #[serde(default)]
+    rustflags: Vec<String>,
 }
 
 /// What makes a unit stale for Cargo. The paths that are not read are left out.
@@ -760,6 +924,8 @@ struct CargoSettings {
     build: Option<OsString>,
     /// The `[env]` table of the settings: a variable and its value, when it is a string.
     env: BTreeMap<String, Option<String>>,
+    /// `[build] rustflags`, from the file nearest to the workspace that has it.
+    rustflags: Option<Vec<String>>,
 }
 
 /// `.cargo/config.toml`
@@ -776,6 +942,7 @@ struct ConfigFile {
 struct ConfigOfBuild {
     target_dir: Option<String>,
     build_dir: Option<String>,
+    rustflags: Option<Vec<String>>,
 }
 
 /// Where Cargo looks for its settings, the nearest place first. The first file of a place counts if both are there.
@@ -796,7 +963,30 @@ impl CargoSettings {
             target: variable("CARGO_TARGET_DIR").or_else(|| variable("CARGO_BUILD_TARGET_DIR")),
             build: variable("CARGO_BUILD_BUILD_DIR"),
             env: BTreeMap::new(),
+            rustflags: None,
         }
+    }
+
+    /// The flags that Cargo gives rustc for a unit of the host, as they are now: the variable of the process comes
+    /// before a file of the settings (`RUSTFLAGS` and `CARGO_ENCODED_RUSTFLAGS`, else `[build] rustflags`). The
+    /// `[target.*.rustflags]` tables are not read.
+    fn rustflags(&self) -> Vec<String> {
+        if let Some(encoded) = std::env::var_os("CARGO_ENCODED_RUSTFLAGS") {
+            return encoded
+                .to_string_lossy()
+                .split('\x1f')
+                .filter(|flag| !flag.is_empty())
+                .map(ToString::to_string)
+                .collect();
+        }
+        if let Some(flags) = std::env::var_os("RUSTFLAGS") {
+            return flags
+                .to_string_lossy()
+                .split_whitespace()
+                .map(ToString::to_string)
+                .collect();
+        }
+        self.rustflags.clone().unwrap_or_default()
     }
 
     /// Variables come before files, and a file nearer to the workspace before one further up.
@@ -804,6 +994,7 @@ impl CargoSettings {
         let mut target = self.target.as_ref().map(|path| workspace.join(path));
         let mut build = self.build.as_ref().map(|path| workspace.join(path));
         let mut env = BTreeMap::new();
+        let mut rustflags = None;
         for files in config_files(workspace, self.home.as_deref()) {
             let Some(file) = files.into_iter().find(|file| file.is_file()) else {
                 continue;
@@ -817,6 +1008,7 @@ impl CargoSettings {
             let path = |path: Option<String>| path.map(|path| base.join(path));
             target = target.or_else(|| path(config.build.target_dir));
             build = build.or_else(|| path(config.build.build_dir));
+            rustflags = rustflags.or(config.build.rustflags);
             for (key, value) in config.env {
                 // `{ value = "...", force = true, relative = true }` or the value alone.
                 let is_set = |name| value.get(name).and_then(toml::Value::as_bool) == Some(true);
@@ -835,6 +1027,7 @@ impl CargoSettings {
             .into_iter()
             .map(|(key, (text, _))| (key, text))
             .collect();
+        self.rustflags = rustflags;
         let target = target.unwrap_or_else(|| workspace.join("target"));
         let build = match build {
             Some(build) => self.filled_in(&build, workspace)?,
