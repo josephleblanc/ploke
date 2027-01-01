@@ -1239,6 +1239,38 @@ impl Glow for Shell { fn glow(&self) {} }
     assert_eq!(wrong, Vec::<String>::new());
 }
 
+/// An impl that a macro call can have made counts only where no known one fits: rustc refuses a second impl of a trait for the
+/// same type (E0119), and with an impl in the place of `unknown!()` it ran that one in each case that is open here.
+#[test]
+fn a_call_that_is_not_read_makes_no_second_impl_of_a_trait() {
+    let items = "\
+pub trait Shine { fn glow(&self); }
+pub struct Lamp;
+impl Shine for Lamp { fn glow(&self) {} }
+pub struct Cup;
+pub struct Of<T>(T);
+impl Shine for Of<u8> { fn glow(&self) {} }
+pub struct Each<T>(T);
+impl<T> Shine for Each<T> { fn glow(&self) {} }
+fn other() { unknown!(); }
+";
+    for (of, wanted) in [
+        ("Lamp", Some("Method@3")),
+        ("Of(1u8)", Some("Method@6")),
+        ("Each(Cup)", Some("Method@8")),
+        ("Cup", None),
+        ("Of(1u16)", None),
+    ] {
+        let text = format!("{items}fn go() {{ Shine::glow(&{of}); }}\n");
+        let found = uses_of("2021", &text, |kind| kind == UseKind::Call);
+        let wanted = wanted.unwrap_or("any Method@1");
+        assert!(
+            found.contains(&format!("Shine::glow Call {wanted}")),
+            "{of}: {found:?}"
+        );
+    }
+}
+
 /// `print::<Lamp>` is another value than `print::<Cup>`. Each argument that is not known says so by itself.
 #[test]
 fn a_function_as_a_value_has_its_arguments() {

@@ -191,6 +191,10 @@ code here is meant. It stays any impl for a type parameter, a `dyn`, an unknown,
 that can call ours in turn. **Still open:** `<_ as Clone>::clone(&g)`, where nothing but the trait is written, and such a const in a
 pattern.
 
+A doubt went that Rust rules out: a macro call that nobody has read was taken to make a second impl where one fits for
+sure (E0119, and for `String` also E0117). So `<Lamp as Shine>::glow` and `Clone::clone(&name)` were open in each package with such a
+call (`at_place` in `impls/methods.rs`; `Solver` had the rule already).
+
 **What "0 wrong" does not cover.** `compare-rustc --types` does not compare code that a macro made. A fault there shows only as a contradiction, which is counted over whole bodies.
 
 ## 8. The parts that several rules share

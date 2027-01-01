@@ -1488,8 +1488,9 @@ impl<'a> Impls<'a> {
                     {
                         search.add(doubt);
                     }
-                } else {
-                    // Another impl of a trait that is known is a doubt about whether the type has that trait.
+                } else if !is_first {
+                    // Another impl of a trait that is known is a doubt about whether the type has that trait. So it is none
+                    // where one fits for sure: two for one type are refused (E0119).
                     let doubt = match search.has_trait {
                         true => search.unread.clone(),
                         false => search.unread_trait.clone(),
