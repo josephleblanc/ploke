@@ -135,6 +135,7 @@ pub(super) fn write(library: &Path, libraries: &Path, packages: &[(&str, &str)])
         let name = format!("{name}/src/lib.rs");
         let compiled = entry(root, &name, 0, md5::md5(text.as_bytes()));
         let place = libraries.join(format!("lib{package}-0f.rmeta"));
+        std::fs::write(place.with_extension("rlib"), "").expect("a file");
         std::fs::write(place, compiled).expect("a file");
     }
     StdSource {
