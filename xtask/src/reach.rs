@@ -38,6 +38,7 @@ use self::stored::Trees;
 pub use self::stored::crates_of;
 use crate::XtaskError;
 use crate::compare_rustc::failed;
+use crate::scripts::Scripts;
 use crate::std_record::{add_packages, known_packages};
 
 const FORBIDDEN: &str = "xtask/reach/forbidden.txt";
@@ -126,7 +127,10 @@ fn check(asked: &Args) -> Result<(), XtaskError> {
 fn check_with(asked: &Args) -> Result<(), XtaskError> {
     let forbidden = Forbidden::read(&asked.forbidden)?;
     let start = Instant::now();
-    let (db, trees) = info_span!("index").in_scope(|| index(&asked.dir, &Default::default()))?;
+    let (db, trees, scripts) = info_span!("index").in_scope(|| {
+        let known = info_span!("index/records: load").in_scope(known_packages)?;
+        index_with(&asked.dir, &Default::default(), known)
+    })?;
     let indexed = start.elapsed();
     let facts = info_span!("facts").in_scope(|| stored::facts(&db, &trees, &forbidden))?;
     let read = start.elapsed();
@@ -149,6 +153,10 @@ fn check_with(asked: &Args) -> Result<(), XtaskError> {
         spread: &closed,
     };
     let _report = info_span!("report").entered();
+    let missing = scripts.text(&asked.dir);
+    if !missing.is_empty() {
+        println!("{missing}");
+    }
     println!("PROVISIONAL LISTS. This measures, and blocks nothing.");
     println!("\n==== Nothing is protected ====\n{}", before.text());
     println!(
@@ -186,13 +194,19 @@ fn check_with(asked: &Args) -> Result<(), XtaskError> {
         let text = serde_json::to_string_pretty(&all).map_err(|e| failed(file.display(), e))?;
         std::fs::write(file, text + "\n").map_err(|e| failed(file.display(), e))?;
     }
-    if let Some(file) = &asked.against {
-        let earlier = std::fs::read_to_string(file).map_err(|e| failed(file.display(), e))?;
-        let changes = against::changes(&earlier, &after.pieces())?;
-        println!("\n==== Against {} ====\n\n{changes}", file.display());
-    }
+    let pieces = format!("{}{}", scripts.line(), after.pieces());
+    let earlier = asked.against.as_ref().map(|file| {
+        let text = std::fs::read_to_string(file);
+        text.map_err(|e| failed(file.display(), e))
+    });
+    let earlier = earlier.transpose()?;
+    // Before the comparison, which can fail
     if let Some(file) = &asked.pieces {
-        std::fs::write(file, after.pieces()).map_err(|e| failed(file.display(), e))?;
+        std::fs::write(file, &pieces).map_err(|e| failed(file.display(), e))?;
+    }
+    if let (Some(file), Some(earlier)) = (&asked.against, earlier) {
+        let changes = against::changes(&earlier, &pieces)?;
+        println!("\n==== Against {} ====\n\n{changes}", file.display());
     }
     Ok(())
 }
@@ -203,19 +217,21 @@ fn check_with(asked: &Args) -> Result<(), XtaskError> {
 /// `config`: which packages, and with which features besides those of the build.
 fn index(dir: &Path, config: &ParseWorkspaceConfig) -> Result<(Database, Trees), XtaskError> {
     let known = info_span!("index/records: load").in_scope(known_packages)?;
-    index_with(dir, config, known)
+    let (db, trees, _) = index_with(dir, config, known)?;
+    Ok((db, trees))
 }
 
 fn index_with(
     dir: &Path,
     config: &ParseWorkspaceConfig,
     known: &KnownPackages,
-) -> Result<(Database, Trees), XtaskError> {
+) -> Result<(Database, Trees, Scripts), XtaskError> {
     let root = dir.canonicalize().map_err(|e| failed(dir.display(), e))?;
     let parsed = parse_workspace_with_packages(&root, config, known);
     let mut parsed =
         info_span!("index/parse").in_scope(|| parsed.map_err(|e| failed(dir.display(), e)))?;
     info_span!("index/records: add to members").in_scope(|| add_packages(&mut parsed))?;
+    let scripts = Scripts::of(&parsed, known.script_problems());
     let codes = stored::without_code(&mut parsed)?;
     let (trees, typed) =
         info_span!("index/read code").in_scope(|| stored::trees(&parsed, &codes))?;
@@ -225,7 +241,7 @@ fn index_with(
     info_span!("index/store")
         .in_scope(|| db.store_workspace_typed(parsed, typed))
         .map_err(|e| failed(dir.display(), e))?;
-    Ok((db, trees))
+    Ok((db, trees, scripts))
 }
 
 fn facts_of(dir: &Path, forbidden: &Forbidden) -> Result<Facts, XtaskError> {

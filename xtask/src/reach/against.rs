@@ -8,6 +8,7 @@ use std::fmt::Write as _;
 use itertools::Itertools;
 
 use crate::XtaskError;
+use crate::scripts::Scripts;
 
 /// A line that `--pieces` wrote.
 struct Line<'t> {
@@ -50,8 +51,18 @@ fn read(text: &str) -> Result<BTreeMap<Key<'_>, Line<'_>>, XtaskError> {
     Ok(found)
 }
 
-/// Counts of all changes, then each piece whose answer changed.
+/// Counts of all changes, then each piece whose answer changed. An error if the two runs did not know the same of the build scripts:
+/// then a change can come from that, and not from the code.
 pub fn changes(earlier: &str, now: &str) -> Result<String, XtaskError> {
+    let (knew, earlier) = Scripts::split(earlier);
+    let (knows, now) = Scripts::split(now);
+    let knows = knows.unwrap_or_default();
+    if let Some(difference) = knew.as_ref().and_then(|knew| knows.difference(knew)) {
+        return Err(XtaskError::new(format!(
+            "no comparison: the results of other build scripts were there in the two runs, so the answers differ by that too. \
+             Run `cargo check --workspace --tests` before each.\n{difference}"
+        )));
+    }
     let (earlier, now) = (read(earlier)?, read(now)?);
     let mut counts: BTreeMap<(bool, String), usize> = BTreeMap::new();
     let mut moved = Vec::new();
@@ -75,6 +86,10 @@ pub fn changes(earlier: &str, now: &str) -> Result<String, XtaskError> {
     }
 
     let mut text = String::new();
+    if knew.is_none() {
+        text += "The earlier file does not say which build scripts had left a result. If that was not the same, some of these changes\n\
+                 come from it.\n\n";
+    }
     for (title, is_test) in [("without tests", false), ("tests", true)] {
         let _ = writeln!(text, "{title}");
         for ((_, change), count) in counts.iter().filter(|((test, _), _)| *test == is_test) {
@@ -134,7 +149,35 @@ can't tell -> forbidden
       earlier: drop
       now: p::b > net::go
 ";
-        assert_eq!(changes(earlier, now).expect("a comparison"), expected);
+        let none = Scripts::default().line();
+        let [known, now_known] = [earlier, now].map(|text| format!("{none}{text}"));
+        assert_eq!(changes(&known, &now_known).expect("a comparison"), expected);
+        // An older program wrote no first line.
+        let text = changes(earlier, &now_known).expect("a comparison");
+        assert!(text.starts_with("The earlier file does not say"), "{text}");
+        assert!(text.ends_with(expected), "{text}");
+        // One of the two knew less.
+        let less = none.replace('\n', "\tlibc 0.2.180: NotSaved\n");
+        for (earlier, now, says) in [
+            (
+                format!("{less}{earlier}"),
+                &now_known,
+                "NotSaved earlier, known now",
+            ),
+            (
+                known,
+                &format!("{less}{now}"),
+                "known earlier, NotSaved now",
+            ),
+        ] {
+            let error = changes(&earlier, now)
+                .expect_err("no comparison")
+                .to_string();
+            assert!(
+                error.contains("libc 0.2.180") && error.contains(says),
+                "{error}"
+            );
+        }
         assert!(changes("clear\tp::a", now).is_err());
     }
 }

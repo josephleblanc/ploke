@@ -76,6 +76,8 @@ pub mod reach;
 #[allow(missing_docs, elided_lifetimes_in_paths)]
 pub mod read_packages;
 #[allow(missing_docs, elided_lifetimes_in_paths)]
+pub mod scripts;
+#[allow(missing_docs, elided_lifetimes_in_paths)]
 pub mod std_record;
 #[allow(missing_docs, elided_lifetimes_in_paths)]
 pub mod unresolved;
