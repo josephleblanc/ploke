@@ -37,6 +37,25 @@ impl Number {
             false => own == [self.own],
         })
     }
+
+    /// The same for the judge of the small programs, which matches it with the numbers of rustc.
+    pub fn as_closure(&self) -> ploke_core::ran::Closure {
+        ploke_core::ran::Closure {
+            around: self.around.clone(),
+            own: self.own,
+            has_more: self.has_more,
+        }
+    }
+
+    /// One with exactly this number, for tests.
+    #[cfg(test)]
+    pub fn exact(around: &[u32], own: u32) -> Self {
+        Self {
+            around: around.to_vec(),
+            own,
+            has_more: false,
+        }
+    }
 }
 
 /// Something with a number that is written outside of macro calls.

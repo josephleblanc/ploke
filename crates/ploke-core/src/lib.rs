@@ -35,6 +35,7 @@ mod answer;
 mod arc_str;
 
 pub mod rag_types;
+pub mod ran;
 pub mod workspace;
 
 #[cfg(feature = "json")]
