@@ -1805,6 +1805,13 @@ impl<'s, 'a> Solver<'s, 'a> {
         if let Some(doubt) = impls.hidden_impl((ty, of_trait), &self.numbers) {
             return Ok(Choice::Maybe(vec![doubt]));
         }
+        // For a type of another package, as for one of ours below: a macro call or a file that is not read beside it can
+        // write the impl, which only its package may (E0321), with `unsafe` for `Send` and `Sync` and without for the others.
+        if let Ty::Item(TypeKey::Std(id), _) = ty
+            && let Some(unread) = impls.links.known.unread_on(*id)
+        {
+            return Ok(Choice::Maybe(vec![Doubt::Unread(unread)]));
+        }
         let parts = match ty {
             Ty::Item(TypeKey::Own(id), args) => {
                 let unread: Vec<_> = impls.macros_on(*id).map(Doubt::Macro).collect();
