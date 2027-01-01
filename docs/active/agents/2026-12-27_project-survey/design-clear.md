@@ -137,7 +137,7 @@ It does not say that the function ends, that it needs little memory, that it doe
 | 4 | A child is clear only if all pieces are | A program whose bad function nobody calls is refused |
 | 5 | The ten lines as a list that the tool prints: each line with the count of pieces that rest on it | Take one promise away in a test (one package not read): no piece above it is clear |
 
-**Judges for "clear", all there:** the small programs that try to fool the check (`tests/rustc_reach`, rustc ran them); rustc's MIR for each clear function, where each step has to lead to something clear; the machine code (`--binary`). At the last count no clear function reached a door there, of 314 that could be compared. The programs come first after each merge that makes something new clear.
+**Judges for "clear", all there:** the small programs that try to fool the check (`tests/rustc_reach`, rustc ran them); rustc's MIR for each clear function, where each step has to lead to something clear; the machine code (`--binary`). At the last count no clear function reached a door there, of 314 that could be compared. The programs come first after each merge that makes something new clear. The judge of the machine code has a judge too: `check-reach --binary --programs` follows the same 633 programs, and is an error if a door is missed. Run it after a change of that walk, of `cut.txt`, and for each new program. From 31 December to 1 January it failed and nobody read it: 13 doors, of which one was a hole (an allocator of a package was taken for that of `std`). `--binary <package>` knows nothing of protected code: only the programs judge that rule.
 
 ## 9. Cost
 

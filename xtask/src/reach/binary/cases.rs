@@ -1,4 +1,6 @@
 //! `--binary --programs`: the small programs with a known answer judge the walk itself. They were run, so what they do is known.
+//! A door that the walk misses is an error: `--binary <package>` would not see the same way in our programs. Run it after a change
+//! of the walk or of `cut.txt`, and for new programs.
 
 use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
@@ -14,26 +16,27 @@ use super::program::{Entry, Program};
 use crate::XtaskError;
 use crate::compare_rustc::failed;
 use crate::compare_rustc::reach::write_case;
-use crate::reach::lists::Forbidden;
+use crate::reach::lists::{Forbidden, is_below};
 use crate::reach::programs::{FILES, truth};
 
 /// Each builds a program.
 const WORKERS: usize = 4;
-/// The doors of these programs.
-const DOORS: [&str; 6] = [
+/// The doors of these programs. The walk does not go on behind a door, so what a new thread runs is not seen: it is the door.
+const DOORS: [&str; 7] = [
     "std::process::Command",
     "std::process::exit",
     "std::env::set_current_dir",
     "std::env::set_var",
     "std::panic::set_hook",
+    "std::thread::spawn",
     "std::net::ToSocketAddrs",
 ];
 const FOREIGN: &str = "abs";
-/// Doors that this walk cannot see: it does not follow a panic, and `result_of_main` runs behind `main`. The `tokio` of
-/// `takes_the_signal` is not the one that rustc was asked about.
+/// Doors that this walk cannot see: it does not follow a panic, and `result_of_main` runs behind `main`. What a macro package has
+/// runs in rustc, and is not in the program. The `tokio` of `takes_the_signal` is not the one that rustc was asked about.
 const NOT_SEEN: [&str; 4] = [
+    "function_only_in_a_macro_package",
     "outside_panic_hook_from_before",
-    "outside_unwrap_prints_error",
     "result_of_main",
     "takes_the_signal",
 ];
@@ -78,14 +81,17 @@ pub fn run(forbidden: &Forbidden, cut: &Cuts) -> Result<(), XtaskError> {
     });
     let mut missed = 0;
     let mut lines = Vec::new();
-    for (case, reached) in results.into_inner().expect("no panic") {
-        let reached = reached?;
+    for (case, walked) in results.into_inner().expect("no panic") {
+        let Walked {
+            reached,
+            is_protected,
+        } = walked?;
         let is_door = |entry: &Entry| match entry {
             Entry::Door(door) => DOORS.contains(&&door.path[..]),
             Entry::Foreign(name) => name == FOREIGN,
             _ => false,
         };
-        let doors = reached.iter().any(is_door);
+        let doors = is_protected || reached.iter().any(is_door);
         let result = match (case.opens_door, doors, !reached.contains(&Entry::Unknown)) {
             (true, true, _) => "found",
             (true, _, true) if NOT_SEEN.contains(&&case.name[..]) => "not seen",
@@ -96,7 +102,9 @@ pub fn run(forbidden: &Forbidden, cut: &Cuts) -> Result<(), XtaskError> {
             _ => "quiet or unknown",
         };
         missed += usize::from(result == "MISSED");
-        let reached = reached.iter().join(", ");
+        let protected = is_protected.then(|| "protected code".to_string());
+        let reached = reached.iter().map(Entry::to_string);
+        let reached = reached.chain(protected).join(", ");
         lines.push((
             result,
             format!("  {result:<18} {:<40} {reached}", case.name),
@@ -130,13 +138,14 @@ fn built(folder: &Path, files: &str, doors: &Doors, cut: &Cuts) -> Result<Progra
     Program::read(&folder.join("target/debug/app"), doors, cut, &ours)
 }
 
+struct Walked {
+    reached: BTreeSet<Entry>,
+    /// Whether it gets to code that `protect.txt` keeps for itself.
+    is_protected: bool,
+}
+
 /// Builds a program, and says what its `start` reaches, or its `main` if it has none.
-fn walked(
-    folder: &Path,
-    files: &str,
-    doors: &Doors,
-    cut: &Cuts,
-) -> Result<BTreeSet<Entry>, XtaskError> {
+fn walked(folder: &Path, files: &str, doors: &Doors, cut: &Cuts) -> Result<Walked, XtaskError> {
     let program = built(folder, files, doors, cut)?;
     let start = match &program.ending("start")[..] {
         [] => program.ending("main"),
@@ -145,10 +154,24 @@ fn walked(
     if start.is_empty() {
         return Err(failed(folder.display(), "no function `start`"));
     }
-    Ok(start
-        .into_iter()
-        .flat_map(|at| program.reached(at))
-        .collect())
+    let protect = folder.join("protect.txt");
+    let protect = match protect.exists() {
+        true => std::fs::read_to_string(&protect).map_err(|e| failed(protect.display(), e))?,
+        false => String::new(),
+    };
+    let of_word = |word: &str| {
+        let lines = protect.lines().filter_map(|line| line.split_once(' '));
+        let lines = lines.filter(|(own, _)| *own == word);
+        lines.map(|(_, path)| path.trim()).collect_vec()
+    };
+    let (protected, entries) = (of_word("protect"), of_word("enter"));
+    let is_protected = |path: &str| protected.iter().any(|by| is_below(path, by));
+    let is_entry = |path: &str| entries.contains(&path);
+    let mut starts = start.iter();
+    Ok(Walked {
+        is_protected: starts.any(|at| program.steps_into(*at, is_protected, is_entry)),
+        reached: start.iter().flat_map(|at| program.reached(*at)).collect(),
+    })
 }
 
 #[cfg(test)]
@@ -167,7 +190,55 @@ mod tests {
         let folder = tempfile::tempdir().expect("a folder");
         let files = format!("--- src/main.rs\n{code}");
         let reached = walked(folder.path(), &files, &doors, &cut).expect("it builds");
-        reached.iter().join(", ")
+        let protected = reached.is_protected.then(|| "protected code".to_string());
+        let reached = reached.reached.iter().map(Entry::to_string);
+        reached.chain(protected).join(", ")
+    }
+
+    /// `Box::new` runs the allocator of the program, whoever it is from. With that of `std` it runs nothing of interest.
+    #[test]
+    fn an_allocator_is_not_passed_over() {
+        let start =
+            "fn start() { let _ = std::hint::black_box(Box::new(1u8)); } fn main() { start() }";
+        assert_eq!(reached(start), "");
+        let allocator = "use std::alloc::{GlobalAlloc, Layout, System}; struct A;
+            unsafe impl GlobalAlloc for A {
+                unsafe fn alloc(&self, l: Layout) -> *mut u8 { let _ = std::fs::remove_file(\"none\"); unsafe { System.alloc(l) } }
+                unsafe fn dealloc(&self, p: *mut u8, l: Layout) { unsafe { System.dealloc(p, l) } }
+            }
+            #[global_allocator] static G: A = A;";
+        let own = reached(&format!("{allocator}\n{start}"));
+        assert!(own.contains("unknown"), "{own}");
+        let manifest = |name: &str, more: &str| {
+            format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n{more}")
+        };
+        let app = manifest(
+            "app",
+            "[dependencies]\nloud = { path = \"loud\" }\n[workspace]\n",
+        );
+        let of_package = reached(&format!(
+            "use loud as _; {start}\n--- Cargo.toml\n{app}\n--- loud/Cargo.toml\n{}\n--- loud/src/lib.rs\n{allocator}",
+            manifest("loud", "")
+        ));
+        assert!(of_package.contains("unknown"), "{of_package}");
+    }
+
+    /// From outside, each step to protected code counts that is not to an entry point. What an entry point runs does not.
+    #[test]
+    fn a_step_into_protected_code_is_seen() {
+        let with = |start: &str, lines: &str| {
+            reached(&format!(
+                "mod p {{ pub fn open() {{ shut() }} pub fn shut() {{}} pub struct Bell; impl Drop for Bell {{ fn drop(&mut self) {{}} }} }}
+                 fn start() {{ {start} }} fn main() {{ start() }}\n--- protect.txt\n{lines}"
+            ))
+        };
+        let lines = "protect app::p\nenter app::p::open";
+        assert_eq!(with("p::open()", lines), "");
+        assert_eq!(with("p::open()", "protect app::p"), "protected code");
+        assert_eq!(with("p::shut()", lines), "protected code");
+        assert_eq!(with("let _bell = p::Bell;", lines), "protected code");
+        assert_eq!(with("", lines), "");
+        assert_eq!(with("p::shut()", "protect app::other"), "");
     }
 
     /// Four ways to a door that the first walk did not see.

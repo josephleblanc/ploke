@@ -9,7 +9,7 @@ use std::process::{Command, Stdio};
 use super::cut::{Cut, Cuts};
 use super::doors::{Door, Doors};
 use super::drops::Below;
-use super::names::{Name, around, is_std, numbers};
+use super::names::{Name, around, is_of_rust, is_std, numbers};
 use crate::XtaskError;
 use crate::compare_rustc::failed;
 use crate::reach::closures::Number;
@@ -227,6 +227,30 @@ impl Program {
         found
     }
 
+    /// Whether a way from a function steps from outside into code that is protected and no entry point: the rule of
+    /// `xtask/reach/protected.txt`. What protected code does itself is allowed.
+    pub fn steps_into(
+        &self,
+        function: usize,
+        is_protected: impl Fn(&str) -> bool,
+        is_entry: impl Fn(&str) -> bool,
+    ) -> bool {
+        let mut seen = HashSet::from([function]);
+        let mut next = vec![function];
+        while let Some(at) = next.pop() {
+            for to in self.calls[at].iter().map(|to| *to as usize) {
+                let path = &self.functions[to].name.path;
+                match is_protected(path) {
+                    true if !is_entry(path) => return true,
+                    true => {}
+                    false if seen.insert(to) => next.push(to),
+                    false => {}
+                }
+            }
+        }
+        false
+    }
+
     /// The shortest way from a function to an entry.
     pub fn way(&self, function: usize, entry: &Entry) -> Option<Vec<String>> {
         let entry = self.entries.iter().position(|own| own == entry)?;
@@ -347,14 +371,15 @@ impl Code {
         found.extend(others.map(Target::Function));
     }
 
+    /// Code of Rust that `std` can only run because somebody gave it to the program, such as an allocator of ours or of a package.
+    fn is_foreign_to_std(&self, function: u32) -> bool {
+        let function = &self.functions[function as usize];
+        function.is_rust() && !is_of_rust(function.name.package())
+    }
+
     /// Code of `std` that runs none of ours, unless it calls something unknown: what has no type arguments, and all that this
     /// calls. The second number says whether it does, itself or further down.
-    fn closed(
-        &self,
-        targets: &[Vec<Target>],
-        cuts: &[Option<Cut>],
-        ours: &HashSet<String>,
-    ) -> (Vec<bool>, Vec<bool>) {
+    fn closed(&self, targets: &[Vec<Target>], cuts: &[Option<Cut>]) -> (Vec<bool>, Vec<bool>) {
         let count = self.functions.len();
         let mut closed: Vec<_> = self.functions.iter().map(Function::is_closed).collect();
         let mut above = vec![Vec::new(); count];
@@ -369,12 +394,8 @@ impl Code {
             for target in &targets[at] {
                 match target {
                     Target::Open => hiding[at] = true,
-                    // Such as an allocator of ours.
-                    Target::Function(to)
-                        if ours.contains(self.functions[*to as usize].name.package()) =>
-                    {
-                        hiding[at] = true;
-                    }
+                    // Such as an allocator.
+                    Target::Function(to) if self.is_foreign_to_std(*to) => hiding[at] = true,
                     Target::Function(to) => {
                         let to = *to as usize;
                         above[to].push(at);
@@ -450,18 +471,16 @@ impl Code {
         let targets: Vec<_> = targets.collect();
         let names = self.functions.iter().map(|function| &function.name);
         let mut cuts: Vec<_> = names.map(|name| cut.of(&name.path)).collect();
-        let is_ours = |target: &Target| match target {
-            Target::Function(at) => ours.contains(self.functions[*at as usize].name.package()),
-            _ => false,
-        };
-        // With an allocator of ours, nearly all of `std` runs ours, so nothing but panics is left out.
+        let is_given =
+            |target: &Target| matches!(target, Target::Function(at) if self.is_foreign_to_std(*at));
+        // With another allocator than that of `std`, nearly all of `std` runs it, so nothing but panics is left out.
         let mut memory = (0..count).filter(|at| cuts[*at] == Some(Cut::Memory));
-        if memory.any(|at| targets[at].iter().any(is_ours)) {
+        if memory.any(|at| targets[at].iter().any(is_given)) {
             cuts.iter_mut()
                 .for_each(|cut| *cut = cut.filter(|cut| *cut == Cut::Panic));
         }
         let is_left_out = |at: usize| cuts[at].is_some_and(|cut| cut != Cut::Given);
-        let (closed, hiding) = self.closed(&targets, &cuts, ours);
+        let (closed, hiding) = self.closed(&targets, &cuts);
 
         let mut entries = Entries::default();
         let mut calls = vec![Vec::new(); count];
