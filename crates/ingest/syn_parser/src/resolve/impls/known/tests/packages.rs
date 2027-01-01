@@ -1,11 +1,15 @@
 //! What code sees of the packages that it depends on.
 
-use std::{collections::BTreeSet, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
 use super::{super::PackageRecords, *};
 use crate::{
     parser::{KnownPackages, Unrecorded, bodies::UseKind},
     resolve::{
+        impls::take_codes,
         module_tree::ModuleTree,
         type_resolution_v2::bodies::{BodyTargetId, How, Lead, LeadTo, resolve_types_and_bodies},
     },
@@ -195,10 +199,26 @@ fn with_packages_record(
     types: &[&str],
     ask: impl FnOnce(&Impls<'_>, &[Ty]),
 ) {
+    with_packages_taken(called, library, types, false, ask)
+}
+
+/// The same where the code is taken out of the graph first, as the app and `check-reach` do before they ask for impls.
+fn with_packages_without_code(library: &str, types: &[&str], ask: impl FnOnce(&Impls<'_>, &[Ty])) {
+    with_packages_taken((["noisy", "still"], &SMALL), library, types, true, ask)
+}
+
+fn with_packages_taken(
+    called: ([&str; 2], &Arc<StdRecord>),
+    library: &str,
+    types: &[&str],
+    take: bool,
+    ask: impl FnOnce(&Impls<'_>, &[Ty]),
+) {
     let asks = types.iter().enumerate();
     let asks = asks.map(|(at, ty)| format!("fn ask{at}(x: {ty}) {{}}\n"));
     let text = format!("{library}\n{}", asks.collect::<String>());
-    let (graph, trees) = parsed_with_packages(called, &text);
+    let (mut graph, trees) = parsed_with_packages(called, &text);
+    let taken = take.then(|| take_codes(&mut graph));
     let member = Member::read(&graph, &trees, OutsideLinks::default()).expect("a package");
     let impls = member.impls(&[]).expect("impls").remove(0);
     let types = (0..types.len()).map(|at| {
@@ -430,12 +450,156 @@ fn a_hidden_trait_brings_no_methods() {
     });
 }
 
-/// As in rustc, which has run both programs.
+/// The packages that a target does not name for certain are the same whether its code is in the graph or was taken out of
+/// it. Code names packages in several ways here, so that the second read has to get them from what `take_codes` keeps.
+#[test]
+fn a_target_names_the_same_packages_with_and_without_its_code() {
+    let library = "use base::Give;
+        fn a() { aside::Pier; }
+        fn b() { use aside::Pier as Thing; let _ = Thing; }
+        fn c() { extern crate aside as other; let _ = other::Pier; }
+        fn d() { let f = || idle::Calm; let _ = f; }
+        const E: aside::Pier = aside::Pier;
+        macro_rules! name { () => { above::Fog } }
+        fn f() { let _ = name!(); }
+        fn ask(x: base::Lamp) {}";
+    let unnamed = |take: bool| -> BTreeSet<String> {
+        let (mut graph, trees) = parsed_with_packages((["noisy", "still"], &SMALL), library);
+        take.then(|| take_codes(&mut graph));
+        let member = Member::read(&graph, &trees, OutsideLinks::default()).expect("a package");
+        let impls = member.impls(&[]).expect("impls").remove(0);
+        assert_eq!(
+            graph.graph.codes.is_empty(),
+            take,
+            "the code is out of the graph only when it was taken"
+        );
+        let known = impls.links.known;
+        [
+            "above", "aside", "beyond", "idle", "middle", "murky", "noisy", "still",
+        ]
+        .into_iter()
+        .filter(|name| match known.names.get(*name) {
+            Some(Some(package)) => impls.unnamed.contains(package),
+            _ => false,
+        })
+        .map(str::to_string)
+        .collect()
+    };
+    let with_code = unnamed(false);
+    for named in ["above", "aside", "idle"] {
+        assert!(
+            !with_code.contains(named),
+            "{named} is named in code: {with_code:?}"
+        );
+    }
+    assert!(with_code.contains("murky"), "{with_code:?}");
+    assert_eq!(
+        unnamed(true),
+        with_code,
+        "the code was taken out of the graph"
+    );
+}
+
+/// What each target of a package names, as rustc loads it: the code of the target, and the library beside it when the target
+/// names the library (`resolve_crate_deps`), but not the code of the library alone, nor that of another target. rustc 1.101.0 ran
+/// the programs `package_named_in_code_*` in `tests/rustc_reach/fool.txt`. Read with all the code in the graph and with the code
+/// taken out of it before the impls are asked for: the same answers.
+#[test]
+fn a_target_names_what_its_code_names_and_what_the_library_it_loads_names() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let folder = folder.path();
+    write(folder, "base", &[], BASE);
+    write(folder, "aside", &["base"], ASIDE);
+    // The library names `aside` in code, in a function that nobody calls.
+    let library =
+        "use base::Give; pub fn names() { aside::Pier; } pub fn lib_ask(x: base::Lamp) {}";
+    write(folder, "top", &["aside", "base"], library);
+    // A binary that names the library, and one that does not.
+    let uses = "use base::Give; fn bin_uses(x: base::Lamp) { top::names(); } fn main() {}";
+    let alone = "use base::Give; fn bin_alone(x: base::Lamp) {} fn main() {}";
+    // A test target that names `aside` in code, and one that only names the library.
+    let names = "use base::Give; fn test_names(x: base::Lamp) { aside::Pier; } #[test] fn t() {}";
+    let loads = "use base::Give; fn test_loads(x: base::Lamp) { top::names(); } #[test] fn t() {}";
+    for (path, text) in [
+        ("src/bin/uses.rs", uses),
+        ("src/bin/alone.rs", alone),
+        ("tests/names.rs", names),
+        ("tests/library.rs", loads),
+    ] {
+        let file = folder.join("top").join(path);
+        std::fs::create_dir_all(file.parent().expect("a folder")).expect("the folder");
+        std::fs::write(file, text).expect("a file");
+    }
+    let unnamed = |take: bool| -> BTreeMap<&'static str, bool> {
+        let mut output = try_run_phases_and_merge(&folder.join("top")).expect("a package");
+        let mut graph = output.extract_merged_graph().expect("a graph");
+        let trees = output.extract_module_trees();
+        read_with(&mut graph, &SMALL);
+        let context = graph.crate_context.as_ref().expect("a context");
+        let packages = KnownPackages::in_home(folder.join("cargo"));
+        let mut records = PackageRecords::new(&packages, context);
+        records.add_to(&mut graph).expect("records");
+        take.then(|| take_codes(&mut graph));
+        let member = Member::read(&graph, &trees, OutsideLinks::default()).expect("a package");
+        let impls = member.impls(&[]).expect("impls");
+        let ask = |impls: &Impls<'_>, name: &str| -> bool {
+            let mut nodes = impls.functions.values();
+            let node = nodes.find(|node| node.name == name).expect("a function");
+            let site = impls.site(CodeOwner::Function(node.id)).expect("a site");
+            let ty = impls
+                .type_at(&site, node.parameters[0].type_id)
+                .expect("a type");
+            match impls.method(&site, &ty, "give", &[]).expect("an answer") {
+                Answer::AtLeast(some) => some.gaps().iter().any(|gap| {
+                    impls
+                        .reason(gap)
+                        .contains("which the code does not name for certain")
+                }),
+                _ => false,
+            }
+        };
+        impls
+            .iter()
+            .zip(&trees)
+            .map(|(impls, tree)| {
+                let root = tree.modules().get(&tree.root()).and_then(|m| m.file_path());
+                let file = root
+                    .and_then(|path| path.file_name())
+                    .and_then(|n| n.to_str());
+                let name = match file {
+                    Some("lib.rs") => "lib_ask",
+                    Some("uses.rs") => "bin_uses",
+                    Some("alone.rs") => "bin_alone",
+                    Some("names.rs") => "test_names",
+                    Some("library.rs") => "test_loads",
+                    other => panic!("a target without a file: {other:?}"),
+                };
+                (name, ask(impls, name))
+            })
+            .collect()
+    };
+    let expected = BTreeMap::from([
+        ("lib_ask", false),
+        ("bin_uses", false),
+        ("bin_alone", true),
+        ("test_names", false),
+        ("test_loads", false),
+    ]);
+    assert_eq!(unnamed(false), expected);
+    assert_eq!(
+        unnamed(true),
+        expected,
+        "the code was taken out of the graphs"
+    );
+}
+
+/// As in rustc, which has run both programs. Once with all the code in the graph, and once with the code of the functions taken
+/// out before the impls are asked for, as the app and `check-reach` do: the answers have to be the same.
 #[test]
 fn a_package_counts_only_if_code_names_it() {
-    let reasons = |library: &str| {
+    let reasons = |take: bool, library: &str| {
         let mut reasons = String::new();
-        with_packages(library, &["base::Lamp"], |impls, types| {
+        let ask = |impls: &Impls<'_>, types: &[Ty]| {
             let mut nodes = impls.functions.values();
             let node = nodes.find(|node| node.name == "go").expect("a function");
             let site = impls.site(CodeOwner::Function(node.id)).expect("a site");
@@ -444,32 +608,54 @@ fn a_package_counts_only_if_code_names_it() {
                 let gaps = some.gaps().iter().map(|gap| impls.reason(gap));
                 reasons = gaps.collect::<Vec<_>>().join(", ");
             }
-        });
+        };
+        match take {
+            true => with_packages_without_code(library, &["base::Lamp"], ask),
+            false => with_packages(library, &["base::Lamp"], ask),
+        }
         reasons
     };
     let unnamed = "impl in aside, which the code does not name for certain";
-    for library in [
-        "use base::Give; fn go() {}",
-        // Another `aside` than the package.
-        "use base::Give; mod aside { pub struct Pier; } fn go() { aside::Pier; }",
-        "use base::Give; fn go() { mod aside { pub struct Pier; } aside::Pier; }",
-        // `idle` only has it in its `Cargo.toml`.
-        "use base::Give; use idle::Calm; fn go() {}",
-    ] {
-        let found = reasons(library);
-        assert!(found.contains(unnamed), "{library}: {found}");
-    }
-    for library in [
-        "use base::Give; use aside as _; fn go() {}",
-        "use base::Give; fn go() { aside::Pier; }",
-        "use base::Give; fn go() { use aside::Pier; }",
-        "use base::Give; pub struct Own { pier: aside::Pier } fn go() {}",
-        "use base::Give; extern crate aside as other; fn go() {}",
-        // It names `aside` itself.
-        "use base::Give; use beyond::Far; fn go() {}",
-    ] {
-        let found = reasons(library);
-        assert!(!found.contains(unnamed), "{library}: {found}");
+    for take in [false, true] {
+        for library in [
+            "use base::Give; fn go() {}",
+            // Another `aside` than the package.
+            "use base::Give; mod aside { pub struct Pier; } fn go() { aside::Pier; }",
+            "use base::Give; fn go() { mod aside { pub struct Pier; } aside::Pier; }",
+            // `idle` only has it in its `Cargo.toml`.
+            "use base::Give; use idle::Calm; fn go() {}",
+            // Code that no build has.
+            "use base::Give; #[cfg(any())] fn names() { aside::Pier; } fn go() {}",
+        ] {
+            let found = reasons(take, library);
+            assert!(found.contains(unnamed), "take {take}, {library}: {found}");
+        }
+        for library in [
+            "use base::Give; use aside as _; fn go() {}",
+            "use base::Give; fn go() { aside::Pier; }",
+            "use base::Give; fn go() { use aside::Pier; }",
+            "use base::Give; fn go() { use aside::Pier as Thing; let _ = Thing; }",
+            "use base::Give; fn go() { use aside::Pier as _; }",
+            "use base::Give; fn go() { extern crate aside as other; let _ = other::Pier; }",
+            "use base::Give; fn go() { extern crate aside; let _ = aside::Pier; }",
+            "use base::Give; fn go() { let _: aside::Pier; }",
+            "use base::Give; fn go() { let f = || aside::Pier; let _ = f; }",
+            "use base::Give; const C: aside::Pier = aside::Pier; fn go() {}",
+            "use base::Give; static S: aside::Pier = aside::Pier; fn go() {}",
+            "use base::Give; macro_rules! name { () => { aside::Pier } } fn go() { let _ = name!(); }",
+            "use base::Give; fn go() { let aside::Pier = aside::Pier; }",
+            "use base::Give; fn go() { fn _f(x: aside::Pier) {} }",
+            "use base::Give; fn go() { let _ = aside::Pier::drop; }",
+            // `go` is dead code: it still names the package.
+            "use base::Give; #[allow(dead_code)] fn go() { aside::Pier; }",
+            "use base::Give; pub struct Own { pier: aside::Pier } fn go() {}",
+            "use base::Give; extern crate aside as other; fn go() {}",
+            "use base::Give; extern crate aside; fn go() {}", // It names `aside` itself.
+            "use base::Give; use beyond::Far; fn go() {}",
+        ] {
+            let found = reasons(take, library);
+            assert!(!found.contains(unnamed), "take {take}, {library}: {found}");
+        }
     }
 }
 

@@ -13,7 +13,7 @@ use super::{
     Arg, CodeOwner, Doubt, ImplDef, Impls, Member, Target, TraitKey, TraitRef, Ty, TypeKey,
     lower::internal,
     methods::{can_be_same, without_references},
-    named::codes_of,
+    named::{self, codes_of},
 };
 use crate::{
     error::SynParserError,
@@ -588,10 +588,18 @@ impl<'a> Impls<'a> {
 /// Whether `of`, the type of `own`, is a struct, enum or union that stands beside it. An alias can lead outside, and a
 /// parameter can have the name of a type.
 /// Takes the code out of a graph, but for that which [`InCode`] reads. The graph can then still be asked for its impls, also by
-/// other packages, and the code, which is most of it, is gone when the caller has read it.
+/// other packages, and the code, which is most of it, is gone when the caller has read it. What [`named::first_words`] needs of
+/// the code that goes, the first words of its paths, stays with the graph ([`CodeGraph::code_words`]): a target names the same
+/// packages with and without its code, as rustc loads them from the whole crate.
 pub fn take_codes(graph: &mut ParsedCodeGraph) -> Vec<Arc<Code>> {
-    let kept = graph.graph.codes.iter().filter(|code| counts(code));
-    let kept = kept.cloned().collect();
+    let codes = &graph.graph.codes;
+    let (kept, taken): (Vec<&Arc<Code>>, Vec<&Arc<Code>>) =
+        codes.iter().partition(|code| counts(code));
+    graph
+        .graph
+        .code_words
+        .extend(taken.into_iter().map(|code| named::code_words(code)));
+    let kept = kept.into_iter().cloned().collect();
     std::mem::replace(&mut graph.graph.codes, kept)
 }
 

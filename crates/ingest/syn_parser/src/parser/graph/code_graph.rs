@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::SynParserError;
 
 use crate::parser::{
+    bodies::BodyOwnerId,
     code::Code,
 
     // Updated node types
@@ -53,6 +54,17 @@ pub struct CodeGraph {
     /// The code of functions, consts and statics. Worked out from their text, so it is not written out.
     #[serde(skip)]
     pub codes: Vec<Arc<Code>>,
+    /// Of each code that was taken out of `codes` (`resolve::impls::take_codes`), the first words of its paths: what
+    /// `resolve::impls::named::first_words` needs of it, so that a graph without its code names the same packages as one with it.
+    #[serde(skip)]
+    pub code_words: Vec<CodeWords>,
+}
+
+/// The first words of the paths in the code of `owner`, see [`CodeGraph::code_words`].
+#[derive(Debug, Clone)]
+pub struct CodeWords {
+    pub owner: BodyOwnerId,
+    pub words: Box<[String]>,
 }
 
 impl CodeGraph {
@@ -304,6 +316,7 @@ impl CodeGraph {
             foreign_types,
             unread_items,
             codes,
+            code_words,
         } = other;
         self.functions.extend(functions);
         self.defined_types.extend(defined_types);
@@ -320,6 +333,7 @@ impl CodeGraph {
         self.foreign_types.extend(foreign_types);
         self.unread_items.extend(unread_items);
         self.codes.extend(codes);
+        self.code_words.extend(code_words);
     }
     // ANCHOR_END: code_graph_append_all
 }

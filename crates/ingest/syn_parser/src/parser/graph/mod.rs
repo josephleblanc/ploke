@@ -6,7 +6,7 @@ mod unique;
 use crate::utils::logging::{LOG_TARGET_GRAPH_FIND, LOG_TARGET_NODE};
 use fxhash::{FxHashMap, FxHashSet};
 
-pub use code_graph::CodeGraph;
+pub use code_graph::{CodeGraph, CodeWords};
 use colored::Colorize;
 use itertools::Itertools;
 use log::{debug, trace};
