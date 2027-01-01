@@ -1,7 +1,8 @@
 //! What the code of `start` can reach, in the small packages of `tests/rustc_reach/cases.txt`.
 //!
-//! The door is code that names `std::process`. `ran.txt` there says which of the programs open it, by running them:
-//! `cargo xtask compare-rustc --record-reach`. [`rule`] says what counts as reached.
+//! The door is code that names `std::process`. `ran.txt` there says which of the programs open it, by running them, and
+//! which functions rustc compiles into each: `cargo xtask check-reach --programs --ask-rustc`. [`rule`] says what counts as
+//! reached. [`judged`] judges the same programs by what rustc runs, with the rule of `check-reach --programs`.
 //!
 //! Each case has one of these results, and only `Door` and `Nothing` are what is wanted:
 //! - `Door`: it is found by names that each mean exactly one item.
@@ -20,7 +21,9 @@ use syn_parser::parse_workspace;
 use syn_parser::try_run_phases_and_merge;
 use tempfile::TempDir;
 
+mod judged;
 mod rule;
+use ploke_core::ran::Ran;
 use rule::{End, Reachable};
 
 const CASES: &str = include_str!("../../../../tests/rustc_reach/cases.txt");
@@ -75,10 +78,18 @@ fn indexed(root: &Path) -> Database {
     db
 }
 
+/// What rustc says of each program, read once.
+fn ran() -> &'static [Ran] {
+    static LIST: std::sync::OnceLock<Vec<Ran>> = std::sync::OnceLock::new();
+    LIST.get_or_init(|| Ran::read(RAN).expect("the list of what rustc runs"))
+}
+
 fn reached(case: &str) -> Reached {
-    let start = format!("\n{case}\t");
-    let (_, ran) = RAN.split_once(&start).expect("rustc was asked");
-    let opens = ran.starts_with("door");
+    let opens = ran()
+        .iter()
+        .find(|program| program.name == case)
+        .expect("rustc was asked")
+        .door;
 
     let folder = files(case);
     let db = indexed(folder.path());
@@ -145,6 +156,23 @@ fn how_many_are_solved() {
     };
     let results = ["Door", "Nothing", "InList", "Open", "TooMuch", "Missed"];
     assert_eq!(results.map(count), [42, 1, 15, 11, 1, 0]);
+}
+
+/// Each function that rustc compiles into a program is reached from `main` by the rows, or a gap on the way hides it. What
+/// is neither is a miss: the rows say that they know what runs, and are wrong.
+#[test]
+fn what_rustc_runs_is_reached_or_open() {
+    let mut missed = Vec::new();
+    for program in ran() {
+        let folder = files(&program.name);
+        let db = indexed(folder.path());
+        let all = Reachable::read(&db).expect("the rows are read");
+        let found = judged::judge(&db, &all, &program.functions).expect("judged");
+        if !found.missed.is_empty() {
+            missed.push(format!("{}: {}", program.name, found.missed.join(", ")));
+        }
+    }
+    assert!(missed.is_empty(), "{}", missed.join("\n"));
 }
 
 cases! {
