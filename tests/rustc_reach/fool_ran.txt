@@ -267,3 +267,5 @@ path_to_a_const	door	door; main; start
 path_for_a_type_parameter	door	<L as std::clone::Clone>::clone; door; main; run::<L>; start
 path_as_a_value	door	<L as std::clone::Clone>::clone; door; main; start
 path_to_a_trait_of_a_member	door	<L as ext::Shine>::glow; door; main; start
+derive_beside_an_attribute_macro_on_the_type	door	<G as std::clone::Clone>::clone; <L as std::clone::Clone>::clone; door; main; start
+debug_beside_an_attribute_macro_on_the_type	door	<G as std::fmt::Debug>::fmt; <L as std::fmt::Debug>::fmt; door; main; start

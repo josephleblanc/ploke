@@ -732,6 +732,71 @@ pub mod tests {
         assert!(found.contains_key("<app::Before as Clone>::clone"));
     }
 
+    /// A derive makes its impls from the text of the type, and an attribute macro on the type runs before the derive: it can give
+    /// the type other fields and other derives. So what the derive made is not as written either, and each of its methods has the
+    /// gap of the macro. The sides of the rule: the macro on the type (was missing: `Clone` beside `Copy` was clear, though the
+    /// macro can take `Copy` away), the macro on a module around the type, the macro on a written impl, and code that reads a
+    /// field of the type. Without a macro the derive is read as before.
+    #[test]
+    fn a_derive_beside_an_attribute_macro_on_the_type_is_not_trusted() {
+        let far = ("far", "", "pub fn door() {}");
+        let attr = (
+            "attr",
+            "[lib]\nproc-macro = true\n",
+            "#[proc_macro_attribute] pub fn odd(_: proc_macro::TokenStream, _: proc_macro::TokenStream) -> proc_macro::TokenStream { panic!(\"it was run\") }",
+        );
+        let app = "#![allow(dead_code)]
+            #[derive(Clone, Copy)] struct G;
+            #[attr::odd] #[derive(Clone, Copy)] struct OnType(G);
+            #[attr::odd] #[derive(Debug)] struct ShownOnType { a: G }
+            #[attr::odd] #[derive(PartialEq)] struct EqualOnType(u8);
+            #[derive(Clone, Copy)] struct Plain(G);
+            #[attr::odd] mod around { #[derive(Clone, Copy)] pub struct InModule(G); }
+            struct Written;
+            #[attr::odd] impl Clone for Written { fn clone(&self) -> Self { Written } }
+            fn use_on_type() { let _ = OnType(G).clone(); }
+            fn use_shown() { let _ = format!(\"{:?}\", ShownOnType { a: G }); }
+            fn use_in_module() { let _ = around::InModule(G).clone(); }
+            fn use_written() { let _ = Written.clone(); }
+            fn use_plain() { let _ = Plain(G).clone(); }";
+        let packages = [far, attr];
+        let (facts, forbidden) = facts("[tasks]\nfar::door", &packages, app).expect("the facts");
+        let spread = spread(&facts, &forbidden, &Guard::none(&facts));
+        let found = all_of(&facts, &spread);
+        let has_macro = |path: &str| {
+            let number = facts
+                .pieces
+                .iter()
+                .position(|piece| piece.path == path)
+                .unwrap_or_else(|| panic!("no piece {path}"));
+            let reasons: Vec<_> = spread.gaps[number]
+                .iter()
+                .map(|gap| (gap.reason, gap.name.as_str()))
+                .collect();
+            assert_eq!(found[path], Verdict::CannotTell, "{path}");
+            assert!(
+                reasons.contains(&(Reason::AttributeMacro, "attr::odd")),
+                "{path}: {reasons:?}"
+            );
+        };
+        has_macro("<app::OnType as Clone>::clone");
+        has_macro("<app::ShownOnType as Debug>::fmt");
+        has_macro("<app::EqualOnType as PartialEq>::eq");
+        has_macro("<app::around::InModule as Clone>::clone");
+        has_macro("<app::Written as Clone>::clone");
+        for name in ["use_on_type", "use_shown", "use_in_module", "use_written"] {
+            assert_eq!(
+                found[&format!("app::{name}")],
+                Verdict::CannotTell,
+                "{name}"
+            );
+        }
+        // Without the macro, `*self` of a `Copy` type runs nothing. Its call stays open, since a macro that is not expanded
+        // can give the type an inherent `clone`.
+        assert_eq!(found["<app::Plain as Clone>::clone"], Verdict::Clear);
+        assert_eq!(found["app::use_plain"], Verdict::CannotTell);
+    }
+
     /// The impl that a derive of a package makes is known by its rules, and the code of its methods is not: it keeps the
     /// gap, and nobody who calls it is clear. `serde` is a download here, named and versioned as the rules know it.
     #[test]

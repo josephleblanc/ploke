@@ -217,6 +217,9 @@ struct Graph {
     around: HashMap<Id, Id>,
     files: BTreeMap<Id, File>,
     impls: HashMap<Id, Impl>,
+    /// The type that each impl is for. A derive makes its impls from the text of the type, so an attribute macro on the type
+    /// makes them uncertain as well; [`Graph::home`] looks there.
+    of_type: HashMap<Id, Id>,
     traits: HashMap<Id, String>,
     made: HashMap<Id, Made>,
     /// Attribute macros by the item that has them.
@@ -531,6 +534,12 @@ impl Graph {
             around.insert(id(&row[0])?, id(&row[1])?);
             traits.insert(id(&row[0])?, text(&row[2]));
         }
+        let mut of_type = HashMap::new();
+        for row in rows.of(
+            "?[of, ty] := *type_user{ target_id: ty, role: 'ImplSelf', owner_id: of, depth @ 'NOW' }, depth == 0",
+        )? {
+            of_type.insert(id(&row[0])?, id(&row[1])?);
+        }
         let script = "?[id, above] := *struct{id, module_id: above @ 'NOW'}
             ?[id, above] := *union{id, module_id: above @ 'NOW'}
             ?[id, above] := *enum{id, module_id: above @ 'NOW'}";
@@ -567,6 +576,7 @@ impl Graph {
             around,
             files,
             impls,
+            of_type,
             traits,
             made,
             attributes,
@@ -597,6 +607,12 @@ impl Graph {
             home.attribute = home
                 .attribute
                 .or_else(|| self.attributes.get(&now).cloned());
+            // What an impl was made from: its type.
+            home.attribute = home.attribute.or_else(|| {
+                self.of_type
+                    .get(&now)
+                    .and_then(|ty| self.attributes.get(ty).cloned())
+            });
         }
         let mut todo = vec![now];
         let mut seen = HashSet::new();
@@ -732,6 +748,19 @@ impl Graph {
         if let Some(line) = list.listed.line_of(&owner.id) {
             draft.steps.push((To::Outside(line.to_string()), 0, true));
         }
+        let home = self.home(owner.id);
+        let made = self.made.get(&owner.id);
+        if made.is_some_and(|made| made.from_script) {
+            draft
+                .gaps
+                .push((Reason::BuildScript, owner.name.clone(), 0));
+        }
+        // Also for code that is not read: the gap has to be there on the day that it is.
+        if let Some(attribute) = &home.attribute {
+            draft
+                .gaps
+                .push((Reason::AttributeMacro, attribute.clone(), 0));
+        }
         if !self.is_read(owner, tree) {
             let reason = if self.is_derived(owner) {
                 Reason::Derived
@@ -740,18 +769,6 @@ impl Graph {
             };
             draft.gaps.push((reason, owner.name.clone(), 0));
             return vec![draft];
-        }
-        let home = self.home(owner.id);
-        let made = self.made.get(&owner.id);
-        if made.is_some_and(|made| made.from_script) {
-            draft
-                .gaps
-                .push((Reason::BuildScript, owner.name.clone(), 0));
-        }
-        if let Some(attribute) = &home.attribute {
-            draft
-                .gaps
-                .push((Reason::AttributeMacro, attribute.clone(), 0));
         }
         let empty = Body::default();
         let body = self.bodies.get(&owner.id).unwrap_or_else(|| {
