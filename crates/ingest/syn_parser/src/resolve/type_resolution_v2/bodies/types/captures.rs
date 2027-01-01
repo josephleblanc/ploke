@@ -42,6 +42,8 @@ pub(super) struct Taking<'a> {
 pub(super) struct Parts {
     /// How a closure can be called, if the place where it stands did not say it.
     pub(super) kind: Option<TyAt>,
+    /// Whether the place can still say it.
+    pub(super) is_late: bool,
     /// The types of what it takes.
     pub(super) captures: TyAt,
 }
@@ -178,10 +180,12 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             let found = match found {
                 Ok(((mut taken, kind, types), or)) => {
                     let kind = self.table.builtin(kind.builtin());
-                    own.parts
-                        .kind
-                        .iter()
-                        .for_each(|own| self.decide(*own, kind));
+                    // What is withheld stays so, whatever the code does.
+                    if let Some(at) = own.parts.kind
+                        && (!own.parts.is_late || self.is_open(at))
+                    {
+                        self.decide(at, kind);
+                    }
                     // Most often it takes the same in both cases.
                     match or.filter(|(_, (_, _, other))| *other != types) {
                         Some((gap, (other, ..))) => {

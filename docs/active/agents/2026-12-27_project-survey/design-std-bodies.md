@@ -137,6 +137,7 @@ What rustc and rust-analyzer do, read in their source (rustc at the commit of 1.
 ## Weakest points
 
 - **How well ploke works out types inside `std` is not known.** `std` uses special impls, `unsafe` and nightly forms more than any package. Step 1 measures it.
+- **Known obstacle: the prelude leads out of the source (seen on 2027-01-01).** While `core` itself is read, `Some`, `None`, `Ok` and `Err` are found in the prelude and lead to `std::prelude::v1::Some`, a path outside. That is looked up in the table of `std` that is written by hand, since there is no record yet. So `Some(x)` has the `Option` of that table, and the signature around it has the `Option` of the source: two types that have to be equal and are not. ploke then takes no type in the whole body as known. Seen with all three forms of `partial_cmp` (floats, `bool`, `()`); each body with such a name has it. The paths of the prelude have to lead to the items of the source before more of `std` is read.
 - The ground is judged by hand, and that `unsafe` in `std` does what it says is trusted.
 - All counts are for one program, one target, and a debug build with its extra checks.
 - What this settles of ploke's own functions is not known. The limit today is 686 of 3,734 in eight packages.

@@ -92,6 +92,21 @@ pub(super) fn uses_in<'g, 'a>(
             }
         }
     }
+    for own in &typed.any_impls {
+        let args = typed.types.answers(&own.args);
+        let name = code.text(code[own.id].name);
+        let leads = &mut found.uses[walk.methods[&own.id]].leads;
+        if let Answer::All(leads) = leads
+            && let [
+                Lead {
+                    how: How::AnyImpl, ..
+                },
+            ] = leads[..]
+            && let Some(lead) = (walk.scope).lead_of_impl(&own.site, &own.scheme, args, name)?
+        {
+            *leads = vec![lead];
+        }
+    }
     for one in &mut found.uses {
         let leads = match &mut one.leads {
             Answer::All(leads) => leads,

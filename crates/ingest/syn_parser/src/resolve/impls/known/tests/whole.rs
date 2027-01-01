@@ -662,14 +662,11 @@ fn code_that_runs_only_what_scalars_have_is_known() {
         ("fn a(x: &Own) { x.clone(); }", "here"),
         ("fn a(x: &&Own) { Own::clone(x); }", "here"),
         ("fn a(x: u16, o: &Own) { PartialEq::eq(&x, o); }", "here"),
-        // Only the argument says which one: ours, and that of `std`. It is looked at after the method, so both stay open.
-        (
-            "fn a(x: u16, o: &Own) { x.eq(o); }",
-            "any std::cmp::PartialEq::eq",
-        ),
+        // Only the argument says which one: ours, and that of `std`.
+        ("fn a(x: u16, o: &Own) { x.eq(o); }", "here"),
         (
             "fn a(x: u16, y: u16) { x.eq(&y); }",
-            "any std::cmp::PartialEq::eq",
+            "quiet std::cmp::PartialEq::eq",
         ),
         // The default in the trait, which calls our `eq`.
         (

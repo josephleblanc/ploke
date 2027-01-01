@@ -157,10 +157,10 @@ Files: `types.rs` and `types/infer.rs` in `crates/ingest/syn_parser/src/resolve/
 | Rule | State |
 |---|---|
 | R1, R2, R4, R5, R6, R8, R11, R12, R13 | Built. R8 asks more of `x` in `x[i]` than rustc does (D7). Of R6, conversions do not yet link a number to something withheld |
-| R1 as an edge (M1) | Built: `types/infer/waiting.rs` has the one list and the gaps. Goals, conversions and joins are in it. Methods, fields, indexes, calls of values and patterns are not yet (M4), so what they can have decided stays withheld |
+| R1 as an edge (M1) | Built: `types/infer/waiting.rs` has the one list and the gaps. Goals, conversions, joins and, since M4, everything that needs a type at once are in it |
 | R3 Conversions | Built, with `mut` and with several values in one place. They wait until both types are known (D5). A conversion that no rule allows is a contradiction and counted. What the compiler does with the value is known at each place (`Turned`), and compared by `--between` |
 | R7 Values that never come | Not built (D10) |
-| R9 Late round | Only for `x.name()`, and its result fills nothing (D9) |
+| R9 Late round | Built (D9): what needs a type that is withheld is looked at again (`types/later.rs`), and its result is equal to what stood for it. At the end, `x.name()` and a call, value or const by the path of a trait are asked once more with all types. If a method is that of a trait, its arguments too can say which impl has it, as in `x.eq(&y)` (`any_impls`). What is reached (`Ends`) stays as it was |
 | R10 Closures | Built, with captures, kinds and async blocks. It has a page of its own: [design-closures](design-closures.md) |
 | R14 Left over at the end | Counted by the tools, not explained |
 
@@ -247,8 +247,12 @@ Checked against `rustc_hir_typeck`. Each part is built once, in a form that clos
 - **A number whose kind is known waits for nothing:** it is no `!` and has no conversion, so it is made equal at once, withheld or not.
 - *Built*, with "not yet". A value that goes into an open type and is withheld says nothing of itself later: it can be a `!`.
 
-**M4. One walk along `*`.** `x.name()`, `x.f`, `x[i]`, `f()`, patterns and conversions all go from a type to what it dereferences to (`autoderef.rs`). It answers with the steps, and with the unknown where it stopped. That unknown is what the entry of M1 waits for.
-- *Today:* `Impls::steps` for conversions, a search of its own in `methods.rs`, `field` and `index_step`, and a loop over `&` in `called`. To become one.
+**M4. What needs a type at once is looked at again.** `x.name()`, `x.f`, `x[i]`, `f()`, `*x`, `a + b`, `for`, `?`, `.await` and patterns need the type of `x` where they stand (`structurally_resolve_type`). If it is withheld there, rustc knew it, and ploke can learn it later.
+- *Built (2027-01-01)*, in `types/later.rs`. Each such place is an entry of M1, a `Look`. It has an unknown for what it gives, and a call one for each argument. The arguments are read at once, and converted to these unknowns by entries of their own. When the type is known, the same function looks again, and what it finds is made equal to the unknowns.
+- **What the code around needs is a `Look` too:** for `&x`, `(x, y)`, `[x, y]`, `Pair(x, y)`, `Pair { .. }`, `x..y` and a closure. Otherwise a `1` in an argument of a late method would stay withheld.
+- **It looks again only if the types in question changed**, and not because something else has touched their unknowns.
+- **What stays withheld:** the parts of a list whose place asks for no list or for one of an open type, since there the parts say together what they are; and `x` in `&x` if the place needs a type without a size and `x` is a value, such as `&f()` for a `&dyn Shape`.
+- The walk itself was to become one function. It is one for conversions, methods and fields (`steps_in`). Left apart are `index_step`, since it asks for an impl at each step, and the loop over `&` in `called`, which looks for a pointer to a function or a closure before a trait is asked.
 
 **M5. The order of the walk.** It decides every choice, so it is written down:
 
@@ -311,7 +315,7 @@ Of [reviews/design-inference](reviews/design-inference.md). *Tests* are in `body
 | 8 | Right. It changes M1 and comes before R9 and closures | M1, built: `an_answer_gives_back_what_it_had_touched` |
 | 9 | Partly: a late `!` goes on into joins and variables. What is reached stays withheld | M1, M5, not built |
 | 10 | Right | Built: `a_macro_can_give_the_value_of_a_block`; R11. `return` of a closure comes with closures |
-| 11 | Right | R2; the late round is not built |
+| 11 | Right | R2; M4, built: `a_late_method_gives_its_type` |
 | 12 | Right | R8; the code did it |
 | 13 | Right | R4; the code did it |
 | 14 | Right | Built: `names_in_code_have_the_types_of_the_record` |

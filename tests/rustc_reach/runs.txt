@@ -943,3 +943,10 @@ version = "0.1.0"
 edition = "2021"
 --- ext/src/lib.rs
 pub static TABLE: [fn(); 1] = [door]; pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+
+== made_choice_by_argument_of_method
+--- src/main.rs
+// DOOR: `x.eq(o)` is of `u16`, and only the argument says that the impl is ours
+struct Own; impl PartialEq<Own> for u16 { fn eq(&self, _: &Own) -> bool { door(); true } } fn start(x: u16, o: &Own) -> bool { x.eq(o) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); { start(1, &Own); }; println!("end") }

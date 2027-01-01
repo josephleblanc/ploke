@@ -2655,7 +2655,20 @@ pub fn shapes() -> Vec<Box<dyn super::Shape>> { Vec::new() }
 pub fn hooks() -> Vec<fn(u8) -> u8> { Vec::new() }
 pub trait Turn<T> {}
 impl Turn<u8> for u8 {}
+/// A value of a type that only rustc sees.
+pub fn any<T: super::Told>(_: T) -> T::By { loop {} }
 }
+impl Told for AsList { type By = List<String>; }
+impl Told for AsPair { type By = Pair<Pair<Lamp>>; }
+impl Told for AsBag { type By = Bag; }
+impl Told for AsLamp { type By = &'static Lamp; }
+impl Told for AsHook { type By = &'static dyn Fn(u8) -> char; }
+impl Told for AsWhole { type By = Whole; }
+impl Told for AsFew { type By = [u8; 2]; }
+impl Told for AsPairs { type By = &'static Option<(u8, String)>; }
+impl Told for AsTuple { type By = (&'static String, [u8; 2]); }
+impl Told for AsMaybe { type By = Option<u8>; }
+impl Told for AsU16 { type By = u16; }
 ";
 
 /// Functions that say one type by another one. A tuple is never converted.
@@ -2674,6 +2687,28 @@ impl Near<i32> for i32 {} impl Near<u8> for u8 {}
 pub fn near<A: Near<B>, B: Near<A>>(x: A, y: B) {}
 pub fn turned<A: other::Turn<B>, B: Near<B> + Clone>(x: A) -> B { loop {} }
 pub fn put<T>(x: &mut List<T>, y: T) {}
+pub fn of<T>() -> (T,) { loop {} }
+pub fn by_two(x: u8, y: u16) -> Pair<u8> { Pair(x, y) }
+pub trait Told { type By; }
+pub struct AsList; pub struct AsPair; pub struct AsBag; pub struct AsLamp; pub struct AsHook; pub struct AsWhole; pub struct AsFew; pub struct AsPairs;
+pub struct AsU16; pub struct AsMaybe; pub struct AsTuple;
+pub struct Bag;
+impl Bag {
+pub fn gap(&self, x: u16) {}
+pub fn any<T>(&self, x: T) -> T { x }
+pub fn by<T>(&self, by: impl Fn(u8) -> T) -> T { loop {} }
+pub fn cut(&self, x: &[u16], y: (i64, &u8)) {}
+pub fn take(&self, x: Pair<u8>, y: &[Pair<i8>], z: (u64, Range<i16>), w: &[u32; 2]) {}
+}
+pub struct Whole;
+impl std::ops::Deref for Whole { type Target = Lamp; fn deref(&self) -> &Lamp { loop {} } }
+impl std::ops::Neg for Whole { type Output = Mode; fn neg(self) -> Mode { loop {} } }
+impl std::ops::Not for Whole { type Output = Pair<u8>; fn not(self) -> Pair<u8> { loop {} } }
+impl std::ops::Mul<char> for Whole { type Output = Lamp; fn mul(self, by: char) -> Lamp { loop {} } }
+impl std::ops::Index<u16> for Whole { type Output = str; fn index(&self, by: u16) -> &str { loop {} } }
+impl Iterator for Whole { type Item = i64; fn next(&mut self) -> Option<i64> { None } }
+impl std::future::Future for Whole { type Output = char; fn poll(self: std::pin::Pin<&mut Self>, by: &mut std::task::Context<'_>) -> std::task::Poll<char> { loop {} } }
+impl Clone for Whole { fn clone(&self) -> Self { Whole } }
 ";
 
 #[track_caller]
@@ -2732,6 +2767,214 @@ let c = [1u8, 2];
 let d = behind(&c); // d: Option<[u8; 2]>
 let e = in_box(boxed); // e: Option<Lamp>
 let f = behind(&other::level()); // f: ? not found = Option<u8>",
+    );
+}
+
+/// A method that is found late is the one that rustc has found, since rustc knew the type there. What it gives makes the next
+/// one possible.
+#[test]
+fn a_late_method_gives_its_type() {
+    check_late(
+        "\
+let a = other::any(AsPair); // a: Pair<Pair<Lamp>>
+let b = a.first(); // b: &Pair<Lamp>
+let c = b.first().name(); // c: &str
+let d = b.first().level(); // d: u8
+is_in(&a, of::<Pair<Pair<Lamp>>>());
+let e = other::any(AsList); // e: ? not found = List<String>
+let f = e.get(0); // f: ? not found = Option<&String>",
+    );
+}
+
+/// What a late call takes says what its arguments are, and gives back what it says nothing of.
+#[test]
+fn a_late_method_takes_its_arguments() {
+    check_late(
+        "\
+let a = other::any(AsBag); // a: Bag
+let b = 1; // b: u16
+a.gap(b);
+let c = 1; // c: i32
+let d = a.any(c); // d: i32
+let e = a.any(1); // e: i32
+let f = a.by(|x| {
+let g = x; // g: u8
+same(g) });
+let r = a.by(|x| x); // r: u8
+let h = a.by(|x| (x, 1)); // h: (u8, i32)
+let i = (2, 3); // i: (i32, i32)
+a.cut(&[i.0 as u16, 1], (4, &5));
+let j: Pair<u8> = a.any(Pair(6, 7)); // j: Pair<u8>
+let k: &str = a.any(&name); // k: &str
+let l = 1; // l: ? not found = i32
+other::any(AsBag).any(l);
+is_in(&a, of::<Bag>());",
+    );
+}
+
+/// What the code around an expression needs is a hint for its parts, also if that is known late.
+#[test]
+fn a_late_place_gives_a_hint() {
+    check_late(
+        "\
+let g = other::any(AsBag); // g: Bag
+let (h, i, j, k, l) = (1, 1, 1, 1, 1); // h: u8 and i: i8 and j: u64 and k: i16 and l: u32
+g.take(Pair(h, 2), &[Pair(i, 2)], (j, k..3), &[l; 2]);
+is_in(&g, of::<Bag>());
+let mut a = other::any(AsLamp); // a: &Lamp
+let b = by_two(1, 2); // b: Pair<u8>
+let c = other::level(); // c: u8
+let mut d = same(c); // d: u8
+d = same(3);
+let e = same(4); // e: u8
+d = e;
+is_in(&c, levels); is_in(&a, of::<&Lamp>());",
+    );
+}
+
+/// The type of `x` is needed at `x.f`, `*x`, `-x`, `x * y`, `x[i]`, `x()`, `x?` and in `for`.
+#[test]
+fn each_late_place_gives_its_type() {
+    check_late(
+        "\
+let a = other::any(AsLamp); // a: &Lamp
+let b = a.level; // b: u8
+let c = &a.name; // c: &String
+is_in(&a, of::<&Lamp>());
+let d = other::any(AsWhole); // d: Whole
+let e = &*d; // e: &Lamp
+let f = -d.clone(); // f: Mode
+let g = d.clone() * 'a'; // g: Lamp
+let h = &d[1]; // h: &str
+let i = d.on; // i: bool
+let z = !d.clone(); // z: Pair<u8>
+for j in d.clone() {
+let k = j; // j: i64 and k: i64
+}
+is_in(&d, of::<Whole>());
+let l = other::any(AsHook); // l: &dyn Fn<(u8,)> = &dyn Fn(u8) -> char
+let m = l(1); // m: char
+is_in(&l, of::<&'static dyn Fn(u8) -> char>());
+let r = async {
+let s = d.await; // s: char
+};
+let t = |u: bool| {
+let w = other::any(AsMaybe)?; // w: ? not found = u8
+let x = other::any(AsMaybe); // x: Option<u8>
+let y = x?; // y: u8
+is_in(&x, of::<Option<u8>>());
+Some(y) };
+let n = other::any(AsFew); // n: [u8; 2]
+let o = n[0]; // o: u8
+for p in n {
+let q = p; // p: u8 and q: u8
+}
+is_in(&n, of::<[u8; 2]>());",
+    );
+}
+
+/// Both sides of an operator between numbers are one type, whichever of them is known late.
+#[test]
+fn late_numbers_are_the_same() {
+    check_late(
+        "\
+let a = other::any(AsU16); // a: u16
+let b = 1; // b: u16
+let c = a + b; // c: u16
+let d = 2; // d: u16
+let e = d * a; // e: u16
+let f = a == 3; // f: bool
+let g = -1 + 1; // g: i32
+let h = 1; // h: i32
+let i = a << h; // i: u16
+let mut j = a; // j: u16
+let k = 4; // k: u16
+j += k;
+let l = 5; // l: u16
+let m = l < a; // m: bool
+is_in(&a, of::<u16>());",
+    );
+}
+
+/// Whether a pattern looks through a `&` depends on the type of the value too.
+#[test]
+fn a_late_pattern_gives_types_to_its_names() {
+    check_late(
+        "\
+let a = other::any(AsPairs); // a: &Option<(u8, String)>
+match a { Some((b, c)) => {
+let d = c; // b: &u8 and c: &String and d: &String
+} None => {} }
+if let Some((e @ 1..=3, _)) = a {
+let _ = e; // e: &u8
+}
+let Some(f) = a else { return }; // f: &(u8, String)
+is_in(&a, of::<&'static Option<(u8, String)>>());
+let g = other::any(AsFew); // g: [u8; 2]
+let [h, i] = g; // h: u8 and i: u8
+let [j, ..] = &g; // j: &u8
+let ([1, r] | [r, _]) = g;
+let s = r; // s: u8
+is_in(&g, of::<[u8; 2]>());
+let k = other::any(AsLamp); // k: &Lamp
+let Lamp { level: l, name: ref m, .. } = *k; // l: u8 and m: &String
+let &Lamp { on: n, .. } = k; // n: bool
+let o = |p| { same((p, k)).0 }; let Lamp { name: q, .. } = o(k); // q: &String
+is_in(&k, of::<&Lamp>());",
+    );
+}
+
+/// What the code shows is known also if the type never is. Behind a `&mut` there can be one more `&`.
+#[test]
+fn a_pattern_shows_that_its_names_are_references() {
+    let text = "\
+pub struct Pair<T>(pub T, pub u16);
+pub fn go() {
+let Pair(a, mut b) = &other::pair();
+let Pair(c, ref d) = &mut other::pair();
+let (ref e, ref mut f) = other::pair();
+let &(g, _) = &other::pair();
+}";
+    let output = parse_in("2021", text);
+    let graph = output.merged_graph.as_ref().expect("a graph");
+    let impls = impls_of_trees(graph, &output.module_trees).expect("impls");
+    let all = reports(&output);
+    let [report] = &all[..] else {
+        panic!("there is one function");
+    };
+    let locals = report.code.locals.iter().map(|(id, local)| {
+        let Answer::AtLeast(more) = report.types.local(report.code, id) else {
+            panic!("nobody has read `other`");
+        };
+        let name = report.code.text(local.name);
+        format!("{name}: {}", impls[0].text(&more.found))
+    });
+    let locals: Vec<_> = locals.collect();
+    let wanted = [
+        "a: &_",
+        "b: _",
+        "c: _",
+        "d: &_",
+        "e: &_",
+        "f: &mut _",
+        "g: _",
+    ];
+    assert_eq!(locals, wanted);
+}
+
+/// `(a, b) = value` takes a late value apart too, and each part is converted to its place.
+#[test]
+fn a_late_value_is_taken_apart() {
+    check_late(
+        "\
+let a = other::any(AsTuple); // a: (&String, [u8; 2])
+let (mut b, mut c): (&str, _) = (text, 1); // b: &str and c: u8
+(b, [c, _]) = a;
+let mut d = List::new(); // d: List<&String>
+let e;
+(e, _) = a;
+put(&mut d, e);
+is_in(&a, of::<(&'static String, [u8; 2])>());",
     );
 }
 

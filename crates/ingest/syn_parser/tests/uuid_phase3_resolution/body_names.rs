@@ -1081,6 +1081,25 @@ pub fn print<T, const N: usize>(_: T, _: impl Copy) {}
 pub fn open<T>() -> T { loop {} }
 ";
 
+/// The arguments of `x.give(y)` can say which impl it is, and they are looked at after the method is found.
+#[test]
+fn the_arguments_of_a_method_say_which_impl_has_it() {
+    for (code, wanted) in [
+        ("Pipe.give(1u16);", "Method@14"),
+        // The default in the trait.
+        ("Pipe.give(1u8);", "Method@12"),
+        ("(&&Pipe).give(1u16);", "Method@14"),
+        ("let x = open(); Pipe.give(x); let y: u16 = x;", "Method@14"),
+        // Nothing says which one, or ploke does not know it.
+        ("Pipe.give(missing());", "any Method@12"),
+        ("t.give(1u8);", "any Method@12"),
+    ] {
+        let text = format!("{RUNS}fn go<T: Give<u8>>(t: T) {{ {code} }}\n");
+        let found = uses_of("2021", &text, |kind| kind == UseKind::MethodCall);
+        assert_eq!(found, [format!("give MethodCall {wanted}")], "{code}");
+    }
+}
+
 /// What the types around it say of a function of a trait. `Run::run` for a `Shell` is the one of `Shell`, and not the default.
 #[test]
 fn a_function_of_a_trait_as_a_value_is_that_of_its_type() {
