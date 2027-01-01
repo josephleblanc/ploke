@@ -15,7 +15,7 @@ use crate::compare_rustc::failed;
 use crate::compare_rustc::reach::{record_file, write_case};
 
 /// The cases, what rustc says of them, and where they are from.
-pub const FILES: [(&str, &str, &str); 7] = [
+pub const FILES: [(&str, &str, &str); 8] = [
     (
         "tests/rustc_reach/cases.txt",
         "tests/rustc_reach/ran.txt",
@@ -40,6 +40,11 @@ pub const FILES: [(&str, &str, &str); 7] = [
         "tests/rustc_reach/derives.txt",
         "tests/rustc_reach/derives_ran.txt",
         "with derives",
+    ),
+    (
+        "tests/rustc_reach/debug.txt",
+        "tests/rustc_reach/debug_ran.txt",
+        "with `Debug` derived",
     ),
     (
         "tests/rustc_reach/hidden.txt",

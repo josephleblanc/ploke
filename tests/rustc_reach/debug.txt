@@ -1,0 +1,172 @@
+Programs that run the code of a derived `Debug`, one for each form that `design-derived-code.md` names. Those named
+`quiet_..` open no door: the field's `Debug` is one of `std` and runs nothing of ours. The form is that of `cases.txt`. rustc
+passes each field to `Formatter` as `&dyn Debug` and the last one as `&&field`, so even a single field goes through
+`impl Debug for &T` of `std`, which runs ours.
+
+== debug_struct_named
+--- src/main.rs
+struct G; impl std::fmt::Debug for G { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { door(); Ok(()) } } #[derive(Debug)] struct L { a: G, b: G } fn start() { let _ = format!("{:?}", L { a: G, b: G }); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== debug_struct_tuple
+--- src/main.rs
+struct G; impl std::fmt::Debug for G { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { door(); Ok(()) } } #[derive(Debug)] struct L(G, G); fn start() { let _ = format!("{:?}", L(G, G)); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_debug_unit_struct
+--- src/main.rs
+struct G; impl std::fmt::Debug for G { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { door(); Ok(()) } } #[derive(Debug)] struct U; fn start() { let _ = format!("{:?}", U); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let _: fn() = door; start() }
+
+== debug_enum_with_and_without_fields
+--- src/main.rs
+struct G; impl std::fmt::Debug for G { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { door(); Ok(()) } } #[derive(Debug)] enum L { A { a: G }, B(G), C } fn start() { let _ = format!("{:?}", L::A { a: G }); let _ = format!("{:?}", L::B(G)); let _ = format!("{:?}", L::C); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_debug_enum_without_fields
+--- src/main.rs
+struct G; impl std::fmt::Debug for G { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { door(); Ok(()) } } #[derive(Debug)] enum L { A, B, C } fn start() { let _ = format!("{:?}", L::B); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let _: fn() = door; start() }
+
+== quiet_debug_enum_without_fields_and_many_variants
+--- src/main.rs
+struct G; impl std::fmt::Debug for G { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { door(); Ok(()) } } #[derive(Debug)] enum L { A, B, C, D, E, F } fn start() { let _ = format!("{:?}", L::E); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let _: fn() = door; start() }
+
+== debug_generic_with_bound
+--- src/main.rs
+struct G; impl std::fmt::Debug for G { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { door(); Ok(()) } } #[derive(Debug)] struct L<T: std::fmt::Debug>(T); fn start() { let _ = format!("{:?}", L(G)); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== debug_field_with_written_debug
+--- src/main.rs
+struct G; impl std::fmt::Debug for G { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { door(); Ok(()) } } #[derive(Debug)] struct L { g: G, z: u8 } fn start() { let _ = format!("{:?}", L { g: G, z: 1 }); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== debug_last_field_with_written_debug
+--- src/main.rs
+struct G; impl std::fmt::Debug for G { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { door(); Ok(()) } } #[derive(Debug)] struct L { z: u8, g: G } fn start() { let _ = format!("{:?}", L { z: 1, g: G }); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== debug_derived_holding_one_with_a_door
+--- src/main.rs
+struct G; impl std::fmt::Debug for G { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { door(); Ok(()) } } #[derive(Debug)] struct Inner { g: G, z: u8 } #[derive(Debug)] struct L { inner: Inner, z: u8 } fn start() { let _ = format!("{:?}", L { inner: Inner { g: G, z: 1 }, z: 2 }); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== debug_reference_field
+--- src/main.rs
+struct G; impl std::fmt::Debug for G { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { door(); Ok(()) } } static G_REF: G = G; #[derive(Debug)] struct L { r: &'static G, z: u8 } fn start() { let _ = format!("{:?}", L { r: &G_REF, z: 1 }); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== debug_box_field
+--- src/main.rs
+struct G; impl std::fmt::Debug for G { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { door(); Ok(()) } } #[derive(Debug)] struct L { b: Box<G>, z: u8 } fn start() { let _ = format!("{:?}", L { b: Box::new(G), z: 1 }); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== debug_vec_field
+--- src/main.rs
+struct G; impl std::fmt::Debug for G { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { door(); Ok(()) } } #[derive(Debug)] struct L { v: Vec<G>, z: u8 } fn start() { let _ = format!("{:?}", L { v: vec![G], z: 1 }); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== debug_option_field
+--- src/main.rs
+struct G; impl std::fmt::Debug for G { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { door(); Ok(()) } } #[derive(Debug)] struct L { o: Option<G>, z: u8 } fn start() { let _ = format!("{:?}", L { o: Some(G), z: 1 }); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== debug_dyn_field
+--- src/main.rs
+struct G; impl std::fmt::Debug for G { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { door(); Ok(()) } } #[derive(Debug)] struct L { d: Box<dyn std::fmt::Debug>, z: u8 } fn start() { let _ = format!("{:?}", L { d: Box::new(G), z: 1 }); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_debug_fn_pointer_field
+--- src/main.rs
+struct G; impl std::fmt::Debug for G { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { door(); Ok(()) } } fn go() {} #[derive(Debug)] struct L { f: fn(), z: u8 } fn start() { let _ = format!("{:?}", L { f: go, z: 1 }); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let _: fn() = door; start() }
+
+== quiet_debug_raw_pointer_field
+--- src/main.rs
+struct G; impl std::fmt::Debug for G { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { door(); Ok(()) } } #[derive(Debug)] struct L { p: *const G, z: u8 } fn start() { let g = G; let _ = format!("{:?}", L { p: &g, z: 1 }); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let _: fn() = door; start() }
+
+== debug_outside_field
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["far", "app"]
+--- far/Cargo.toml
+[package]
+name = "far"
+version = "0.1.0"
+edition = "2021"
+--- far/src/lib.rs
+pub struct Far; impl std::fmt::Debug for Far { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { door(); Ok(()) } } pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+far = { path = "../far" }
+--- app/src/main.rs
+use far::Far; #[derive(Debug)] struct L { far: Far, z: u8 } fn start() { let _ = format!("{:?}", L { far: Far, z: 1 }); }
+fn door() { far::door() }
+fn main() { start() }
+
+== debug_type_that_contains_itself
+--- src/main.rs
+struct G; impl std::fmt::Debug for G { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { door(); Ok(()) } } #[derive(Debug)] struct L { next: Option<Box<L>>, g: G, name: String } fn start() { let inner = L { next: None, g: G, name: String::new() }; let _ = format!("{:?}", L { next: Some(Box::new(inner)), g: G, name: String::new() }); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== debug_six_fields
+--- src/main.rs
+struct G; impl std::fmt::Debug for G { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { door(); Ok(()) } } #[derive(Debug)] struct L { a: G, b: G, c: G, d: G, e: G, f: G } fn start() { let _ = format!("{:?}", L { a: G, b: G, c: G, d: G, e: G, f: G }); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== debug_packed
+--- src/main.rs
+#[derive(Clone, Copy)] struct G; impl std::fmt::Debug for G { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { door(); Ok(()) } } #[derive(Debug)] #[repr(packed)] struct L { a: G, b: G } fn start() { let _ = format!("{:?}", L { a: G, b: G }); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== debug_printed_with_println
+--- src/main.rs
+struct G; impl std::fmt::Debug for G { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { door(); Ok(()) } } #[derive(Debug)] struct L(G); fn start() { println!("{:?}", L(G)); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== debug_derived_inside_a_function
+--- src/main.rs
+struct G; impl std::fmt::Debug for G { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { door(); Ok(()) } } fn start() { #[derive(Debug)] struct L(G); let _ = format!("{:?}", L(G)); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== debug_beside_harmless_attributes
+--- src/main.rs
+struct G; impl std::fmt::Debug for G { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { door(); Ok(()) } } #[derive(Debug)] #[allow(dead_code)] #[must_use] struct L { a: G, z: u8 } fn start() { let _ = format!("{:?}", L { a: G, z: 1 }); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_debug_scalar_and_std_fields
+--- src/main.rs
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[derive(Debug)] struct L { a: u8, b: String, c: Option<u32>, d: Vec<u8>, e: (u8, bool) } fn start() { let _ = format!("{:?}", L { a: 1, b: String::new(), c: Some(2), d: vec![3], e: (4, true) }); }
+fn main() { let _: fn() = door; start() }
