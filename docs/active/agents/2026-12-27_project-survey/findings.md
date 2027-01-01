@@ -215,7 +215,7 @@ default features. `cfg-expr` supplies the platform tables. Items for test builds
   `build_script`, and the app says to run `cargo check`.
 - A malformed condition is now an error with its location.
 - Conditions on fields, variants and associated items count since 2026-12-28 (task 11), and `cfg_attr(a, cfg(b))` too (F85).
-- **Not done:** conditions on whole files (`#![cfg]`) are not applied (question 5 in test-targets.md). Dependencies made optional for one platform only are not seen as features.
+- Conditions on whole files (`#![cfg]`) are applied since 2026-12-31 (question 5 in test-targets.md). **Not done:** dependencies made optional for one platform only are not seen as features.
 
 **F29. `extern` blocks are not visited.** 12 of 294 sample crates have them, with 113
 functions. The graph has no node for them and nothing is reported. *Fixed 2026-12-28*, see F90.

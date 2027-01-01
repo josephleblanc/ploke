@@ -31,6 +31,7 @@ mod rows_as_items;
 mod shared_files;
 #[cfg(feature = "typed_type_graph")]
 mod source_to_rows;
+mod switched_off_file;
 #[cfg(feature = "type_bearing_ids")]
 pub mod test_queries;
 #[cfg(feature = "typed_type_graph")]
