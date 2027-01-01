@@ -51,8 +51,8 @@ use super::{
     RelationIndexer,
     module_tree::ModuleTree,
     unresolved::{
-        BUILTIN_TYPES, Binding, Cause, FirstWord, GraphIndex, Importable, ModuleNames, Namespace,
-        Namespaces, Place, UnresolvedType, UnresolvedTypeSource, has_own_names,
+        AskedBy, BUILTIN_TYPES, Binding, Cause, FirstWord, GraphIndex, Importable, ModuleNames,
+        Namespace, Namespaces, Place, UnresolvedType, UnresolvedTypeSource, has_own_names,
         outside::{Exports, OutsidePath},
         traits_here::TraitsHere,
     },
@@ -479,6 +479,11 @@ impl<'a> TypeRelationResolver<'a> {
             return Ok(Cause::NeedsTypes);
         }
         let user = self.user(context, module);
+        if self.const_param(context, path).is_none()
+            && let Some(cause) = user.hidden_at_start(path, AskedBy::Type)?
+        {
+            return Ok(cause);
+        }
         if self.is_primitive(path, user)? || self.is_beside_module(path, user)? {
             return Ok(match self.in_place_of_built_in(path, user)?[..] {
                 [] => Cause::Builtin,

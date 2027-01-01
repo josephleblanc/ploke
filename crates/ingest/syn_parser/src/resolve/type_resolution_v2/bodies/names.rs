@@ -11,7 +11,7 @@ use ploke_core::Answer;
 
 use super::super::super::impls::{
     self, AssocId, Called, Candidates, CodeOwner, CodeSite, Declared, Doubt, FieldTypes, Impls,
-    Method, Missing, OpenId, OutsideMethod, Runs, Scheme, TraitRef, Ty, TypeKey,
+    Method, Missing, OpenId, OutsideMethod, Runs, Scheme, TraitRef, Ty,
 };
 
 use super::types::{CodeStart, ItemAt, Named, OfItem, TypeGap};
@@ -23,6 +23,7 @@ use crate::parser::code::{
     BlockId, Expr, Import, LocalId, MacroRulesId, PathId, PathStart, TypeRef, TypeRefId,
 };
 use crate::parser::nodes::OrdinaryTypeDefId;
+use crate::resolve::unresolved::AskedBy;
 use crate::resolve::unresolved::outside::OutsideGlob;
 
 /// What is written and not read.
@@ -639,6 +640,14 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         let Some(root) = names.crate_root(name) else {
             return Ok(None);
         };
+        if self
+            .site
+            .user
+            .hidden_at_start(path, AskedBy::Code)?
+            .is_some()
+        {
+            return Ok(None);
+        }
         let globs = names.brought_from_outside(user, user)?;
         let is_absent = |mut path: OutsidePath| {
             path.push(name.clone());
@@ -665,6 +674,9 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 .lookup(&path[0], Namespace::Type, user, None)?
                 .is_empty()
         {
+            if let Some(cause) = self.site.user.hidden_at_start(path, AskedBy::Code)? {
+                return Ok(End::Gap(BodyCause::Name(cause)));
+            }
             // What `use other::*` brings in comes before the built-in type.
             let names = &self.names.names.names;
             let paths = names.all_outside(user, path, &[namespace])?;
@@ -772,6 +784,9 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             Cause::OtherCrate(_) | Cause::ThroughImport(_) | Cause::MaybeFromGlob { .. }
         );
         if may_be_outside {
+            if let Some(cause) = self.site.user.hidden_at_start(path, AskedBy::Code)? {
+                return Ok(End::Gap(BodyCause::Name(cause)));
+            }
             let names = &self.names.names.names;
             let paths = names.all_outside(self.site.user, path, &[namespace])?;
             if paths.len() > 1
@@ -1489,10 +1504,8 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                     PrimaryNodeId::TypeAlias(id) if is_type => Some(BodyTargetId::TypeAlias(id)),
                     // `Alias { .. }` makes the struct behind it.
                     PrimaryNodeId::TypeAlias(_) => {
-                        match self.type_at_end(&end, None, Missing::Open)? {
-                            Ty::Item(TypeKey::Own(id), _) => Some(id.into()),
-                            _ => None,
-                        }
+                        let of = self.type_at_end(&end, None, Missing::Open)?;
+                        self.names.impls.def_of(&of).map(BodyTargetId::from)
                     }
                     _ => None,
                 };
@@ -1503,8 +1516,11 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             }
             // `Self(1)`
             End::OwnSelf | End::Header(_) => {
-                match self.type_at_end(&end, None, Missing::Open)? {
-                    Ty::Item(TypeKey::Own(id), _) => Leads::one(LeadTo::Item(id.into())),
+                let of = self.type_at_end(&end, None, Missing::Open)?;
+                if let Some(id) = self.names.impls.def_of(&of) {
+                    return Ok(Some(Leads::one(LeadTo::Item(id.into()))));
+                }
+                match of {
                     Ty::Open(_) => Leads::gap(BodyCause::NeedsTypes),
                     // Whatever it is, the header of the impl names it.
                     _ if is_type => return Ok(None),
@@ -1664,13 +1680,11 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
     }
 
     fn variant(&self, ty: &Ty, name: &str, namespace: Namespace) -> Option<VariantNodeId> {
-        match ty {
-            Ty::Item(TypeKey::Own(OrdinaryTypeDefId::Enum(id)), _) => {
-                match self.variants_of(*id, name, namespace)[..] {
-                    [End::Own(Importable::Variant(id))] => Some(id),
-                    _ => None,
-                }
-            }
+        match self.names.impls.def_of(ty)? {
+            OrdinaryTypeDefId::Enum(id) => match self.variants_of(id, name, namespace)[..] {
+                [End::Own(Importable::Variant(id))] => Some(id),
+                _ => None,
+            },
             _ => None,
         }
     }
@@ -1774,6 +1788,22 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             }
         }
         Answer::new(found, self.causes(doubts, gaps))
+    }
+
+    /// Each of these once, for what is known to run.
+    pub(super) fn leads_to(&self, methods: Vec<Method>, how: How) -> Vec<Lead> {
+        let mut found = Vec::new();
+        for method in &methods {
+            let lead = self.lead_of(method, how);
+            if !found.contains(&lead) {
+                found.push(lead);
+            }
+        }
+        found
+    }
+
+    pub(super) fn reads_source(&self) -> bool {
+        self.names.impls.reads_source()
     }
 
     fn causes(&self, doubts: &[Doubt], gaps: &[TypeGap]) -> Vec<BodyCause> {
@@ -1881,8 +1911,8 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                     },
                     PathStart::Type(_) | PathStart::Trait { .. } => self.type_in(path, 1)?,
                 };
-                let of = match named {
-                    Ty::Item(TypeKey::Own(OrdinaryTypeDefId::Enum(own)), _) if own == home => named,
+                let of = match self.names.impls.def_of(&named) {
+                    Some(own) if own == home.into() => named,
                     _ => {
                         let args = self.args(args.of.or(args.own))?;
                         self.names.impls.item_type(home.into(), args, open)?

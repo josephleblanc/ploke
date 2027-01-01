@@ -22,6 +22,9 @@ pub(super) struct Running {
     pub(super) gaps: Vec<Doubt>,
     /// Types of values that the code of `std` gets from what it runs, and can drop: `x.clone()`, an `Item`.
     pub(super) made: Vec<Ty>,
+    /// What code of `std` that was read drops, if the value was not moved away before. `None` if whoever asks has no place for
+    /// it, and then such code counts as not read.
+    pub(super) dropped: Option<Vec<Method>>,
 }
 
 impl Running {

@@ -1330,3 +1330,61 @@ fn a_function_as_a_value_has_its_arguments() {
         assert_eq!(found, [wanted], "{code}");
     }
 }
+
+/// An item that nobody has read comes before a package, the prelude and the built-in types, also if a macro makes it:
+/// `resolve_ident_in_lexical_scope` in rustc_resolve/src/ident.rs. The programs `*_hidden_by_what_a_macro_makes` and
+/// `own_script_prelude_function` in tests/rustc_reach run such an item.
+#[test]
+fn what_is_not_read_can_hide_a_name_from_outside() {
+    let code = "drop(1u8); Some(1); Vec::<u8>::new(); core::mem::drop(1); u8::max(1, 2);";
+    let names = [
+        "drop Call",
+        "Some Call",
+        "Vec::<u8>::new Call",
+        "core::mem::drop Call",
+        "u8::max Call",
+    ];
+    let is_call = |kind| kind == UseKind::Call;
+    for (around, is_open) in [
+        ("", false),
+        ("other::make!();", true),
+        ("mod inner { other::make!(); } use inner::*;", true),
+        (
+            "mod inner { pub use crate::deep::*; } mod deep { other::make!(); } use inner::*;",
+            true,
+        ),
+        // A module that the code does not read from.
+        ("mod inner { other::make!(); }", false),
+        // All of it is read.
+        (
+            "macro_rules! make { () => { struct More; } } make!();",
+            false,
+        ),
+    ] {
+        let text = format!("{around} fn go() {{ {code} }}");
+        let found = uses_of("2021", &text, is_call);
+        assert_eq!(found.len(), names.len(), "{found:?}");
+        for (found, name) in found.iter().zip(names) {
+            let wanted = format!("{name} ? macro?");
+            assert_eq!(found == &wanted, is_open, "{around}: {found}");
+        }
+    }
+    // An item or an import with the name is the one that is meant: a second one is refused (E0428, E0255).
+    for (around, code, wanted) in [
+        ("fn drop(_: u8) {}", "drop(1)", "drop Call Function@1"),
+        ("use std::mem::drop;", "drop(1)", "drop Call std::mem::drop"),
+        (
+            "use std::mem;",
+            "mem::drop(1)",
+            "mem::drop Call std::mem::drop",
+        ),
+        (
+            "",
+            "::std::mem::drop(1)",
+            "::std::mem::drop Call std::mem::drop",
+        ),
+    ] {
+        let text = format!("other::make!(); {around} fn go() {{ {code} }}");
+        assert_eq!(uses_of("2021", &text, is_call), [wanted], "{around}");
+    }
+}

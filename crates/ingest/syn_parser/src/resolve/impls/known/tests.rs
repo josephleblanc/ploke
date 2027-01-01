@@ -34,6 +34,8 @@ mod given;
 mod in_folder;
 mod packages;
 mod process;
+mod quiet;
+mod steps;
 pub(in crate::resolve) mod whole;
 
 fn small_source() -> (tempfile::TempDir, StdSource) {

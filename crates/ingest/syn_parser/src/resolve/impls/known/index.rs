@@ -178,11 +178,12 @@ impl Index {
         }
     }
 
-    /// What impls without a trait have, for each of `names`, which are sorted.
+    /// What impls without a trait have, for each of `names`, which are sorted. Each item is asked with whether it is public.
     pub(super) fn items_by(
         names: &[String],
         impls: &List<ImplDef>,
         items: &List<Items>,
+        is_offered: fn(bool) -> bool,
     ) -> List<ByHead<StdItem>> {
         let mut by_name: Vec<ByHead<StdItem>> = names.iter().map(|_| ByHead::default()).collect();
         for (def, own) in impls.iter().zip(items.iter()) {
@@ -193,10 +194,10 @@ impl Index {
                 continue;
             }
             let methods = own.methods.iter().zip(0..);
-            let methods = methods.filter(|(own, _)| own.is_public);
+            let methods = methods.filter(|(own, _)| is_offered(own.is_public));
             let methods = methods.map(|(own, of)| (&own.name, StdItem::OfImpl(at, of)));
             let consts = own.consts.iter().zip(0..);
-            let consts = consts.filter(|(own, _)| own.is_public);
+            let consts = consts.filter(|(own, _)| is_offered(own.is_public));
             let consts = consts.map(|(own, of)| (&own.name, StdItem::ConstOfImpl(at, of)));
             for (name, item) in methods.chain(consts) {
                 // The first time, the names are not known yet.

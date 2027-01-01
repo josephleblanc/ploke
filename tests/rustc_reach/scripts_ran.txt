@@ -168,3 +168,10 @@ quiet_package_script_says_no	-	main; start
 outside_script_select_items	door	main; start
 outside_script_select_in_body	door	main; start
 outside_script_select_by_path	door	main; start
+own_script_prelude_type_of_a_let	door	<Option<u8> as std::default::Default>::default; door; main; start
+own_script_primitive_of_a_let	door	<u16 as std::default::Default>::default; door; main; start
+own_script_prelude_type_in_a_signature	door	<Option<u8> as std::default::Default>::default; Option::<u8>::is_some; door; look; main; other::go; start
+own_script_prelude_type_of_a_field	door	<Cup as std::default::Default>::default; <Option<u8> as std::default::Default>::default; Option::<u8>::is_some; door; look; main; other::go; start
+own_script_primitive_in_a_signature	door	<u16 as std::clone::Clone>::clone; <u16 as std::default::Default>::default; door; look; main; other::go; start
+own_script_package_in_a_signature	door	door; look; main; other::go; start
+quiet_own_script_another_name	-	look; main; start
