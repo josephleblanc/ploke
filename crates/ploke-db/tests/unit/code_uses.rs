@@ -327,12 +327,14 @@ pub fn go() {}
 pub fn stop() {}
 impl From<Lamp> for Cup { fn from(_: Lamp) -> Cup { Cup } }
 pub fn print<T>(_: T) {}
+pub fn each<T, O>(_: [T; 1], _: fn(&T) -> O) {}
+pub fn made<T>(_: T, _: fn(T) -> Cup) {}
+pub fn each_dyn(_: fn(&(dyn Shape + 'static)) -> u8) {}
 impl Hook {
 pub fn all<T: Shape>(&self, run: fn(), lamps: [Lamp; 1]) -> fn() {
 print(go); Hook { run: go }; let f = go; f as fn(); &stop; [go, stop];
 let of_types = (Self::new, Lamp::on, Lamp::area, Cup::area, T::area, print::<Lamp>);
-lamps.iter().map(Shape::area); let by: fn(&Cup) -> u8 = Shape::area; let by: fn(&(dyn Shape + 'static)) -> u8 = Shape::area;
-let by: fn(Lamp) -> Cup = Cup::from; let by: fn(Cup) -> Cup = Cup::from;
+each(lamps, Shape::area); each([Cup], Shape::area); each_dyn(Shape::area); made(Lamp, Cup::from);
 let made = (Guard, Some::<u8>, LIMIT, HOOK, Cup);
 go(); Guard(1); HELD(); run(); (self.run)();
 return stop
@@ -394,10 +396,17 @@ fn a_name_that_is_no_call_is_a_value() {
         "Cup::area Value crate::Shape::area",
         "T::area Value any impl crate::Shape::area",
         "print::<Lamp> Value crate::print",
+        "each Call crate::each",
+        "Shape::area Value crate::Lamp::area",
+        "each Call crate::each",
+        "Cup Value crate::Cup",
+        // `Cup` takes the default.
+        "Shape::area Value crate::Shape::area",
+        "each_dyn Call crate::each_dyn",
         "Shape::area Value any impl crate::Shape::area",
-        "Shape::area Value any impl crate::Shape::area",
-        "Shape::area Value any impl crate::Shape::area",
-        "Cup::from Value any impl std::convert::From::from",
+        "made Call crate::made",
+        "Lamp Value crate::Lamp",
+        // The signature of `from` is in the record of `std`, which these tests do not have.
         "Cup::from Value any impl std::convert::From::from",
         "Guard Value crate::Guard",
         "Some::<u8> Value std::prelude::v1::Some",
