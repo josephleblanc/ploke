@@ -12,7 +12,7 @@ use std::{
 
 use super::{
     super::{
-        ImplDef, ImplKey, Impls, Member, OutsideLinks, Targets, Within, def_id,
+        AssocId, ImplDef, ImplKey, Impls, Member, OutsideLinks, Targets, Within, def_id,
         in_code::{Header, Of},
         lower::{Asks, Place, internal, params_of, predicates_of},
         solve::swap,
@@ -22,9 +22,9 @@ use super::{
         },
     },
     AssocType, Code, Field, Gap, Home, Index, Items, Keys, Known, KnownConst, KnownFn, KnownTrait,
-    KnownType, Param, Record,
+    KnownType, Param, Record, StdItem,
     names::{Named, Shelf},
-    quiet::quiet_methods,
+    quiet::steps_in,
     stored::Ours,
     tree::{Module, NamedItem, Tree},
 };
@@ -149,7 +149,7 @@ fn make(
     // Not `impls`: these are the sources of the release that the record is for, whatever built the folder that they are in.
     let impls = Targets::new(last, &others, known).impls(library)?;
     let maker = Maker::new(&impls, sources, &shelf, package)?;
-    let record = maker.make()?;
+    let mut record = maker.make()?;
     if package == PackageId::STD {
         // Of the same source again, where each type is that of the record.
         let of_impls = impls.own.iter().filter_map(|def| match def.key {
@@ -160,13 +160,17 @@ fn make(
             impls: of_impls.collect(),
             numbers: Numbers::of_sources(sources, package),
         };
-        let mut known = Known::of_source(record, places.keys());
+        let keys = places.keys(sources);
+        // Only one from bytes finds what an impl without a trait has: see `Index::items`.
+        let (bytes, packages) = record.to_bytes(package)?;
+        let mut stored = Record::from_bytes(bytes, packages);
+        stored.offer_private();
+        let known = Known::of_source(stored, keys);
         let impls = Targets::new(last, &others, &known).impls(library)?;
-        let quiet = quiet_methods(&impls.without_own(), sources, &places)?;
-        for (of, at) in quiet {
-            known.std_mut().items[of].methods[at].code = Code::Quiet;
+        for (item, steps) in steps_in(&impls.without_own(), sources, &places)? {
+            record.note_code(item, Code::Steps(steps));
         }
-        return Ok((known.into_std(), BTreeSet::new()));
+        return Ok((record, BTreeSet::new()));
     }
     Ok((record, known.loaded_without(&impls.unnamed)))
 }
@@ -179,10 +183,41 @@ pub(super) struct Places {
 }
 
 impl Places {
-    pub(super) fn keys(&self) -> Keys {
+    pub(super) fn function(&self, id: FunctionNodeId) -> StdId {
+        self.numbers.functions[&id]
+    }
+
+    pub(super) fn of_trait(&self, id: TraitNodeId) -> StdId {
+        self.numbers.traits[&id]
+    }
+
+    fn keys(&self, sources: &[Source<'_>]) -> Keys {
+        let impls = sources.iter().flat_map(|(graph, _)| graph.impls());
+        let impls: HashMap<_, _> = impls.map(|node| (node.id, node)).collect();
+        let mut private = HashMap::new();
+        for (at, id) in self.impls.iter().enumerate() {
+            let (node, of) = (impls[id], self.numbers.at(at));
+            if node.trait_type.is_some() {
+                continue;
+            }
+            let methods = node.methods.iter().zip(0..);
+            let methods = methods.filter(|(own, _)| own.visibility != VisibilityKind::Public);
+            private.extend(
+                methods.map(|(own, at)| (StdItem::OfImpl(of, at), AssocId::Method(own.id))),
+            );
+            let consts = node.assoc_consts.iter().zip(0..);
+            let consts = consts.filter(|(own, _)| own.visibility != VisibilityKind::Public);
+            private.extend(
+                consts.map(|(own, at)| (StdItem::ConstOfImpl(of, at), AssocId::Const(own.id))),
+            );
+        }
         Keys {
             types: self.numbers.types.clone(),
+            nodes: (self.numbers.types.iter())
+                .map(|(own, id)| (*id, *own))
+                .collect(),
             traits: self.numbers.traits.clone(),
+            private,
         }
     }
 }

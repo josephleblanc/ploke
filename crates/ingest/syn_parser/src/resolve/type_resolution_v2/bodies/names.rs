@@ -1775,6 +1775,22 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         Answer::new(found, self.causes(doubts, gaps))
     }
 
+    /// Each of these once, for what is known to run.
+    pub(super) fn leads_to(&self, methods: Vec<Method>, how: How) -> Vec<Lead> {
+        let mut found = Vec::new();
+        for method in &methods {
+            let lead = self.lead_of(method, how);
+            if !found.contains(&lead) {
+                found.push(lead);
+            }
+        }
+        found
+    }
+
+    pub(super) fn reads_source(&self) -> bool {
+        self.names.impls.reads_source()
+    }
+
     fn causes(&self, doubts: &[Doubt], gaps: &[TypeGap]) -> Vec<BodyCause> {
         let causes = doubts.iter().map(|doubt| match doubt {
             Doubt::NothingFits => BodyCause::NoSuchItem,

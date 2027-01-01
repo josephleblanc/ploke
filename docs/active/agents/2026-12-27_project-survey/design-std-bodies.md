@@ -1,6 +1,6 @@
 # Design: what the functions of the standard library do
 
-2026-12-30, lane `std`. Second half of [design-std.md](design-std.md). Built is one small part, [the functions with no steps](#built-the-functions-with-no-steps-2027-01-01). Question: for a function of `std` that ploke or one of its packages calls, what does it reach by itself, down to the foreign functions, intrinsics and assembly at the bottom? Until its body is read, `std::cmp::max` is "can't tell" like an unknown function.
+2026-12-30, lane `std`. Second half of [design-std.md](design-std.md). Built are [the steps that need no judgement of the bottom](#built-the-steps-of-a-function-2027-01-01): what a function of `std` calls, drops and is given to call, answered at our call. Question: for a function of `std` that ploke or one of its packages calls, what does it reach by itself, down to the foreign functions, intrinsics and assembly at the bottom? Until its body is read, `std::cmp::max` is "can't tell" like an unknown function.
 
 ## The idea
 
@@ -137,7 +137,7 @@ What rustc and rust-analyzer do, read in their source (rustc at the commit of 1.
 ## Weakest points
 
 - **How well ploke works out types inside `std` is not known.** `std` uses special impls, `unsafe` and nightly forms more than any package. Step 1 measures it.
-- **Solved: the prelude led out of the source (2027-01-01).** While `core` itself was read, `Some`, `None`, `Ok` and `Err` led to the table of `std` that is written by hand, and the signature around them to the source: two types that have to be equal and were not. Now the bodies are read in a second pass, after the record is made, and each type and trait of the source has its key in the record (`Keys`, `impls/known.rs`). So `Some`, `core::option::Option::Some`, `crate::prelude::v1::Some` and the signature have one type, and the traits of operators and of the prelude are those of the source too. Left out: private fields and private methods of `std`, which the record does not show; they leave a body open.
+- **Solved: the prelude led out of the source (2027-01-01).** While `core` itself was read, `Some`, `None`, `Ok` and `Err` led to the table of `std` that is written by hand, and the signature around them to the source: two types that have to be equal and were not. Now the bodies are read in a second pass, after the record is made, and each type and trait of the source has its key in the record (`Keys`, `impls/known.rs`). So `Some`, `core::option::Option::Some`, `crate::prelude::v1::Some` and the signature have one type, and the traits of operators and of the prelude are those of the source too. Private fields and methods, which the record shows to nobody else, are seen in this pass by who may name them.
 - The ground is judged by hand, and that `unsafe` in `std` does what it says is trusted.
 - All counts are for one program, one target, and a debug build with its extra checks.
 - What this settles of ploke's own functions is not known. The limit today is 686 of 3,734 in eight packages.
@@ -150,24 +150,35 @@ What rustc and rust-analyzer do, read in their source (rustc at the commit of 1.
 4. The other packages linked into `std` (`object`, `addr2line`, `unwind`, ..). `hashbrown` and `libc` are in the record.
 5. Both witnesses with planted faults, then the ways up from the ground against the list of doors.
 
-## Built: the functions with no steps (2027-01-01)
+## Built: the steps of a function (2027-01-01)
 
-`fn clone(&self) -> Self { *self }` of `u8` has an empty list of steps: it calls nothing, drops nothing and cannot panic. The record says so (`Code::Quiet`, `impls/known/quiet.rs`), and a use of it is stored as `quiet` in place of "any impl of `Clone`". It needs no ground, no list of edges and no answer of a person.
+`Option::map` is a `match`, a call of `f`, and the drop of what it was given. Its author did not know `T` and `F`, so these are questions: what does this closure do, what does this `T` drop? The record keeps them (`Code::Steps`, `impls/known.rs`), and each call of ours answers them with its types (`impls/steps.rs`). `x.clone()` of an `Option<Own>` then leads to `Own::clone` for certain, and to `Option::clone` as `quiet`: code that was read and that adds nothing. An empty list, as for the `clone` of `u8`, is the simplest case. It needs no ground and no answer of a person.
 
-**How it is found.** When the record is made, ploke's reader of code goes over the bodies in `core`, for six traits (`Clone`, `Default`, `PartialEq`, `PartialOrd`, `Ord`, `Hash`) and the impls for types of the language: numbers, `bool`, `char`, `!`, `()`, `&T`. They come from macros there, which are expanded as in any package. Quiet is a body whose every expression and use is named as harmless (`is_quiet_expr`, `is_quiet_use`). An open use, arithmetic, an index, a loop, a macro or a call makes it one that is not read, as before. No impl is listed by hand.
+**A question that has no answer leaves the whole call as it was**, one of a function that nobody has read. That holds for each function of `std` below it too.
 
-| Trait | Runs nothing for | Stays open |
+**How a function is read.** When the record is made, ploke's own reader of code goes over every body in the packages of `std` with the types that the author sees. `is_quiet_expr` (`known/quiet.rs`) names each kind of expression. Then all that the code leads to has to be known (`type_resolution_v2/bodies/steps.rs`), and each function of `std` that it calls by its path has to be read too.
+
+| A step | The question | Without an answer |
 |---|---|---|
-| `Clone` | each of these. For `()` the code is made by rustc | `clone_from`; tuples with parts and arrays, which clone their parts |
-| `Default` | numbers, `bool`, `char`, `()`, `&str`, `&[T]`, `&CStr` | |
-| `PartialEq` | `eq` and `ne` of numbers, `bool`, `char`, `()`; `eq` of `!` | `&T`, which calls that of `T` |
-| `PartialOrd` | `<`, `<=`, `>`, `>=` of numbers, `bool`, `char`; `partial_cmp` of floats, `()`, `!` | `partial_cmp` of integers, `bool` and `char`: it calls `cmp` or an intrinsic |
-| `Ord` | `cmp` of `()`, `!` | `cmp` of numbers and `char` calls an intrinsic, `three_way_compare` (the ground, H3); that of `bool` does arithmetic; `max`, `min`, `clamp` |
-| `Hash` | `()`, `!` | All others: they call a method of the `Hasher`, which can be ours |
+| A call of a function, with its types | What does that one run? | It is not read |
+| A method of a trait: `x.clone()`, `T::clone`, `a == b`, `*x`, `for` | Which impl do the types choose? | Only the caller of our function knows the type; several impls fit; `dyn` |
+| A call of an own parameter: `f(x)` | Whose code is it? A closure and a named function count where they stand in our code | `fn` pointer, `dyn`, a parameter of our function |
+| A value that can be dropped | What does this type drop? | A part of the type is not known |
 
-**How it is judged.** `what_scalars_run_is_read_from_their_code` has the whole list. `rustc_makes_nothing_else_for_what_runs_nothing` takes the address of each in one package and lets rustc print what it makes code for: these functions and no other. Programs on both sides are in `tests/rustc_reach` (`quiet_scalar_..`, `scalar_..`).
+| Read | Not read, so the call stays open |
+|---|---|
+| `if`, `match`, `&&`, `loop`, `while`, `for`, `break`, `return`, closures | `unsafe`, also as an empty block; `unsafe fn`, intrinsics, a foreign ABI: this is box H3 |
+| Fields, private ones too, `&`, `*`, casts, tuples, arrays, structs, `=` | What can panic: arithmetic, `x[i]`, `-x`; and `panic!` itself, which ends in `unsafe` |
+| `==`, `<`, `!`, calls and methods, private ones too | `?`, `a..b`, `[x; n]`, `async`, `const` and `try` blocks: nobody has looked at them yet |
+| Macros that ploke expands | Other macros, an item inside of the code |
+| | `default fn`: another impl can have its own (`impl_item_is_final`, `rustc_hir_analysis/src/check/check.rs`) |
+| | An attribute of which nobody has said that it does nothing |
 
-This is the first answer of step 2. The later kinds of steps take the place of "not read" and leave `Quiet` as it is.
+For a tuple rustc makes the code of `clone`, one call for each part (`build_clone_shim`, `rustc_mir_transform/src/shim.rs`), and so does ploke.
+
+**How it is judged.** `tests/steps.rs` has over 90 calls of `std` with types of ours. For each, rustc prints what it makes code for (`-Zprint-mono-items`): each function of ours in that list has to be in the answer, and each one of `std` has to be one that was read. The same file has the calls that must stay open. This judge found two faults while this was built: `==` of an `Option<Own>` lost `Own::eq`, since both have the path `PartialEq::eq`, and what a `for` makes and drops was no step. `tests/quiet.rs` has each kind of expression, for a `std` of a few items.
+
+**What is still coarse.** That a value was moved away is not looked at, as in our own code, so `Some(x.clone())` "can drop" an `Own`. `?` counts as part of the language, apart from its `From::from`.
 
 ## What more of `std` is worth, and what box H3 is worth (2027-01-01)
 

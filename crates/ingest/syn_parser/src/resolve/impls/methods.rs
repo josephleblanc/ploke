@@ -31,8 +31,8 @@ use crate::{
         graph::GraphNode,
         nodes::{
             AnyNodeId, AsAnyNodeId, AssocConstNode, AssocConstNodeId, FunctionNodeId, ImplNode,
-            ImplNodeId, InitializerId, MethodNode, MethodNodeId, ModuleNodeId, OrdinaryTypeUseId,
-            PrimaryNodeId, TraitNode, TraitNodeId, TypeDefNode,
+            ImplNodeId, InitializerId, MethodNode, MethodNodeId, ModuleNodeId, OrdinaryTypeDefId,
+            OrdinaryTypeUseId, PrimaryNodeId, TraitNode, TraitNodeId, TypeDefNode,
         },
         types::{GenericParamNode, VisibilityKind},
     },
@@ -581,7 +581,7 @@ impl<'q, 'a> Search<'q, 'a> {
 }
 
 /// What ploke calls the type of an impl of `std`: `std::vec::Vec`, or one name for one that is built in.
-fn name_in_std(ty: &Ty, known: &Known) -> Option<Vec<String>> {
+pub(super) fn name_in_std(ty: &Ty, known: &Known) -> Option<Vec<String>> {
     let built_in = |name: &str| Some(vec![name.to_string()]);
     match ty {
         Ty::Item(TypeKey::Std(id), _) => Some(known.type_of(*id).full_path()),
@@ -1024,11 +1024,20 @@ impl<'a> Impls<'a> {
 
     /// As in rustc, methods whose feature the crate does not name are taken only if there is nothing else.
     fn or_unstable(&self, ask: impl Fn(bool) -> Found<Meant>) -> Found<Meant> {
-        let found = ask(false)?;
         let is_nothing = |found: &Meant| match found {
             Answer::AtLeast(some) => some.gaps() == [Doubt::NothingFits],
             Answer::All(_) => false,
         };
+        let found = ask(false)?;
+        if self.links.known.is_of_source() {
+            // A package can use all of its own, and the record does not say which those are
+            // (`eval_stability_allow_unstable`, `rustc_middle/src/middle/stability.rs`).
+            let all = ask(true)?;
+            return Ok(match is_nothing(&found) || found == all {
+                true => all,
+                false => Answer::new(Candidates::default(), vec![Doubt::Several]),
+            });
+        }
         match self.links.known.is_whole() && is_nothing(&found) {
             true => ask(true),
             false => Ok(found),
@@ -1825,6 +1834,9 @@ impl<'a> Impls<'a> {
         }
         for step in steps {
             for item in self.links.known.items_of(step, name) {
+                if !self.can_use_std(site, item)? {
+                    continue;
+                }
                 let candidate = Candidate::OfStd(item);
                 let is_new = !found.iter().any(|own| match own {
                     Candidate::OfStd(own) => *own == item,
@@ -1943,6 +1955,17 @@ impl<'a> Impls<'a> {
     fn can_use(&self, site: &CodeSite<'a>, id: ImplNodeId, node: AssocNode<'_>) -> Found<bool> {
         let (home, _) = self.scopes.of(id.into())?;
         self.scopes.is_visible(node.visibility(), home, site.module)
+    }
+
+    /// The same for an item of `std`. Only its own code can name one that is not public.
+    fn can_use_std(&self, site: &CodeSite<'a>, item: StdItem) -> Found<bool> {
+        let Some(id) = self.links.known.private_node(item) else {
+            return Ok(true);
+        };
+        match self.methods.owners[&id] {
+            Home::Impl(of) => self.can_use(site, of, self.methods.nodes[&id]),
+            Home::Trait(_) => unreachable!("it is in an impl"),
+        }
     }
 
     /// Whether the `self` of the candidate has the type `own`, and what the impl asks holds.
@@ -2654,6 +2677,35 @@ impl<'a> Impls<'a> {
         })
     }
 
+    /// The place of the field `name` in a struct or union, if the code may name it. `x.name` passes over any other.
+    fn visible_field(
+        &self,
+        site: &CodeSite<'a>,
+        id: OrdinaryTypeDefId,
+        name: &str,
+    ) -> Found<Option<usize>> {
+        let node = self.links.def(id)?;
+        let fields = match node {
+            TypeDefNode::Struct(node) => &node.fields[..],
+            TypeDefNode::Union(node) => &node.fields[..],
+            _ => &[],
+        };
+        let number = name.parse::<usize>().ok();
+        let mut fields = fields.iter().enumerate();
+        let found = fields.find(|(at, field)| match &field.name {
+            Some(own) => own == name,
+            None => Some(*at) == number,
+        });
+        let Some((at, field)) = found else {
+            return Ok(None);
+        };
+        let (home, _) = self.scopes.of(node.any_id())?;
+        let is_visible = self
+            .scopes
+            .is_visible(&field.visibility, home, site.module)?;
+        Ok(is_visible.then_some(at))
+    }
+
     fn field_among(&self, site: &CodeSite<'a>, ty: &Ty, name: &str) -> Found<FieldLookup> {
         let mut solver = Solver::new(self, &site.known);
         let steps = self.steps_in(&mut solver, ty)?;
@@ -2666,35 +2718,22 @@ impl<'a> Impls<'a> {
                 Ty::Item(TypeKey::Own(id), _) if self.links.by_script.contains(id) => {
                     return Ok(FieldLookup::Unknown(vec![Doubt::Type(None)]));
                 }
-                Ty::Item(TypeKey::Own(id), args) => {
-                    let fields = match self.links.def(*id)? {
-                        TypeDefNode::Struct(node) => &node.fields[..],
-                        TypeDefNode::Union(node) => &node.fields[..],
-                        _ => &[],
-                    };
-                    let number = name.parse::<usize>().ok();
-                    let mut fields = fields.iter().enumerate();
-                    let found = fields.find(|(at, field)| match &field.name {
-                        Some(own) => own == name,
-                        None => Some(*at) == number,
-                    });
-                    match found {
-                        Some((at, field)) => {
-                            let (home, _) = self.scopes.of(self.links.def(*id)?.any_id())?;
-                            let is_visible =
-                                self.scopes
-                                    .is_visible(&field.visibility, home, site.module)?;
-                            let parts = self.parts_of(*id, args)?;
-                            is_visible.then(|| parts[at].clone())
-                        }
-                        None => None,
-                    }
-                }
+                Ty::Item(TypeKey::Own(id), args) => match self.visible_field(site, *id, name)? {
+                    Some(at) => Some(self.parts_of(*id, args)?[at].clone()),
+                    None => None,
+                },
                 Ty::Item(TypeKey::Std(id), _) if self.links.known.has_fields(*id) => {
                     let path = self.links.known.type_of(*id).shown();
                     return Ok(FieldLookup::Unknown(vec![Doubt::Partial(path)]));
                 }
-                Ty::Item(TypeKey::Std(id), args) => self.links.known.field_of(*id, args, name),
+                Ty::Item(key @ TypeKey::Std(id), args) => match self.links.known.node_of_type(*key)
+                {
+                    Some(own) => match self.visible_field(site, own, name)? {
+                        Some(at) => self.links.known.field_at(*id, args, at),
+                        None => None,
+                    },
+                    None => self.links.known.field_of(*id, args, name),
+                },
                 // The fields of a type of another package are not known.
                 _ => None,
             };

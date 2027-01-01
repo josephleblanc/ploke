@@ -62,7 +62,11 @@ fn quiet_cases(cases: &[(&str, &str, &str)]) -> Vec<usize> {
             continue;
         };
         asked += 1;
-        if items.methods.iter().any(|own| own.code == Code::Quiet) {
+        if items
+            .methods
+            .iter()
+            .any(|own| own.code == Code::Steps(Vec::new()))
+        {
             quiet.push(at.parse().expect("a number"));
         }
     }
@@ -149,4 +153,270 @@ fn a_name_of_the_prelude_is_the_item_of_the_source() {
     ];
     let cases = [&quiet[..], &other[..]].concat();
     assert_eq!(quiet_cases(&cases), (0..quiet.len()).collect::<Vec<_>>());
+}
+
+/// What `fn case` in a module of `core` can run, for each of `cases`: how many questions its code asks. `None` if something in
+/// it is not known.
+fn questions(cases: &[(&str, &str)]) -> Vec<Option<usize>> {
+    let modules = cases.iter().enumerate().map(|(at, (_, code))| {
+        format!(
+            "\npub mod case{at} {{
+                use core::{{marker::Sized, option::Option::{{self, *}}, clone::Clone, ops::*}};
+                pub fn read() {{}} pub fn unread() {{ unsafe {{}} }}
+                {code}
+            }}"
+        )
+    });
+    let text = modules.collect::<String>();
+    let packages = PACKAGES.map(|(package, own)| match package {
+        "core" => (package, format!("{own}\nextern crate self as core;{text}")),
+        _ => (package, own.to_string()),
+    });
+    let packages: Vec<_> = packages
+        .iter()
+        .map(|(name, text)| (*name, &text[..]))
+        .collect();
+    let (_folder, source) = small(&packages);
+    let record = record_of(&source);
+    let functions = &record.0.std().functions;
+    let steps = (0..cases.len()).map(|at| {
+        let path = format!("case{at}::case");
+        let own = functions.iter().find(|(_, own, _)| own.ends_with(&path));
+        let (_, _, own) = own.unwrap_or_else(|| panic!("{:?} has no function", cases[at]));
+        match &own.code {
+            Code::Steps(steps) => Some(steps.len()),
+            Code::NotRead | Code::None => None,
+        }
+    });
+    steps.collect()
+}
+
+/// Each kind of expression is named. What it runs is a question to whoever calls the function, or the function is not read.
+#[test]
+fn each_kind_of_code_is_read_or_stays_open() {
+    let cases = [
+        // ---- Read, with the number of questions ----
+        ("nothing", "pub fn case() {}", Some(0)),
+        ("a literal", "pub fn case() -> u8 { 1 }", Some(0)),
+        ("`if`", "pub fn case(x: bool) { if x { read() } }", Some(1)),
+        (
+            "`if let`",
+            "pub fn case(x: Option<u8>) { if let Some(_) = x { read() } }",
+            Some(1),
+        ),
+        (
+            "`match`",
+            "pub fn case(x: bool) -> u8 { match x { true => 1, false => 2 } }",
+            Some(0),
+        ),
+        (
+            "`&&`",
+            "pub fn case(x: bool, y: bool) -> bool { x && y || !x }",
+            Some(0),
+        ),
+        (
+            "a struct",
+            "pub struct Own { x: u8 } pub fn case() -> Own { Own { x: 1 } }",
+            Some(0),
+        ),
+        (
+            "a field",
+            "pub struct Own { x: u8 } pub fn case(of: Own) -> u8 { of.x }",
+            Some(0),
+        ),
+        (
+            "an assignment",
+            "pub struct Own { x: u8 } pub fn case(of: &mut Own) { of.x = 1; }",
+            Some(0),
+        ),
+        ("`&` and `*`", "pub fn case(x: &u8) -> u8 { *&*x }", Some(0)),
+        (
+            "a cast",
+            "pub fn case(x: u8) -> usize { x as usize }",
+            Some(0),
+        ),
+        (
+            "a tuple",
+            "pub fn case(x: u8) -> (u8, u8) { (x, 1) }",
+            Some(0),
+        ),
+        (
+            "an array",
+            "pub fn case(x: u8) -> [u8; 2] { [x, 1] }",
+            Some(0),
+        ),
+        (
+            "`return`",
+            "pub fn case(x: u8) -> u8 { return x; }",
+            Some(0),
+        ),
+        ("`==`", "pub fn case(x: u8) -> bool { x == 1 }", Some(0)),
+        ("`<`", "pub fn case(x: u8) -> bool { x < 1 }", Some(0)),
+        (
+            "a block with a label",
+            "pub fn case(x: bool) { 'a: { if x { break 'a; } } }",
+            Some(0),
+        ),
+        (
+            "`loop`",
+            "pub fn case(x: bool) { loop { if x { break; } else { continue; } } }",
+            Some(0),
+        ),
+        ("`while`", "pub fn case(x: bool) { while x {} }", Some(0)),
+        (
+            "`for`",
+            "pub fn case<T: core::iter::Iterator<Item = u8>>(x: T) { for _ in x {} }",
+            // `into_iter` and `next`, and the drops of `x` and of the iterator.
+            Some(4),
+        ),
+        (
+            "a macro of its own",
+            "macro_rules! own { () => { read() } } pub fn case() { own!() }",
+            Some(1),
+        ),
+        ("a call", "pub fn case() { read(); read(); }", Some(1)),
+        (
+            "itself",
+            "pub fn case(x: bool) { if x { case(x) } }",
+            Some(1),
+        ),
+        (
+            "a function as a value",
+            "pub fn case() { let f = read; f() }",
+            Some(1),
+        ),
+        (
+            "a closure, where its code stands",
+            "pub fn case() { let f = || read(); f() }",
+            Some(1),
+        ),
+        (
+            "a method of a bound",
+            "pub fn case<T: Clone>(x: &T) -> T { x.clone() }",
+            // And the drop of what it gives, as far as anybody knows.
+            Some(2),
+        ),
+        (
+            "one as a value",
+            "pub fn case<T: Clone>(x: Option<&T>) -> Option<T> { x.map(T::clone) }",
+            Some(3),
+        ),
+        (
+            "a parameter that is called",
+            "pub fn case<F: FnOnce() -> u8>(f: F) -> u8 { f() }",
+            Some(2),
+        ),
+        // A question that no caller can answer.
+        ("a `fn` pointer", "pub fn case(f: fn()) { f() }", Some(1)),
+        (
+            "a parameter that is dropped",
+            "pub fn case<T>(x: T) {}",
+            Some(1),
+        ),
+        (
+            "`impl Trait` in a parameter",
+            "pub fn case(x: impl Clone) { x.clone(); }",
+            Some(2),
+        ),
+        (
+            "an impl of its own",
+            "pub struct Own; impl Clone for Own { fn clone(&self) -> Own { Own } } \
+             pub fn case(x: &Own) -> Own { x.clone() }",
+            Some(1),
+        ),
+        (
+            "a type without a trait",
+            "pub struct Own; impl Own { fn of(&self) {} } pub fn case(x: &Own) { x.of() }",
+            Some(1),
+        ),
+        // ---- Not read ----
+        ("one that is not read", "pub fn case() { unread() }", None),
+        (
+            "one that calls one that is not read",
+            "pub fn next() { unread() } pub fn case() { next() }",
+            None,
+        ),
+        ("an `unsafe` block", "pub fn case() { unsafe {} }", None),
+        ("an `unsafe fn`", "pub unsafe fn case() {}", None),
+        ("an `async fn`", "pub async fn case() {}", None),
+        ("a foreign ABI", "pub extern \"C\" fn case() {}", None),
+        (
+            "an intrinsic",
+            "#[rustc_intrinsic] pub fn own(); pub fn case() { own() }",
+            None,
+        ),
+        (
+            "an `async` block",
+            "pub fn case() { let _ = async {}; }",
+            None,
+        ),
+        (
+            "an `async` closure",
+            "pub fn case() { let _ = async || {}; }",
+            None,
+        ),
+        (
+            "a `const` block",
+            "pub fn case() -> u8 { const { 1 } }",
+            None,
+        ),
+        (
+            "a `try` block",
+            "pub fn case() { let _: Option<u8> = try { 1 }; }",
+            None,
+        ),
+        // These can panic.
+        ("arithmetic", "pub fn case(x: u8) -> u8 { x + 1 }", None),
+        ("`+=`", "pub fn case(mut x: u8) { x += 1; }", None),
+        ("`-x`", "pub fn case(x: i8) -> i8 { -x }", None),
+        (
+            "an index",
+            "pub fn case(x: [u8; 2], y: usize) -> u8 { x[y] }",
+            None,
+        ),
+        (
+            "`?`",
+            "pub fn case(x: Option<u8>) -> Option<u8> { Some(x?) }",
+            None,
+        ),
+        (
+            "a repeated value",
+            "pub fn case() -> [u8; 2] { [1; 2] }",
+            None,
+        ),
+        ("a range", "pub fn case() -> Range<u8> { 1..2 }", None),
+        (
+            "a macro that nobody knows",
+            "pub fn case() { asm!(\"\") }",
+            None,
+        ),
+        (
+            "an item in the code",
+            "pub fn case() { fn own() {} own() }",
+            None,
+        ),
+        (
+            "a `dyn`",
+            "pub trait Own { fn own(&self); } pub fn case(x: &dyn Own) { x.own() }",
+            None,
+        ),
+        (
+            "what becomes a `dyn`",
+            "pub trait Own { fn own(&self) {} } impl Own for u8 {} \
+             pub fn case<'a>(x: &'a u8) -> &'a dyn Own { x }",
+            None,
+        ),
+        ("`naked`", "#[unsafe(naked)] pub fn case() {}", None),
+        (
+            "what rustc runs",
+            "#[rustc_comptime] pub fn case() {}",
+            None,
+        ),
+    ];
+    let asked = cases.map(|(kind, code, _)| (kind, code));
+    let found = questions(&asked);
+    let found: Vec<_> = (asked.iter().zip(found))
+        .map(|((kind, _), found)| (*kind, found))
+        .collect();
+    assert_eq!(found, cases.map(|(kind, _, expected)| (kind, expected)));
 }

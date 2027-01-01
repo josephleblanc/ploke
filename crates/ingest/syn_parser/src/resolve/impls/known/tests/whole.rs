@@ -490,7 +490,17 @@ fn names_in_code_have_the_types_of_the_record() {
     assert_eq!(found, wanted);
 }
 
-/// What the record says runs nothing, by trait and type.
+/// The traits that all scalars have.
+const SCALAR: [&str; 6] = [
+    "clone::Clone",
+    "cmp::Ord",
+    "cmp::PartialEq",
+    "cmp::PartialOrd",
+    "default::Default",
+    "hash::Hash",
+];
+
+/// What the record says runs nothing, by trait and type: of the traits in [`SCALAR`], for types of the language.
 fn quiet() -> BTreeMap<(String, String), Vec<&'static str>> {
     let known = WHOLE.0.std();
     let mut found: BTreeMap<_, Vec<_>> = BTreeMap::new();
@@ -498,6 +508,15 @@ fn quiet() -> BTreeMap<(String, String), Vec<&'static str>> {
         let Some(TraitKey::Std(of_trait)) = def.of_trait.as_ref().map(|of| &of.key) else {
             continue;
         };
+        let is_of_language = match &def.self_type {
+            Ty::Builtin(_) | Ty::Never | Ty::Reference(false, _) => true,
+            Ty::Tuple(parts) => parts.is_empty(),
+            _ => false,
+        };
+        let path = WHOLE.0.trait_of(*of_trait).std_path();
+        if !is_of_language || !SCALAR.contains(&path) {
+            continue;
+        }
         let named = |ty: &Ty| match ty {
             Ty::Builtin(name) => name.to_string(),
             Ty::Never => "!".to_string(),
@@ -507,7 +526,11 @@ fn quiet() -> BTreeMap<(String, String), Vec<&'static str>> {
             Ty::Item(TypeKey::Std(id), _) => format!("std::{}", WHOLE.0.type_of(*id).std_path()),
             other => panic!("{other:?}"),
         };
-        for own in items.methods.iter().filter(|own| own.code == Code::Quiet) {
+        for own in items
+            .methods
+            .iter()
+            .filter(|own| own.code == Code::Steps(Vec::new()))
+        {
             let ty = match &def.self_type {
                 Ty::Reference(false, inner) => format!("&{}", named(inner)),
                 ty => named(ty),
@@ -679,23 +702,23 @@ fn code_that_runs_only_what_scalars_have_is_known() {
             "fn a(x: u16, y: u16) { x.eq(&y); }",
             "quiet std::cmp::PartialEq::eq",
         ),
-        // The default in the trait, which calls our `eq`.
+        // That of the trait, which calls our `eq`.
         (
             "fn a(x: u16, o: &Own) { x.ne(o); }",
-            "std::cmp::PartialEq::ne",
+            "quiet std::cmp::PartialEq::ne, here",
         ),
-        // Each of these can run one of ours.
+        // Each of these runs or can run one of ours. What rustc makes for them is in `super::steps`.
         (
             "fn a<T: Clone>(x: &T) { x.clone(); }",
             "any std::clone::Clone::clone",
         ),
         (
             "fn a(x: &Own) { PartialEq::eq(&x, &x); }",
-            "any std::cmp::PartialEq::eq",
+            "quiet std::cmp::PartialEq::eq, here",
         ),
         (
             "fn a(x: &((), Own)) { x.clone(); }",
-            "std::clone::Clone::clone",
+            "quiet std::clone::Clone::clone, here",
         ),
         (
             "fn a(x: &[Own; 1]) { x.clone(); }",
@@ -703,7 +726,7 @@ fn code_that_runs_only_what_scalars_have_is_known() {
         ),
         (
             "fn a(x: u8, o: &mut Own) { x.hash(o); }",
-            "std::hash::Hash::hash",
+            "quiet std::hash::Hash::hash, quiet std::hash::Hasher::write_u8, here",
         ),
         (
             "fn a<H: Hasher>(x: u8, o: &mut H) { x.hash(o); }",
@@ -722,7 +745,7 @@ fn code_that_runs_only_what_scalars_have_is_known() {
         ("fn a(x: char, y: char) { x.max(y); }", "std::cmp::Ord::max"),
         (
             "fn a(x: &mut u8, y: &u8) { x.clone_from(y); }",
-            "std::clone::Clone::clone_from",
+            "quiet std::clone::Clone::clone_from, quiet std::clone::Clone::clone",
         ),
         (
             "fn a(x: &mut (), y: &()) { x.clone_from(y); }",
@@ -758,17 +781,17 @@ fn leads_with_std(code: &str) -> Vec<String> {
         let kinds = [UseKind::Call, UseKind::MethodCall, UseKind::Value];
         kinds.contains(&one.kind)
     });
+    let shown = |lead: &Lead| match (lead.how, &lead.to) {
+        (How::One, LeadTo::Item(_)) => "here".to_string(),
+        (How::One, LeadTo::Outside(path)) => path.join("::"),
+        (How::Quiet, LeadTo::Outside(path)) => format!("quiet {}", path.join("::")),
+        (How::AnyImpl, LeadTo::Outside(path)) => format!("any {}", path.join("::")),
+        other => format!("{other:?}"),
+    };
     uses.map(|one| match &one.leads {
-        Answer::All(leads) => match &leads[..] {
-            [Lead { how, to }] => match (how, to) {
-                (How::One, LeadTo::Item(_)) => "here".to_string(),
-                (How::One, LeadTo::Outside(path)) => path.join("::"),
-                (How::Quiet, LeadTo::Outside(path)) => format!("quiet {}", path.join("::")),
-                (How::AnyImpl, LeadTo::Outside(path)) => format!("any {}", path.join("::")),
-                other => format!("{other:?}"),
-            },
-            other => format!("{other:?}"),
-        },
+        Answer::All(leads) if !leads.is_empty() => {
+            leads.iter().map(shown).collect::<Vec<_>>().join(", ")
+        }
         open => format!("{open:?}"),
     })
     .collect()

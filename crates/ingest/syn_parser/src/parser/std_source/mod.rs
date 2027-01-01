@@ -29,7 +29,7 @@ use crate::parser::graph::{GraphAccess as _, ParsedFiles};
 use crate::parser::visitor::{AskedFeatures, all_features, analyze_files};
 use crate::resolve::module_tree::PathNormalize as _;
 
-pub(crate) use attributes::effect_of;
+pub(crate) use attributes::{Effect, effect_of};
 pub(crate) use forms::blank;
 pub use forms::{Form, Mark};
 pub(crate) use gaps::has_same_names;

@@ -87,6 +87,7 @@ mod scheme;
 mod scopes;
 mod signature;
 mod solve;
+mod steps;
 mod table;
 mod text;
 mod ty;
@@ -119,6 +120,7 @@ pub use places::{Life, PlaceKind};
 pub use scheme::{Declares, Scheme, SchemeOf};
 use solve::{By, Choice, Eval, Numbers, Solver};
 pub use solve::{Limits, Spent};
+pub use steps::Ran;
 pub use table::{ConstAt, Kind, Part, Table, TyAt, Types};
 pub use ty::{
     Arg, AssocOf, CallAsked, CallKind, CodeId, CodeOf, CodeTy, Const, Doubt, Goal, Head, Hole,
@@ -1417,8 +1419,9 @@ impl<'a> Impls<'a> {
 
     /// For the code of packages that `known` has a record of: what the graph has is in there, also why it is not all known.
     fn without_own(self) -> Self {
-        let mut methods = self.methods;
+        let (mut methods, mut in_code) = (self.methods, self.in_code);
         methods.forget_impls();
+        in_code.forget_unread();
         Self {
             own: Vec::new(),
             by_trait: HashMap::new(),
@@ -1427,6 +1430,7 @@ impl<'a> Impls<'a> {
             if_there: HashMap::new(),
             unread: Unread::default(),
             methods,
+            in_code,
             ..self
         }
     }

@@ -193,6 +193,13 @@ impl InCode {
         }
     }
 
+    /// For the code of `std`: nothing in it that is not read makes an impl or a trait, or it is listed in
+    /// [`std_source::gaps`](crate::parser::std_source).
+    pub(super) fn forget_unread(&mut self) {
+        self.unread.clear();
+        self.open_traits.clear();
+    }
+
     /// An item of a trait that only one of two builds has.
     pub(super) fn add_name(&mut self, name: &str) {
         self.names.insert(name.to_string());

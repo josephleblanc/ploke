@@ -29,7 +29,7 @@ pub mod process {
         handle: Pid,
     }
     impl Command {
-        pub fn new<S: AsPath>(program: S) -> Command { loop {} }
+        pub fn new<S: AsPath>(program: S) -> Command { unsafe { loop {} } }
         pub fn spawn(&mut self) -> io::Result<Child> { loop {} }
     }
     pub trait AsPath {

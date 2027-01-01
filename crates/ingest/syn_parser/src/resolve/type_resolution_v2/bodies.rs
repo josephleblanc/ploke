@@ -8,6 +8,7 @@ mod dropped;
 mod elsewhere;
 mod names;
 pub mod sites;
+mod steps;
 #[cfg(test)]
 mod tests;
 mod types;
@@ -36,6 +37,7 @@ pub use dropped::{Captured, CodeValue, CodeValues};
 pub use elsewhere::Around;
 use elsewhere::Elsewhere;
 use names::{Names, Site, Values};
+pub(in crate::resolve) use steps::CodeStep;
 pub use types::{CodeTypes, Rule, Rules, TypeGap, ValueCall};
 
 /// What the code of one owner names.
@@ -342,13 +344,13 @@ fn uses_in_target<'g>(
     parse_threads()?.install(|| uses.collect())
 }
 
-/// What the code in `codes` names, as far as it is in the library of `graph`. `impls` has to know that package.
+/// What the code in `codes` names and, for the code of `std`, does, as far as it is in the library of `graph`. `impls` has to know that package.
 pub(in crate::resolve) fn uses_in_library<'a, 'g>(
     graph: &'a ParsedCodeGraph,
     trees: &'a [ModuleTree],
     impls: &Impls<'a>,
     codes: &'g [Arc<Code>],
-) -> Result<Vec<BodyReport<'g>>, SynParserError> {
+) -> Result<Vec<(BodyReport<'g>, Option<Vec<CodeStep>>)>, SynParserError> {
     let Some(tree) = graph.library_tree(trees) else {
         return Ok(Vec::new());
     };
@@ -361,14 +363,16 @@ pub(in crate::resolve) fn uses_in_library<'a, 'g>(
             uses,
             locals,
             types,
+            steps,
         } = found?;
-        Some(BodyReport {
+        let report = BodyReport {
             owner: code.owner,
             uses,
             locals,
             types,
             code,
-        })
+        };
+        Some((report, steps))
     });
     Ok(reports.collect())
 }
@@ -646,6 +650,7 @@ pub fn resolve_bodies<'g: 'm, 'c, 'm>(
                 uses,
                 locals,
                 types,
+                steps: _,
             } = found;
             let report = BodyReport {
                 owner: code.owner,
