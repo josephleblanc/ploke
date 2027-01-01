@@ -21,7 +21,7 @@ use super::{
             TraitKey, TraitRef, Ty, TypeKey,
         },
     },
-    AssocType, Code, Field, Gap, Home, Index, Items, Known, KnownConst, KnownFn, KnownTrait,
+    AssocType, Code, Field, Gap, Home, Index, Items, Keys, Known, KnownConst, KnownFn, KnownTrait,
     KnownType, Param, Record,
     names::{Named, Shelf},
     quiet::quiet_methods,
@@ -36,7 +36,7 @@ use crate::{
         graph::GraphAccess,
         nodes::{
             AnyNodeId, AssocConstNode, Attribute, ConstNodeId, FieldNode, FnHeader, FunctionNode,
-            FunctionNodeId, GenericParamNodeId, GraphNode, MethodNode, MethodNodeId, ModuleNodeId,
+            FunctionNodeId, GenericParamNodeId, GraphNode, ImplNodeId, MethodNode, ModuleNodeId,
             OrdinaryTypeDefId, OrdinaryTypeUseId, ParamData, PrimaryNodeId, StaticNodeId,
             TraitNode, TraitNodeId, TypeDefNode, VariantNodeId,
         },
@@ -148,8 +148,43 @@ fn make(
     let others: Vec<_> = others.iter().collect();
     // Not `impls`: these are the sources of the release that the record is for, whatever built the folder that they are in.
     let impls = Targets::new(last, &others, known).impls(library)?;
-    let record = Maker::new(&impls, sources, &shelf, package)?.make()?;
+    let maker = Maker::new(&impls, sources, &shelf, package)?;
+    let record = maker.make()?;
+    if package == PackageId::STD {
+        // Of the same source again, where each type is that of the record.
+        let of_impls = impls.own.iter().filter_map(|def| match def.key {
+            ImplKey::Own(id) => Some(id),
+            ImplKey::Std(_) => None,
+        });
+        let places = Places {
+            impls: of_impls.collect(),
+            numbers: Numbers::of_sources(sources, package),
+        };
+        let mut known = Known::of_source(record, places.keys());
+        let impls = Targets::new(last, &others, &known).impls(library)?;
+        let quiet = quiet_methods(&impls.without_own(), sources, &places)?;
+        for (of, at) in quiet {
+            known.std_mut().items[of].methods[at].code = Code::Quiet;
+        }
+        return Ok((known.into_std(), BTreeSet::new()));
+    }
     Ok((record, known.loaded_without(&impls.unnamed)))
+}
+
+/// Where the record has what the sources have.
+pub(super) struct Places {
+    /// In the order of the record.
+    pub(super) impls: Vec<ImplNodeId>,
+    numbers: Numbers,
+}
+
+impl Places {
+    pub(super) fn keys(&self) -> Keys {
+        Keys {
+            types: self.numbers.types.clone(),
+            traits: self.numbers.traits.clone(),
+        }
+    }
 }
 
 /// The place of each item in the record.
@@ -286,8 +321,6 @@ struct Maker<'i, 'a> {
     /// How often something of a package below was found.
     found: Cell<usize>,
     gaps: RefCell<Vec<Gap>>,
-    /// See [`Code::Quiet`].
-    quiet: HashSet<MethodNodeId>,
 }
 
 impl<'i, 'a> Maker<'i, 'a> {
@@ -310,12 +343,10 @@ impl<'i, 'a> Maker<'i, 'a> {
             open: RefCell::default(),
             found: Cell::default(),
             gaps: RefCell::default(),
-            quiet: HashSet::new(),
         };
         if !maker.is_std() {
             return Ok(maker);
         }
-        maker.quiet = quiet_methods(impls, sources, shelf)?;
         let known = impls.links.known;
         for path in ["marker::Sized", "future::Future"] {
             let full: Vec<_> = format!("std::{path}")
@@ -924,11 +955,7 @@ impl<'i, 'a> Maker<'i, 'a> {
 
     fn method(&self, node: &'a MethodNode, around: &Place<'a>) -> Made<KnownFn> {
         let place = around.with(&node.generic_params, &node.where_predicates);
-        let mut made = self.function(&written!(node), &place)?;
-        if self.quiet.contains(&node.id) {
-            made.code = Code::Quiet;
-        }
-        Ok(made)
+        self.function(&written!(node), &place)
     }
 
     fn free_function(&self, node: &'a FunctionNode) -> Made<KnownFn> {

@@ -520,8 +520,7 @@ fn quiet() -> BTreeMap<(String, String), Vec<&'static str>> {
 }
 
 /// Each group of types, and what runs nothing for it. What is missing calls something: an intrinsic for `cmp` of a number, the
-/// `Hasher` for `hash`, or `std` for `cmp` of a `bool`. `partial_cmp` of a float is missing only because of `Some`: see
-/// `is_quiet_use`.
+/// `Hasher` for `hash`, or `std` for `cmp` of a `bool`.
 #[test]
 #[ignore = "needs the component `rust-src` of the toolchain"]
 fn what_scalars_run_is_read_from_their_code() {
@@ -532,16 +531,19 @@ fn what_scalars_run_is_read_from_their_code() {
     }
     let groups = groups.iter();
     let found = groups.map(|(names, types)| format!("{names} | {}", types.join(" ")));
-    let signed = "f128 f16 f32 f64 i128 i16 i32 i64 i8 isize";
-    let all = format!("bool char {signed} u128 u16 u32 u64 u8 usize");
+    let floats = "f128 f16 f32 f64";
+    let signed = "i128 i16 i32 i64 i8 isize";
+    let unsigned = "u128 u16 u32 u64 u8 usize";
+    let all = format!("bool char {floats} {signed} {unsigned}");
     let order = "lt le gt ge __chaining_less __chaining_greater";
     let wanted = [
         format!("clone::Clone: clone | ! &u8 {all}"),
         "cmp::Ord: cmp | ! ()".to_string(),
         "cmp::PartialEq: eq | !".to_string(),
         format!("cmp::PartialEq: eq ne | () {all}"),
-        format!("cmp::PartialOrd: {order} | {all}"),
-        "cmp::PartialOrd: partial_cmp | !".to_string(),
+        format!("cmp::PartialOrd: {order} | bool char {signed} {unsigned}"),
+        "cmp::PartialOrd: partial_cmp | ! ()".to_string(),
+        format!("cmp::PartialOrd: partial_cmp {order} | {floats}"),
         format!("default::Default: default | &[u8] &std::ffi::CStr &str () {all}"),
         "hash::Hash: hash | ! ()".to_string(),
     ];
@@ -645,6 +647,15 @@ fn code_that_runs_only_what_scalars_have_is_known() {
             "cmp::PartialOrd::lt",
         ),
         ("fn a() { 'a'.ge(&'b'); }", "cmp::PartialOrd::ge"),
+        // Its code makes a `Some` or `None`.
+        (
+            "fn a(x: f64, y: f64) { x.partial_cmp(&y); }",
+            "cmp::PartialOrd::partial_cmp",
+        ),
+        (
+            "fn a() { ().partial_cmp(&()); }",
+            "cmp::PartialOrd::partial_cmp",
+        ),
         (
             "fn a(o: &mut Own) { Hash::hash(&(), o); }",
             "hash::Hash::hash",
@@ -705,7 +716,7 @@ fn code_that_runs_only_what_scalars_have_is_known() {
             "std::cmp::Ord::cmp",
         ),
         (
-            "fn a(x: f64, y: f64) { x.partial_cmp(&y); }",
+            "fn a(x: i8, y: i8) { x.partial_cmp(&y); }",
             "std::cmp::PartialOrd::partial_cmp",
         ),
         ("fn a(x: char, y: char) { x.max(y); }", "std::cmp::Ord::max"),

@@ -137,7 +137,7 @@ What rustc and rust-analyzer do, read in their source (rustc at the commit of 1.
 ## Weakest points
 
 - **How well ploke works out types inside `std` is not known.** `std` uses special impls, `unsafe` and nightly forms more than any package. Step 1 measures it.
-- **Known obstacle: the prelude leads out of the source (seen on 2027-01-01).** While `core` itself is read, `Some`, `None`, `Ok` and `Err` are found in the prelude and lead to `std::prelude::v1::Some`, a path outside. That is looked up in the table of `std` that is written by hand, since there is no record yet. So `Some(x)` has the `Option` of that table, and the signature around it has the `Option` of the source: two types that have to be equal and are not. ploke then takes no type in the whole body as known. Seen with all three forms of `partial_cmp` (floats, `bool`, `()`); each body with such a name has it. The paths of the prelude have to lead to the items of the source before more of `std` is read.
+- **Solved: the prelude led out of the source (2027-01-01).** While `core` itself was read, `Some`, `None`, `Ok` and `Err` led to the table of `std` that is written by hand, and the signature around them to the source: two types that have to be equal and were not. Now the bodies are read in a second pass, after the record is made, and each type and trait of the source has its key in the record (`Keys`, `impls/known.rs`). So `Some`, `core::option::Option::Some`, `crate::prelude::v1::Some` and the signature have one type, and the traits of operators and of the prelude are those of the source too. Left out: private fields and private methods of `std`, which the record does not show; they leave a body open.
 - The ground is judged by hand, and that `unsafe` in `std` does what it says is trusted.
 - All counts are for one program, one target, and a debug build with its extra checks.
 - What this settles of ploke's own functions is not known. The limit today is 686 of 3,734 in eight packages.
@@ -161,7 +161,7 @@ What rustc and rust-analyzer do, read in their source (rustc at the commit of 1.
 | `Clone` | each of these. For `()` the code is made by rustc | `clone_from`; tuples with parts and arrays, which clone their parts |
 | `Default` | numbers, `bool`, `char`, `()`, `&str`, `&[T]`, `&CStr` | |
 | `PartialEq` | `eq` and `ne` of numbers, `bool`, `char`, `()`; `eq` of `!` | `&T`, which calls that of `T` |
-| `PartialOrd` | `<`, `<=`, `>`, `>=` of numbers, `bool`, `char` | `partial_cmp`: of an integer it calls an intrinsic. Of a float and `()` it does not, but `Some` of the prelude leads out of the source, and then nothing in the body has a known type |
+| `PartialOrd` | `<`, `<=`, `>`, `>=` of numbers, `bool`, `char`; `partial_cmp` of floats, `()`, `!` | `partial_cmp` of integers, `bool` and `char`: it calls `cmp` or an intrinsic |
 | `Ord` | `cmp` of `()`, `!` | `cmp` of numbers and `char` calls an intrinsic, `three_way_compare` (the ground, H3); that of `bool` does arithmetic; `max`, `min`, `clamp` |
 | `Hash` | `()`, `!` | All others: they call a method of the `Hasher`, which can be ours |
 

@@ -1415,6 +1415,22 @@ impl<'a> Impls<'a> {
         Ok(impls)
     }
 
+    /// For the code of packages that `known` has a record of: what the graph has is in there, also why it is not all known.
+    fn without_own(self) -> Self {
+        let mut methods = self.methods;
+        methods.forget_impls();
+        Self {
+            own: Vec::new(),
+            by_trait: HashMap::new(),
+            outside: ByType::default(),
+            places: HashMap::new(),
+            if_there: HashMap::new(),
+            unread: Unread::default(),
+            methods,
+            ..self
+        }
+    }
+
     fn index(&mut self, def: &ImplDef) {
         // It can be about any type if the one that it names is not there.
         let is_open = match def.key {

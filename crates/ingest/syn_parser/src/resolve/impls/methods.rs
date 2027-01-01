@@ -360,6 +360,13 @@ impl Home {
 }
 
 impl<'a> Methods<'a> {
+    /// Keeps where each item stands, so that its code can be read, and lets no name lead to one of an impl.
+    pub(super) fn forget_impls(&mut self) {
+        self.inherent.clear();
+        self.foreign.clear();
+        self.given.clear();
+    }
+
     fn add(&mut self, own: AssocNode<'a>, home: Home) {
         self.owners.insert(own.id(), home);
         self.nodes.insert(own.id(), own);
@@ -786,7 +793,8 @@ impl<'a> Impls<'a> {
     }
 
     fn add_here(&self, site: &mut CodeSite<'a>, here: &TraitsHere) {
-        let own = here.own.iter().map(|id| TraitKey::Own(*id));
+        let known = self.links.known;
+        let own = here.own.iter().map(|id| known.key_of_trait(*id));
         self.add_to_site(
             site,
             own,
@@ -823,7 +831,8 @@ impl<'a> Impls<'a> {
         globs: &[OutsideGlob],
     ) -> CodeSite<'a> {
         let mut site = site.clone();
-        let own = traits.iter().map(|id| TraitKey::Own(*id));
+        let known = self.links.known;
+        let own = traits.iter().map(|id| known.key_of_trait(*id));
         self.add_to_site(&mut site, own, outside.iter(), globs.iter());
         site
     }

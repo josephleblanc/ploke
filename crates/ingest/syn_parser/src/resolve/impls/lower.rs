@@ -283,7 +283,8 @@ impl<'a> Links<'a> {
         let node = self.def(id)?;
         let mut place = Place::of(params_of(node), predicates_of(node));
         if !matches!(node, TypeDefNode::TypeAlias(_)) {
-            place.self_type = Some(Ty::Item(TypeKey::Own(id), own_args(params_of(node))));
+            let key = self.known.key_of_type(id);
+            place.self_type = Some(Ty::Item(key, own_args(params_of(node))));
             place.has_lives = has_lifetime(params_of(node));
         }
         place.changed = self.changed.get(&super::node_id(id)).copied();
@@ -293,7 +294,7 @@ impl<'a> Links<'a> {
     pub(super) fn in_trait(&self, id: TraitNodeId) -> Lowered<Place<'a>> {
         let node = self.trait_node(id)?;
         let mut place = Place::of(&node.generic_params, &node.where_predicates);
-        let key = TraitKey::Own(id);
+        let key = self.known.key_of_trait(id);
         place.self_type = Some(Ty::Param(ParamKey::SelfOf(Box::new(key.clone()))));
         place.of_trait = Some(TraitRef {
             key,
@@ -576,7 +577,7 @@ impl<'a> Links<'a> {
         let params = params_of(self.def(id)?);
         let own = self.in_def(id)?.asked_for(&place.asked);
         let args = self.args(any, params, angle(&node.args), place, &own, None)?;
-        Ok(Ty::Item(TypeKey::Own(id), args))
+        Ok(Ty::Item(self.known.key_of_type(id), args))
     }
 
     pub(super) fn is_by_script_at(&self, id: Option<OpenId>) -> bool {
@@ -987,7 +988,7 @@ impl<'a> Links<'a> {
     /// The trait that is written as `any`.
     fn key_of(&self, any: AnyTypeId) -> TraitKey {
         if let Some(id) = self.traits.get(&any) {
-            return TraitKey::Own(*id);
+            return self.known.key_of_trait(*id);
         }
         let Some([path]) = self.unlinked.get(&any).map(|missed| &missed.outside[..]) else {
             return TraitKey::Unnamed(Some(any));

@@ -22,7 +22,7 @@ use super::{
     },
 };
 use crate::{
-    parser::nodes::TraitNodeId,
+    parser::nodes::{OrdinaryTypeDefId, TraitNodeId},
     resolve::unresolved::{BUILTIN_TYPES, Importable, outside::OutsideGlob},
 };
 
@@ -376,6 +376,17 @@ pub(super) struct Known {
     by_own_trait: HashMap<TraitNodeId, ByHead<StdId>>,
     /// The packages that are the library, if some of their items are not in `ours`.
     itself: Vec<PackageId>,
+    /// While the code of the packages is read that the first record was made of: see [`Keys`].
+    keys: Option<Arc<Keys>>,
+}
+
+/// The items in the graph of a package that has a record already, by the keys that they have in it. Each type is then that of
+/// the record however the code names it: as `Option`, `crate::option::Option` or `core::option::Option`, and by what
+/// `core::prelude::v1::Some` makes.
+#[derive(Debug, Default)]
+pub(super) struct Keys {
+    pub(super) types: HashMap<OrdinaryTypeDefId, StdId>,
+    pub(super) traits: HashMap<TraitNodeId, StdId>,
 }
 
 /// A package and all that it depends on. Only these can it name.
@@ -771,6 +782,48 @@ impl Known {
             ours: None,
             by_own_trait: HashMap::new(),
             itself: Vec::new(),
+            keys: None,
+        }
+    }
+
+    /// The same for the code that `record` was made of.
+    fn of_source(record: Record, keys: Keys) -> Self {
+        Self {
+            keys: Some(Arc::new(keys)),
+            ..Self::of_std(record)
+        }
+    }
+
+    /// The first record, which nobody else has yet.
+    fn into_std(self) -> Record {
+        let shared = Arc::into_inner(self.shared).expect("nobody else has it yet");
+        let record = shared.records.into_iter().next().flatten();
+        let record = record.and_then(Arc::into_inner);
+        record.expect("nobody else has it yet")
+    }
+
+    /// The key of a type of the graph.
+    pub(super) fn key_of_type(&self, id: OrdinaryTypeDefId) -> TypeKey {
+        let keys = self.keys.as_ref();
+        let at = keys.and_then(|keys| keys.types.get(&id));
+        at.map_or(TypeKey::Own(id), |at| TypeKey::Std(*at))
+    }
+
+    /// The key of a trait of the graph.
+    pub(super) fn key_of_trait(&self, id: TraitNodeId) -> TraitKey {
+        let keys = self.keys.as_ref();
+        let at = keys.and_then(|keys| keys.traits.get(&id));
+        at.map_or(TraitKey::Own(id), |at| TraitKey::Std(*at))
+    }
+
+    /// The type of the graph that has this key.
+    pub(super) fn node_of_type(&self, key: TypeKey) -> Option<OrdinaryTypeDefId> {
+        match key {
+            TypeKey::Own(id) => Some(id),
+            TypeKey::Std(at) => {
+                let mut types = self.keys.as_ref()?.types.iter();
+                types.find(|(_, own)| **own == at).map(|(id, _)| *id)
+            }
         }
     }
 
