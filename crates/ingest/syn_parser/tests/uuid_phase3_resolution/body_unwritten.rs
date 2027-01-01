@@ -424,3 +424,20 @@ let f: serde::Lamp = Lamp { size: 1, all };";
         body,
     );
 }
+
+/// For rustc, `(a, b) = value` is `let (x, y) = value; a = x; b = y;`, so each part is converted.
+#[test]
+fn each_part_of_an_assigned_value_is_converted() {
+    let body = "\
+(a, _) = (&cup, 1); // Cup::deref
+(a, _) = (&lamp, 1);
+[a, ..] = [&cup, &cup]; // Cup::deref
+(a, n) = (&cup, 2); // Cup::deref
+(a, _) = (make!(), 1); // ? type of a macro call
+(s, _) = (&mut cup, 1); // Cup::deref_mut
+(n, _) = (1, 1);";
+    check(
+        "fn go<'x>(mut a: &'x Lamp, mut s: &'x mut Lamp, mut n: u8, mut cup: Cup<Lamp>, lamp: Lamp)",
+        body,
+    );
+}

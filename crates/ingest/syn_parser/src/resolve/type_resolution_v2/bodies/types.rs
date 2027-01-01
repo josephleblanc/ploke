@@ -440,6 +440,8 @@ struct Typing<'w, 'a, 'g> {
     closures: Vec<Taking<'a>>,
     /// What is done to a value between its expression and the place where it stands.
     turned: FxHashMap<ExprId, Turned>,
+    /// For each place on the left of `(a, b) = value` the type of what comes there.
+    parts: FxHashMap<ExprId, TyAt>,
     unwritten: Vec<Unwritten>,
     /// The drops of values that go to the caller.
     given_away: Vec<Unwritten>,
@@ -497,6 +499,7 @@ pub(super) fn types_in<'a>(impls: &Impls<'a>, code: &Code, meant: &Meant<'a>) ->
         bound: Vec::new(),
         closures: Vec::new(),
         turned: FxHashMap::default(),
+        parts: FxHashMap::default(),
         unwritten: Vec::new(),
         given_away: Vec::new(),
         walked: vec![false; code.exprs.len()],
@@ -1021,6 +1024,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         self.take_apart(to, ty, &mut places)?;
         for (place, ty) in places {
             let to = self.free(place)?;
+            self.parts.insert(place, ty);
             self.coerce(ty, to)?;
         }
         Ok(())

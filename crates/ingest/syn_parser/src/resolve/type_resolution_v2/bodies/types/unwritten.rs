@@ -315,7 +315,10 @@ impl<'a> Walk<'_, '_, 'a, '_> {
         match self.typing.turned.get(&id).cloned() {
             None => Ok(changed),
             Some(Turned::By(by)) => self.turned_by(id, &by, changed),
-            Some(Turned::To(to)) => self.turned_to(id, to, changed),
+            Some(Turned::To(to)) => {
+                let from = self.type_of(id);
+                self.turned_to(id, (from, to), changed)
+            }
             Some(Turned::Steps(gap)) => {
                 let ty = self.type_of(id);
                 if self.typing.has_deref(ty)? {
@@ -325,12 +328,12 @@ impl<'a> Walk<'_, '_, 'a, '_> {
                 Ok(changed)
             }
             Some(Turned::Unclear(gap)) => {
-                if self.can_deref(id)? {
+                let ty = self.type_of(id);
+                if self.can_deref(ty)? {
                     let runs = self.typing.unknown(gap);
                     self.add(id, What::Deref, runs);
                 }
                 // A `&mut` can become another one, for which the place has to be changed.
-                let ty = self.type_of(id);
                 Ok(match (self.typing.kind(ty), changed) {
                     (Kind::Reference(true) | Kind::Unknown(_), Changed::No) => Changed::Maybe,
                     _ => changed,
@@ -352,10 +355,15 @@ impl<'a> Walk<'_, '_, 'a, '_> {
         Ok(changed)
     }
 
-    fn turned_to(&mut self, id: ExprId, to: TyAt, changed: Changed) -> Found<Changed> {
-        let from = self.type_of(id);
+    /// A value of the type `from` that is at `id` is converted to `to`.
+    fn turned_to(
+        &mut self,
+        id: ExprId,
+        (from, to): (TyAt, TyAt),
+        changed: Changed,
+    ) -> Found<Changed> {
         if self.typing.can_be_alias(from, to) {
-            if self.can_deref(id)? {
+            if self.can_deref(from)? {
                 let runs = self.typing.unknown(TypeGap::Package);
                 self.add(id, What::Deref, runs);
             }
@@ -381,7 +389,7 @@ impl<'a> Walk<'_, '_, 'a, '_> {
                 });
             }
             (Kind::Reference(_), Kind::Unknown(_)) => {
-                if self.can_deref(id)? {
+                if self.can_deref(from)? {
                     let hole = self.typing.hole_like(to);
                     let runs = self.typing.unknown_as(hole);
                     self.add(id, What::Deref, runs);
@@ -403,8 +411,7 @@ impl<'a> Walk<'_, '_, 'a, '_> {
     }
 
     /// Whether the compiler can add a `*` that is a call where the value is converted. That it does only with references.
-    fn can_deref(&mut self, id: ExprId) -> Found<bool> {
-        let ty = self.type_of(id);
+    fn can_deref(&mut self, ty: TyAt) -> Found<bool> {
         match self.typing.kind(ty) {
             Kind::Reference(_) | Kind::Unknown(_) => self.typing.has_deref(ty),
             _ if self.typing.is_outside(ty) => self.typing.has_deref(ty),
@@ -588,7 +595,10 @@ impl<'a> Walk<'_, '_, 'a, '_> {
             return match &code[to] {
                 // `..`
                 Expr::Range { .. } => Ok(()),
-                _ => self.expr(to, Changed::Yes),
+                _ => {
+                    self.expr(to, Changed::Yes)?;
+                    self.part(to)
+                }
             };
         }
         match &code[to] {
@@ -609,6 +619,22 @@ impl<'a> Walk<'_, '_, 'a, '_> {
             },
             _ => Ok(()),
         }
+    }
+
+    /// What `(a, b) = value` puts into `a` is converted, as in `a = x`. It has no expression, so this is noted at `a`.
+    fn part(&mut self, to: ExprId) -> Found<()> {
+        let Some(from) = self.typing.parts.remove(&to) else {
+            return Ok(());
+        };
+        let to_ty = self.type_of(to);
+        let is_plain = match self.typing.kind(to_ty) {
+            Kind::Reference(_) | Kind::Pointer(_) | Kind::Unknown(_) => false,
+            _ => !self.typing.is_outside(to_ty),
+        };
+        if !is_plain {
+            self.turned_to(to, (from, to_ty), Changed::No)?;
+        }
+        Ok(())
     }
 
     /// `x` in `x.name()`. If it is not known which method is called, neither is what is done to `x`.
