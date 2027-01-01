@@ -120,6 +120,8 @@ pub(super) struct Waiting<'a> {
     seen: Option<u32>,
     /// How often the solver was asked, or the choice made.
     asked: usize,
+    /// With what a [`Look`] was made last: the types, and the unknowns in them that were withheld.
+    with: Option<(Vec<TyAt>, Vec<u32>)>,
 }
 
 pub(super) enum What {
@@ -128,6 +130,7 @@ pub(super) enum What {
     Goal(Goal),
     Convert(Convert),
     Join(Join),
+    Look(Look),
 }
 
 /// A value of type `from` that stands where one of type `to` is needed.
@@ -166,6 +169,11 @@ enum Asks {
 }
 
 impl Unknowns<'_> {
+    /// Whether something of the code before is looked at again.
+    pub(in super::super) fn is_choosing(&self) -> bool {
+        self.is_choosing
+    }
+
     /// Why it is withheld. `None` if rustc does not know it either.
     pub(super) fn withheld_by(&self, number: u32) -> Option<&TypeGap> {
         let own = &self.all[number as usize];
@@ -229,7 +237,7 @@ impl<'a> Typing<'_, 'a, '_> {
     }
 
     /// What can have decided `from` can have decided `number`.
-    pub(super) fn touch_as(&mut self, number: u32, from: u32) {
+    pub(in super::super) fn touch_as(&mut self, number: u32, from: u32) {
         for gap in self.unknowns.all[from as usize].gaps.clone() {
             if !self.unknowns.gaps.is_closed(gap) {
                 self.touch(number, gap);
@@ -281,6 +289,7 @@ impl<'a> Typing<'_, 'a, '_> {
             about: Vec::new(),
             seen: None,
             asked: 0,
+            with: None,
         });
         self.unknowns.has_news = true;
     }
@@ -418,7 +427,7 @@ impl<'a> Typing<'_, 'a, '_> {
         let mut waiting = self.unknowns.waiting.iter();
         let next = waiting.position(|own| match own.what {
             What::Goal(_) => false,
-            What::Convert(_) | What::Join(_) => self.unknowns.has_changed(own),
+            What::Convert(_) | What::Join(_) | What::Look(_) => self.unknowns.has_changed(own),
         });
         let Some(next) = next else {
             return Ok(false);
@@ -428,6 +437,14 @@ impl<'a> Typing<'_, 'a, '_> {
         // This can be in the middle of a conversion that asked for a type.
         let contact = self.unknowns.contact.take();
         let asking = self.set_asking(own.gap);
+        if self.is_same_look(&mut own) {
+            self.set_asking(asking);
+            self.unknowns.is_choosing = false;
+            self.unknowns.contact = contact;
+            own.seen = Some(self.unknowns.clock);
+            self.unknowns.waiting.insert(next, own);
+            return Ok(true);
+        }
         let site = std::mem::replace(&mut self.site, own.site.clone());
         let is_done = match &mut own.what {
             What::Goal(_) => unreachable!("goals are asked before"),
@@ -439,6 +456,13 @@ impl<'a> Typing<'_, 'a, '_> {
                 is_done
             }
             What::Join(join) => self.join_late(join)?,
+            What::Look(look) => match self.look_again(look)? {
+                Ok(()) => true,
+                Err(gap) => {
+                    self.unknowns.contact = None;
+                    self.not_yet(gap, &[]) != Same::Maybe
+                }
+            },
         };
         self.site = site;
         self.set_asking(asking);
@@ -451,6 +475,29 @@ impl<'a> Typing<'_, 'a, '_> {
         Ok(true)
     }
 
+    /// Whether nothing has changed since the last time that could change the answer.
+    fn is_same_look(&mut self, own: &mut Waiting<'a>) -> bool {
+        let What::Look(look) = &own.what else {
+            return false;
+        };
+        // What a closure has to be depends on goals too.
+        if matches!(look, Look::Closure { .. }) {
+            return false;
+        }
+        let types: Vec<_> = look.about(&self.calls);
+        let types: Vec<_> = types.into_iter().map(|ty| self.deep(ty)).collect();
+        let mut withheld = Vec::new();
+        for ty in &types {
+            let mut all = self.unknowns_in(*ty);
+            all.retain(|number| self.unknowns.withheld_by(*number).is_some());
+            withheld.append(&mut all);
+        }
+        let with = Some((types, withheld));
+        let is_same = own.with == with;
+        own.with = with;
+        is_same
+    }
+
     /// Waits for what [`Self::not_yet`] said.
     fn wait_for(&mut self, what: What) -> GapAt {
         self.add_waiting(what);
@@ -459,6 +506,13 @@ impl<'a> Typing<'_, 'a, '_> {
         own.gap = Some(gap);
         self.keep(own);
         gap
+    }
+
+    /// Looks again when more is known. Until then, `touches` can have been decided there, and `gap` is why.
+    pub(in super::super) fn look_later(&mut self, look: Look, gap: TypeGap, touches: &[TyAt]) {
+        self.unknowns.contact = None;
+        let _ = self.not_yet(gap, touches);
+        self.wait_for(What::Look(look));
     }
 
     fn keep(&mut self, own: Waiting<'a>) {
@@ -475,10 +529,11 @@ impl<'a> Typing<'_, 'a, '_> {
             What::Goal(_) => unreachable!("a goal is no choice"),
             What::Convert(own) => vec![own.from, own.to],
             What::Join(own) => own.left.iter().map(|(_, ty)| *ty).take(1).collect(),
+            What::Look(own) => own.about(&self.calls),
         };
         let found = match &own.what {
             What::Join(own) => Some(own.found),
-            What::Goal(_) | What::Convert(_) => None,
+            What::Goal(_) | What::Convert(_) | What::Look(_) => None,
         };
         own.about.clear();
         for ty in types.into_iter().chain(found) {

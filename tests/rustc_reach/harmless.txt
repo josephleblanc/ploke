@@ -302,3 +302,9 @@ fn main() { start() }
 #[allow(dead_code)] fn more() { door() } struct Own; impl std::hash::Hasher for Own { fn finish(&self) -> u64 { 0 } fn write(&mut self, _: &[u8]) { door() } } fn start() { std::hash::Hash::hash(&(), &mut Own) }
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
+
+== quiet_method_beside_own_impl
+--- src/main.rs
+#[allow(dead_code)] struct Own; impl PartialEq<Own> for u16 { fn eq(&self, _: &Own) -> bool { door(); true } } fn start() { let (x, y) = (1u16, 2u16); let _ = x.eq(&y); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }

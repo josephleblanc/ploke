@@ -6,6 +6,7 @@
 
 mod captures;
 mod infer;
+mod later;
 mod lives;
 mod unwritten;
 
@@ -20,7 +21,7 @@ use ploke_mbe::BuiltValue;
 use super::super::super::impls::{
     self, Arg, AssocOf, CallAsked, CallKind, Called, Candidates, CodeId, CodeOf, CodeSite, Const,
     ConstAt, Declared, Doubt, Erased, FieldLookup, Head, Impls, Kind, Life, MethodName, OpenId,
-    Operation, Outcome, Part, Scheme, SchemeOf, Table, Ty, TyAt, TypeKey, Types, VarKind,
+    Operation, Outcome, Part, Runs, Scheme, SchemeOf, Table, Ty, TyAt, TypeKey, Types, VarKind,
 };
 use super::names::Constructor;
 use super::*;
@@ -32,6 +33,7 @@ use crate::parser::code::{
 use captures::{Parts, Taking, Turned};
 use infer::{Closing, Joined, Unknowns};
 pub use infer::{Rule, Rules};
+use later::{Look, Place};
 use lives::{Taker, Wanted};
 use unwritten::{ErasedAt, ValueCallAt};
 pub(super) use unwritten::{Unwritten, What};
@@ -441,6 +443,8 @@ struct Callee {
     output: TyAt,
     /// Whose declaration says it. `None` if that is not known, or if the call writes a lifetime.
     of: Option<Taker>,
+    /// What is declared, if `x.name()` finds a method of a trait and not which impl has it.
+    any_impl: Option<Arc<Scheme>>,
 }
 
 impl Callee {
@@ -450,6 +454,7 @@ impl Callee {
             inputs: None,
             output,
             of: None,
+            any_impl: None,
         }
     }
 }
@@ -457,6 +462,13 @@ impl Callee {
 enum Value {
     Is(TyAt),
     Called(Callee, FunctionOf, Head),
+}
+
+/// What is known of an `x.name()`. `found` is `None` if nothing is known of `x`.
+struct FoundMethod {
+    found: Option<Answer<Candidates, Doubt>>,
+    /// Or why it is not known.
+    callee: Result<Callee, TypeGap>,
 }
 
 /// Which function a path names.
@@ -524,6 +536,8 @@ struct Typing<'w, 'a, 'g> {
     functions: Vec<FunctionOf>,
     /// What each of [`Meant::of_traits`] is used with.
     of_traits: Vec<(PathId, Vec<Part>)>,
+    /// The same for `x.name()`.
+    any_impls: Vec<AnyImpl<'a>>,
     /// How many closures, and `async` blocks in closures, are around the code that is read now.
     taking: usize,
     /// Whether the code that is read now can have an `.await`.
@@ -559,22 +573,34 @@ struct Asked<'a> {
     is_final: bool,
 }
 
+/// An `x.name()` that finds a method of a trait. Which impl has it can depend on the arguments, as in `x.eq(&y)`, and these are
+/// looked at after the method (`confirm_method`, `rustc_hir_typeck/src/method/confirm.rs`).
+pub(super) struct AnyImpl<'a> {
+    pub(super) id: MethodCallId,
+    pub(super) site: Rc<CodeSite<'a>>,
+    pub(super) scheme: Arc<Scheme>,
+    /// What the parameters of the `scheme` are.
+    pub(super) args: Vec<Part>,
+}
+
 /// The types, what each `x.name()` means, and what runs besides what is written.
-pub(super) struct Typed {
+pub(super) struct Typed<'a> {
     pub(super) types: CodeTypes,
     pub(super) methods: Vec<(MethodCallId, Answer<Candidates, Doubt>)>,
     pub(super) unwritten: Vec<Unwritten>,
     /// What the items of traits are used with, as their [`Scheme`]s have the parameters.
     pub(super) of_traits: Vec<(PathId, Vec<Part>)>,
+    pub(super) any_impls: Vec<AnyImpl<'a>>,
 }
 
-pub(super) fn types_in<'a>(impls: &Impls<'a>, code: &Code, meant: &Meant<'a>) -> Found<Typed> {
+pub(super) fn types_in<'a>(impls: &Impls<'a>, code: &Code, meant: &Meant<'a>) -> Found<Typed<'a>> {
     let Some(first) = meant.roots.first() else {
         return Ok(Typed {
             types: CodeTypes::default(),
             methods: Vec::new(),
             unwritten: Vec::new(),
             of_traits: Vec::new(),
+            any_impls: Vec::new(),
         });
     };
     let mut table = Table::default();
@@ -598,6 +624,7 @@ pub(super) fn types_in<'a>(impls: &Impls<'a>, code: &Code, meant: &Meant<'a>) ->
         inside: Vec::new(),
         functions: Vec::new(),
         of_traits: Vec::new(),
+        any_impls: Vec::new(),
         taking: 0,
         waits: false,
         bound: Vec::new(),
@@ -630,7 +657,7 @@ fn is_int(name: &str) -> bool {
 }
 
 impl<'a, 'g> Typing<'_, 'a, 'g> {
-    fn finish(mut self) -> Found<Typed> {
+    fn finish(mut self) -> Found<Typed<'a>> {
         if let Some(fault) = self.unknowns.fault.take() {
             return Ok(self.finish_with(fault));
         }
@@ -674,6 +701,10 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 *part = closing.part(&mut self, *part).0;
             }
         }
+        let mut any_impls = std::mem::take(&mut self.any_impls);
+        for part in any_impls.iter_mut().flat_map(|own| &mut own.args) {
+            *part = closing.part(&mut self, *part).0;
+        }
         let mut value_calls = std::mem::take(&mut self.value_calls);
         for own in &mut value_calls {
             if let Ok(call) = &mut own.call {
@@ -694,6 +725,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             methods,
             unwritten,
             of_traits,
+            any_impls,
         })
     }
 
@@ -745,7 +777,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
     }
 
     /// With a fault, nothing is sure that came from another type.
-    fn finish_with(mut self, fault: String) -> Typed {
+    fn finish_with(mut self, fault: String) -> Typed<'a> {
         let unknown = self.table.unknown(0);
         let doubt = Doubt::Type(Some(OpenId::Code(0)));
         let calls = self.calls.into_iter();
@@ -755,6 +787,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         });
         Typed {
             of_traits: Vec::new(),
+            any_impls: Vec::new(),
             unwritten: unwritten.collect(),
             types: CodeTypes {
                 exprs: vec![unknown; self.exprs.len()].into(),
@@ -933,7 +966,12 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             Expr::For(own) => {
                 let own = &code[*own];
                 let over = self.free(own.over)?;
-                let ty = self.each(over)?;
+                let ty = match self.each(over)? {
+                    Ok(ty) => ty,
+                    Err(gap) => {
+                        self.given_when_known(&[over], gap, |given| Look::Each { over, given })
+                    }
+                };
                 let before = self.ends;
                 self.pat(own.pat, ty, Taken::Moved)?;
                 self.in_loop(own.label, own.body, Expected::Is(unit))?;
@@ -965,25 +1003,14 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             }
             Expr::Field { of: whole, name } => {
                 let of = self.free(*whole)?;
-                let of = self.known_deep(of)?;
-                if self.is_unknown(of) {
-                    let gap = self.gap_of(of);
-                    self.turned.insert(*whole, Turned::Steps(gap));
-                    return Ok(self.hole_like(of));
-                }
-                let of = self.tree(of);
-                match self.impls.field(&self.site, &of, code.text(*name))? {
-                    FieldLookup::One { ty, by } => {
-                        if !by.is_empty() {
-                            self.turned.insert(*whole, Turned::By(by));
-                        }
-                        self.take(&ty, &TypeGap::Written)
-                    }
-                    FieldLookup::Unknown(doubts) => {
-                        let gap = self.gap_from(&doubts);
-                        self.turned.insert(*whole, Turned::Steps(gap.clone()));
-                        self.hole(gap)
-                    }
+                match self.field(*whole, of, *name)? {
+                    Ok(ty) => ty,
+                    Err(gap) => self.given_when_known(&[of], gap, |given| Look::Field {
+                        of: *whole,
+                        name: *name,
+                        ty: of,
+                        given,
+                    }),
                 }
             }
             Expr::Assign { to, value } => {
@@ -1009,7 +1036,11 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                         }
                     }
                     Some(Kind::Unknown(_)) => {
-                        Expected::Is(self.hole_like(around.expect("it has a kind")))
+                        let around = around.expect("it has a kind");
+                        let of = *of;
+                        let gap = self.gap_of(around);
+                        let look = |inner| Look::Behind { of, around, inner };
+                        Expected::Is(self.hint_later(around, gap, look))
                     }
                     _ => Expected::Nothing,
                 };
@@ -1043,7 +1074,16 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                         let types: Vec<_> = self.table.types(ty).collect();
                         (types.len() == parts.len()).then_some(types)
                     }
-                    Kind::Unknown(_) => Some(parts.iter().map(|_| self.hole_like(ty)).collect()),
+                    Kind::Unknown(_) => {
+                        let types: Vec<_> = parts.iter().map(|_| self.open()).collect();
+                        let gap = self.gap_of(ty);
+                        let look = Look::Tuple {
+                            around: ty,
+                            parts: types.clone(),
+                        };
+                        self.look_later(look, gap, &types);
+                        Some(types)
+                    }
                     _ => None,
                 });
                 let mut found = Vec::new();
@@ -1205,6 +1245,9 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             )
         };
         let ty = self.known(ty)?;
+        if self.is_withheld(ty) {
+            return self.apart_later(to, ty, places);
+        }
         let (parts, types) = match &code[to] {
             Expr::Macro(call) => {
                 return match code[*call].made {
@@ -1324,6 +1367,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                     inputs: Some(inputs),
                     output: self.take(output, &gap),
                     of: Some(Taker::InCode(*of)),
+                    any_impl: None,
                 };
                 let head = Head::without_lives(*is_safe, true);
                 Value::Called(callee, FunctionOf::InCode(*of), head)
@@ -1348,6 +1392,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                     inputs,
                     output,
                     of: Some(Taker::Made(path)),
+                    any_impl: None,
                 };
                 let of = FunctionOf::Made(key, own.variant.clone());
                 Value::Called(callee, of, Head::without_lives(true, true))
@@ -1439,11 +1484,11 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 Some(ty) if self.is_int(ty) => ty,
                 Some(ty) if ty == self.basic.char => self.basic.u8,
                 Some(ty) if self.is_address(ty) => self.basic.usize,
-                around => self.number_under(around, false),
+                _ => self.number_under(expected, false),
             },
             Literal::Float { suffix: None, .. } => match self.shape(expected.any())? {
                 Some(ty) if self.is_float(ty) => ty,
-                around => self.number_under(around, true),
+                _ => self.number_under(expected, true),
             },
             Literal::Bool(_) | Literal::Built(BuiltValue::Flag) => self.basic.bool,
             Literal::Built(BuiltValue::Number) => self.basic.u32,
@@ -1464,14 +1509,26 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         }
     }
 
-    /// A number without a suffix where the code says `around`. If ploke does not know that, rustc can have taken it.
-    fn number_under(&mut self, around: Option<TyAt>, is_float: bool) -> TyAt {
+    /// A number without a suffix. If ploke does not know what the code around it says, rustc can have taken that.
+    fn number_under(&mut self, expected: Expected, is_float: bool) -> TyAt {
         let ty = self.open_number(is_float);
-        if let Some(around) = around
-            && self.is_withheld(around)
-        {
-            let gap = self.gap_of(around);
-            self.withhold(ty, &gap);
+        let Kind::Unknown(number) = self.kind(ty) else {
+            unreachable!("it is new");
+        };
+        match expected {
+            // It is converted to that, and then both are the same.
+            Expected::Is(around) => {
+                if let Kind::Unknown(around) = self.kind(around) {
+                    self.touch_as(number, around);
+                }
+            }
+            Expected::Cast(around) | Expected::Unsized(around) => {
+                if self.is_withheld(around) {
+                    let gap = self.gap_of(around);
+                    self.withhold(ty, &gap);
+                }
+            }
+            Expected::Nothing => {}
         }
         ty
     }
@@ -1548,7 +1605,11 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         };
         match self.kind(ty) {
             Kind::Array | Kind::Slice => self.shape(Some(self.inner(ty))),
-            Kind::Unknown(_) => Ok(Some(self.hole_like(ty))),
+            Kind::Unknown(_) => {
+                let gap = self.gap_of(ty);
+                let look = |part| Look::List { around: ty, part };
+                Ok(Some(self.hint_later(ty, gap, look)))
+            }
             _ => Ok(None),
         }
     }
@@ -1585,8 +1646,10 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
     fn shaped_as(&mut self, ty: TyAt, expected: Expected) -> Found<()> {
         if let Some(around) = self.shape(expected.is())? {
             if self.is_withheld(around) {
-                let gap = self.gap_of(around);
-                self.withhold(ty, &gap);
+                if !self.unknowns_in(ty).is_empty() {
+                    let gap = self.gap_of(around);
+                    self.look_later(Look::Shaped { ty, around }, gap, &[ty]);
+                }
             } else if let Some(wanted) = self.tried(ty, around, &[ty]) {
                 self.equal(ty, wanted[0]);
             }
@@ -1599,16 +1662,6 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
     fn args(&mut self, args: &[ExprId], callee: &Callee, expected: Expected) -> Found<()> {
         self.note_params(args, callee.of);
         let around = self.shape(expected.is())?;
-        // `None` if nobody can tell.
-        let is_hint = |typing: &mut Self, ty| {
-            let place = around.expect("it said what `ty` is");
-            Ok::<_, SynParserError>(match typing.has_size(ty)? {
-                Some(true) => Some(false),
-                _ if typing.can_be_unsized(ty, place)? == Some(false) => Some(false),
-                Some(false) => Some(true),
-                None => None,
-            })
-        };
         let inputs = match &callee.inputs {
             Some(inputs) if inputs.len() == args.len() => inputs.clone(),
             _ if args.is_empty() => return Ok(()),
@@ -1626,20 +1679,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 return Ok(());
             }
         };
-        let wanted = match around {
-            Some(around) if self.is_withheld(around) => {
-                let gap = self.gap_of(around);
-                self.withhold(callee.output, &gap);
-                None
-            }
-            Some(around) => self.tried(callee.output, around, &inputs).map(|wanted| {
-                let pairs = inputs.iter().zip(wanted);
-                pairs
-                    .map(|(ty, wanted)| self.changed(*ty, wanted))
-                    .collect::<Vec<_>>()
-            }),
-            None => None,
-        };
+        let wanted = self.wanted_for(around, callee.output, &inputs);
         // What closures take is often said by the other arguments.
         for is_closure in [false, true] {
             for (at, arg) in args.iter().enumerate() {
@@ -1650,7 +1690,8 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                     self.expr_as(*arg, inputs[at])?;
                     continue;
                 };
-                match is_hint(self, wanted)? {
+                let around = around.expect("it said what `wanted` is");
+                match self.is_hint(wanted, around)? {
                     // `Box::new(Lamp)` for a `Box<dyn Shape>` takes a `Lamp`.
                     Some(true) => {
                         let own = self.expr(*arg, Expected::Unsized(wanted))?;
@@ -1671,33 +1712,117 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         Ok(())
     }
 
+    /// What the arguments have to be, if the call has to give an `around`. `None` if that says nothing, or not yet.
+    fn wanted_for(
+        &mut self,
+        around: Option<TyAt>,
+        output: TyAt,
+        inputs: &[TyAt],
+    ) -> Option<Vec<TyAt>> {
+        let around = around?;
+        if self.is_withheld(around) {
+            let gap = self.gap_of(around);
+            let look = Look::Hint {
+                around,
+                output,
+                inputs: inputs.to_vec(),
+            };
+            if !self.unknowns_in(output).is_empty() {
+                self.look_later(look, gap, &[output]);
+            }
+            return None;
+        }
+        let wanted = self.tried(output, around, inputs)?;
+        let pairs = inputs.iter().zip(wanted);
+        let wanted = pairs.map(|(ty, wanted)| self.changed(*ty, wanted));
+        Some(wanted.collect())
+    }
+
+    /// Whether `ty`, which an `around` says of an argument, is only a hint. `None` if nobody can tell.
+    fn is_hint(&mut self, ty: TyAt, around: TyAt) -> Found<Option<bool>> {
+        Ok(match self.has_size(ty)? {
+            Some(true) => Some(false),
+            _ if self.can_be_unsized(ty, around)? == Some(false) => Some(false),
+            Some(false) => Some(true),
+            None => None,
+        })
+    }
+
+    /// The arguments of a call, where it is not known yet what is called.
+    fn args_later(&mut self, args: &[ExprId], inputs: &[TyAt]) -> Found<()> {
+        for is_closure in [false, true] {
+            for (arg, input) in args.iter().zip(inputs) {
+                if matches!(self.code[*arg], Expr::Closure(_)) == is_closure {
+                    self.expr_as(*arg, *input)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Something is called that is known as soon as a part of `of` is.
+    fn call_later(
+        &mut self,
+        (args, of): (&[ExprId], TyAt),
+        gap: TypeGap,
+        expected: Expected,
+        look: impl FnOnce(Place) -> Look,
+    ) -> Found<TyAt> {
+        let inputs: Vec<_> = args.iter().map(|_| self.open()).collect();
+        let given = self.open();
+        let mut touches = vec![of, given];
+        touches.extend(&inputs);
+        let place = Place {
+            args: args.to_vec(),
+            inputs: inputs.clone(),
+            given,
+            around: expected.is(),
+        };
+        self.look_later(look(place), gap, &touches);
+        self.args_later(args, &inputs)?;
+        Ok(given)
+    }
+
     fn call(&mut self, id: CallId, expected: Expected) -> Found<TyAt> {
         let call = &self.code[id];
-        let callee = match &self.code[call.callee] {
+        let ty = match &self.code[call.callee] {
             Expr::Path(path) if !self.meant.locals.contains_key(path) => {
                 let ty = self.hole(TypeGap::Callee);
                 self.exprs[self.code.number_of(call.callee)] = Some(ty);
                 match self.value(*path)? {
-                    Ok(Value::Called(called, ..)) => called,
+                    Ok(Value::Called(callee, ..)) => {
+                        self.args(&call.args, &callee, expected)?;
+                        return Ok(callee.output);
+                    }
                     // `HOOK()`
                     Ok(Value::Is(ty)) => {
                         self.exprs[self.code.number_of(call.callee)] = Some(ty);
-                        self.called(call.callee, ty, call.args.len())?
+                        ty
                     }
-                    Err(gap) => Callee::unknown(self.hole(gap)),
+                    Err(gap) => {
+                        let callee = Callee::unknown(self.hole(gap));
+                        self.args(&call.args, &callee, expected)?;
+                        return Ok(callee.output);
+                    }
                 }
             }
-            _ => {
-                let ty = self.free(call.callee)?;
-                self.called(call.callee, ty, call.args.len())?
+            _ => self.free(call.callee)?,
+        };
+        let callee = match self.called(call.callee, ty, call.args.len())? {
+            Ok(callee) => callee,
+            Err(gap) if self.unknowns_in(ty).is_empty() => Callee::unknown(self.hole(gap)),
+            Err(gap) => {
+                let of = call.callee;
+                let look = |place| Look::Value { of, ty, place };
+                return self.call_later((&call.args, ty), gap, expected, look);
             }
         };
         self.args(&call.args, &callee, expected)?;
         Ok(callee.output)
     }
 
-    /// What the call of the value of `of` gives.
-    fn called(&mut self, of: ExprId, ty: TyAt, count: usize) -> Found<Callee> {
+    /// What is called with the value of `of`, or why that is not known.
+    fn called(&mut self, of: ExprId, ty: TyAt, count: usize) -> Found<Result<Callee, TypeGap>> {
         let mut ty = self.known(ty)?;
         let mut refs = 0;
         while let Kind::Reference(_) = self.kind(ty) {
@@ -1716,56 +1841,78 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             }
             Kind::Unknown(_) => {
                 let gap = self.gap_of(ty);
-                self.turned.insert(of, Turned::Steps(gap));
-                (None, self.hole_like(ty))
+                self.turned.insert(of, Turned::Steps(gap.clone()));
+                return Ok(Err(gap));
             }
             _ => return self.called_by_trait((of, ty, refs), count),
         };
-        Ok(Callee {
+        self.turned.remove(&of);
+        Ok(Ok(Callee {
             inputs,
             ..Callee::unknown(output)
-        })
+        }))
     }
 
-    fn method_call(&mut self, id: MethodCallId, expected: Expected) -> Found<TyAt> {
-        let meant = self.meant;
+    /// What `x.name()` calls for an `x` of type `of`, all of which is asked before.
+    fn method_of(&mut self, id: MethodCallId, of: TyAt) -> Found<FoundMethod> {
         let call = &self.code[id];
-        let of = self.free(call.of)?;
-        let of = self.known_deep(of)?;
+        // R8
+        if self.is_unknown(of) && !self.is_number(of) {
+            return Ok(FoundMethod {
+                found: None,
+                callee: Err(self.gap_of(of)),
+            });
+        }
         let name = MethodName {
             text: self.code.text(call.name),
             edition: call.edition,
         };
+        let meant = self.meant;
         let args = meant.args.get(&id).map_or(&[][..], |args| &args[..]);
-        let is_number = self.is_number(of);
-        let (found, callee) = match self.is_unknown(of) && !is_number {
-            // R8
-            true => {
-                let of = self.tree(of);
-                let doubt = match of {
-                    Ty::Open(id) => Doubt::Type(id),
-                    _ => unreachable!("it is unknown"),
-                };
-                (Answer::new(Candidates::default(), vec![doubt]), None)
-            }
-            false => self.method_for(of, name, args)?,
-        };
+        let (found, callee) = self.method_for(of, name, args)?;
+        if let Some(Callee {
+            any_impl: Some(scheme),
+            args,
+            ..
+        }) = &callee
+        {
+            self.any_impls.push(AnyImpl {
+                id,
+                site: self.site.clone(),
+                scheme: scheme.clone(),
+                args: args.clone(),
+            });
+        }
         let callee = match callee {
-            Some(callee) => Callee {
+            Some(callee) => Ok(Callee {
                 of: callee.of.filter(|_| !call.has_lifetime),
                 ..callee
-            },
-            None => {
-                let gap = match &found {
-                    Answer::All(all) => TypeGap::of(all),
-                    Answer::AtLeast(some) => self.gap_from(some.gaps()),
-                };
-                // The call can say what is open in `x`.
-                self.withhold(of, &gap);
-                Callee::unknown(self.hole(gap))
-            }
+            }),
+            None => Err(match &found {
+                Answer::All(all) => TypeGap::of(all),
+                Answer::AtLeast(some) => self.gap_from(some.gaps()),
+            }),
         };
+        Ok(FoundMethod {
+            found: Some(found),
+            callee,
+        })
+    }
+
+    fn method_call(&mut self, id: MethodCallId, expected: Expected) -> Found<TyAt> {
+        let args = &self.code[id].args;
+        let of = self.free(self.code[id].of)?;
+        let of = self.known_deep(of)?;
+        let FoundMethod { found, callee } = self.method_of(id, of)?;
+        let found = found.unwrap_or_else(|| {
+            let doubt = match self.tree(of) {
+                Ty::Open(id) => Doubt::Type(id),
+                _ => unreachable!("it is unknown"),
+            };
+            Answer::new(Candidates::default(), vec![doubt])
+        });
         let is_final = self.unknowns_in(of).is_empty();
+        let at = self.calls.len();
         self.calls.push(Asked {
             id,
             site: self.site.clone(),
@@ -1773,50 +1920,72 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             found,
             is_final,
         });
-        self.args(&call.args, &callee, expected)?;
+        let callee = match callee {
+            Ok(callee) => callee,
+            Err(gap) if is_final => Callee::unknown(self.hole(gap)),
+            // The call can say what is open in `x`.
+            Err(gap) => {
+                let look = |place| Look::Method(at, place);
+                return self.call_later((args, of), gap, expected, look);
+            }
+        };
+        self.args(args, &callee, expected)?;
         Ok(callee.output)
     }
 
+    /// The type of `x.name`, where `x` is the value of `of`.
+    fn field(&mut self, of: ExprId, ty: TyAt, name: Name) -> Found<Result<TyAt, TypeGap>> {
+        let ty = self.known_deep(ty)?;
+        let gap = match self.is_unknown(ty) {
+            true => self.gap_of(ty),
+            false => {
+                let ty = self.tree(ty);
+                match self.impls.field(&self.site, &ty, self.code.text(name))? {
+                    FieldLookup::One { ty, by } => {
+                        match by.is_empty() {
+                            true => self.turned.remove(&of),
+                            false => self.turned.insert(of, Turned::By(by)),
+                        };
+                        return Ok(Ok(self.take(&ty, &TypeGap::Written)));
+                    }
+                    FieldLookup::Unknown(doubts) => self.gap_from(&doubts),
+                }
+            }
+        };
+        self.turned.insert(of, Turned::Steps(gap.clone()));
+        Ok(Err(gap))
+    }
+
     /// The type that an operator of the language or its trait gives.
-    fn operation(&mut self, of: TyAt, operation: Operation<'_>) -> Found<TyAt> {
+    fn operation(&mut self, of: TyAt, operation: Operation<'_>) -> Found<Result<TyAt, TypeGap>> {
         let of = self.known_deep(of)?;
         if self.is_unknown(of) {
-            return Ok(self.hole_like(of));
+            return Ok(Err(self.gap_of(of)));
         }
         let of = self.tree(of);
         let Outcome { ty, .. } = self.impls.operation(&self.site, &of, operation)?;
         Ok(match ty {
-            Answer::All(ty) => self.take(&ty, &TypeGap::Written),
+            Answer::All(ty) => Ok(self.take(&ty, &TypeGap::Written)),
             Answer::AtLeast(some) => {
                 let gap = self.gap_from(some.gaps());
                 match some.found {
-                    Ty::Open(Some(OpenId::Code(number))) => self.table.unknown(number),
-                    Ty::Open(_) => self.hole(gap),
-                    ty => self.take(&ty, &gap),
+                    Ty::Open(Some(OpenId::Code(number))) => Ok(self.table.unknown(number)),
+                    Ty::Open(_) => Err(gap),
+                    ty => Ok(self.take(&ty, &gap)),
                 }
             }
         })
     }
 
     /// What a `for` over such a value gives each time.
-    fn each(&mut self, over: TyAt) -> Found<TyAt> {
+    fn each(&mut self, over: TyAt) -> Found<Result<TyAt, TypeGap>> {
         let over = self.known(over)?;
         if self.is_withheld(over) {
-            return Ok(self.hole_like(over));
+            return Ok(Err(self.gap_of(over)));
         }
         let iter = self.given_by(over, ("iter::IntoIterator", None), "IntoIter");
         let item = self.given_by(iter, ("iter::Iterator", None), "Item");
-        self.known(item)
-    }
-
-    /// What an operator gives if its trait says it. It is a goal and not a question, since rustc also takes the output of the
-    /// method as it is and proves the rest later (`lookup_method_for_operator`, `rustc_hir_typeck/src/method/mod.rs`): an
-    /// unknown in `ty` or `other` can get its type from code that follows.
-    fn given_later(&mut self, ty: TyAt, of_trait: (&str, Option<TyAt>), name: &str) -> TyAt {
-        match self.is_withheld(ty) {
-            true => self.hole_like(ty),
-            false => self.given_by(ty, of_trait, name),
-        }
+        Ok(Ok(self.known(item)?))
     }
 
     /// `<ty as of_trait<other>>::name`
@@ -1832,132 +2001,235 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
 
     fn operator(&mut self, id: OperatorId, expected: Expected) -> Found<TyAt> {
         let own = &self.code[id];
-        let hint = match own.kind {
+        let kind = own.kind;
+        let hint = match kind {
             OperatorKind::Not | OperatorKind::Neg => expected,
             _ => Expected::Nothing,
         };
         let of = self.expr(own.of, hint)?;
-        let (of_trait, name) = match own.kind {
-            OperatorKind::Math(op) => (impls::math(op).0, Some("Output")),
-            OperatorKind::MathAssign(op) => (impls::math_assign(op).0, None),
-            OperatorKind::Equal(_) => ("cmp::PartialEq", None),
-            OperatorKind::Order(_) => ("cmp::PartialOrd", None),
-            OperatorKind::Deref => {
-                let of = self.known(of)?;
-                return Ok(match self.kind(of) {
-                    Kind::Reference(_) | Kind::Pointer(_) => self.inner(of),
-                    _ => self.given_later(of, ("ops::Deref", None), "Target"),
+        match kind {
+            OperatorKind::Deref
+            | OperatorKind::Not
+            | OperatorKind::Neg
+            | OperatorKind::Try
+            | OperatorKind::Await => {
+                self.waits |= kind == OperatorKind::Await;
+                return Ok(match self.unary(kind, of)? {
+                    Ok(ty) => ty,
+                    Err(gap) => {
+                        self.given_when_known(&[of], gap, |given| Look::Unary { kind, of, given })
+                    }
                 });
-            }
-            OperatorKind::Not | OperatorKind::Neg => {
-                let of = self.known(of)?;
-                let is_language = self.is_number(of) || self.builtin(of) == Some("bool");
-                let name = match own.kind {
-                    OperatorKind::Not => "ops::Not",
-                    _ => "ops::Neg",
-                };
-                return Ok(match is_language {
-                    true => of,
-                    false => self.given_later(of, (name, None), "Output"),
-                });
-            }
-            OperatorKind::Try => {
-                let given = Ty::Open(None);
-                return self.operation(of, Operation::Try { given: &given });
-            }
-            OperatorKind::Await => {
-                self.waits = true;
-                let of = self.known(of)?;
-                return Ok(self.given_later(of, ("future::IntoFuture", None), "Output"));
             }
             OperatorKind::Index => {
                 let Some(at) = own.other else {
                     return Ok(self.hole(TypeGap::Missed));
                 };
                 let at = self.free(at)?;
-                let of = self.known_deep(of)?;
-                let (at, step) = self.index(of, at)?;
-                let at = self.known_deep(at)?;
-                if let Some(step) = step
-                    && !self.unknowns_in(at).is_empty()
-                {
-                    return Ok(self.given_later(step, ("ops::Index", Some(at)), "Output"));
-                }
-                let at = self.tree(at);
-                return self.operation(
-                    of,
-                    Operation::Index {
-                        at: &at,
-                        is_written: false,
-                    },
-                );
+                return Ok(match self.indexed(of, at)? {
+                    Ok(ty) => ty,
+                    Err(gap) => {
+                        let look = |given| Look::Index { of, at, given };
+                        self.given_when_known(&[of, at], gap, look)
+                    }
+                });
             }
-        };
+            OperatorKind::Math(_)
+            | OperatorKind::MathAssign(_)
+            | OperatorKind::Equal(_)
+            | OperatorKind::Order(_) => {}
+        }
         let Some(other) = own.other else {
             return Ok(self.hole(TypeGap::Missed));
         };
-        let given = match own.kind {
-            OperatorKind::MathAssign(_) => Some(self.basic.unit),
-            OperatorKind::Equal(_) | OperatorKind::Order(_) => Some(self.basic.bool),
-            _ => None,
-        };
-        let is_shift = matches!(
-            own.kind,
-            OperatorKind::Math(MathOp::Shl | MathOp::Shr)
-                | OperatorKind::MathAssign(MathOp::Shl | MathOp::Shr)
-        );
         let left = self.known_deep(of)?;
-        if self.is_withheld(left) {
-            let input = self.hole_like(left);
-            self.expr_as(other, input)?;
-            return Ok(given.unwrap_or_else(|| self.hole_like(left)));
-        }
-        // As in rustc, one `&` does not count here (`is_builtin_binop`).
-        let bare = |typing: &Self, ty| match typing.kind(ty) {
-            Kind::Reference(_) => typing.inner(ty),
-            _ => ty,
-        };
-        let bare_left = bare(self, left);
-        let is_scalar = self.is_number(bare_left);
         let right = self.open();
+        if self.is_withheld(left) {
+            let gap = self.gap_of(left);
+            let given = self.operator_gives(id).unwrap_or_else(|| self.open());
+            let look = Look::Binary {
+                id,
+                left,
+                right,
+                given,
+            };
+            self.look_later(look, gap, &[left, right, given]);
+            self.expr_as(other, right)?;
+            return Ok(given);
+        }
         // The trait can say what the right side has to be. For `&u8 < x` it says that `x` is a reference, and by that `x` is
         // converted to one.
-        let is_compared = matches!(own.kind, OperatorKind::Equal(_) | OperatorKind::Order(_));
-        let is_number = is_scalar && !(is_compared && bare_left != left);
-        let asked = match is_number {
-            true => None,
-            false => Some(self.ask_operator(left, (of_trait, right), name)),
+        let asked = match self.is_trait_first(id, left) {
+            true => Some(self.ask_operator(id, left, right)),
+            false => None,
         };
         self.note_operand(left, other);
         self.expr_as(other, right)?;
-        if is_scalar {
-            let bare_right = self.known(right)?;
-            let bare_right = bare(self, bare_right);
-            let bare_right = self.known(bare_right)?;
-            if self.is_number(bare_right) {
-                if !is_shift {
-                    self.equal(bare_left, bare_right);
+        let given = match asked {
+            Some(asked) => {
+                if self.is_scalar(left) {
+                    // If the right side is not known, the goal still says what both are.
+                    let _ = self.same_numbers(id, left, right)?;
                 }
-                return Ok(given.unwrap_or(bare_left));
+                asked
             }
-        }
-        let asked = match asked {
-            Some(asked) => asked,
-            None => self.ask_operator(left, (of_trait, right), name),
+            None => match self.numbers(id, left, right)? {
+                Ok(ty) => return Ok(ty),
+                Err(gap) => return Ok(self.numbers_later(id, (left, right), gap)),
+            },
         };
-        Ok(given.or(asked).unwrap_or(self.basic.unit))
+        let given = self.operator_gives(id).or(given);
+        Ok(given.unwrap_or(self.basic.unit))
+    }
+
+    /// What `*x`, `!x`, `-x`, `x?` and `x.await` give for an `x` of type `of`, or why that is not known.
+    ///
+    /// If a trait says it, it is a goal and not a question, since rustc also takes the output of the method as it is and proves
+    /// the rest later (`lookup_method_for_operator`, `rustc_hir_typeck/src/method/mod.rs`): an unknown in `of` can get its
+    /// type from code that follows.
+    fn unary(&mut self, kind: OperatorKind, of: TyAt) -> Found<Result<TyAt, TypeGap>> {
+        if kind == OperatorKind::Try {
+            let given = Ty::Open(None);
+            return self.operation(of, Operation::Try { given: &given });
+        }
+        let of = self.known(of)?;
+        let (of_trait, name) = match kind {
+            OperatorKind::Deref => match self.kind(of) {
+                Kind::Reference(_) | Kind::Pointer(_) => return Ok(Ok(self.inner(of))),
+                _ => ("ops::Deref", "Target"),
+            },
+            OperatorKind::Await => ("future::IntoFuture", "Output"),
+            _ if self.is_number(of) || self.builtin(of) == Some("bool") => return Ok(Ok(of)),
+            OperatorKind::Not => ("ops::Not", "Output"),
+            _ => ("ops::Neg", "Output"),
+        };
+        Ok(match self.is_withheld(of) {
+            true => Err(self.gap_of(of)),
+            false => Ok(self.given_by(of, (of_trait, None), name)),
+        })
+    }
+
+    /// What `x[i]` gives for an `x` of type `of` and an `i` of type `at`, or why that is not known.
+    fn indexed(&mut self, of: TyAt, at: TyAt) -> Found<Result<TyAt, TypeGap>> {
+        let of = self.known_deep(of)?;
+        if self.is_unknown(of) {
+            return Ok(Err(self.gap_of(of)));
+        }
+        let (at, step) = match self.index(of, at)? {
+            Ok(found) => found,
+            Err(gap) => return Ok(Err(gap)),
+        };
+        let at = self.known_deep(at)?;
+        if let Some(step) = step
+            && !self.unknowns_in(at).is_empty()
+        {
+            return Ok(Ok(self.given_by(step, ("ops::Index", Some(at)), "Output")));
+        }
+        let at = self.tree(at);
+        let is_written = false;
+        self.operation(
+            of,
+            Operation::Index {
+                at: &at,
+                is_written,
+            },
+        )
+    }
+
+    /// What a comparison or `a += b` gives, whatever the types are.
+    fn operator_gives(&self, id: OperatorId) -> Option<TyAt> {
+        match self.code[id].kind {
+            OperatorKind::MathAssign(_) => Some(self.basic.unit),
+            OperatorKind::Equal(_) | OperatorKind::Order(_) => Some(self.basic.bool),
+            _ => None,
+        }
+    }
+
+    /// As in rustc, one `&` does not count between numbers (`is_builtin_binop`).
+    fn bare(&self, ty: TyAt) -> TyAt {
+        match self.kind(ty) {
+            Kind::Reference(_) => self.inner(ty),
+            _ => ty,
+        }
+    }
+
+    fn is_scalar(&self, ty: TyAt) -> bool {
+        self.is_number(self.bare(ty))
+    }
+
+    /// Whether the trait is asked before the right side is read. Between numbers it does not count.
+    fn is_trait_first(&self, id: OperatorId, left: TyAt) -> bool {
+        let kind = self.code[id].kind;
+        let is_compared = matches!(kind, OperatorKind::Equal(_) | OperatorKind::Order(_));
+        !self.is_scalar(left) || (is_compared && self.bare(left) != left)
+    }
+
+    /// If both are numbers, they are the same, but for `<<` (R12). Says whether they are, or why that is not known.
+    fn same_numbers(
+        &mut self,
+        id: OperatorId,
+        left: TyAt,
+        right: TyAt,
+    ) -> Found<Result<bool, TypeGap>> {
+        let right = self.known(right)?;
+        let right = self.bare(right);
+        let right = self.known(right)?;
+        if !self.is_number(right) {
+            return Ok(match self.is_withheld(right) {
+                true => Err(self.gap_of(right)),
+                false => Ok(false),
+            });
+        }
+        let is_shift = matches!(
+            self.code[id].kind,
+            OperatorKind::Math(MathOp::Shl | MathOp::Shr)
+                | OperatorKind::MathAssign(MathOp::Shl | MathOp::Shr)
+        );
+        if !is_shift {
+            self.equal(self.bare(left), right);
+        }
+        Ok(Ok(true))
+    }
+
+    /// What an operator gives whose left side is a number, or why that is not known.
+    fn numbers(&mut self, id: OperatorId, left: TyAt, right: TyAt) -> Found<Result<TyAt, TypeGap>> {
+        let given = self.operator_gives(id);
+        Ok(match self.same_numbers(id, left, right)? {
+            Err(gap) => Err(gap),
+            Ok(true) => Ok(given.unwrap_or(self.bare(left))),
+            Ok(false) => {
+                let asked = self.ask_operator(id, left, right);
+                Ok(given.or(asked).unwrap_or(self.basic.unit))
+            }
+        })
+    }
+
+    /// The same where the right side is not known yet.
+    fn numbers_later(&mut self, id: OperatorId, (left, right): (TyAt, TyAt), gap: TypeGap) -> TyAt {
+        let given = self.operator_gives(id).unwrap_or_else(|| self.open());
+        let look = Look::Numbers {
+            id,
+            left,
+            right,
+            given,
+        };
+        // The right side waits for its own conversion.
+        self.look_later(look, gap, &[left, given]);
+        given
     }
 
     /// `left: Add<right>`, and what it gives.
-    fn ask_operator(
-        &mut self,
-        left: TyAt,
-        (of_trait, right): (&str, TyAt),
-        name: Option<&str>,
-    ) -> Option<TyAt> {
-        if let Some(name) = name {
-            return Some(self.given_by(left, (of_trait, Some(right)), name));
-        }
+    fn ask_operator(&mut self, id: OperatorId, left: TyAt, right: TyAt) -> Option<TyAt> {
+        let of_trait = match self.code[id].kind {
+            OperatorKind::Math(op) => {
+                let of_trait = impls::math(op).0;
+                return Some(self.given_by(left, (of_trait, Some(right)), "Output"));
+            }
+            OperatorKind::MathAssign(op) => impls::math_assign(op).0,
+            OperatorKind::Equal(_) => "cmp::PartialEq",
+            OperatorKind::Order(_) => "cmp::PartialOrd",
+            _ => unreachable!("it has a right side"),
+        };
         let (own, other) = (self.tree(left), self.tree(right));
         let goal = self
             .impls
@@ -1969,9 +2241,10 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
     /// What the index of `x[i]` is converted to, and the type that has the `Index`, if the index is still open. As in rustc
     /// (`check_expr_index`, `rustc_hir_typeck/src/expr.rs`), the type is chosen before the index says anything, and it is
     /// asked for an open type: one impl says what the index is, and with several the index is what it is.
-    fn index(&mut self, of: TyAt, at: TyAt) -> Found<(TyAt, Option<TyAt>)> {
+    #[allow(clippy::type_complexity)]
+    fn index(&mut self, of: TyAt, at: TyAt) -> Found<Result<(TyAt, Option<TyAt>), TypeGap>> {
         if self.unknowns_in(at).is_empty() {
-            return Ok((at, None));
+            return Ok(Ok((at, None)));
         }
         let of = self.tree(of);
         let (own, question) = self.question(at);
@@ -1980,16 +2253,12 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             .index_step(&self.site, &of, (&own, &question.vars))?;
         let step = match step {
             Ok(step) => step,
-            Err(doubts) => {
-                let gap = self.gap_from(&doubts);
-                self.withhold(at, &gap);
-                return Ok((at, None));
-            }
+            Err(doubts) => return Ok(Err(self.gap_from(&doubts))),
         };
         if matches!(step, Ty::Array(..) | Ty::Slice(_)) && self.open_kind(at) == Some(VarKind::Int)
         {
             self.equal(at, self.basic.usize);
-            return Ok((at, None));
+            return Ok(Ok((at, None)));
         }
         let place = self.take(&step, &TypeGap::Later);
         let input = self.open();
@@ -2000,7 +2269,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         if !is_known {
             self.add_goal(goal);
         }
-        Ok((input, Some(place)))
+        Ok(Ok((input, Some(place))))
     }
 
     fn literal_of(
@@ -2103,6 +2372,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 let (given, captures) = (self.open(), self.open_until(TypeGap::Captures));
                 let parts = Parts {
                     kind: None,
+                    is_late: false,
                     captures,
                 };
                 let waits = std::mem::take(&mut self.waits);
@@ -2240,32 +2510,55 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             Some(place) => self.asked_at(place)?,
             None => (CallAsked::NOTHING, None),
         };
+        // What the place asks is looked at again when it is known.
+        let later = match (&gap, expected.any()) {
+            (Some(gap), Some(place)) if !is_async && !self.unknowns_in(place).is_empty() => {
+                let kind = self.open_until(TypeGap::Captures);
+                let types: Vec<_> = (0..=params.len()).map(|_| self.open()).collect();
+                let (given, params) = types.split_first().expect("one is for the output");
+                let look = Look::Closure {
+                    place,
+                    kind,
+                    params: params.to_vec(),
+                    given: *given,
+                };
+                let touches: Vec<_> = types.iter().copied().chain([kind]).collect();
+                self.look_later(look, gap.clone(), &touches);
+                Some((kind, types))
+            }
+            _ => None,
+        };
         let kind = match (asked.kind, &gap) {
             // Nothing can ask for more.
             (Some(kind @ CallKind::Fn), _) | (Some(kind), None) => {
                 self.table.builtin(kind.builtin())
             }
-            (_, Some(gap)) => self.hole(gap.clone()),
+            (_, Some(gap)) => match &later {
+                Some((kind, _)) => *kind,
+                None => self.hole(gap.clone()),
+            },
             // What its code does decides it.
             (None, None) => self.open_until(TypeGap::Captures),
         };
         let captures = self.open_until(TypeGap::Captures);
         let parts = Parts {
-            // What is withheld stays so, whatever the code does.
-            kind: self.is_open(kind).then_some(kind),
+            kind: (later.is_some() || self.is_open(kind)).then_some(kind),
+            is_late: later.is_some(),
             captures,
         };
         let inputs = asked.inputs.as_ref();
         let inputs = inputs.filter(|inputs| inputs.len() == params.len());
         let mut types = Vec::new();
-        let given = self.said(*output, asked.output.as_ref(), &gap);
+        let later = later.map(|(_, types)| types);
+        let later = |at: usize| later.as_ref().map(|types| types[at]);
+        let given = self.said(*output, asked.output.as_ref(), (&gap, later(0)));
         let mut read = |typing: &mut Self| {
             for (at, Param { pat, ty }) in params.iter().enumerate() {
                 if let (Some(ty), None) = (ty, inputs) {
                     typing.note_life(*pat, typing.life_written(*ty, Life::Unknown));
                 }
                 let asked = inputs.map(|inputs| &inputs[at]);
-                let ty = typing.said(*ty, asked, &gap);
+                let ty = typing.said(*ty, asked, (&gap, later(at + 1)));
                 typing.pat(*pat, ty, Taken::Moved)?;
                 types.push(ty);
             }
@@ -2292,15 +2585,16 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         Ok(self.table.make(Kind::Code(own), &parts))
     }
 
-    /// What a closure takes or returns. If nothing says it, the rest of the code does, but for a `gap`.
+    /// What a closure takes or returns. If nothing says it, the rest of the code does, but for a `gap`. `later`: what stands
+    /// for it until the place is known.
     fn said(
         &mut self,
         written: Option<TypeRefId>,
         asked: Option<&Ty>,
-        gap: &Option<TypeGap>,
+        (gap, later): (&Option<TypeGap>, Option<TyAt>),
     ) -> TyAt {
         let written = written.map(|ty| self.written(ty));
-        let asked = asked.map(|ty| self.take(ty, &TypeGap::Written));
+        let asked = asked.map(|ty| self.take(ty, &TypeGap::Written)).or(later);
         match (written, asked, gap) {
             (Some(written), Some(asked), _) => {
                 self.equal(written, asked);
@@ -2333,11 +2627,11 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                     Taken::Borrowed { is_mut } if !own.is_mut => self.table.reference(is_mut, ty),
                     Taken::Borrowed { .. } | Taken::Moved => ty,
                 };
-                if self.taking > 0 {
+                // `A(x) | B(x)`, or a pattern that is looked at again.
+                let before = self.locals[code.number_of(*local)];
+                if self.taking > 0 && before.is_none() {
                     self.bound.push(*local);
                 }
-                // `A(x) | B(x)`
-                let before = self.locals[code.number_of(*local)];
                 self.locals[code.number_of(*local)] = Some(ty_of_name);
                 if let Some(before) = before {
                     self.equal(before, ty_of_name);
@@ -2349,12 +2643,18 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             }
             Pat::TupleStruct(path, parts) => {
                 let (ty, taken) = self.through(ty, taken)?;
+                if self.is_withheld(ty) {
+                    return self.pat_later(id, ty, taken);
+                }
                 let fields = self.fields_in(*path, ty)?;
                 let types = fields.map(|fields| fields.into_iter().map(|(_, ty)| ty).collect());
                 self.parts(parts, types, taken)
             }
             Pat::Struct(path, parts) => {
                 let (ty, taken) = self.through(ty, taken)?;
+                if self.is_withheld(ty) {
+                    return self.pat_later(id, ty, taken);
+                }
                 let fields = self.fields_in(*path, ty)?;
                 for (name, part) in parts {
                     let own = self.field_of(&fields, code.text(*name));
@@ -2364,12 +2664,18 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             }
             Pat::Tuple(parts) => {
                 let (ty, taken) = self.through(ty, taken)?;
+                if self.is_withheld(ty) {
+                    return self.pat_later(id, ty, taken);
+                }
                 let has_rest = parts.iter().any(|part| matches!(code[*part], Pat::Rest));
                 let types = self.types_of_tuple(ty, parts.len(), has_rest);
                 self.parts(parts, types, taken)
             }
             Pat::Slice(parts) => {
                 let (ty, taken) = self.through(ty, taken)?;
+                if self.is_withheld(ty) {
+                    return self.pat_later(id, ty, taken);
+                }
                 let types = match self.table.kind(ty) {
                     Kind::Slice => Ok((self.inner(ty), ty)),
                     // The length of the rest is not written anywhere.
@@ -2399,6 +2705,9 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             Pat::Or(parts) => parts.iter().try_for_each(|part| self.pat(*part, ty, taken)),
             Pat::Ref(inner) => {
                 let ty = self.known(ty)?;
+                if self.is_withheld(ty) {
+                    return self.pat_later(id, ty, taken);
+                }
                 let ty = match self.table.kind(ty) {
                     Kind::Reference(_) => self.inner(ty),
                     _ => {
@@ -2421,6 +2730,8 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             }
             Pat::Macro(call) => match code[*call].made {
                 Expanded::Pat(made) => self.pat(made, ty, taken),
+                // It was read there.
+                _ if self.unknowns.is_choosing() => Ok(()),
                 made => {
                     let hole = self.not_made(*call, made);
                     let gap = self.gap_of(hole);
@@ -2449,11 +2760,14 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 self.exprs[self.code.number_of(id)] = Some(ty);
             }
             _ => {
-                let own = self.free(id)?;
+                let own = match self.exprs[self.code.number_of(id)] {
+                    Some(own) => own,
+                    None => self.free(id)?,
+                };
                 if self.is_withheld(ty) {
                     // It can be behind a `&` that nobody sees here.
                     let gap = self.gap_of(ty);
-                    self.withhold(own, &gap);
+                    self.look_later(Look::Constant { own, ty }, gap, &[own]);
                 } else if self.is_number(own) {
                     self.equal(own, ty);
                 }

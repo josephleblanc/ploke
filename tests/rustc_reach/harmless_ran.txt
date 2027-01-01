@@ -37,3 +37,4 @@ quiet_scalar_default	-	<H as std::default::Default>::default; <bool as std::defa
 quiet_scalar_compared	-	main; start
 quiet_scalar_as_a_value	-	main; start
 quiet_unit_hash	-	main; start
+quiet_method_beside_own_impl	-	main; start
