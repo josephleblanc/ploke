@@ -208,9 +208,10 @@ impl Function {
 
     /// Whether the code is that of the piece `key`. [`Key::of`] says how a piece is named.
     pub fn is(&self, key: &Key) -> bool {
-        // An inherent impl that rustc writes `<impl L>::go`, with no code around it, is `L::go` in the path of ploke, as an
-        // inherent impl outside. One inside of code, `hide::<impl L>::go`, is another thing.
+        // An inherent impl inside of code, `<impl L>::go` or `hide::<impl L>::go`, is `L::go` in the path of ploke, as an
+        // inherent impl outside: the path of an inherent impl is its type, wherever the impl stands.
         if let [
+            ..,
             Part::Impl {
                 ty,
                 of_trait: None,
@@ -218,19 +219,40 @@ impl Function {
             },
         ] = self.way.as_slice()
             && let [Part::Named(path)] = key.function.way.as_slice()
-            && ty.last().is_some_and(|ty| ty == path)
+            && ty
+                .last()
+                .is_some_and(|ty| same_name(Some(ty.as_str()), Some(path.as_str()), false))
             && key.closure.is_none()
         {
             return self.item == key.function.item;
         }
         match (&self.item, &key.closure) {
             (Item::Closure(_), Some(closure)) => {
-                same_way(&self.way, &key.function.way) && closure.can_be(&self.closure_numbers())
+                same_way(&self.way, &key.function.way, false)
+                    && closure.can_be(&self.closure_numbers())
             }
             (Item::Closure(_), None) => false,
-            // The whole way counts: `hide::<impl L>::go` is code inside `hide`, and `<L as T>::go` an impl beside its type or
-            // its trait, which is not the same (`default_print_impl_path`, `rustc_middle/src/ty/print/mod.rs`).
-            _ => same_way(&self.way, &key.function.way) && self.item == key.function.item,
+            // The whole way counts: `<L as T>::go` is an impl beside its type or its trait, and is not one inside of code,
+            // which rustc writes `hide::<impl T for L>::go` (`default_print_impl_path`, `rustc_middle/src/ty/print/mod.rs`).
+            // That one is `<app::L as T>::go` in the path of ploke, where an impl has no way of its own, and is matched
+            // strictly: rustc writes the arguments of its trait, and a piece of ploke that writes none can be another impl
+            // (`PartialEq<u8> for L` in code beside `PartialEq for L`).
+            _ => {
+                let in_code = self.way_from_code().len() != self.way.len();
+                same_way(self.way_from_code(), &key.function.way_from_code(), in_code)
+                    && self.item == key.function.item
+            }
+        }
+    }
+
+    /// The way without the code around an impl inside of it, which rustc writes in the form of an impl: `hide::<impl T for
+    /// L>::go` and `<app::L as T>::go` are then the same, an impl for a type and a trait, of which there is one.
+    fn way_from_code(&self) -> &[Part] {
+        let in_code =
+            self.way.len() > 1 && matches!(self.way.last(), Some(Part::Impl { bare: true, .. }));
+        match in_code {
+            true => &self.way[self.way.len() - 1..],
+            false => &self.way[..],
         }
     }
 
@@ -400,7 +422,7 @@ impl Closure {
 
 /// Whether two ways are the same. `?` in the way of ploke stands for an impl whose header it does not know, and is any impl.
 /// The type and the trait of an impl are compared by [`same_name`]: `V<u16>` and `V<u8>` are two impls.
-fn same_way(a: &[Part], b: &[Part]) -> bool {
+fn same_way(a: &[Part], b: &[Part], strict: bool) -> bool {
     a.len() == b.len()
         && a.iter().zip(b).all(|(a, b)| match (a, b) {
             (
@@ -414,6 +436,7 @@ fn same_way(a: &[Part], b: &[Part]) -> bool {
                 same_name(
                     ty.last().map(String::as_str),
                     ty_b.last().map(String::as_str),
+                    false,
                 ) && same_name(
                     of_trait
                         .as_ref()
@@ -423,7 +446,12 @@ fn same_way(a: &[Part], b: &[Part]) -> bool {
                         .as_ref()
                         .and_then(|path| path.last())
                         .map(String::as_str),
+                    strict,
                 )
+            }
+            // A type in the way: `W::<L>::go` is `W::go`, and the path of ploke writes the parameters of the type, `W<u8>`.
+            (Part::Named(a), Part::Named(b)) => {
+                same_name(Some(a.as_str()), Some(b.as_str()), false)
             }
             _ => a == b || matches!(b, Part::Unknown) && matches!(a, Part::Impl { .. }),
         })
@@ -431,8 +459,9 @@ fn same_way(a: &[Part], b: &[Part]) -> bool {
 
 /// Two names of a type or a trait, each with the arguments of its generic when they are written: the same when the names
 /// are, and the arguments too when both write them. The path of ploke does not always have them (`impl T for ext::L<u16>`
-/// is `<app::L as T>::go`), and rustc always has.
-fn same_name(a: Option<&str>, b: Option<&str>) -> bool {
+/// is `<app::L as T>::go`), and rustc always has. Strictly, both have to write them: for an impl inside of code, a piece of
+/// ploke that writes none can be another impl.
+fn same_name(a: Option<&str>, b: Option<&str>, strict: bool) -> bool {
     /// The name, and what stands in `<..>` after it.
     fn name_args(name: &str) -> (&str, Option<&str>) {
         name.split_once('<')
@@ -442,7 +471,12 @@ fn same_name(a: Option<&str>, b: Option<&str>) -> bool {
         (Some(a), Some(b)) => {
             let (name_a, args_a) = name_args(a);
             let (name_b, args_b) = name_args(b);
-            name_a == name_b && (args_a.is_none() || args_b.is_none() || args_a == args_b)
+            name_a == name_b
+                && match (args_a, args_b) {
+                    (Some(a), Some(b)) => a == b,
+                    (None, None) => true,
+                    _ => !strict,
+                }
         }
         (None, None) => true,
         _ => false,
@@ -504,8 +538,11 @@ fn split_path(path: &str) -> Vec<String> {
                 at = end + 1;
                 continue;
             }
+            // What a generic was given, `W::<L>::go`, is left out, and makes no part of its own.
             ':' if !own && bytes.get(at + 1) == Some(&':') => {
-                segments.push(std::mem::take(&mut now));
+                if !now.is_empty() {
+                    segments.push(std::mem::take(&mut now));
+                }
                 at += 2;
                 continue;
             }
@@ -592,7 +629,10 @@ fn type_path(path: &str) -> Vec<String> {
         .trim_start_matches("mut ")
         .trim_start_matches("dyn ")
         .trim_start_matches('{')
-        .trim_start_matches("closure@");
+        .trim_start_matches("closure@")
+        .replace(' ', "");
+    // A lifetime is no part of the type here: rustc writes `&'static T` and the path of ploke `&'staticT`.
+    let path = path.trim_start_matches("'static").trim_start_matches("'_");
     let args = path.find('<').map(|at| &path[at..]).unwrap_or_default();
     let names = path.find('<').map_or(path, |at| &path[..at]);
     let mut way: Vec<String> = split_path(names)
@@ -797,7 +837,7 @@ impl Judged {
         for (function, open) in &self.unmatched {
             all.push(format!(
                 "not matched {function} ({})",
-                if *open { "open" } else { "MISSED" }
+                if *open { "open" } else { "no gap" }
             ));
         }
         for (path, certain) in &self.not_run {
@@ -904,9 +944,10 @@ fn hits(nodes: &[Node], entry: &Function) -> Vec<usize> {
 
 /// The gaps on the way that hide a function of rustc of which no piece has the code: the piece and the number of the gap in
 /// it. What the function runs is not here then, and can be anything. That is so when no piece is named like the function. It is
-/// so also when the only pieces so named run nothing, a leaf without a gap being code that was read and calls nothing, and a
-/// macro is open near the leaf: the macro can have made the function in the impl or the trait around it ([`is_near`]). A leaf
-/// with no macro near is taken for what runs, and the function is open by its name only.
+/// so also when the only pieces so named run nothing: a leaf without a gap is code that was read and calls nothing, and what
+/// rustc runs is not that, when a macro is open near the leaf, which can have made the function in the impl or the trait around
+/// it ([`is_near`]), or when rustc writes the function as an impl inside of code, whose code is never beside the type. A leaf
+/// with neither is taken for what runs, and the function is open by its name only.
 fn wild_gaps(
     nodes: &[Node],
     reached: &BTreeMap<usize, usize>,
@@ -937,9 +978,16 @@ fn wild_gaps(
     for (entry, hits) in ran.iter().zip(hits_of) {
         let function = entry.normal();
         let is_known = |number: usize| reached.contains_key(&number) || !runs_nothing(number);
+        // The code of a function that rustc writes as an impl inside of code is not beside the type, so a leaf there with
+        // the same name is not what runs.
+        let in_code = function.way.len() > 1
+            && matches!(function.way.last(), Some(Part::Impl { bare: true, .. }));
         let unknown = match hits.first() {
             None => true,
-            Some(_) => !hits.iter().copied().any(is_known) && hits.iter().copied().any(macro_near),
+            Some(_) => {
+                !hits.iter().copied().any(is_known)
+                    && (in_code || hits.iter().copied().any(macro_near))
+            }
         };
         if !unknown {
             continue;
@@ -1159,6 +1207,21 @@ mod tests {
             )
         );
         assert_eq!(parts("g::<L>"), (vec![], Item::Named("g".into())));
+        assert_eq!(
+            parts("W::<L>::go"),
+            (vec![Part::Named("W".into())], Item::Named("go".into()))
+        );
+        assert_eq!(
+            parts("<L as Sum>::sum::<L>"),
+            (
+                vec![Part::Impl {
+                    ty: vec!["L".into()],
+                    of_trait: Some(vec!["Sum".into()]),
+                    bare: false
+                }],
+                Item::Named("sum".into())
+            )
+        );
         assert_eq!(
             parts("start::<hide::I>"),
             (vec![], Item::Named("start".into()))
@@ -1380,16 +1443,37 @@ mod tests {
         assert!(!is("<L as V<u16>>::go", "<app::L as app::V<u8>>::go"));
         assert!(is("<L<u16> as T>::go", "<app::L as app::T>::go"));
         assert!(!is("<L<u16> as T>::go", "<app::L<u8> as app::T>::go"));
-        assert!(!is(
+        assert!(is("hide::<impl H for L>::hi", "<app::L as app::H>::hi"));
+        assert!(is(
             "hide::<impl V<u16> for L>::go",
             "<app::L as app::V<u16>>::go"
+        ));
+        assert!(!is(
+            "hide::<impl PartialEq<u8> for L>::eq",
+            "<app::L as app::PartialEq>::eq"
+        ));
+        assert!(!is(
+            "hide::<impl V<u16> for L>::go",
+            "<app::L as app::V<u8>>::go"
         ));
         assert!(is(
             "hide::<impl V<u16> for L>::go",
             "app::hide::<impl V<u16> for L>::go"
         ));
+
         assert!(is("<impl L>::go", "app::L::go"));
-        assert!(!is("hide::<impl L>::go", "app::L::go"));
+        assert!(is("hide::<impl L>::go", "app::L::go"));
+        assert!(is("A::{constant#0}::<impl L>::go", "app::L::go"));
+        assert!(is("W::<L>::go", "app::W<u8>::go"));
+        assert!(!is("W::<L>::go", "app::V<u8>::go"));
+        assert!(is(
+            "<&'static T as Give>::go",
+            "<app::&'static T as app::Give>::go"
+        ));
+        assert!(is(
+            "<&'static T as Give>::go",
+            "<app::&'staticT as app::Give>::go"
+        ));
     }
 
     /// A gap by name that hides nothing that rustc runs is doubtful: what ran under that name is not here, and can be
