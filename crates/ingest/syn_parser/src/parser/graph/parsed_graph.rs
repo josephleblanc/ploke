@@ -322,7 +322,9 @@ impl ParsedCodeGraph {
                     | ScriptDoubt::InputChanged(_)
                     | ScriptDoubt::EnvChanged(_)
                     | ScriptDoubt::ManifestChanged(_)
-                    | ScriptDoubt::DependencyChanged(_)),
+                    | ScriptDoubt::DependencyChanged(_)
+                    | ScriptDoubt::Unread(_)
+                    | ScriptDoubt::BuiltWith(_)),
                 ) => Some(format!(
                     "`{name}`: {doubt}. What it gave then still counts. `cargo check` runs it again"
                 )),

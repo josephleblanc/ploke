@@ -141,7 +141,8 @@ impl ScriptSettings {
                 | ScriptDoubt::EnvChanged(_)
                 | ScriptDoubt::ManifestChanged(_)
                 | ScriptDoubt::DependencyChanged(_)
-                | ScriptDoubt::Unread(_),
+                | ScriptDoubt::Unread(_)
+                | ScriptDoubt::BuiltWith(_),
             ) => Self::Old {
                 settings,
                 differing: None,
