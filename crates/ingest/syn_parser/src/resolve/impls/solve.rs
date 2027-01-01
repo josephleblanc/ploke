@@ -395,6 +395,19 @@ impl<'s, 'a> Solver<'s, 'a> {
         ty
     }
 
+    /// [`Self::open_as_vars`] for the arguments of a trait.
+    pub(super) fn open_trait_as_vars(&mut self, of: &TraitRef) -> TraitRef {
+        let args = of.args.iter().map(|arg| match arg {
+            Arg::Type(Ty::Open(None | Some(OpenId::Written(AnyTypeId::Inferred(_))))) => {
+                self.new_var_for(arg)
+            }
+            Arg::Const(Const::Written(text)) if text == "_" => self.new_var_for(arg),
+            Arg::Type(ty) => Arg::Type(self.open_as_vars(ty)),
+            Arg::Const(_) => arg.clone(),
+        });
+        of.with_args(args.collect())
+    }
+
     pub(super) fn mark(&self) -> Mark {
         Mark {
             changes: self.changes.len(),
@@ -1809,6 +1822,13 @@ impl<'s, 'a> Solver<'s, 'a> {
         }
         if let Some(doubt) = impls.hidden_impl((ty, of_trait), &self.numbers) {
             return Ok(Choice::Maybe(vec![doubt]));
+        }
+        // For a type of another package, as for one of ours below: a macro call or a file that is not read beside it can
+        // write the impl, which only its package may (E0321), with `unsafe` for `Send` and `Sync` and without for the others.
+        if let Ty::Item(TypeKey::Std(id), _) = ty
+            && let Some(unread) = impls.links.known.unread_on(*id)
+        {
+            return Ok(Choice::Maybe(vec![Doubt::Unread(unread)]));
         }
         let parts = match ty {
             Ty::Item(TypeKey::Own(id), args) => {

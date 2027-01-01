@@ -26,6 +26,7 @@ const BASE: &str = "
     impl Make<u8> for Wire { fn make(&self) -> u8 { 1 } }
     pub struct Dark;
     pub struct Dusk;
+    pub struct Raw(*const u8);
     const _: () = { impl Glow for Dusk {} };
     pub fn go() {
         impl Glow for Dark {}
@@ -71,8 +72,11 @@ const NOISY: &str = "
     #[macro_export]
     macro_rules! quiet { () => {} }
     absent::make!();
-    pub struct Loud;
+    pub struct Loud(*const u8);
     impl Loud { #[gone::swap] pub fn own(&self) -> u8 { 1 } }
+    pub enum Ring { Raw(*const u8), None }
+    pub union Bulk { raw: *const u8, at: usize }
+    pub type Plain = Loud;
     #[gone::swap] pub trait Dim: Clone { type Out: Clone; fn dim(&self) -> u8 { 1 } }
     #[gone::swap] pub type Same = Loud;";
 /// All that it depends on is known, and that is nothing.
@@ -109,6 +113,16 @@ fn with_packages(library: &str, types: &[&str], ask: impl FnOnce(&Impls<'_>, &[T
 /// `called`: the names of `noisy` and `still`.
 fn with_packages_called(
     [noisy, still]: [&str; 2],
+    library: &str,
+    types: &[&str],
+    ask: impl FnOnce(&Impls<'_>, &[Ty]),
+) {
+    with_packages_record(([noisy, still], &SMALL), library, types, ask);
+}
+
+/// The same, read with `record` in place of the list of `std` written by hand.
+fn with_packages_record(
+    ([noisy, still], record): ([&str; 2], &Arc<StdRecord>),
     library: &str,
     types: &[&str],
     ask: impl FnOnce(&Impls<'_>, &[Ty]),
@@ -157,7 +171,7 @@ fn with_packages_called(
     let mut output = try_run_phases_and_merge(&folder.join("top")).expect("a package");
     let mut graph = output.extract_merged_graph().expect("a graph");
     let trees = output.extract_module_trees();
-    read_with(&mut graph, &SMALL);
+    read_with(&mut graph, record);
     let context = graph.crate_context.as_ref().expect("a context");
     let packages = KnownPackages::in_home(folder.join("cargo"));
     let mut records = PackageRecords::new(&packages, context);
@@ -822,4 +836,81 @@ fn who_has_the_same_packages_shares_what_is_known_of_them() {
     let [one, again, less] = ["top", "top", "aside"].map(&mut shared);
     assert!(std::sync::Arc::ptr_eq(&one, &again));
     assert!(!std::sync::Arc::ptr_eq(&one, &less));
+}
+
+/// An auto trait is decided by an impl, if the package of the type can have one that is not read, and else by what is in the
+/// type (`disqualify_auto_trait_candidate_due_to_possible_impl` in rustc). The macro call in `noisy` can write
+/// `unsafe impl Send for Loud`, and `impl Unpin for Loud` without `unsafe`. So the `*const u8` in `Loud` says nothing. Only
+/// the package of the type can have such an impl for it (E0321), so nothing beside a type of `base` counts.
+#[test]
+fn unread_code_beside_a_type_of_another_package_leaves_auto_traits_open() {
+    let library = "
+        use noisy::{Bulk, Loud, Plain, Ring};
+        pub struct Holds(Loud);
+        pub type Alias = Plain;
+        fn loud() where Loud: Send {}
+        fn loud_sync() where Loud: Sync {}
+        fn ring() where Ring: Send {}
+        fn bulk() where Bulk: Sync {}
+        fn plain() where Plain: Send {}
+        fn alias() where Alias: Sync {}
+        fn holds() where Holds: Send {}
+        fn boxed() where Box<Loud>: Send {}
+        fn calm() where still::Calm: Send {}
+        fn raw() where base::Raw: Send {}
+        fn lamp() where base::Lamp: Send {}
+        fn wire() where base::Wire: Sync {}
+        fn colour() where base::parts::Colour: Send {}";
+    let open = [
+        "loud",
+        "loud_sync",
+        "ring",
+        "bulk",
+        "plain",
+        "alias",
+        "holds",
+    ];
+    let unread = "macro call absent::make! in noisy";
+    let lost = "item mod lost ; that is not read in still";
+    for record in [&SMALL, &super::whole::WHOLE] {
+        with_packages_record((["noisy", "still"], record), library, &[], |impls, _| {
+            for name in open {
+                assert_eq!(answer_of(impls, name), Err(unread.to_string()), "{name}");
+            }
+            // The list of `std` written by hand has no `Send` for `Box`.
+            if !Arc::ptr_eq(record, &SMALL) {
+                assert_eq!(answer_of(impls, "boxed"), Err(unread.to_string()));
+            }
+            // `mod lost;` of `still` can hold the impl too.
+            assert_eq!(answer_of(impls, "calm"), Err(lost.to_string()));
+            // The `*const u8` in `Raw` says "no", as `base` is read completely.
+            assert_eq!(answer_of(impls, "raw"), Ok(false));
+            for name in ["lamp", "wire", "colour"] {
+                assert_eq!(answer_of(impls, name), Ok(true), "{name}");
+            }
+        });
+    }
+    // The list of `std` written by hand has no `Unpin` and no `UnwindSafe`.
+    let library = "
+        use noisy::Loud;
+        use std::panic::{RefUnwindSafe, UnwindSafe};
+        fn unpin() where Loud: Unpin {}
+        fn unwind() where Loud: UnwindSafe {}
+        fn ref_unwind() where &Loud: RefUnwindSafe {}
+        fn raw_unpin() where base::Raw: Unpin {}";
+    with_packages_record(
+        (["noisy", "still"], &super::whole::WHOLE),
+        library,
+        &[],
+        |impls, _| {
+            for name in ["unpin", "unwind", "ref_unwind"] {
+                assert_eq!(
+                    answer_of(impls, name),
+                    Err("macro call absent::make! in noisy".to_string()),
+                    "{name}"
+                );
+            }
+            assert_eq!(answer_of(impls, "raw_unpin"), Ok(true));
+        },
+    );
 }

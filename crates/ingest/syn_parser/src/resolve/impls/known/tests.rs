@@ -10,8 +10,8 @@ use ploke_core::Answer;
 use ploke_mbe::Edition;
 
 use super::super::{
-    CodeOwner, Doubt, FieldLookup, Impls, Member, MethodName, OutsideLinks, OutsideMethod,
-    StdRecord, Ty,
+    CodeOwner, Doubt, FieldLookup, Impls, Member, Method, MethodName, Operation, OutsideLinks,
+    OutsideMethod, StdRecord, Ty,
     methods::{Declared, Runs},
     solve::Solver,
     ty::{Arg, Const, PackageId, TypeKey},
@@ -918,6 +918,136 @@ fn an_index_that_is_never_converted_does_not_fit_an_unread_impl() {
         let unread = "an impl can be inside of code";
         let ends: Vec<_> = ends.collect();
         assert_eq!(ends, ["[u8]", "[u8]", unread, unread]);
+    });
+}
+
+/// Where rustc asks whose type it is, `Box<T, A>` counts as `T`: only the first argument is looked at (`OrphanChecker::visit_ty`,
+/// `rustc_next_trait_solver/src/coherence.rs`). With the whole record `Box` has the allocator as a second one. `Pin` counts as its
+/// argument, `&` and `&mut` as what they point to, and `Vec`, `Rc` and `Arc` as themselves.
+#[test]
+fn a_box_with_its_allocator_counts_as_what_is_in_it() {
+    let library = "pub struct Lamp; http::make!(Lamp);";
+    let unread = "macro call";
+    for record in [&SMALL, &whole::WHOLE] {
+        let is_small = Arc::ptr_eq(record, &SMALL);
+        // The list of `std` written by hand has `Box<T, A: Allocator = Global>` too, and no `Pin` and no `Add`.
+        let mut local = vec!["Lamp", "Box<Lamp>", "Box<Box<Lamp>>", "&Lamp", "&mut Lamp"];
+        let mut foreign = Vec::new();
+        if !is_small {
+            local.extend(["std::pin::Pin<Lamp>", "std::pin::Pin<Box<Lamp>>"]);
+            foreign.extend([
+                "Vec<Lamp>",
+                "std::rc::Rc<Lamp>",
+                "std::sync::Arc<Lamp>",
+                "Box<[Lamp]>",
+            ]);
+        }
+        // Whether the package of `Lamp` can have the impl, which is not read. Each question is asked twice, in its own
+        // function, so that one answer does not come from the other.
+        let text = |prefix: &str| {
+            let lines = local.iter().chain(&foreign).enumerate();
+            lines
+                .map(|(at, wrapper)| {
+                    format!("fn {prefix}{at}() where {wrapper}: std::ops::Add<u8> {{}}")
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let library = format!("{library}\n{}\n{}", text("a"), text("b"));
+        with_types_and(("2021", record), &library, &[], |impls, _| {
+            let because = |name: &str| {
+                let node = impls.functions.values().find(|node| node.name == name);
+                let site = impls.site(CodeOwner::Function(node.expect("a function").id));
+                let site = site.expect("a site");
+                let found = impls.hold(&[], site.known()).expect("an answer");
+                found.map_err(|doubts| {
+                    let reasons = doubts.iter().map(|doubt| impls.reason(doubt));
+                    reasons.collect::<Vec<_>>()
+                })
+            };
+            for prefix in ["a", "b"] {
+                for (at, wrapper) in local.iter().enumerate() {
+                    let reasons = because(&format!("{prefix}{at}")).expect_err("it is open");
+                    assert!(
+                        reasons.contains(&unread.to_string()),
+                        "{wrapper}: {reasons:?}"
+                    );
+                }
+                for (at, wrapper) in foreign.iter().enumerate() {
+                    let found = because(&format!("{prefix}{}", local.len() + at));
+                    // Only `core` and `alloc` can have it, and both are read.
+                    assert_eq!(found, Ok(false), "{wrapper}");
+                }
+            }
+        });
+    }
+}
+
+/// The name of the method that an operation runs.
+fn named(method: &Method) -> String {
+    match &method.declared {
+        Declared::Outside(path) => path.join("::"),
+        Declared::Unnamed(name) => name.clone(),
+        Declared::Here(_) => "here".to_string(),
+    }
+}
+
+/// What `*x` runs and gives for the type of each `ask`.
+fn by_a_star(impls: &Impls<'_>, types: &[Ty]) -> Vec<String> {
+    types
+        .iter()
+        .enumerate()
+        .map(|(at, ty)| {
+            let node = impls
+                .functions
+                .values()
+                .find(|node| node.name == format!("ask{at}"));
+            let site = impls.site(CodeOwner::Function(node.expect("a function").id));
+            let outcome = impls
+                .operation(
+                    &site.expect("a site"),
+                    ty,
+                    Operation::Deref { is_written: false },
+                )
+                .expect("an answer");
+            let Answer::All(runs) = &outcome.runs else {
+                panic!("{at} {}: {:?}", impls.text(ty), outcome.runs);
+            };
+            let runs = runs.iter().map(named).collect::<Vec<_>>();
+            let Answer::All(given) = &outcome.ty else {
+                panic!("{at} {}: {:?}", impls.text(ty), outcome.ty);
+            };
+            format!("{runs:?} -> {}", impls.text(given))
+        })
+        .collect()
+}
+
+/// `*x` of a `Box` is part of the language and no call, also with the allocator. `*x` of a `Pin<Box<T>>` is the `Deref` of `Pin`.
+#[test]
+fn what_a_box_and_a_pin_box_give_by_a_star() {
+    let library = "pub struct Lamp; impl std::ops::Deref for Lamp { type Target = u8; fn deref(&self) -> &u8 { &0 } }";
+    // The list of `std` written by hand has `Box<T, A: Allocator = Global>` too, and no `Pin`.
+    let types = ["Box<Lamp>", "Box<u8>"];
+    with_types_and(("2021", &SMALL), &library, &types, |impls, types| {
+        assert_eq!(by_a_star(impls, &types), ["[] -> Lamp", "[] -> u8"]);
+    });
+    let types = [
+        "Box<Lamp>",
+        "std::pin::Pin<Box<Lamp>>",
+        "Box<Box<Lamp>>",
+        "std::pin::Pin<Lamp>",
+    ];
+    with_types_and(("2021", &whole::WHOLE), &library, &types, |impls, types| {
+        let deref = "std::ops::Deref::deref";
+        let expected = [
+            "[] -> Lamp",
+            &format!("[\"{deref}\"] -> Lamp"),
+            "[] -> std::boxed::Box<Lamp, std::alloc::Global>",
+            // The `deref` of `Pin` calls that of `Lamp`.
+            &format!("[\"{deref}\", \"{deref}\"] -> u8"),
+        ]
+        .map(String::from);
+        assert_eq!(by_a_star(impls, &types), expected);
     });
 }
 
