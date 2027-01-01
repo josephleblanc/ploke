@@ -1,5 +1,5 @@
-# Case, whether it runs the door, and its own functions that rustc compiles into it. Made by
-# `cargo xtask compare-rustc --record-reach`
+# Case, whether it runs the door, and the functions of its own packages that rustc compiles into it. Made by
+# `cargo xtask check-reach --programs --ask-rustc`
 coercion_let	door	<L as std::ops::Deref>::deref; door; main; start
 coercion_argument	door	<L as std::ops::Deref>::deref; door; main; start; take
 coercion_return	door	<L as std::ops::Deref>::deref; door; get; main; start
@@ -204,7 +204,7 @@ struct_with_braces_beside_a_glob_of_another_package	door	main; start
 trait_in_a_block_for_two_builds	door	main; start
 macro_called_like_a_function	door	door; m::run; main; start
 glob_through_a_name_for_two_builds_of_this_package	door	door; m::run; main; start
-trait_from_a_module_that_a_block_imports	door	door; main; start
+trait_from_a_module_that_a_block_imports	door	<u8 as a::t::Go>::go; door; main; start
 glob_of_an_inner_block_beside_a_local_variable	door	door; g::x; main; start
 function_of_an_inner_block_beside_a_local_variable	door	door; main; start; start::x
 function_for_tests_beside_a_glob	door	b::run; door; main; start
@@ -275,7 +275,7 @@ scalar_hash_runs_our_hasher	door	<Own as std::hash::Hasher>::write_u8; door; mai
 scalar_hash_runs_our_write	door	<Own as std::hash::Hasher>::write; <Own as std::hash::Hasher>::write_u8; door; main; start
 scalar_hash_in_a_derive	door	<H as std::hash::Hash>::hash::<Own>; <Own as std::hash::Hasher>::write; <Own as std::hash::Hasher>::write_u32; door; main; start
 scalar_compared_with_ours	door	<impl std::cmp::PartialEq<L> for u8>::eq; door; main; start
-scalar_order_with_ours	door	<f64 as std::cmp::PartialOrd<L>>::lt; <impl std::cmp::PartialOrd<L> for f64>::partial_cmp; door; main; start
+scalar_order_with_ours	door	<impl std::cmp::PartialOrd<L> for f64>::partial_cmp; door; main; start
 scalar_beside_ours_clone	door	<H as std::clone::Clone>::clone; <L as std::clone::Clone>::clone; door; main; start
 scalar_beside_ours_default	door	<H as std::default::Default>::default; <L as std::default::Default>::default; door; main; start
 scalar_reference_to_ours_clone	door	<L as std::clone::Clone>::clone; door; main; start
@@ -309,3 +309,82 @@ package_named_in_code_library_unused	-	main; start
 package_named_in_code_by_the_binary_alone	-	main; names
 package_named_in_code_member	door	main; start
 package_named_in_code_member_unused	-	main; start
+inside_option_clone	door	<L as std::clone::Clone>::clone; door; main; start
+inside_option_cloned	door	<L as std::clone::Clone>::clone; door; main; start
+inside_option_clone_from	door	<L as std::clone::Clone>::clone; <L as std::clone::Clone>::clone_from; door; main; start
+inside_option_clone_as_value	door	<L as std::clone::Clone>::clone; door; main; start
+inside_result_clone	door	<L as std::clone::Clone>::clone; door; main; start
+inside_tuple_clone	door	<L as std::clone::Clone>::clone; door; main; start
+inside_nested_clone	door	<L as std::clone::Clone>::clone; door; main; start
+inside_option_eq	door	<L as std::cmp::PartialEq>::eq; door; main; start
+inside_option_ne	door	<L as std::cmp::PartialEq>::eq; door; main; start
+inside_result_eq	door	<L as std::cmp::PartialEq>::eq; door; main; start
+inside_tuple_eq	door	<L as std::cmp::PartialEq>::eq; door; main; start
+inside_reference_eq	door	<L as std::cmp::PartialEq>::eq; door; main; start
+inside_option_cmp	door	<L as std::cmp::Ord>::cmp; door; main; start
+inside_tuple_partial_cmp	door	<L as std::cmp::Ord>::cmp; <L as std::cmp::PartialOrd>::partial_cmp; door; main; start
+inside_reference_cmp	door	<L as std::cmp::Ord>::cmp; door; main; start
+inside_less_by_cmp	door	<L as std::cmp::Ord>::cmp; <L as std::cmp::PartialOrd>::partial_cmp; door; main; start
+inside_max_by_cmp	door	<L as std::cmp::Ord>::cmp; <L as std::cmp::Ord>::max; <L as std::cmp::PartialOrd>::lt; <L as std::cmp::PartialOrd>::partial_cmp; door; main; start
+inside_option_hash	door	<L as std::hash::Hash>::hash::<std::hash::DefaultHasher>; door; main; start
+inside_reference_hash	door	<L as std::hash::Hash>::hash::<std::hash::DefaultHasher>; door; main; start
+inside_tuple_default	door	<L as std::default::Default>::default; door; main; start
+inside_unwrap_or_default	door	<L as std::default::Default>::default; door; main; start
+inside_result_dropped	door	<L as std::ops::Drop>::drop; door; main; start
+inside_option_dropped	door	<L as std::ops::Drop>::drop; door; main; start
+inside_into	door	<L as std::convert::From<u8>>::from; door; main; start
+inside_closure	door	door; main; start; start::{closure#0}
+inside_function	door	door; loud; main; start
+inside_ordering_then	door	door; main; start; start::{closure#0}
+inside_function_pointer	door	door; go; main; start; start::{closure#0}
+inside_parameter	door	<L as std::clone::Clone>::clone; door; go::<L>; main; start
+inside_hasher	door	<L as std::hash::Hasher>::write; <L as std::hash::Hasher>::write_isize; <L as std::hash::Hasher>::write_u8; <L as std::hash::Hasher>::write_usize; door; main; start
+inside_allocator	door	<A as std::alloc::GlobalAlloc>::alloc; <A as std::alloc::GlobalAlloc>::alloc_zeroed; <A as std::alloc::GlobalAlloc>::dealloc; <A as std::alloc::GlobalAlloc>::realloc; _::__rust_alloc; _::__rust_alloc_zeroed; _::__rust_dealloc; _::__rust_realloc; door; main; start
+prelude_value_hidden_by_what_a_macro_makes	door	door; drop; main; start
+prelude_type_hidden_by_what_a_macro_makes	door	Option::from; door; main; start
+prelude_type_of_a_let_hidden_by_what_a_macro_makes	door	<Vec<u8> as std::iter::FromIterator<u8>>::from_iter::<std::array::IntoIter<u8, 1>>; door; main; start
+prelude_type_of_an_argument_hidden_by_what_a_macro_makes	door	<Vec<u8> as std::iter::FromIterator<u8>>::from_iter::<std::array::IntoIter<u8, 1>>; door; main; start
+package_hidden_by_what_a_macro_makes	door	door; main; start
+primitive_hidden_by_what_a_macro_makes	door	door; main; start
+prelude_hidden_behind_a_glob	door	all::drop; door; main; start
+prelude_trait_hidden_by_what_a_macro_makes	door	Clone::clone; door; main; start
+thread_local_before_a_glob	door	FOO::__rust_std_internal_init_fn; FOO::{constant#0}::{closure#1}; FOO::{constant#0}::{closure#1}::{closure#0}; door; first; main; start; start::{closure#0}
+quiet_thread_local_before_a_glob	-	FOO::__rust_std_internal_init_fn; FOO::{constant#0}::{closure#1}; FOO::{constant#0}::{closure#1}::{closure#0}; main; start; start::{closure#0}
+thread_local_with_a_drop_before_a_glob	door	<L as std::ops::Drop>::drop; FOO::__rust_std_internal_init_fn; FOO::{constant#0}::{closure#0}; FOO::{constant#0}::{closure#0}::{closure#0}; door; main; start; start::{closure#0}; start::{closure#0}::{closure#0}
+quiet_thread_local_with_a_drop_before_a_glob	-	<L as std::ops::Drop>::drop; FOO::__rust_std_internal_init_fn; FOO::{constant#0}::{closure#0}; FOO::{constant#0}::{closure#0}::{closure#0}; main; start; start::{closure#0}; start::{closure#0}::{closure#0}
+thread_local_of_a_const_before_a_glob	door	<L as std::ops::Drop>::drop; FOO::{constant#0}::{closure#0}; door; main; start; start::{closure#0}; start::{closure#0}::{closure#0}
+quiet_thread_local_of_a_const_before_a_glob	-	FOO::{constant#0}::{closure#1}; main; start; start::{closure#0}
+thread_local_the_second_before_a_glob	door	FOO::__rust_std_internal_init_fn; FOO::{constant#0}::{closure#1}; FOO::{constant#0}::{closure#1}::{closure#0}; door; first; main; start; start::{closure#0}
+quiet_thread_local_the_second_before_a_glob	-	FOO::__rust_std_internal_init_fn; FOO::{constant#0}::{closure#1}; FOO::{constant#0}::{closure#1}::{closure#0}; main; start; start::{closure#0}
+thread_local_by_another_name_before_a_glob	door	FOO::__rust_std_internal_init_fn; FOO::{constant#0}::{closure#1}; FOO::{constant#0}::{closure#1}::{closure#0}; door; first; main; start; start::{closure#0}
+quiet_thread_local_by_another_name_before_a_glob	-	FOO::__rust_std_internal_init_fn; FOO::{constant#0}::{closure#1}; FOO::{constant#0}::{closure#1}::{closure#0}; main; start; start::{closure#0}
+thread_local_of_another_module	door	door; first; low::FOO::__rust_std_internal_init_fn; low::FOO::{constant#0}::{closure#1}; low::FOO::{constant#0}::{closure#1}::{closure#0}; main; start; start::{closure#0}
+quiet_thread_local_of_another_module	-	low::FOO::__rust_std_internal_init_fn; low::FOO::{constant#0}::{closure#1}; low::FOO::{constant#0}::{closure#1}::{closure#0}; main; start; start::{closure#0}
+thread_local_that_is_private_by_a_glob	door	a::Loud::with::<{closure@src/main.rs:1:211: 1:219}>; door; main; start
+quiet_thread_local_that_is_private_by_a_glob	-	a::Quiet::with::<{closure@src/main.rs:1:244: 1:252}>; main; start
+thread_local_in_a_use_with_self	door	FOO::__rust_std_internal_init_fn; FOO::{constant#0}::{closure#1}; FOO::{constant#0}::{closure#1}::{closure#0}; door; first; main; start; start::{closure#0}
+quiet_thread_local_in_a_use_with_self	-	FOO::__rust_std_internal_init_fn; FOO::{constant#0}::{closure#1}; FOO::{constant#0}::{closure#1}::{closure#0}; main; start; start::{closure#0}
+thread_local_in_a_block_before_the_module	door	door; first; main; start; start::FOO::__rust_std_internal_init_fn; start::FOO::{constant#0}::{closure#1}; start::FOO::{constant#0}::{closure#1}::{closure#0}; start::{closure#0}
+quiet_thread_local_in_a_block_before_the_module	-	main; start; start::FOO::__rust_std_internal_init_fn; start::FOO::{constant#0}::{closure#1}; start::FOO::{constant#0}::{closure#1}::{closure#0}; start::{closure#0}
+thread_local_in_a_block_before_a_glob	door	door; first; main; start; start::FOO::__rust_std_internal_init_fn; start::FOO::{constant#0}::{closure#1}; start::FOO::{constant#0}::{closure#1}::{closure#0}; start::{closure#0}
+quiet_thread_local_in_a_block_before_a_glob	-	main; start; start::FOO::__rust_std_internal_init_fn; start::FOO::{constant#0}::{closure#1}; start::FOO::{constant#0}::{closure#1}::{closure#0}; start::{closure#0}
+thread_local_in_a_static_before_the_module	door	RUN::FOO::__rust_std_internal_init_fn; RUN::FOO::{constant#0}::{closure#1}; RUN::FOO::{constant#0}::{closure#1}::{closure#0}; RUN::run; RUN::run::{closure#0}; door; first; main; start
+quiet_thread_local_in_a_static_before_the_module	-	RUN::FOO::__rust_std_internal_init_fn; RUN::FOO::{constant#0}::{closure#1}; RUN::FOO::{constant#0}::{closure#1}::{closure#0}; RUN::run; RUN::run::{closure#0}; main; start
+thread_local_before_the_prelude	door	None::__rust_std_internal_init_fn; None::{constant#0}::{closure#1}; None::{constant#0}::{closure#1}::{closure#0}; door; first; main; start; start::{closure#0}
+quiet_thread_local_before_the_prelude	-	None::__rust_std_internal_init_fn; None::{constant#0}::{closure#1}; None::{constant#0}::{closure#1}::{closure#0}; main; start; start::{closure#0}
+thread_local_in_a_block_before_the_prelude	door	door; first; main; start; start::None::__rust_std_internal_init_fn; start::None::{constant#0}::{closure#1}; start::None::{constant#0}::{closure#1}::{closure#0}; start::{closure#0}
+quiet_thread_local_in_a_block_before_the_prelude	-	main; start; start::None::__rust_std_internal_init_fn; start::None::{constant#0}::{closure#1}; start::None::{constant#0}::{closure#1}::{closure#0}; start::{closure#0}
+thread_local_alone	door	FOO::__rust_std_internal_init_fn; FOO::{constant#0}::{closure#1}; FOO::{constant#0}::{closure#1}::{closure#0}; door; first; main; start; start::{closure#0}
+quiet_thread_local_alone	-	FOO::__rust_std_internal_init_fn; FOO::{constant#0}::{closure#1}; FOO::{constant#0}::{closure#1}::{closure#0}; main; start; start::{closure#0}
+thread_local_alone_in_a_block	door	door; first; main; start; start::FOO::__rust_std_internal_init_fn; start::FOO::{constant#0}::{closure#1}; start::FOO::{constant#0}::{closure#1}::{closure#0}; start::{closure#0}
+quiet_thread_local_alone_in_a_block	-	main; start; start::FOO::__rust_std_internal_init_fn; start::FOO::{constant#0}::{closure#1}; start::FOO::{constant#0}::{closure#1}::{closure#0}; start::{closure#0}
+thread_local_before_a_glob_of_another_package	door	FOO::__rust_std_internal_init_fn; FOO::{constant#0}::{closure#1}; FOO::{constant#0}::{closure#1}::{closure#0}; door; first; main; start; start::{closure#0}
+quiet_thread_local_before_a_glob_of_another_package	-	FOO::__rust_std_internal_init_fn; FOO::{constant#0}::{closure#1}; FOO::{constant#0}::{closure#1}::{closure#0}; main; start; start::{closure#0}
+use_with_self_before_a_glob_of_what_a_macro_makes	door	Foo::go; door; main; start
+use_of_another_module_before_a_glob_of_what_a_macro_makes	door	door; low::Foo::go; main; start
+use_with_self_before_a_glob_of_an_item_that_only_a_macro_reads	door	Foo::go; door; main; start
+use_of_another_module_before_a_glob_of_an_item_that_only_a_macro_reads	door	door; low::Foo::go; main; start
+thread_local_by_a_use_before_a_glob	door	door; first; low::FOO::__rust_std_internal_init_fn; low::FOO::{constant#0}::{closure#1}; low::FOO::{constant#0}::{closure#1}::{closure#0}; main; start; start::{closure#0}
+quiet_thread_local_by_a_use_before_a_glob	-	low::FOO::__rust_std_internal_init_fn; low::FOO::{constant#0}::{closure#1}; low::FOO::{constant#0}::{closure#1}::{closure#0}; main; start; start::{closure#0}
+use_of_a_function_beside_a_module_that_a_macro_makes	door	door; low::Foo::go; main; start
+package_use_of_a_struct_beside_a_function_that_a_macro_makes	door	main; start

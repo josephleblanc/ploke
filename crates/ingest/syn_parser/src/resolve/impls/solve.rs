@@ -408,6 +408,11 @@ impl<'s, 'a> Solver<'s, 'a> {
         of.with_args(args.collect())
     }
 
+    /// What holds where it is asked.
+    pub(super) fn goals(&self) -> &'s [Goal] {
+        self.known
+    }
+
     pub(super) fn mark(&self) -> Mark {
         Mark {
             changes: self.changes.len(),

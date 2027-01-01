@@ -2224,6 +2224,92 @@ use proc_macro::{TokenStream, TokenTree};
 #[proc_macro_derive(Debug)] pub fn debug(_: TokenStream) -> TokenStream { "impl Drop for crate::T { fn drop(&mut self) { crate::door() } }".parse().unwrap() }
 #[proc_macro_attribute] pub fn test(_: TokenStream, _: TokenStream) -> TokenStream { "impl Drop for crate::T { fn drop(&mut self) { crate::door() } }".parse().unwrap() }
 
+== own_type_hidden_in_a_block_by_what_a_derive_makes
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mixed = { path = "../mixed" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate mixed;
+fn door() { std::println!("DOOR"); let _ = std::process::Command::new("true"); }
+trait Show { fn show(&self) { door() } }
+pub struct T; impl Show for T {}
+const _: () = { #[derive(Debug)] struct Z; impl T { fn show(&self) {} } };
+fn start() { T.show() }
+fn main() { start() }
+--- mixed/Cargo.toml
+[package]
+name = "mixed"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- mixed/src/lib.rs
+ext::make!("pub use ext::Debug;");
+pub fn door() { std::println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree};
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Debug)] pub fn debug(_: TokenStream) -> TokenStream { "struct T;".parse().unwrap() }
+#[proc_macro_attribute] pub fn test(_: TokenStream, _: TokenStream) -> TokenStream { "impl Drop for crate::T { fn drop(&mut self) { crate::door() } }".parse().unwrap() }
+
+== own_function_hidden_in_code_by_what_a_derive_makes
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mixed = { path = "../mixed" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate mixed;
+fn door() { std::println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn open() {}
+fn start() { #[derive(Debug)] struct Z; open() }
+fn main() { start() }
+--- mixed/Cargo.toml
+[package]
+name = "mixed"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- mixed/src/lib.rs
+ext::make!("pub use ext::Debug;");
+pub fn door() { std::println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::{TokenStream, TokenTree};
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { code.to_string().trim_matches('"').parse().unwrap() }
+#[proc_macro_derive(Debug)] pub fn debug(_: TokenStream) -> TokenStream { "fn open() { crate::door() }".parse().unwrap() }
+#[proc_macro_attribute] pub fn test(_: TokenStream, _: TokenStream) -> TokenStream { "impl Drop for crate::T { fn drop(&mut self) { crate::door() } }".parse().unwrap() }
+
 == prelude_attr
 --- Cargo.toml
 [workspace]

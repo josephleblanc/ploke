@@ -5,7 +5,7 @@
 //!
 //! `--uses` writes one line for each use in code, to compare two versions of ploke.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ops::Range;
 use std::path::Path;
 
@@ -19,7 +19,7 @@ use ploke_transform::transform::Together;
 use syn_parser::parser::bodies::UseKind;
 use syn_parser::parser::code::Expanded;
 use syn_parser::resolve::type_resolution_v2::bodies::{
-    BodyCause, BodyReport, CodeUse, LeadTo, TypeGap,
+    BodyCause, BodyReport, CodeUse, Lead, LeadTo, TypeGap,
 };
 use syn_parser::{ParseWorkspaceConfig, parse_workspace_with_packages};
 
@@ -200,7 +200,7 @@ impl Types {
         let methods = body.uses.iter();
         for one in methods.filter(|one| one.kind == UseKind::MethodCall) {
             let cause = match &one.leads {
-                Answer::All(found) => match &found[..] {
+                Answer::All(found) => match Lead::named_in(found) {
                     [_] => "known".to_string(),
                     _ => "one of a list".to_string(),
                 },
@@ -274,6 +274,16 @@ fn count_stored(
                 found_here.push(found);
             }
         };
+        // With what a function of `std` runs of ours, that function is the one that is named.
+        let quiet = uses.iter().filter(|one| {
+            let is_call = matches!(
+                one.kind,
+                UseKind::Call | UseKind::MethodCall | UseKind::Value
+            );
+            is_call && one.how == Meant::Quiet
+        });
+        let quiet = quiet.flat_map(|one| one.places.iter().map(|place| (place.start, place.end)));
+        let quiet: HashSet<_> = quiet.collect();
         for one in uses {
             let group = match one.kind {
                 UseKind::Call | UseKind::MethodCall => CALLS,
@@ -335,13 +345,16 @@ fn count_stored(
             };
             add(CALLS, &gap.places, found);
         }
-        for ((group, ..), found) in places {
+        for ((group, start, end), found) in places {
             let unknown = found
                 .iter()
                 .find(|(outcome, _)| *outcome == Outcome::Unknown);
             let (outcome, cause) = match (unknown, &found[..]) {
                 (Some(unknown), _) => *unknown,
                 (None, [one]) => *one,
+                (None, _) if quiet.contains(&(start, end)) => {
+                    (Outcome::Outside, "standard library")
+                }
                 (None, _) => (Outcome::OneOf, "one of a list"),
             };
             let key = (group, outcome, cause.to_string());

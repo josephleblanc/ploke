@@ -34,18 +34,18 @@ pub enum End {
 
 /// From each item to others.
 #[derive(Default)]
-struct Links {
-    next: HashMap<Uuid, BTreeSet<Uuid>>,
-    ends: HashMap<Uuid, BTreeSet<End>>,
+pub struct Links {
+    pub next: HashMap<Uuid, BTreeSet<Uuid>>,
+    pub ends: HashMap<Uuid, BTreeSet<End>>,
 }
 
 /// From each item to those that can run, or that exist, because of it.
 #[derive(Default)]
 pub struct Reachable {
     /// What the code names, where exactly one item is meant.
-    exact: Links,
+    pub exact: Links,
     /// The whole rule. That something is in reach here is safe to say and clears nothing.
-    all: Links,
+    pub all: Links,
 
     /// Calls that stand where items could and are not expanded. They can add an impl for any type.
     pub everywhere: BTreeSet<End>,
@@ -64,6 +64,11 @@ fn pairs(db: &Database, script: &str) -> Result<HashMap<Uuid, Vec<Uuid>>, DbErro
         .map(|row| Ok((to_uuid(&row[0])?, to_uuid(&row[1])?)));
     let rows: Vec<_> = rows.collect::<Result<_, DbError>>()?;
     Ok(rows.into_iter().into_group_map())
+}
+
+/// From a type to the item that names it, in the same package or another.
+pub fn leads(db: &Database) -> Result<HashMap<Uuid, Vec<Uuid>>, DbError> {
+    pairs(db, &format!("{LEADS_TO}?[type, item] := leads[type, item]"))
 }
 
 fn text(value: &DataValue) -> String {

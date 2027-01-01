@@ -51,6 +51,9 @@ pub struct MacroCall {
     /// is so too if ploke has the rules of that macro, as it does not expand it there. Of a derive or an attribute: whether
     /// there can be one in what the macro is given beside the code that ploke reads.
     pub has_impl: bool,
+    /// Of a `name!(..)` among items: the names that `thread_local!` makes of what stands in the brackets. `None` if that macro
+    /// would not take it.
+    pub statics: Option<Vec<LocalStatic>>,
     /// Of a derive or an attribute: whether the macro is sure to have the source that was compared with what ploke knows of it, and
     /// so has all that it uses. See `Packages::is_compared`.
     pub is_compared: bool,

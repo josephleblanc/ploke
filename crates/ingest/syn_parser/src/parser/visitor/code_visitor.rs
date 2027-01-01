@@ -42,6 +42,7 @@ use ploke_mbe::DeriveInput;
 use crate::parser::code::lower::can_have_impl;
 use crate::parser::expand::{CallKind, Entered, Entry, Hides, Marks, Source, StdMacro, Step};
 use crate::parser::nodes::AttributeInputId;
+use crate::parser::nodes::local_statics;
 use crate::parser::relations::*;
 use crate::parser::types::*;
 use crate::parser::visitor::calculate_cfg_hash_bytes;
@@ -202,7 +203,7 @@ impl<'a> CodeVisitor<'a> {
         }
         match (place.owner, &made.items[..]) {
             (MacroCallOwner::Impl(id), [syn::Item::Impl(around)]) => {
-                let items = self.impl_items(&around.items);
+                let items = self.impl_items(&around.items, around.defaultness.is_some());
                 self.state.add_impl_items(id, items);
             }
             (MacroCallOwner::Trait(id), [syn::Item::Trait(around)]) => {
@@ -297,7 +298,8 @@ impl<'a> CodeVisitor<'a> {
         // ANCHOR_END: method_from_impl_node
     }
 
-    fn impl_items(&mut self, items: &[syn::ImplItem]) -> AssocItems {
+    /// `is_default`: of a `default impl`, where each item is one.
+    fn impl_items(&mut self, items: &[syn::ImplItem], is_default: bool) -> AssocItems {
         let mut methods = Vec::new();
         let mut assoc_consts = Vec::new();
         let mut assoc_types = Vec::new();
@@ -323,19 +325,21 @@ impl<'a> CodeVisitor<'a> {
                     let written = Written::of(method);
                     let span = self.state.item_span(written.range.clone());
                     let has_inner = has_inner_attributes(&method.attrs);
-                    methods.push(
-                        self.impl_method(FunctionItem {
-                            attrs: &method.attrs,
-                            vis: &method.vis,
-                            sig: &method.sig,
-                            body: (!self.state.source.is_derived())
-                                .then(|| written.body(&method.block, has_inner)),
-                            code: Some(&method.block),
-                            span,
-                            text: written.text,
-                            block: None,
-                        }),
-                    );
+                    let node = self.impl_method(FunctionItem {
+                        attrs: &method.attrs,
+                        vis: &method.vis,
+                        sig: &method.sig,
+                        body: (!self.state.source.is_derived())
+                            .then(|| written.body(&method.block, has_inner)),
+                        code: Some(&method.block),
+                        span,
+                        text: written.text,
+                        block: None,
+                    });
+                    if is_default || method.defaultness.is_some() {
+                        self.state.note_default(node.id);
+                    }
+                    methods.push(node);
                 }
                 syn::ImplItem::Verbatim(tokens) => match BareMethod::read(tokens) {
                     Some(method) => {
@@ -1153,6 +1157,7 @@ impl<'a> CodeVisitor<'a> {
             argument: inside(&call.delimiter),
             in_extern_block: block.is_some(),
             has_impl: can_have_impl(call.tokens.clone()),
+            statics: local_statics(call.tokens.clone()),
         };
         let cfgs = [block.unwrap_or_default(), &cfgs].concat();
         if refused_derive(attrs, &self.state.decided).is_some() {
@@ -2508,8 +2513,8 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
         // Without `..`, so that a new field of `syn` does not compile until it is stored.
         let ItemImpl {
             attrs: _,
-            // `default impl`, which no version of Rust has yet in full. It is not stored.
-            defaultness: _,
+            // `default impl`, which no version of Rust has yet in full. Only the code in it keeps the word.
+            defaultness,
             unsafety,
             impl_token: _,
             generics: _,
@@ -2524,7 +2529,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             .as_ref()
             .map(|(_, path, _)| get_or_create_trait_ref(self.state, path));
 
-        let items = self.impl_items(&item_impl.items);
+        let items = self.impl_items(&item_impl.items, defaultness.is_some());
 
         // Process generic parameters for impl block
         let generic_params = self.state.process_generics(&item_impl.generics);

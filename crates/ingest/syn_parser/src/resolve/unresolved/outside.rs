@@ -268,6 +268,10 @@ impl<'a> ModuleNames<'a> {
         namespaces: &[Namespace],
         open: &mut FxHashSet<ImportNodeId>,
     ) -> Result<Vec<OutsidePath>, SynParserError> {
+        let user = match is_use {
+            true => user.asking(AskedBy::Use),
+            false => user,
+        };
         let mut place = user;
         let mut rest = path;
         let mut is_first = true;
@@ -279,6 +283,9 @@ impl<'a> ModuleNames<'a> {
             if !self.tree.paths_from_root()
                 && let Some((name, inside)) = after.split_first()
             {
+                if self.package_perhaps_there(name).is_some() {
+                    return Ok(Vec::new());
+                }
                 match self.crate_root(name) {
                     Some(root) => (place, rest, is_first) = (root, inside, false),
                     None => return Ok(vec![without_self(after)]),
@@ -302,6 +309,7 @@ impl<'a> ModuleNames<'a> {
 
         while let [name, after @ ..] = rest {
             place = place.definition();
+            let user = user.at_name(path.len() - rest.len());
             let is_last = after.iter().all(|name| name == "self");
             let namespaces = match is_last {
                 true => namespaces,
@@ -339,6 +347,9 @@ impl<'a> ModuleNames<'a> {
                 return Ok(found);
             }
             let is_first = std::mem::take(&mut is_first);
+            if found.is_empty() && is_first && self.package_perhaps_there(name).is_some() {
+                return Ok(Vec::new());
+            }
             let mut packages = Vec::new();
             let root = self.crate_root(name).filter(|_| is_first);
             if found.is_empty() && is_first && root.is_none() {

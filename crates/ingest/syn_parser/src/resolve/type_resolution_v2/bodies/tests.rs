@@ -84,8 +84,8 @@ fn a_body_gets_the_same_in_any_order() {
     }
 }
 
-/// `From::from` is declared in `std`, and our impl has the function. Where `std` has the impl too, what it runs can be ours
-/// in turn, so that stays the function of any impl.
+/// `From::from` is declared in `std`, and our impl has the function. Where `std` has the impl, its code says what runs, or it
+/// stays the function of any impl.
 #[test]
 fn a_function_of_a_trait_of_std_is_that_of_our_impl() {
     let text = "
@@ -121,7 +121,8 @@ fn go(lamps: Vec<Lamp>, cups: Vec<Cup>) {
         (How::One, of_lamp.clone()),
         (How::One, of_number.clone()),
         any(["std", "string", "ToString", "to_string"]),
-        any(["std", "convert", "From", "from"]),
+        // `impl<T> From<T> for T` gives back what it gets.
+        (How::Quiet, any(["std", "convert", "From", "from"]).1),
     ];
     let uses = code.bodies.iter().flat_map(|body| &body.uses);
     let values = uses.filter(|one| one.kind == UseKind::Value && one.path.len() > 1);
@@ -132,9 +133,9 @@ fn go(lamps: Vec<Lamp>, cups: Vec<Cup>) {
     assert_eq!(leads.collect::<Vec<Vec<_>>>().concat(), wanted);
 }
 
-/// A trait of `std` that is called by its path runs what the type has, and the type comes from all that the code says. With an
-/// impl of `std`, or for a type that only the caller knows, it stays that of any impl. Each certain one is what the real
-/// compiler ran.
+/// A trait of `std` that is called by its path runs what the type has, and the type comes from all that the code says. An impl of
+/// `std` runs nothing but what its code asks of the types, if all of that is known. If it is not, or for a type that only the
+/// caller knows, it stays that of any impl. Each certain one is what the real compiler ran.
 #[test]
 fn a_call_by_the_path_of_a_trait_of_std_is_that_of_our_impl() {
     let items = "
@@ -156,7 +157,6 @@ pub fn take(_: G) {}
 ";
     let clone = "clone::Clone::clone";
     let default = "default::Default::default";
-    let eq = "cmp::PartialEq::eq";
     let cases = [
         ("Clone::clone(&h.g);", "3"),
         ("::core::clone::Clone::clone(g);", "3"),
@@ -185,13 +185,19 @@ pub fn take(_: G) {}
         ("PartialEq::eq(g, &1u8);", "6"),
         ("PartialEq::<u8>::eq(g, &1);", "6"),
         // The default method, which calls `eq` of `G`.
-        ("PartialEq::ne(g, g);", "cmp::PartialEq::ne"),
-        ("PartialEq::eq(&Some(G), &None);", eq),
+        ("PartialEq::ne(g, g);", "quiet cmp::PartialEq::ne or 5"),
+        (
+            "PartialEq::eq(&Some(G), &None);",
+            "quiet cmp::PartialEq::eq or 5",
+        ),
         ("std::hash::Hash::hash(g, state);", "7"),
         ("let _: G = From::from(1u8);", "8"),
-        ("let _: G = From::from(G);", "convert::From::from"),
+        ("let _: G = From::from(G);", "quiet convert::From::from"),
         ("let _: String = From::from(G);", "9"),
-        ("let _: G = Into::into(1u8);", "convert::Into::into"),
+        (
+            "let _: G = Into::into(1u8);",
+            "quiet convert::Into::into or 8",
+        ),
         ("Iterator::next(&mut G);", "10"),
         ("Clone::clone(&Own(G));", "14"),
         ("Clone::clone(&missing());", clone),

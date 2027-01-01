@@ -1330,3 +1330,473 @@ fn a_function_as_a_value_has_its_arguments() {
         assert_eq!(found, [wanted], "{code}");
     }
 }
+
+/// An item that nobody has read comes before a package, the prelude and the built-in types, also if a macro makes it:
+/// `resolve_ident_in_lexical_scope` in rustc_resolve/src/ident.rs. The programs `*_hidden_by_what_a_macro_makes` and
+/// `own_script_prelude_function` in tests/rustc_reach run such an item.
+#[test]
+fn what_is_not_read_can_hide_a_name_from_outside() {
+    let code = "drop(1u8); Some(1); Vec::<u8>::new(); core::mem::drop(1); u8::max(1, 2);";
+    let names = [
+        "drop Call",
+        "Some Call",
+        "Vec::<u8>::new Call",
+        "core::mem::drop Call",
+        "u8::max Call",
+    ];
+    let is_call = |kind| kind == UseKind::Call;
+    for (around, is_open) in [
+        ("", false),
+        ("other::make!();", true),
+        ("mod inner { other::make!(); } use inner::*;", true),
+        (
+            "mod inner { pub use crate::deep::*; } mod deep { other::make!(); } use inner::*;",
+            true,
+        ),
+        // A module that the code does not read from.
+        ("mod inner { other::make!(); }", false),
+        // All of it is read.
+        (
+            "macro_rules! make { () => { struct More; } } make!();",
+            false,
+        ),
+    ] {
+        let text = format!("{around} fn go() {{ {code} }}");
+        let found = uses_of("2021", &text, is_call);
+        assert_eq!(found.len(), names.len(), "{found:?}");
+        for (found, name) in found.iter().zip(names) {
+            let wanted = format!("{name} ? macro?");
+            assert_eq!(found == &wanted, is_open, "{around}: {found}");
+        }
+    }
+    // An item or an import with the name is the one that is meant: a second one is refused (E0428, E0255).
+    for (around, code, wanted) in [
+        ("fn drop(_: u8) {}", "drop(1)", "drop Call Function@1"),
+        ("use std::mem::drop;", "drop(1)", "drop Call std::mem::drop"),
+        (
+            "use std::mem;",
+            "mem::drop(1)",
+            "mem::drop Call std::mem::drop",
+        ),
+        (
+            "",
+            "::std::mem::drop(1)",
+            "::std::mem::drop Call std::mem::drop",
+        ),
+    ] {
+        let text = format!("other::make!(); {around} fn go() {{ {code} }}");
+        assert_eq!(uses_of("2021", &text, is_call), [wanted], "{around}");
+    }
+}
+
+/// With a build script that never ran: what each use says that is called `name`, as it is written.
+fn uses_beside_a_script(text: &str, name: &str) -> Vec<String> {
+    uses_in_edition("2021", text, name)
+}
+
+fn uses_in_edition(edition: &str, text: &str, name: &str) -> Vec<String> {
+    let output = parse_with(edition, text, |folder| {
+        pin("1.101.0")(folder);
+        std::fs::write(folder.join("build.rs"), "fn main() {}").expect("file");
+    });
+    let all = uses_of_parsed(&output, text, |_| true);
+    let start = format!("{name} ");
+    all.into_iter()
+        .filter(|one| one.starts_with(&start))
+        .collect()
+}
+
+/// The name of the last call in `code`: `Cup::fill`, and `fill` of `cup.fill()`.
+fn last_call(code: &str) -> &str {
+    let before = code.rsplit_once('(').expect("a call").0;
+    let is_end = |c: char| !(c.is_alphanumeric() || "_:<>".contains(c));
+    let name = before.rsplit(is_end).next().expect("a part");
+    match name.ends_with(">::fill") {
+        true => "<Cup as Fill>::fill",
+        false => name,
+    }
+}
+
+/// Asserts that none of `cases`, the code around and the code of a function, has a certain answer for its last call.
+#[track_caller]
+fn all_are_open<'a>(cases: impl IntoIterator<Item = (String, &'a str)>) {
+    let mut wrong = Vec::new();
+    for (around, code) in cases {
+        let text = format!("{around} fn go() {{ {code} }}");
+        let found = uses_beside_a_script(&text, last_call(code));
+        // `any`: the one of a trait or that of an impl
+        let is_open = |one: &String| one.contains(" ? ") || one.contains(" any ");
+        if found.is_empty() || !found.iter().all(is_open) {
+            wrong.push((text, found));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// What is further out is only certain if nothing nearer can be there, and an item that only the build script could bring is
+/// known by name. In the programs `own_script_*` of tests/rustc_reach/scripts.txt rustc runs the nearer one.
+#[test]
+fn a_name_that_an_item_behind_a_script_can_have_is_open() {
+    let cases = [
+        // Values
+        ("#[cfg(loud)] fn drop(_: u8) {}", "drop(1)"),
+        ("#[cfg(loud)] const Some: fn(u8) = make;", "Some(1)"),
+        ("#[cfg(loud)] static Some: fn(u8) = make;", "Some(1)"),
+        ("#[cfg(loud)] struct Some(u8);", "Some(1)"),
+        ("#[cfg(loud)] extern \"C\" { fn drop(_: u8); }", "drop(1)"),
+        // Types and modules
+        ("#[cfg(loud)] struct String;", "String::new()"),
+        ("#[cfg(loud)] enum String {}", "String::new()"),
+        ("#[cfg(loud)] union String { a: u8 }", "String::new()"),
+        ("#[cfg(loud)] type String = Loud;", "String::new()"),
+        ("#[cfg(loud)] trait Default {}", "Default::default()"),
+        ("#[cfg(loud)] mod Vec {}", "Vec::new()"),
+        ("#[cfg(loud)] struct u8;", "u8::max_value()"),
+        ("#[cfg(loud)] mod core {}", "core::mem::drop(1)"),
+        (
+            "#[cfg(loud)] extern crate self as core;",
+            "core::mem::drop(1)",
+        ),
+        (
+            "#[cfg(loud)] extern crate self as core;",
+            "::core::mem::drop(1)",
+        ),
+        // Imports
+        (
+            "mod low { pub fn drop(_: u8) {} } #[cfg(loud)] use low::drop;",
+            "drop(1)",
+        ),
+        (
+            "mod low { pub fn on(_: u8) {} } #[cfg(loud)] use low::on as drop;",
+            "drop(1)",
+        ),
+        (
+            "mod low { pub fn drop(_: u8) {} } #[cfg(loud)] use low::{self, drop};",
+            "drop(1)",
+        ),
+        (
+            "mod low { pub fn drop(_: u8) {} } #[cfg(loud)] use low::*;",
+            "drop(1)",
+        ),
+        // By a glob of this package, in the module and in code
+        (
+            "mod low { #[cfg(loud)] pub fn drop(_: u8) {} } use low::*;",
+            "drop(1)",
+        ),
+        (
+            "mod low { pub fn on() {} } use low::*; #[cfg(loud)] fn on() {}",
+            "on()",
+        ),
+        (
+            "mod low { #[cfg(loud)] pub fn drop(_: u8) {} }",
+            "{ use low::*; drop(1) }",
+        ),
+        (
+            "mod low { pub fn drop(_: u8) {} }",
+            "{ #[cfg(loud)] use low::*; drop(1) }",
+        ),
+        // Variants, and what the other one of two with a name has
+        (
+            "enum Mode { #[cfg(loud)] Some(u8), Off } use Mode::*;",
+            "Some(1)",
+        ),
+        (
+            "enum Mode { #[cfg(loud)] Some(u8) } use Mode::*;",
+            "Some(1)",
+        ),
+        (
+            "enum Mode { #[cfg(loud)] Some(u8), Off }",
+            "{ use Mode::*; Some(1) }",
+        ),
+        (
+            "#[cfg(loud)] enum Mode { Some(u8) } #[cfg(not(loud))] enum Mode { Off } use Mode::*;",
+            "Some(1)",
+        ),
+        (
+            "#[cfg(loud)] mod low { pub fn drop(_: u8) {} } #[cfg(not(loud))] mod low {} use low::*;",
+            "drop(1)",
+        ),
+        (
+            "#[cfg(loud)] mod low { pub fn drop(_: u8) {} } #[cfg(not(loud))] mod low {}",
+            "{ use low::*; drop(1) }",
+        ),
+        // By a `use` of this package
+        (
+            "mod low { #[cfg(loud)] pub fn drop(_: u8) {} } use low::drop;",
+            "drop(1)",
+        ),
+        (
+            "mod low { #[cfg(loud)] pub fn drop(_: u8) {} #[cfg(not(loud))] pub mod drop {} } use low::drop;",
+            "drop(1)",
+        ),
+        // In the code itself
+        ("fn on() {}", "{ #[cfg(loud)] fn on() {} on() }"),
+        // Any name
+        ("#[cfg(loud)] other::make!();", "drop(1)"),
+        ("#[cfg(loud)] #[other::make] fn on() {}", "drop(1)"),
+    ];
+    all_are_open(cases.map(|(around, call)| (around.to_string(), call)));
+}
+
+/// `thread_local!` of `std` makes a const for each name in its brackets. In the programs `thread_local_*` of
+/// tests/rustc_reach/fool.txt rustc takes it, and runs its first value.
+#[test]
+fn a_name_that_thread_local_makes_is_open() {
+    let all = "mod all { pub struct Cup; pub static FOO: Cup = Cup; }";
+    let made = "thread_local! { static ONE: u8 = 1; pub static FOO: u8 = 2 }";
+    let code = "fn go() { FOO.with(|_| {}); }";
+    for text in [
+        format!("{all} use all::*; {made} {code}"),
+        format!("{all} mod low {{ pub use crate::all::*; {made} }} use low::*; {code}"),
+        format!("{all} use all::*; {made} use self::FOO as BAR; fn go() {{ BAR.with(|_| {{}}); }}"),
+        format!("{all} use all::*; mod low {{ {made} }} use low::FOO; {code}"),
+        format!("{all} use all::*; fn go() {{ {made} FOO.with(|_| {{}}); }}"),
+        format!("{all} use all::*; thread_local! {{ static FOO: u8 }} {code}"),
+    ] {
+        let name = if text.contains("BAR.") { "BAR" } else { "FOO" };
+        let found = uses_beside_a_script(&text, name);
+        let is_open = |one: &String| one.contains(" ? ");
+        assert!(
+            !found.is_empty() && found.iter().all(is_open),
+            "{text}: {found:?}"
+        );
+    }
+    // It makes no other name, no type, and none that is seen elsewhere.
+    for (text, name) in [
+        (format!("{made} fn go() {{ drop(1); }}"), "drop"),
+        (
+            format!(
+                "{all} use all::*; mod low {{ thread_local! {{ static FOO: u8 = 1; }} }} use low::*; {code}"
+            ),
+            "FOO",
+        ),
+        (
+            "thread_local! { static String: u8 = 1; } fn go() { String::new(); }".to_string(),
+            "String::new",
+        ),
+    ] {
+        let found = uses_beside_a_script(&text, name);
+        let is_known = |one: &String| !one.contains(" ? ") && !one.contains(" any ");
+        assert!(
+            !found.is_empty() && found.iter().all(is_known),
+            "{text}: {found:?}"
+        );
+    }
+}
+
+/// rustc refuses a `use` whose first name is made by a macro and also brought by a glob import (E0659). It says nothing for a name
+/// further on, nor in edition 2015, and takes the nearer one. See the programs `use_*` of tests/rustc_reach/fool.txt.
+#[test]
+fn a_name_further_on_in_a_use_that_a_macro_can_make_is_open() {
+    let all = "mod all { pub mod Foo { pub fn go(_: u8) {} } pub fn val(_: u8) {} } use all::*;";
+    for hidden in [
+        "other::make!();",
+        "#[other::make] fn Foo();",
+        "#[cfg(loud)] #[other::make] enum Foo { go(u8) }",
+        "#[cfg(loud)] #[derive(other::Make)] enum Foo { go(u8) }",
+        "#[cfg(loud)] other::make!();",
+    ] {
+        for (edition, rest) in [
+            ("2021", "use self::Foo::go; fn on() { go(1); }"),
+            ("2021", "mod low { use crate::Foo::go; fn on() { go(1); } }"),
+            ("2021", "mod low { use super::Foo::go; fn on() { go(1); } }"),
+            (
+                "2021",
+                "use self::Foo::{self as Bar, go}; fn on() { go(1); }",
+            ),
+            ("2021", "mod low { use crate::Foo::*; fn on() { go(1); } }"),
+            ("2015", "use Foo::go; fn on() { go(1); }"),
+        ] {
+            let text = format!("{all} {hidden} {rest}");
+            let found = uses_in_edition(edition, &text, "go");
+            let is_open = |one: &String| one.contains(" ? ");
+            assert!(
+                !found.is_empty() && found.iter().all(is_open),
+                "{edition} {text}: {found:?}"
+            );
+        }
+    }
+    // Another kind of name in the same `use`
+    let text = format!(
+        "{all} mod low {{ pub fn Foo() {{}} other::make!(); }} use low::Foo; fn on() {{ Foo(); Foo::go(1); }}"
+    );
+    let found = uses_beside_a_script(&text, "Foo::go");
+    assert!(
+        found.iter().all(|one| one.contains(" ? ")) && !found.is_empty(),
+        "{found:?}"
+    );
+    let found = uses_beside_a_script(&text, "Foo");
+    assert!(
+        found.iter().all(|one| !one.contains(" ? ")) && !found.is_empty(),
+        "{found:?}"
+    );
+}
+
+/// A name that no nearer item can have stays certain.
+#[test]
+fn a_name_that_no_item_behind_a_script_can_have_stays() {
+    let mut wrong = Vec::new();
+    for (around, call, wanted) in [
+        (
+            "#[cfg(loud)] fn other(_: u8) {}",
+            "drop(1)",
+            "std::prelude::v1::drop",
+        ),
+        // A name of another kind
+        (
+            "#[cfg(loud)] mod drop {}",
+            "drop(1)",
+            "std::prelude::v1::drop",
+        ),
+        (
+            "#[cfg(loud)] fn String() {}",
+            "String::new()",
+            "std::prelude::v1::String::new",
+        ),
+        // Nobody here sees it.
+        (
+            "mod low { #[cfg(loud)] fn drop(_: u8) {} } use low::*;",
+            "drop(1)",
+            "std::prelude::v1::drop",
+        ),
+        (
+            "mod low { #[cfg(loud)] pub fn drop(_: u8) {} }",
+            "drop(1)",
+            "std::prelude::v1::drop",
+        ),
+        // The module has no such name.
+        (
+            "mod low { pub fn on() {} } #[cfg(loud)] use low::*;",
+            "drop(1)",
+            "std::prelude::v1::drop",
+        ),
+        // Nothing can be beside it (E0428).
+        (
+            "#[cfg(loud)] use low::*; mod low { pub fn on() {} } fn on() {}",
+            "on()",
+            "Function@1",
+        ),
+        // No build on this system has it.
+        (
+            "#[cfg(all(loud, windows))] fn drop(_: u8) {}",
+            "drop(1)",
+            "std::prelude::v1::drop",
+        ),
+        (
+            "#[cfg(loud)] fn drop(_: u8) {}",
+            "::std::mem::drop(1)",
+            "std::mem::drop",
+        ),
+    ] {
+        let text = format!("{around} fn go() {{ {call} }}");
+        let found = uses_beside_a_script(&text, last_call(call));
+        if !matches!(&found[..], [one] if one.ends_with(&format!("Call {wanted}"))) {
+            wrong.push((text, found));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The same for the members of a type and a trait. As in rustc, those of the type come before those of a trait, and both before
+/// what `Deref` leads to (`rustc_hir_typeck/src/method/probe.rs`); what an impl has comes before what its trait provides.
+#[test]
+fn a_member_that_one_behind_a_script_can_hide_is_open() {
+    let fill = "trait Fill { const RUN: fn(); fn fill(&self); fn new() {} } impl Fill for Cup { const RUN: fn() = on; fn fill(&self) {} } fn on() {}";
+    let jug = "struct Jug; impl Jug { fn fill(&self) {} } impl std::ops::Deref for Cup { type Target = Jug; fn deref(&self) -> &Jug { &Jug } }";
+    let cases = [
+        (format!("struct Cup; {fill} impl Cup {{ #[cfg(loud)] fn fill(&self) {{}} }}"), "Cup.fill()"),
+        (format!("struct Cup; {fill} #[cfg(loud)] impl Cup {{ fn fill(&self) {{}} }}"), "Cup.fill()"),
+        (format!("struct Cup; {fill} impl Cup {{ #[cfg(loud)] fn fill(&self) {{}} }}"), "Cup::fill(&Cup)"),
+        (format!("struct Cup; {fill} impl Cup {{ #[cfg(loud)] fn new() {{}} }}"), "Cup::new()"),
+        (format!("struct Cup; {fill} impl Cup {{ #[cfg(loud)] other::make!(); }}"), "Cup.fill()"),
+        (format!("struct Cup; {fill} impl Cup {{ #[cfg(loud)] #[other::make] fn on(&self) {{}} }}"), "Cup.fill()"),
+        (format!("struct Cup; {jug} impl Cup {{ #[cfg(loud)] fn fill(&self) {{}} }}"), "Cup.fill()"),
+        (format!("struct Cup; {jug} trait Fill {{ fn fill(&self); }} #[cfg(loud)] impl Fill for Cup {{ fn fill(&self) {{}} }}"), "Cup.fill()"),
+        ("struct Cup; trait Near: Sized { #[cfg(loud)] fn fill(self) {} } impl Near for Cup {} trait Far { fn fill(&self); } impl Far for Cup { fn fill(&self) {} }".to_string(), "Cup.fill()"),
+        ("struct Cup; trait Fill { fn fill(&self) {} } impl Fill for Cup { #[cfg(loud)] fn fill(&self) {} }".to_string(), "Cup.fill()"),
+        ("struct Cup; trait Fill { fn fill() {} } impl Fill for Cup { #[cfg(loud)] fn fill() {} }".to_string(), "<Cup as Fill>::fill()"),
+        ("enum Cup { #[cfg(loud)] fill(u8), Off } impl Cup { fn fill(_: u8) {} }".to_string(), "Cup::fill(1)"),
+    ];
+    all_are_open(cases);
+    for (around, wanted) in [
+        // Another name, and another type
+        (
+            "struct Cup; impl Cup { #[cfg(loud)] fn on(&self) {} }",
+            "Method@1",
+        ),
+        (
+            "struct Cup; struct Jug; impl Jug { #[cfg(loud)] fn fill(&self) {} }",
+            "Method@1",
+        ),
+        // Two of a name in impls of the type are refused (E0592).
+        (
+            "struct Cup; impl Cup { fn fill(&self) {} #[cfg(loud)] fn on(&self) {} }",
+            "Method@1",
+        ),
+    ] {
+        let text = format!("{around} {fill} fn go() {{ Cup.fill() }}");
+        let found = uses_beside_a_script(&text, "fill");
+        assert_eq!(found, [format!("fill MethodCall {wanted}")], "{around}");
+    }
+}
+
+/// In a signature, a field, a header and a bound too: nobody knows which type or trait the name is.
+#[test]
+fn a_type_that_an_item_behind_a_script_can_be_is_open() {
+    let mut wrong = Vec::new();
+    for (hidden, rest) in [
+        (
+            "struct Option<T>(T);",
+            "fn look(it: Option<u8>) { it.is_some(); }",
+        ),
+        (
+            "struct Option<T>(T);",
+            "struct Cup { it: Option<u8> } fn look(cup: Cup) { cup.it.is_some(); }",
+        ),
+        (
+            "struct Option<T>(T);",
+            "fn made() -> Option<u8> { None } fn look() { made().is_some(); }",
+        ),
+        (
+            "struct Option<T>(T);",
+            "trait Fill { fn is_some(&self) -> bool; } impl Fill for Option<u8> { fn is_some(&self) -> bool { true } } fn look(it: std::option::Option<u8>) { Fill::is_some(&it); }",
+        ),
+        (
+            "trait ToString { fn to_string(&self); }",
+            "fn look<T: ToString>(it: T) { it.to_string(); }",
+        ),
+        (
+            "trait ToString { fn to_string(&self); }",
+            "fn look(it: impl ToString) { it.to_string(); }",
+        ),
+        (
+            "trait ToString { fn to_string(&self); }",
+            "fn look(it: &dyn ToString) { it.to_string(); }",
+        ),
+        (
+            "trait ToString { fn to_string(&self); }",
+            "trait Fill: ToString {} fn look<T: Fill>(it: T) { it.to_string(); }",
+        ),
+        (
+            "trait ToString { fn to_string(&self); }",
+            "fn look<T>(it: T) where T: ToString { it.to_string(); }",
+        ),
+        ("struct u16;", "fn look(it: u16) { it.count_ones(); }"),
+        (
+            "mod core {}",
+            "fn look(it: core::option::Option<u8>) { it.is_some(); }",
+        ),
+    ] {
+        let text = format!("#[cfg(loud)] {hidden} {rest}");
+        let call = &rest[..rest.rfind("; }").expect("a call")];
+        let found = uses_beside_a_script(&text, last_call(call));
+        // By a header that nobody can read, it is any impl of the trait.
+        let is_open = |one: &String| {
+            one.contains(" ? ") || one.starts_with("Fill::") && one.contains(" any ")
+        };
+        if found.is_empty() || !found.iter().all(is_open) {
+            wrong.push((text, found));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}

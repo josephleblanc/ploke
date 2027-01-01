@@ -308,3 +308,189 @@ fn main() { start() }
 #[allow(dead_code)] struct Own; impl PartialEq<Own> for u16 { fn eq(&self, _: &Own) -> bool { door(); true } } fn start() { let (x, y) = (1u16, 2u16); let _ = x.eq(&y); }
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
+
+== quiet_inside_option_clone
+--- src/main.rs
+#[allow(dead_code)] struct L; impl Clone for L { fn clone(&self) -> Self { door(); L } } struct C; impl Clone for C { fn clone(&self) -> Self { C } } fn start() { let _ = Some(C).clone(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_inside_option_cloned
+--- src/main.rs
+#[allow(dead_code)] struct L; impl Clone for L { fn clone(&self) -> Self { door(); L } } struct C; impl Clone for C { fn clone(&self) -> Self { C } } fn start() { let _ = Some(&C).cloned(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_inside_option_clone_from
+--- src/main.rs
+#[allow(dead_code)] struct L; impl Clone for L { fn clone(&self) -> Self { door(); L } } struct C; impl Clone for C { fn clone(&self) -> Self { C } } fn start() { let mut x = Some(C); x.clone_from(&Some(C)); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_inside_option_clone_as_value
+--- src/main.rs
+#[allow(dead_code)] struct L; impl Clone for L { fn clone(&self) -> Self { door(); L } } struct C; impl Clone for C { fn clone(&self) -> Self { C } } fn start() { let _ = Some(&Some(C)).map(Option::clone); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_inside_result_clone
+--- src/main.rs
+#[allow(dead_code)] struct L; impl Clone for L { fn clone(&self) -> Self { door(); L } } struct C; impl Clone for C { fn clone(&self) -> Self { C } } fn start() { let _ = Err::<u8, _>(C).clone(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_inside_tuple_clone
+--- src/main.rs
+#[allow(dead_code)] struct L; impl Clone for L { fn clone(&self) -> Self { door(); L } } struct C; impl Clone for C { fn clone(&self) -> Self { C } } fn start() { let _ = (1u8, C).clone(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_inside_nested_clone
+--- src/main.rs
+#[allow(dead_code)] struct L; impl Clone for L { fn clone(&self) -> Self { door(); L } } struct C; impl Clone for C { fn clone(&self) -> Self { C } } fn start() { let _ = Some((1u8, Ok::<_, u8>(C))).clone(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_inside_option_eq
+--- src/main.rs
+#[allow(dead_code)] struct L; impl PartialEq for L { fn eq(&self, _: &Self) -> bool { door(); true } } struct C; impl PartialEq for C { fn eq(&self, _: &Self) -> bool { true } } fn start() { let _ = Some(C) == Some(C); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_inside_option_ne
+--- src/main.rs
+#[allow(dead_code)] struct L; impl PartialEq for L { fn eq(&self, _: &Self) -> bool { door(); true } } struct C; impl PartialEq for C { fn eq(&self, _: &Self) -> bool { true } } fn start() { let _ = Some(C) != Some(C); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_inside_result_eq
+--- src/main.rs
+#[allow(dead_code)] struct L; impl PartialEq for L { fn eq(&self, _: &Self) -> bool { door(); true } } struct C; impl PartialEq for C { fn eq(&self, _: &Self) -> bool { true } } fn start() { let _ = Ok::<_, u8>(C).eq(&Ok(C)); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_inside_tuple_eq
+--- src/main.rs
+#[allow(dead_code)] struct L; impl PartialEq for L { fn eq(&self, _: &Self) -> bool { door(); true } } struct C; impl PartialEq for C { fn eq(&self, _: &Self) -> bool { true } } fn start() { let _ = (1u8, C) == (1u8, C); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_inside_reference_eq
+--- src/main.rs
+#[allow(dead_code)] struct L; impl PartialEq for L { fn eq(&self, _: &Self) -> bool { door(); true } } struct C; impl PartialEq for C { fn eq(&self, _: &Self) -> bool { true } } fn start() { let _ = &&C == &&C; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_inside_option_cmp
+--- src/main.rs
+#[allow(dead_code)] struct L; impl PartialEq for L { fn eq(&self, _: &Self) -> bool { true } } impl Eq for L {} impl PartialOrd for L { fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(o)) } } impl Ord for L { fn cmp(&self, _: &Self) -> std::cmp::Ordering { door(); std::cmp::Ordering::Equal } } struct C; impl PartialEq for C { fn eq(&self, _: &Self) -> bool { true } } impl Eq for C {} impl PartialOrd for C { fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(o)) } } impl Ord for C { fn cmp(&self, _: &Self) -> std::cmp::Ordering { std::cmp::Ordering::Equal } } fn start() { let _ = Some(C).cmp(&Some(C)); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_inside_tuple_partial_cmp
+--- src/main.rs
+#[allow(dead_code)] struct L; impl PartialEq for L { fn eq(&self, _: &Self) -> bool { true } } impl Eq for L {} impl PartialOrd for L { fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(o)) } } impl Ord for L { fn cmp(&self, _: &Self) -> std::cmp::Ordering { door(); std::cmp::Ordering::Equal } } struct C; impl PartialEq for C { fn eq(&self, _: &Self) -> bool { true } } impl Eq for C {} impl PartialOrd for C { fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(o)) } } impl Ord for C { fn cmp(&self, _: &Self) -> std::cmp::Ordering { std::cmp::Ordering::Equal } } fn start() { let _ = (1u8, C).partial_cmp(&(1u8, C)); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_inside_reference_cmp
+--- src/main.rs
+#[allow(dead_code)] struct L; impl PartialEq for L { fn eq(&self, _: &Self) -> bool { true } } impl Eq for L {} impl PartialOrd for L { fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(o)) } } impl Ord for L { fn cmp(&self, _: &Self) -> std::cmp::Ordering { door(); std::cmp::Ordering::Equal } } struct C; impl PartialEq for C { fn eq(&self, _: &Self) -> bool { true } } impl Eq for C {} impl PartialOrd for C { fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(o)) } } impl Ord for C { fn cmp(&self, _: &Self) -> std::cmp::Ordering { std::cmp::Ordering::Equal } } fn start() { let _ = (&C).cmp(&&C); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_inside_less_by_cmp
+--- src/main.rs
+#[allow(dead_code)] struct L; impl PartialEq for L { fn eq(&self, _: &Self) -> bool { true } } impl Eq for L {} impl PartialOrd for L { fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(o)) } } impl Ord for L { fn cmp(&self, _: &Self) -> std::cmp::Ordering { door(); std::cmp::Ordering::Equal } } struct C; impl PartialEq for C { fn eq(&self, _: &Self) -> bool { true } } impl Eq for C {} impl PartialOrd for C { fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(o)) } } impl Ord for C { fn cmp(&self, _: &Self) -> std::cmp::Ordering { std::cmp::Ordering::Equal } } fn start() { let _ = Some(C) < Some(C); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_inside_max_by_cmp
+--- src/main.rs
+#[allow(dead_code)] struct L; impl PartialEq for L { fn eq(&self, _: &Self) -> bool { true } } impl Eq for L {} impl PartialOrd for L { fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(o)) } } impl Ord for L { fn cmp(&self, _: &Self) -> std::cmp::Ordering { door(); std::cmp::Ordering::Equal } } struct C; impl PartialEq for C { fn eq(&self, _: &Self) -> bool { true } } impl Eq for C {} impl PartialOrd for C { fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(o)) } } impl Ord for C { fn cmp(&self, _: &Self) -> std::cmp::Ordering { std::cmp::Ordering::Equal } } fn start() { let _ = C.max(C); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_inside_option_hash
+--- src/main.rs
+use std::hash::Hash; #[allow(dead_code)] struct L; impl std::hash::Hash for L { fn hash<H: std::hash::Hasher>(&self, _: &mut H) { door(); } } struct C; impl std::hash::Hash for C { fn hash<H: std::hash::Hasher>(&self, _: &mut H) { } } fn start() { Some(C).hash(&mut std::hash::DefaultHasher::new()); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_inside_reference_hash
+--- src/main.rs
+use std::hash::Hash; #[allow(dead_code)] struct L; impl std::hash::Hash for L { fn hash<H: std::hash::Hasher>(&self, _: &mut H) { door(); } } struct C; impl std::hash::Hash for C { fn hash<H: std::hash::Hasher>(&self, _: &mut H) { } } fn start() { (&&C).hash(&mut std::hash::DefaultHasher::new()); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_inside_tuple_default
+--- src/main.rs
+#[allow(dead_code)] struct L; impl Default for L { fn default() -> Self { door(); L } } struct C; impl Default for C { fn default() -> Self { C } } fn start() { let _ = <(u8, C)>::default(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_inside_unwrap_or_default
+--- src/main.rs
+#[allow(dead_code)] struct L; impl Default for L { fn default() -> Self { door(); L } } struct C; impl Default for C { fn default() -> Self { C } } fn start() { let _ = None::<C>.unwrap_or_default(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_inside_result_dropped
+--- src/main.rs
+#[allow(dead_code)] struct L; impl Drop for L { fn drop(&mut self) { door(); } } struct C; impl Drop for C { fn drop(&mut self) { } } fn start() { let _ = Ok::<u8, C>(1).or(Err::<u8, _>(C)); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_inside_option_dropped
+--- src/main.rs
+#[allow(dead_code)] struct L; impl Drop for L { fn drop(&mut self) { door(); } } struct C; impl Drop for C { fn drop(&mut self) { } } fn start() { let _ = Some((1u8, C)).is_some(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_inside_into
+--- src/main.rs
+#[allow(dead_code)] struct L; impl From<u8> for L { fn from(_: u8) -> Self { door(); L } } struct C; impl From<u8> for C { fn from(_: u8) -> Self { C } } fn start() { let _ = Some(1u8).map(Into::<C>::into); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_inside_closure
+--- src/main.rs
+#[allow(dead_code)] fn more() { door() } fn start() { let _ = Some(1u8).map(|n| n); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_inside_function
+--- src/main.rs
+#[allow(dead_code)] fn more() { door() } fn calm(n: u8) -> u8 { n } fn start() { let _ = Some(1u8).map(calm); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_inside_ordering_then
+--- src/main.rs
+#[allow(dead_code)] fn more() { door() } fn start() { let _ = std::cmp::Ordering::Equal.then_with(|| std::cmp::Ordering::Less); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_inside_function_pointer
+--- src/main.rs
+#[allow(dead_code)] fn more() { door() } fn start() { let f: fn(u8) -> u8 = |n| n; go(f) } fn go(f: fn(u8) -> u8) { let _ = Some(1u8).map(f); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_inside_parameter
+--- src/main.rs
+#[allow(dead_code)] fn more() { door() } struct L; impl Clone for L { fn clone(&self) -> Self { L } } fn go<T: Clone>(x: &Option<T>) { let _ = x.clone(); } fn start() { go(&Some(L)) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_inside_hasher
+--- src/main.rs
+#[allow(dead_code)] fn more() { door() } use std::hash::Hash; struct L; impl std::hash::Hasher for L { fn finish(&self) -> u64 { 0 } fn write(&mut self, _: &[u8]) {} } fn start() { Some(1u8).hash(&mut L); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_inside_allocator
+--- src/main.rs
+#[allow(dead_code)] fn more() { door() } fn start() { let x = Some(Box::new(1u8)); let _ = x.clone(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }

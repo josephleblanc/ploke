@@ -18,7 +18,15 @@ enum Used {
     Unknown,
 }
 
-fn is_path_word(name: &str) -> bool {
+/// Where the path of such a `use` starts.
+enum Start<'a, 'p> {
+    /// Here, with the names that are left.
+    Here(Place<'a>, &'p [String]),
+    Outside,
+    Unknown,
+}
+
+pub(super) fn is_path_word(name: &str) -> bool {
     matches!(name, "crate" | "self" | "super")
 }
 
@@ -274,7 +282,8 @@ impl<'a> Place<'a> {
         Ok(())
     }
 
-    fn perhaps_used(self, path: &[String]) -> Result<Used, SynParserError> {
+    /// Where the path of a `use` starts that is not in the graph.
+    fn start_of_perhaps<'p>(self, path: &'p [String]) -> Result<Start<'a, 'p>, SynParserError> {
         let (is_global, mut path) = match path {
             [empty, path @ ..] if empty.is_empty() => (true, path),
             path => (self.names.tree.paths_from_root(), path),
@@ -290,7 +299,7 @@ impl<'a> Place<'a> {
                         let around = tree.declaration_of(place.module).unwrap_or(place.module);
                         match tree.get_parent_module_id(around) {
                             Some(around) => place.names.at(around),
-                            None => return Ok(Used::Unknown),
+                            None => return Ok(Start::Unknown),
                         }
                     }
                     _ => place,
@@ -302,12 +311,48 @@ impl<'a> Place<'a> {
             match self.names.first_word(self, first, is_global, None)? {
                 FirstWord::Here(here) => place = here,
                 FirstWord::Crate(root) => (place, path) = (root, &path[1..]),
-                FirstWord::Elsewhere => return Ok(Used::Outside),
+                FirstWord::Elsewhere => return Ok(Start::Outside),
             }
         }
+        Ok(Start::Here(place, path))
+    }
+
+    /// The module that `path`, which stands before the `*` of a `use` that is not in the graph, leads to. `None` if it is not one
+    /// of this package for certain.
+    pub(super) fn perhaps_module(
+        self,
+        path: &[String],
+    ) -> Result<Option<Place<'a>>, SynParserError> {
+        let Start::Here(mut place, names) = self.start_of_perhaps(path)? else {
+            return Ok(None);
+        };
+        let start = path.len() - names.len();
+        for (at, name) in names.iter().enumerate() {
+            let found = place.lookup(name, Namespace::Type, self.at_name(start + at), None)?;
+            place = match &found[..] {
+                [one] if !one.is_open() => match one.items[..] {
+                    [(names, Importable::Item(PrimaryNodeId::Module(id)))] => {
+                        names.at(id).definition()
+                    }
+                    _ => return Ok(None),
+                },
+                _ => return Ok(None),
+            };
+        }
+        Ok(Some(place))
+    }
+
+    fn perhaps_used(self, path: &[String]) -> Result<Used, SynParserError> {
+        let all = path.len();
+        let (mut place, path) = match self.start_of_perhaps(path)? {
+            Start::Here(place, path) => (place, path),
+            Start::Outside => return Ok(Used::Outside),
+            Start::Unknown => return Ok(Used::Unknown),
+        };
         let mut traits = Vec::new();
         for (at, name) in path.iter().enumerate() {
-            let found = place.lookup(name, Namespace::Type, self, None)?;
+            let user = self.at_name(all - path.len() + at);
+            let found = place.lookup(name, Namespace::Type, user, None)?;
             let is_known = !found.is_empty() && found.iter().all(|one| !one.is_open());
             let items: Vec<_> = found.iter().flat_map(|one| &one.items).collect();
             if !is_known {

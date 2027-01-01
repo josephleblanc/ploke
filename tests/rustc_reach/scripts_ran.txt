@@ -1,5 +1,5 @@
-# Case, whether it runs the door, and its own functions that rustc compiles into it. Made by
-# `cargo xtask compare-rustc --record-reach`
+# Case, whether it runs the door, and the functions of its own packages that rustc compiles into it. Made by
+# `cargo xtask check-reach --programs --ask-rustc`
 own_script_type	door	<Loud as std::ops::Drop>::drop; cup; door; main; start
 package_script_type	door	main; start
 own_script_struct	door	<Cup as std::ops::Drop>::drop; cup; door; main; start
@@ -114,7 +114,7 @@ outside_script_drop_impl	door	main; start
 outside_script_drop_body	door	main; start
 outside_script_trait_impl	door	main; start
 outside_script_own_method_wins	door	main; start
-outside_script_default_method	door	<cup::Cup as cup::Fill>::fill; main; start
+outside_script_default_method	door	main; start
 outside_script_function	door	main; start
 outside_script_module	door	main; start
 outside_script_module_or_use	door	main; start
@@ -129,7 +129,7 @@ outside_script_arm	door	main; start
 outside_script_item_in_body	door	main; start
 outside_script_cfg_macro	door	main; start
 outside_script_cfg_attr_path	door	main; start
-outside_script_cfg_attr_derive	door	<cup::Cup as std::default::Default>::default; main; start
+outside_script_cfg_attr_derive	door	main; start
 outside_script_cfg_attr_cfg	door	main; start
 outside_script_feature	door	main; start
 outside_script_value	door	main; start
@@ -168,3 +168,165 @@ quiet_package_script_says_no	-	main; start
 outside_script_select_items	door	main; start
 outside_script_select_in_body	door	main; start
 outside_script_select_by_path	door	main; start
+own_script_prelude_constructor	door	Some; door; fill; main; start
+own_script_prelude_constructor_by_glob	door	door; fill; main; mug::Some; start
+own_script_prelude_constructor_as_value	door	Some; door; fill; main; start
+own_script_prelude_type	door	String::new; door; fill; main; start
+own_script_own_method_beside_the_impl	door	Cup::fill; door; fill; main; start
+own_script_own_function_by_path	door	Cup::fill; door; fill; main; start
+own_script_prelude_type_of_a_let	door	<Option<u8> as std::default::Default>::default; door; main; start
+own_script_primitive_of_a_let	door	door; main; start
+own_script_prelude_type_in_a_signature	door	<Option<u8> as std::default::Default>::default; Option::<u8>::is_some; door; look; main; other::go; start
+own_script_prelude_type_of_a_field	door	<Cup as std::default::Default>::default; <Option<u8> as std::default::Default>::default; Option::<u8>::is_some; door; look; main; other::go; start
+own_script_primitive_in_a_signature	door	door; look; main; other::go; start
+own_script_package_in_a_signature	door	door; look; main; other::go; start
+quiet_own_script_another_name	-	look; main; start
+own_script_item_before_a_glob	door	door; fill; go; main; start
+package_script_item_before_a_glob	door	main; start
+own_script_use_before_the_prelude	door	door; fill; main; mug::drop; start
+package_script_use_before_the_prelude	door	main; start
+own_script_glob_before_the_prelude	door	door; fill; main; mug::drop; start
+package_script_glob_before_the_prelude	door	main; start
+own_script_renamed_use_before_the_prelude	door	door; fill; main; mug::go; start
+package_script_renamed_use_before_the_prelude	door	main; start
+own_script_group_of_names_before_the_prelude	door	door; fill; main; mug::go; start
+package_script_group_of_names_before_the_prelude	door	main; start
+own_script_const_before_the_prelude	door	door; fill; loud; main; start
+package_script_const_before_the_prelude	door	main; start
+own_script_static_before_the_prelude	door	door; fill; loud; main; start
+package_script_static_before_the_prelude	door	main; start
+own_script_struct_before_the_prelude	door	<Some as std::ops::Drop>::drop; door; fill; main; start
+package_script_struct_before_the_prelude	door	main; start
+own_script_foreign_function_before_the_prelude	door	door; fill; main; quit; start
+package_script_foreign_function_before_the_prelude	door	main; start
+own_script_alias_before_the_prelude	door	Loud::new; door; fill; main; start
+package_script_alias_before_the_prelude	door	main; start
+own_script_enum_before_the_prelude	door	String::new; door; fill; main; start
+package_script_enum_before_the_prelude	door	main; start
+own_script_union_before_the_prelude	door	String::new; door; fill; main; start
+package_script_union_before_the_prelude	door	main; start
+own_script_trait_before_the_prelude	door	<Cup as ToString>::to_string; door; fill; main; start
+package_script_trait_before_the_prelude	door	main; start
+own_script_module_before_the_prelude	door	Vec::new; door; fill; main; start
+package_script_module_before_the_prelude	door	main; start
+own_script_made_name_before_the_prelude	door	door; drop; fill; main; start
+package_script_made_name_before_the_prelude	door	main; start
+own_script_variant_before_the_prelude	door	<Mode as Go>::go; door; fill; main; start
+package_script_variant_before_the_prelude	door	main; start
+own_script_variant_by_glob	door	<Mode as Go>::go; door; fill; main; start
+package_script_variant_by_glob	door	main; start
+own_script_name_through_a_glob_of_super	door	door; drop; fill; main; mug::fill; start
+package_script_name_through_a_glob_of_super	door	main; start
+own_script_primitive_path	door	door; fill; main; start
+package_script_primitive_path	door	main; start
+own_script_primitive_type	door	door; fill; main; start
+package_script_primitive_type	door	main; start
+own_script_extern_crate_for_a_package	door	door; fill; main; mem::drop; mug::fill; start
+package_script_extern_crate_for_a_package	door	main; start
+own_script_extern_crate_after_colons	door	door; fill; main; mem::drop; mug::fill; start
+package_script_extern_crate_after_colons	door	main; start
+own_script_name_of_a_package_in_a_use	door	door; fill; main; start
+package_script_name_of_a_package_in_a_use	door	main; start
+own_script_use_of_a_name_before_a_glob	door	door; fill; glow::go; main; start
+package_script_use_of_a_name_before_a_glob	door	main; start
+own_script_use_of_an_item_before_a_glob	door	door; fill; main; mug::go; start
+package_script_use_of_an_item_before_a_glob	door	main; start
+own_script_item_in_a_body_before_the_module	door	door; fill; fill::go; main; start
+package_script_item_in_a_body_before_the_module	door	main; start
+own_script_item_in_a_body_around_an_impl	door	door; fill; main; never::<impl Fill for Cup>::fill; never::go; start
+package_script_item_in_a_body_around_an_impl	door	main; start
+own_script_item_in_a_static_before_the_module	door	CUP::go; CUP::run; door; fill; main; start
+package_script_item_in_a_static_before_the_module	door	main; start
+own_script_variant_of_an_empty_enum_by_glob	door	<Mode as Go>::go; door; fill; main; start
+package_script_variant_of_an_empty_enum_by_glob	door	main; start
+own_script_variant_of_the_other_enum_by_glob	door	<Mode as Go>::go; door; fill; main; start
+package_script_variant_of_the_other_enum_by_glob	door	main; start
+own_script_variant_through_an_import_by_glob	door	<low::Mode as Go>::go; door; fill; main; mug::fill; start
+package_script_variant_through_an_import_by_glob	door	main; start
+own_script_variant_of_an_enum_in_the_body	door	<fill::Mode as Go>::go; door; fill; main; start
+package_script_variant_of_an_enum_in_the_body	door	main; start
+own_script_variant_before_a_function	door	<Mode as Go>::go; door; fill; main; start
+package_script_variant_before_a_function	door	main; start
+own_script_name_of_the_other_module_by_glob	door	door; fill; main; mug::drop; start
+package_script_name_of_the_other_module_by_glob	door	main; start
+own_script_name_of_the_other_module_by_glob_in_a_body	door	door; fill; main; mug::drop; start
+package_script_name_of_the_other_module_by_glob_in_a_body	door	main; start
+own_script_name_of_a_module_in_the_other_by_glob	door	door; fill; main; mug::low::drop; start
+package_script_name_of_a_module_in_the_other_by_glob	door	main; start
+own_script_name_of_the_other_block	door	door; fill; main; mug::drop; start
+package_script_name_of_the_other_block	door	main; start
+own_script_type_in_a_signature	door	<Option<u8> as Go>::go; <Option<u8> as std::default::Default>::default; door; fill; low::go; main; run; start
+package_script_type_in_a_signature	door	main; start
+own_script_type_in_a_header	door	<String as FromIt>::from_it; <String as Go>::go; door; fill; main; start
+package_script_type_in_a_header	door	main; start
+own_script_trait_in_a_header	door	<Cup as Drop>::go; door; fill; main; start
+package_script_trait_in_a_header	door	main; start
+own_script_trait_in_a_bound	door	<u8 as ToString>::to_string; door; fill; main; run::<u8>; start
+package_script_trait_in_a_bound	door	main; start
+own_script_method_through_a_trait_in_scope	door	Cup::fill; door; fill; main; run; start
+package_script_method_through_a_trait_in_scope	door	main; start
+own_script_own_const_before_that_of_a_trait	door	door; fill; main; start
+package_script_own_const_before_that_of_a_trait	door	main; start
+own_script_own_method_of_a_generic	door	Cup::<u8>::fill; door; fill; main; start
+package_script_own_method_of_a_generic	door	main; start
+own_script_own_method_of_a_dyn	door	door; fill; main; start
+package_script_own_method_of_a_dyn	door	main; start
+own_script_own_method_before_deref	door	Cup::fill; door; fill; main; start
+package_script_own_method_before_deref	door	main; start
+own_script_trait_impl_before_deref	door	<Cup as Fill>::fill; door; fill; main; start
+package_script_trait_impl_before_deref	door	main; start
+own_script_own_method_before_the_provided	door	<Cup as Fill>::fill; door; fill; main; start
+package_script_own_method_before_the_provided	door	main; start
+own_script_own_function_before_the_provided	door	<Cup as Fill>::fill; door; fill; main; run::<Cup>; start
+package_script_own_function_before_the_provided	door	main; start
+own_script_own_const_before_the_provided	door	door; fill; main; start
+package_script_own_const_before_the_provided	door	main; start
+own_script_method_of_a_trait_by_value	door	<Cup as Near>::fill; door; fill; main; start
+package_script_method_of_a_trait_by_value	door	main; start
+own_script_field_before_deref	door	<Loud as Go>::go; door; fill; main; start
+package_script_field_before_deref	door	main; start
+own_script_field_beside_a_method	door	Cup::fill; door; fill; main; start
+package_script_field_beside_a_method	door	main; start
+own_script_made_method_beside_the_impl	door	Cup::fill; door; fill; main; start
+package_script_made_method_beside_the_impl	door	main; start
+own_script_own_method_of_a_primitive_trait	door	<Cup as Pour>::fill; door; fill; main; start
+package_script_own_method_of_a_primitive_trait	door	main; start
+own_script_own_type_before_that_of_a_trait	door	<Loud as Go>::go; door; fill; main; start
+package_script_own_type_before_that_of_a_trait	door	main; start
+own_script_own_operator_method	door	Cup::clone; door; fill; main; start
+package_script_own_operator_method	door	main; start
+package_script_variant_by_glob_of_an_enum	door	main; start
+outside_script_variant_by_glob_of_an_enum	door	main; start
+package_script_variant_by_glob_of_a_package	door	main; start
+outside_script_variant_by_glob_of_a_package	door	main; start
+package_script_name_of_the_other_module	door	main; start
+outside_script_name_of_the_other_module	door	main; start
+package_script_function_by_glob_before_the_prelude	door	main; start
+outside_script_function_by_glob_before_the_prelude	door	main; start
+package_script_constructor_by_glob_before_the_prelude	door	main; start
+outside_script_constructor_by_glob_before_the_prelude	door	main; start
+package_script_type_by_glob_before_the_prelude	door	main; start
+outside_script_type_by_glob_before_the_prelude	door	main; start
+package_script_primitive_by_glob	door	main; start
+outside_script_primitive_by_glob	door	main; start
+package_script_package_by_glob	door	main; start
+outside_script_package_by_glob	door	main; start
+package_script_item_before_its_glob	door	main; start
+outside_script_item_before_its_glob	door	main; start
+package_script_own_method_beside_a_far_impl	door	main; start
+outside_script_own_method_beside_a_far_impl	door	main; start
+package_script_own_function_beside_a_far_impl	door	main; start
+outside_script_own_function_beside_a_far_impl	door	main; start
+package_script_method_before_a_far_deref	door	main; start
+outside_script_method_before_a_far_deref	door	main; start
+package_script_method_before_the_far_provided	door	main; start
+outside_script_method_before_the_far_provided	door	main; start
+quiet_own_script_other_constructor	-	fill; main; start
+quiet_own_script_other_method	-	<Cup as Fill>::fill; fill; main; start
+quiet_own_script_private_to_a_module	-	fill; main; start
+quiet_own_script_same_method_of_another_type	-	<Cup as Fill>::fill; fill; main; start
+own_script_use_with_self_before_a_glob_with_a_derive	door	<Foo as std::ops::Drop>::drop; door; main; start
+own_script_use_with_crate_before_a_glob_with_a_derive	door	<Foo as std::ops::Drop>::drop; door; low::run; main; start
+own_script_use_with_self_before_a_glob_with_a_attribute	door	<Foo as std::ops::Drop>::drop; door; main; start
+own_script_use_with_crate_before_a_glob_with_a_attribute	door	<Foo as std::ops::Drop>::drop; door; low::run; main; start
+own_script_use_of_another_module_before_the_prelude	door	door; low::drop; main; start

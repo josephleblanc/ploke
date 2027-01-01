@@ -1,5 +1,5 @@
-# Case, whether it runs the door, and its own functions that rustc compiles into it. Made by
-# `cargo xtask compare-rustc --record-reach`
+# Case, whether it runs the door, and the functions of its own packages that rustc compiles into it. Made by
+# `cargo xtask check-reach --programs --ask-rustc`
 direct	door	door; main; start
 import_alias	door	door; m::start; main
 reexport	door	door; main; start
@@ -25,7 +25,7 @@ deref	door	<L as std::ops::Deref>::deref; door; main; start
 index	door	<L as std::ops::Index<u8>>::index; door; main; start
 macro_in_body	door	door; main; start
 macro_makes_fn_in_body	door	door; main; start; start::run
-macro_not_expanded	door	<! as std::sys::thread_local::native::lazy::DestroyedState>::register_dtor::<()>; door; main; start; start::A::__rust_std_internal_init_fn; start::A::{constant#0}::{closure#1}; start::A::{constant#0}::{closure#1}::{closure#0}; start::{closure#0}
+macro_not_expanded	door	door; main; start; start::A::__rust_std_internal_init_fn; start::A::{constant#0}::{closure#1}; start::A::{constant#0}::{closure#1}::{closure#0}; start::{closure#0}
 path_attr	door	door; main; other::go; start
 cfg_pair	door	door; go; main; start
 cfg_off_statement	-	main; start
@@ -55,7 +55,7 @@ generic_calls_ours	door	<L as ext::T>::go; door; ext::each::<L>; main; start
 member_private_and_argument	door	<ext::L<u16> as T>::go; door; main; start
 derived_method	door	<I as std::clone::Clone>::clone; <O as std::clone::Clone>::clone; door; main; start
 closure_handed_over	-	<L as std::cmp::Ord>::max; <L as std::cmp::PartialOrd>::lt; <L as std::cmp::PartialOrd>::partial_cmp; main; start
-outside_calls_ours	door	<L as core::slice::sort::shared::smallsort::StableSmallSortTypeImpl>::small_sort::<for<'a, 'b> fn(&'a L, &'b L) -> bool {<L as std::cmp::PartialOrd>::lt}>; <L as core::slice::sort::shared::smallsort::StableSmallSortTypeImpl>::small_sort_threshold; <L as core::slice::sort::stable::quicksort::IsFreeze>::is_freeze; <L as std::cmp::Ord>::cmp; <L as std::cmp::PartialEq>::eq; <L as std::cmp::PartialEq>::ne; <L as std::cmp::PartialOrd>::lt; <L as std::cmp::PartialOrd>::partial_cmp; <usize as std::iter::Step>::forward_overflowing; <usize as std::iter::Step>::forward_unchecked; door; main; start
+outside_calls_ours	door	<L as core::slice::sort::shared::smallsort::StableSmallSortTypeImpl>::small_sort::<for<'a, 'b> fn(&'a L, &'b L) -> bool {<L as std::cmp::PartialOrd>::lt}>; <L as core::slice::sort::shared::smallsort::StableSmallSortTypeImpl>::small_sort_threshold; <L as core::slice::sort::stable::quicksort::IsFreeze>::is_freeze; <L as std::cmp::Ord>::cmp; <L as std::cmp::PartialEq>::eq; <L as std::cmp::PartialEq>::ne; <L as std::cmp::PartialOrd>::lt; <L as std::cmp::PartialOrd>::partial_cmp; door; main; start
 impl_method_in_other_fn	door	door; main; other::<impl G>::go; start
 impl_trait_in_other_fn	door	door; main; other::<impl T for S>::go; start
 impl_for_alias_in_other_fn	door	door; main; other::<impl std::ops::Drop for G>::drop; start

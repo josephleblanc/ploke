@@ -1,0 +1,9 @@
+# Case, whether it runs the door, and the functions of its own packages that rustc compiles into it. Made by
+# `cargo xtask check-reach --programs --ask-rustc`
+code_attr_unknown_in_body	door	L::go; door; main; start
+code_attr_writes_inherent	door	door; hide::<impl M>::hi; main; start
+code_attr_built_in_test	door	L::go; door; main; start
+code_attr_cfg_attr_derive	door	L::go; door; main; start
+code_attr_field_attribute	door	L::go; door; main; start
+code_attr_helper_of_known_derive	door	L::go; door; main; start
+code_attr_unknown_attr_on_struct	door	L::go; door; main; start

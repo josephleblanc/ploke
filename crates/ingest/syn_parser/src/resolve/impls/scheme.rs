@@ -178,7 +178,7 @@ impl<'a> Impls<'a> {
             .transpose()
     }
 
-    fn scheme(&self, named: SchemeOf) -> Found<Arc<Scheme>> {
+    pub(super) fn scheme(&self, named: SchemeOf) -> Found<Arc<Scheme>> {
         let known = self
             .schemes
             .0
@@ -196,6 +196,43 @@ impl<'a> Impls<'a> {
         });
         let mut all = self.schemes.0.write().expect("no panic");
         Ok(all.entry(named).or_insert(made).clone())
+    }
+
+    /// The parameters of a function as its code has them, in the order of those of its [`Scheme`]: those with a name, and each
+    /// `impl Shape`. `None` for other code.
+    pub(super) fn params_in(&self, owner: CodeOwner) -> Found<Option<(Vec<Arg>, Vec<Ty>)>> {
+        let (mut named, own, place, params) = match owner {
+            CodeOwner::Function(id) => {
+                let node = self.function_node(id)?;
+                let place = self.links.in_function(node);
+                (Vec::new(), &node.generic_params, place, &node.parameters)
+            }
+            CodeOwner::Method(id) => {
+                let (home, node) = self.item_node(AssocId::Method(id))?;
+                let AssocNode::Method(node) = node else {
+                    return Ok(None);
+                };
+                let place = self.in_method(home, node)?;
+                let around = match home {
+                    Home::Impl(id) => own_args(&self.links.impl_nodes[&id].generic_params),
+                    Home::Trait(id) => {
+                        let itself = place.self_type.iter().cloned().map(Arg::Type);
+                        let others = own_args(&self.links.trait_node(id)?.generic_params);
+                        itself.chain(others).collect()
+                    }
+                };
+                (around, &node.generic_params, place, &node.parameters)
+            }
+            CodeOwner::AssocConst(_) | CodeOwner::Item(_) | CodeOwner::Inside(_) => {
+                return Ok(None);
+            }
+        };
+        named.extend(own_args(own));
+        let mut hidden = Vec::new();
+        for param in params {
+            add_hidden(&self.links.lower(param.type_id, &place)?, &mut hidden);
+        }
+        Ok(Some((named, hidden)))
     }
 
     fn declared_function(&self, id: FunctionNodeId) -> Found<Scheme> {

@@ -1,5 +1,5 @@
-# Case, whether it runs the door, and its own functions that rustc compiles into it. Made by
-# `cargo xtask compare-rustc --record-reach`
+# Case, whether it runs the door, and the functions of its own packages that rustc compiles into it. Made by
+# `cargo xtask check-reach --programs --ask-rustc`
 hidden_wins	door	door; hide::<impl L>::go; main; start
 hidden_wins_const	door	_::<impl L>::go; door; main; start
 hidden_wins_len	door	A::0::{constant#0}::<impl L>::go; door; main; start
@@ -7,7 +7,7 @@ hidden_wins_arg	door	B::{constant#0}::<impl L>::go; door; main; start
 hidden_wins_default	door	A::{constant#0}::<impl L>::go; door; main; start
 hidden_wins_number	door	A::B::{constant#0}::<impl L>::go; door; main; start
 hidden_wins_const_value	door	door; main; start
-hidden_wins_marker	door	door; main; start
+hidden_wins_marker	door	<u8 as B<L>>::go; door; main; start
 hidden_wins_macro	door	door; hide::<impl L>::go; main; start
 hidden_wins_alias	door	door; hide::<impl L>::go; main; start
 hidden_deref	door	door; hide::<impl std::ops::Deref for L>::deref; main; start
@@ -83,7 +83,7 @@ hidden_derive_debug	door	door; hide::<impl L>::go; main; start
 hidden_derive_own_method	door	door; hide::<impl L>::go; main; start
 hidden_derive_assoc_const	door	door; main; start
 hidden_derive_drop	door	door; hide::<impl std::ops::Drop for L>::drop; main; start
-hidden_derive_deref	door	door; hide::<impl std::ops::Deref for L>::deref; main; start
+hidden_derive_deref	door	<u8 as H>::hi; door; hide::<impl std::ops::Deref for L>::deref; main; start
 hidden_derive_operator	door	door; hide::<impl std::ops::Neg for L>::neg; main; start
 hidden_derive_operator_second	door	door; hide::<impl std::cmp::PartialEq<u8> for L>::eq; main; start
 hidden_derive_of_trait	door	door; hi::<L>; hide::<impl H for L>::hi; main; start
@@ -100,6 +100,8 @@ prelude_bang_item	door	<T as std::ops::Drop>::drop; door; main; start
 prelude_bang_item_in_code	door	door; hide::<impl std::ops::Drop for T>::drop; main; start
 prelude_derive	door	<T as std::ops::Drop>::drop; door; main; start
 prelude_derive_in_code	door	door; hide::<impl std::ops::Drop for T>::drop; main; start
+own_type_hidden_in_a_block_by_what_a_derive_makes	door	<T as Show>::show; door; main; start
+own_function_hidden_in_code_by_what_a_derive_makes	door	door; main; start; start::open
 prelude_attr	door	<T as std::ops::Drop>::drop; door; main; start
 prelude_attr_in_code	door	door; hide::<impl std::ops::Drop for T>::drop; main; start
 prelude_bang_in_text	door	door; main; start

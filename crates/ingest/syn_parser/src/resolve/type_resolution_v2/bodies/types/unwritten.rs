@@ -6,7 +6,7 @@
 //! `x[i]` in it runs `deref_mut` and `index_mut` (`convert_place_derefs_to_mutable`, `place_op.rs`).
 
 use super::*;
-use crate::resolve::impls::{Adjust, Erased, Method};
+use crate::resolve::impls::{Adjust, Erased, Method, Outcome};
 
 /// A call whose code a value holds.
 #[derive(Debug, Clone)]
@@ -275,21 +275,29 @@ impl<'a> Walk<'_, '_, 'a, '_> {
         }
     }
 
-    fn drops_of(&mut self, ty: TyAt) -> Found<Runs> {
+    /// What runs if a value of this type is dropped, perhaps by the caller that gets it.
+    fn drops_of(&mut self, ty: TyAt, is_given: bool) -> Found<Runs> {
         if self.has_no_drop(ty) {
             return Ok(Answer::All(Vec::new()));
         }
-        if let Some(known) = self.drops.get(&ty) {
-            return Ok(known.clone());
+        let runs = match self.drops.get(&ty) {
+            Some(known) => known.clone(),
+            None => {
+                let tree = self.typing.tree(ty);
+                let runs = self.typing.impls.drops(&self.typing.site, &tree)?;
+                self.drops.insert(ty, runs.clone());
+                runs
+            }
+        };
+        let is_nothing = matches!(&runs, Answer::All(all) if all.is_empty());
+        if !is_nothing && self.typing.impls.reads_source() {
+            self.typing.dropped.push((ty, is_given));
         }
-        let tree = self.typing.tree(ty);
-        let runs = self.typing.impls.drops(&self.typing.site, &tree)?;
-        self.drops.insert(ty, runs.clone());
         Ok(runs)
     }
 
     fn dropped_param(&mut self, pat: PatId, ty: TyAt) -> Found<()> {
-        let runs = self.drops_of(ty)?;
+        let runs = self.drops_of(ty, false)?;
         if !matches!(&runs, Answer::All(all) if all.is_empty()) {
             self.typing.unwritten.push(Unwritten {
                 place: self.typing.code.place_of(pat),
@@ -312,7 +320,7 @@ impl<'a> Walk<'_, '_, 'a, '_> {
             return Ok(());
         }
         let ty = self.type_of(id);
-        let runs = self.drops_of(ty)?;
+        let runs = self.drops_of(ty, is_given)?;
         let before = self.typing.unwritten.len();
         self.add(id, What::Drop, runs);
         if is_given {
@@ -327,6 +335,21 @@ impl<'a> Walk<'_, '_, 'a, '_> {
         let ty = self.type_after(of);
         let site = &self.typing.site;
         let runs = self.typing.impls.drops_of_turned(site, &ty, is_loop)?;
+        if self.typing.impls.reads_source() {
+            let site = self.typing.site.clone();
+            for ty in self.typing.impls.types_of_turned(&site, &ty, is_loop)? {
+                let is_open = |ty: &Ty| match ty {
+                    Ty::Open(id) => !matches!(id, Some(OpenId::Code(_))),
+                    Ty::Var(_) => true,
+                    _ => false,
+                };
+                let ty = match ty.any(&mut |ty| is_open(ty)) {
+                    true => self.typing.hole(TypeGap::Package),
+                    false => self.typing.keyed(&ty),
+                };
+                self.typing.dropped.push((ty, false));
+            }
+        }
         self.add(at, What::Drop, runs);
         Ok(())
     }
@@ -834,8 +857,9 @@ impl<'a> Walk<'_, '_, 'a, '_> {
     fn operation(&mut self, id: ExprId, of: ExprId, operation: Operation<'_>) -> Found<()> {
         let of = self.type_after(of);
         let site = &self.typing.site;
-        let runs = self.typing.impls.operation(site, &of, operation)?.runs;
+        let Outcome { runs, dropped, .. } = self.typing.impls.operation(site, &of, operation)?;
         self.add(id, What::Operator(id), runs);
+        self.add(id, What::Drop, Answer::All(dropped));
         Ok(())
     }
 

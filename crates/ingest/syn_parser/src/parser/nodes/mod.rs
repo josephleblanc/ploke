@@ -55,7 +55,8 @@ pub use structs::{FieldNode, StructNode};
 pub use traits::TraitNode;
 pub use type_alias::TypeAliasNode;
 pub use union::UnionNode;
-pub use unread::{UnreadCause, UnreadItem};
+pub use unread::{LocalStatic, UnreadCause, UnreadItem};
+pub(crate) use unread::{local_statics, seen_by};
 
 // test structures generated with proc macros:
 // This might be kind of a dirty way to do it, but I just hope it works:

@@ -1,0 +1,425 @@
+Programs that call by the path of a trait, `T::go(&l)` or `Clone::clone(&g)`, or by the path of a type, `L::go(&l)`. The
+type is behind `Box`, `Option`, a tuple, an array, a `HashMap`, a reborrow of `&mut`, the argument of a closure, a field
+shorthand, a `match`, a later use, two impls of which one fits, a provided method with `where Self: Sized`, or under
+`cfg`. There is an inherent `clone` beside the trait's, a `Clone` re-exported by a package, and a trait of a package
+named `Clone`. From the second review of 1 Jan. The form is that of `cases.txt`; what rustc says is in `paths_ran.txt`.
+
+== path_box
+--- src/main.rs
+#![allow(warnings)]
+struct G; impl Clone for G { fn clone(&self) -> G { door(); G } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { let b: Box<G> = Box::new(G); let _: Box<G> = Clone::clone(&b); }
+fn main() { start() }
+
+== path_rc
+--- src/main.rs
+#![allow(warnings)]
+struct G; impl Clone for G { fn clone(&self) -> G { door(); G } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { let r: std::rc::Rc<G> = std::rc::Rc::new(G); let _ = Clone::clone(&r); }
+fn main() { start() }
+
+== path_option
+--- src/main.rs
+#![allow(warnings)]
+struct G; impl Clone for G { fn clone(&self) -> G { door(); G } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { let o: Option<G> = Some(G); let _ = Clone::clone(&o); }
+fn main() { start() }
+
+== path_tuple
+--- src/main.rs
+#![allow(warnings)]
+struct G; impl Clone for G { fn clone(&self) -> G { door(); G } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { let t = (G, 1u8); let _ = Clone::clone(&t); }
+fn main() { start() }
+
+== path_array
+--- src/main.rs
+#![allow(warnings)]
+struct G; impl Clone for G { fn clone(&self) -> G { door(); G } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { let a = [G]; let _ = Clone::clone(&a); }
+fn main() { start() }
+
+== path_ref
+--- src/main.rs
+#![allow(warnings)]
+struct G; impl Clone for G { fn clone(&self) -> G { door(); G } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn take(g: &G) { let _ = Clone::clone(&g); }
+fn start() { let g = G; take(&g); }
+fn main() { start() }
+
+== path_ref_ref
+--- src/main.rs
+#![allow(warnings)]
+struct G; impl Clone for G { fn clone(&self) -> G { door(); G } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { let g = G; let r = &g; let _ = Clone::clone(&r); }
+fn main() { start() }
+
+== path_mut
+--- src/main.rs
+#![allow(warnings)]
+struct G; impl Clone for G { fn clone(&self) -> G { door(); G } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { let mut g = G; let _: G = Clone::clone(&mut g); }
+fn main() { start() }
+
+== path_hashmap
+--- src/main.rs
+#![allow(warnings)]
+struct G; impl Clone for G { fn clone(&self) -> G { door(); G } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { let m: std::collections::HashMap<String, G> = std::collections::HashMap::new(); let _ = Clone::clone(&m); }
+fn main() { start() }
+
+== path_provided_default
+--- src/main.rs
+#![allow(warnings)]
+trait T { fn go(&self) { door(); } } struct L; impl T for L {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { T::go(&L); }
+fn main() { start() }
+
+== path_provided_overridden
+--- src/main.rs
+#![allow(warnings)]
+trait T { fn go(&self) { door(); } } struct L; impl T for L { fn go(&self) {} }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { T::go(&L); }
+fn main() { start() }
+
+== path_inherent_same_trait_path
+--- src/main.rs
+#![allow(warnings)]
+trait T { fn go(&self) { door(); } } struct L; impl L { fn go(&self) {} } impl T for L {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { T::go(&L); }
+fn main() { start() }
+
+== path_inherent_same_own_path
+--- src/main.rs
+#![allow(warnings)]
+trait T { fn go(&self) { door(); } } struct L; impl L { fn go(&self) {} } impl T for L {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { L::go(&L); }
+fn main() { start() }
+
+== path_local_trait_named_clone
+--- src/main.rs
+#![allow(warnings)]
+trait Clone { fn clone(&self) -> u8 { door(); 1 } } struct G; impl Clone for G {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { let _ = Clone::clone(&G); }
+fn main() { start() }
+
+== path_alias
+--- src/main.rs
+#![allow(warnings)]
+struct G; impl Clone for G { fn clone(&self) -> G { door(); G } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { use core::clone::Clone as C; let _ = C::clone(&G); }
+fn main() { start() }
+
+== path_derived
+--- src/main.rs
+#![allow(warnings)]
+struct G; impl Clone for G { fn clone(&self) -> G { door(); G } }
+#[derive(Clone)] struct M { g: G }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { let _ = M { g: G }.clone(); }
+fn main() { start() }
+
+== path_string
+--- src/main.rs
+#![allow(warnings)]
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { let s: String = Default::default(); let _ = s; }
+fn main() { start() }
+
+== path_u8
+--- src/main.rs
+#![allow(warnings)]
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { let n: u8 = Default::default(); let _ = n; }
+fn main() { start() }
+
+== path_later_closure
+--- src/main.rs
+#![allow(warnings)]
+struct G; impl Default for G { fn default() -> G { door(); G } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn make(f: impl FnOnce() -> G) -> G { f() }
+fn start() { let _ = make(|| Default::default()); }
+fn main() { start() }
+
+== path_scrutinee
+--- src/main.rs
+#![allow(warnings)]
+struct G; impl Default for G { fn default() -> G { door(); G } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { match Default::default() { G => () } }
+fn main() { start() }
+
+== path_two_later_a
+--- src/main.rs
+#![allow(warnings)]
+struct A; struct B;
+impl Default for A { fn default() -> A { door(); A } } impl Default for B { fn default() -> B { B } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn take_a(_: A) {} fn take_b(_: B) {}
+fn start() { let d = Default::default(); take_a(d); }
+fn main() { start() }
+
+== path_two_later_b
+--- src/main.rs
+#![allow(warnings)]
+struct A; struct B;
+impl Default for A { fn default() -> A { door(); A } } impl Default for B { fn default() -> B { B } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn take_a(_: A) {} fn take_b(_: B) {}
+fn start() { let d = Default::default(); take_b(d); }
+fn main() { start() }
+
+== path_fn_ret
+--- src/main.rs
+#![allow(warnings)]
+struct G; impl Default for G { fn default() -> G { door(); G } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn make() -> G { Default::default() }
+fn start() { make(); }
+fn main() { start() }
+
+== path_eq_rhs
+--- src/main.rs
+#![allow(warnings)]
+struct G; impl PartialEq<u8> for G { fn eq(&self, _: &u8) -> bool { door(); true } } impl PartialEq for G { fn eq(&self, _: &G) -> bool { door(); true } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { let _ = PartialEq::eq(&G, &1u8); }
+fn main() { start() }
+
+== path_from_write_self
+--- src/main.rs
+#![allow(warnings)]
+struct G; impl From<u8> for G { fn from(_: u8) -> G { door(); G } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { let _: G = From::from(1u8); }
+fn main() { start() }
+
+== path_from_write_arg
+--- src/main.rs
+#![allow(warnings)]
+struct G; impl From<G> for String { fn from(_: G) -> String { door(); String::new() } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { let s = From::<G>::from(G); let _: String = s; }
+fn main() { start() }
+
+== inherent_named_clone
+--- src/main.rs
+#![allow(warnings)]
+struct G; impl G { fn clone(&self) -> G { G } } impl Clone for G { fn clone(&self) -> G { door(); G } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { let _ = Clone::clone(&G); }
+fn main() { start() }
+
+== inherent_named_clone_own
+--- src/main.rs
+#![allow(warnings)]
+struct G; impl G { fn clone(&self) -> G { G } } impl Clone for G { fn clone(&self) -> G { door(); G } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { let _ = G::clone(&G); }
+fn main() { start() }
+
+== type_path_clone
+--- src/main.rs
+#![allow(warnings)]
+struct G; impl Clone for G { fn clone(&self) -> G { door(); G } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { let _ = G::clone(&G); }
+fn main() { start() }
+
+== type_path_default
+--- src/main.rs
+#![allow(warnings)]
+struct G; impl Default for G { fn default() -> G { door(); G } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { let _ = G::default(); }
+fn main() { start() }
+
+== reexported_clone
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+lib = { path = "lib" }
+[workspace]
+--- lib/Cargo.toml
+[package]
+name = "lib"
+version = "0.1.0"
+edition = "2021"
+--- lib/src/lib.rs
+pub use core::clone::Clone;
+--- src/main.rs
+#![allow(warnings)]
+use lib::Clone; struct G; impl Clone for G { fn clone(&self) -> G { door(); G } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { let _ = Clone::clone(&G); }
+fn main() { start() }
+
+== own_trait_named_clone
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+lib = { path = "lib" }
+[workspace]
+--- lib/Cargo.toml
+[package]
+name = "lib"
+version = "0.1.0"
+edition = "2021"
+--- lib/src/lib.rs
+pub trait Clone { fn clone(&self) -> u8; }
+--- src/main.rs
+#![allow(warnings)]
+use lib::Clone; struct G; impl Clone for G { fn clone(&self) -> u8 { door(); 1 } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { let _ = Clone::clone(&G); }
+fn main() { start() }
+
+== provided_sized
+--- src/main.rs
+#![allow(warnings)]
+trait T { fn go(&self) where Self: Sized { door(); } } struct L; impl T for L {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { T::go(&L); }
+fn main() { start() }
+
+== provided_cfg_override
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[features]
+off = []
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+trait T { fn go(&self) { door(); } } struct L; impl T for L { #[cfg(feature = "off")] fn go(&self) {} }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { T::go(&L); }
+fn main() { start() }
+
+== provided_default_method_call
+--- src/main.rs
+#![allow(warnings)]
+trait T { fn go(&self) { self.other(); } fn other(&self) {} } struct L; impl T for L { fn other(&self) { door(); } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { T::go(&L); }
+fn main() { start() }
+
+== two_impls_concrete
+--- src/main.rs
+#![allow(warnings)]
+struct G; struct W<T>(T);
+impl<T: Copy> Clone for W<T> { fn clone(&self) -> Self { W(self.0) } }
+impl Clone for W<G> { fn clone(&self) -> Self { door(); W(G) } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { let _ = Clone::clone(&W(G)); }
+fn main() { start() }
+
+== two_impls_blanket
+--- src/main.rs
+#![allow(warnings)]
+struct G; struct W<T>(T);
+impl<T: Clone> Clone for W<T> { fn clone(&self) -> Self { door(); W(self.0.clone()) } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { let _ = Clone::clone(&W("s")); }
+fn main() { start() }
+
+== default_via_struct_field_shorthand
+--- src/main.rs
+#![allow(warnings)]
+struct G; impl Default for G { fn default() -> G { door(); G } } struct H { g: G }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { let _h = H { g: Default::default() }; }
+fn main() { start() }
+
+== default_via_vec_push
+--- src/main.rs
+#![allow(warnings)]
+struct G; impl Default for G { fn default() -> G { door(); G } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { let mut v = Vec::new(); v.push(Default::default()); let _: Vec<G> = v; }
+fn main() { start() }
+
+== default_via_closure_arg
+--- src/main.rs
+#![allow(warnings)]
+struct G; impl Default for G { fn default() -> G { door(); G } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn run(f: impl Fn() -> G) { f(); }
+fn start() { run(Default::default); }
+fn main() { start() }
+
+== eq_operator_default_method
+--- src/main.rs
+#![allow(warnings)]
+struct G; impl PartialEq for G { fn eq(&self, _: &G) -> bool { door(); true } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { let _ = PartialEq::ne(&G, &G); }
+fn main() { start() }
+
+== default_in_generic_with_later
+--- src/main.rs
+#![allow(warnings)]
+struct A; struct B;
+impl Default for A { fn default() -> A { door(); A } } impl Default for B { fn default() -> B { B } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn f<T: Default>(_: T) -> T { let d = Default::default(); d }
+fn start() { let _: A = f(A); }
+fn main() { start() }
+
+== clone_on_derived_with_ref_field
+--- src/main.rs
+#![allow(warnings)]
+struct G; impl Clone for G { fn clone(&self) -> G { door(); G } }
+#[derive(Clone)] struct M { g: &'static G }
+static G0: G = G;
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { let _ = M { g: &G0 }.clone(); }
+fn main() { start() }
+
+== from_via_into
+--- src/main.rs
+#![allow(warnings)]
+struct G; impl From<u8> for G { fn from(_: u8) -> G { door(); G } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { let _: G = Into::into(1u8); }
+fn main() { start() }
+
+== try_from_via_try_into
+--- src/main.rs
+#![allow(warnings)]
+struct G; impl TryFrom<u8> for G { type Error = u8; fn try_from(_: u8) -> Result<G, u8> { door(); Ok(G) } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { let _: Result<G, u8> = TryInto::try_into(1u8); }
+fn main() { start() }
+
+== hash_via_hasher_write
+--- src/main.rs
+#![allow(warnings)]
+struct G; impl std::hash::Hash for G { fn hash<H: std::hash::Hasher>(&self, _: &mut H) { door(); } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn start() { std::hash::Hash::hash(&G, &mut std::collections::hash_map::DefaultHasher::new()); }
+fn main() { start() }
