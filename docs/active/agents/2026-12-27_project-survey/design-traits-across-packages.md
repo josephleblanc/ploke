@@ -114,7 +114,7 @@ The difference to rustc is one: rustc has read everything, ploke knows what it h
 
 `'static` or a lifetime of the function around is "another one", so `impl Fixed<'static> for St` leaves `for<'x> St: Fixed<'x>` open. Where nothing is asked for every lifetime, lifetimes are not looked at, as in rustc.
 
-**C4. Two different bounds that both fit are ambiguous: the question waits.** This is built. What is missing is the method call: **if all that fit at a place of the lookup are the same method of one trait, that is the method**, with new unknowns for the arguments of the trait, and `T: Give<_>` waits beside the others. At the end of the body an unknown that is left is open, with the cause "several bounds".
+**C4. Two different bounds that both fit are ambiguous: the question waits.** This is built. The method call is built too (`b6107bd32`): **if all that fit at a place of the lookup are the same method of one trait, that is the method**, with new unknowns for the arguments of the trait, and `T: Give<_>` waits beside the others. The same name in two traits stays two methods. At the end of the body an unknown that is left is open, with the cause "several bounds".
 
 **C5. An impl decides if one could be about the type, or else the parts.** In this order:
 1. A bound says it: "yes".
@@ -173,7 +173,7 @@ Names > signatures > **types** (here) > calls > check.
 |---|---|---|---|
 | 1 | `Box` with its allocator counts as what is in it | `Box<Lamp>: Add<u8>` with the full record and an unread macro call in our package is open. Before, as read: "no" | **Built** (`6658fada8`). `compare-rustc --whole-std <library> --impls`. With the list of `std` written by hand the fault was there too: it has the allocator since `Box<T, A: Allocator = Global>` |
 | 2 | Unread code in the package of a type, for auto traits | In `known/tests/packages.rs`: `noisy::Loud: Send` with a `*const u8` in `Loud` is open; `still::Calm: Send` stays "yes" | **Built** (`94604c9b2`), judged with the real rustc and small programs: `still::Calm: Send` is open, not "yes", since `mod lost;` of `still` can hold the impl. `Send`, `Sync`, `Unpin`, `UnwindSafe`, `RefUnwindSafe` |
-| 3 | One method for several bounds (C4) | `a_method_of_several_bounds_waits_for_its_argument` in `body_types.rs`. It is written and switched off: `a` is `u16`, `out` is `String` | `--types` and `--calls` |
+| 3 | One method for several bounds (C4) | `a_method_of_several_bounds_waits_for_its_argument` in `body_types.rs`. Before: `a` and `out` are "several things" | **Built** (`b6107bd32`), judged with rustc 1.101.0 on 18 small programs: taken for a bound on the parameter, beside a `where` bound, in a `where`, on `impl Trait`, from supertraits, on `&dyn`, on an associated type, by path and fully qualified, and for two impls; refused (E0034) for the same name in two traits, (E0790) when nothing says what `a` is, (E0277) for `a: u32` |
 | 4 | The same without a result | `let a = Default::default(); x.plain(a); let b: u16 = a;` gives `a: u16`. When it was last reported it was "types that contradict each other" | `--types` |
 | 5 | Closures as a type, with captures (after D13) | `spawn(move \|\| rc.len())` with an `Rc` is not `Send`; with an `Arc` it is | `--impls` asks no closures today, so first a list of small programs, run by rustc |
 | 6 | `async` and `impl Trait` (after D15) | A block with `Arc` is `Send`. One with an `Rc` that is dropped before the `.await` is open, never "no" | The same list |
