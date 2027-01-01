@@ -302,6 +302,8 @@ fn parts<'i>(
 
 #[cfg(test)]
 pub mod tests {
+    use syn_parser::KnownPackages;
+
     use super::*;
     use crate::reach::facts::{Facts, PieceId, PieceKind, Reason};
     use crate::reach::lists::{Forbidden, Guard};
@@ -731,7 +733,7 @@ pub mod tests {
     }
 
     /// The impl that a derive of a package makes is known by its rules, and the code of its methods is not: it keeps the
-    /// gap, and nobody who calls it is clear. `serde` is a package of the path here, named and versioned as the rules know it.
+    /// gap, and nobody who calls it is clear. `serde` is a download here, named and versioned as the rules know it.
     #[test]
     fn the_derive_of_a_package_is_not_read() {
         let folder = tempfile::tempdir().expect("a folder");
@@ -742,7 +744,7 @@ pub mod tests {
         };
         write(
             "Cargo.toml".into(),
-            "[workspace]\nresolver = \"2\"\nmembers = [\"app\", \"far\", \"serde\", \"serde_derive\"]\n".into(),
+            "[workspace]\nresolver = \"2\"\nmembers = [\"app\", \"far\"]\n".into(),
         );
         write(
             "rust-toolchain.toml".into(),
@@ -753,31 +755,43 @@ pub mod tests {
             "[package]\nname = \"far\"\nversion = \"0.1.0\"\n".into(),
         );
         write("far/src/lib.rs".into(), "pub fn door() {}".into());
-        write(
-            "serde/Cargo.toml".into(),
-            "[package]\nname = \"serde\"\nversion = \"1.0.228\"\n[dependencies]\nserde_derive = { path = \"../serde_derive\" }\n".into(),
-        );
-        write(
-            "serde/src/lib.rs".into(),
+        // The rules for a derive only count for the source that they were compared with, which is that of crates.io.
+        let download = |name: &str, more: &str, text: String| {
+            let folder = format!("home/registry/src/index.crates.io-1/{name}-1.0.228");
+            let manifest = format!("[package]\nname = \"{name}\"\nversion = \"1.0.228\"\n{more}");
+            write(format!("{folder}/Cargo.toml"), manifest);
+            write(format!("{folder}/.cargo-ok"), "{\"v\":1}".into());
+            write(format!("{folder}/src/lib.rs"), text);
+        };
+        download(
+            "serde",
+            "[dependencies]\nserde_derive = \"1\"\n",
             "pub use serde_derive::{Deserialize, Serialize};\npub trait Serialize { fn serialize(&self) -> u8; }\npub trait Deserialize<'de> {}\n".into(),
-        );
-        write(
-            "serde_derive/Cargo.toml".into(),
-            "[package]\nname = \"serde_derive\"\nversion = \"1.0.228\"\n[lib]\nproc-macro = true\n"
-                .into(),
         );
         let derive = |name: &str| {
             format!(
                 "#[proc_macro_derive({name}, attributes(serde))] pub fn derive_{name}(_: proc_macro::TokenStream) -> proc_macro::TokenStream {{ panic!(\"it was run\") }}\n"
             )
         };
-        write(
-            "serde_derive/src/lib.rs".into(),
+        download(
+            "serde_derive",
+            "[lib]\nproc-macro = true\n",
             [derive("Serialize"), derive("Deserialize")].concat(),
+        );
+        let source = "source = \"registry+https://github.com/rust-lang/crates.io-index\"\n";
+        write(
+            "Cargo.lock".into(),
+            format!(
+                "version = 4\n\
+                 [[package]]\nname = \"app\"\nversion = \"0.1.0\"\ndependencies = [\"far\", \"serde\"]\n\
+                 [[package]]\nname = \"far\"\nversion = \"0.1.0\"\n\
+                 [[package]]\nname = \"serde\"\nversion = \"1.0.228\"\n{source}dependencies = [\"serde_derive\"]\n\
+                 [[package]]\nname = \"serde_derive\"\nversion = \"1.0.228\"\n{source}"
+            ),
         );
         write(
             "app/Cargo.toml".into(),
-            "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[dependencies]\nfar = { path = \"../far\" }\nserde = { path = \"../serde\" }\n".into(),
+            "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[dependencies]\nfar = { path = \"../far\" }\nserde = \"1\"\n".into(),
         );
         write(
             "app/src/lib.rs".into(),
@@ -787,7 +801,10 @@ pub mod tests {
                 .into(),
         );
         let forbidden = Forbidden::parse("[tasks]\nfar::door").expect("a list");
-        let facts = crate::reach::facts_of(folder.path(), &forbidden).expect("the facts");
+        let known = KnownPackages::in_home(folder.path().join("home"));
+        let (db, trees) = crate::reach::index_with(folder.path(), &Default::default(), &known)
+            .expect("the database");
+        let facts = crate::reach::stored::facts(&db, &trees, &forbidden).expect("the facts");
         let spread = spread(&facts, &forbidden, &Guard::none(&facts));
         let found = all_of(&facts, &spread);
         let derived: Vec<_> = facts
