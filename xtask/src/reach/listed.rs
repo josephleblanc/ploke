@@ -303,7 +303,7 @@ fn parts<'i>(
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use crate::reach::facts::Facts;
+    use crate::reach::facts::{By, Facts};
     use crate::reach::lists::Guard;
     use crate::reach::spread::{Verdict, spread};
 
@@ -352,7 +352,7 @@ pub mod tests {
     ) -> Result<(Facts, Forbidden), String> {
         let folder = workspace(packages, app);
         let forbidden = Forbidden::parse(list).expect("a list");
-        let facts = crate::reach::facts_of(folder.path(), &forbidden);
+        let facts = crate::reach::facts_of(folder.path(), &forbidden, By::Text);
         let facts = facts.map_err(|e| format!("{e:?}"))?;
         Ok((facts, forbidden))
     }
@@ -386,7 +386,8 @@ pub mod tests {
             let (db, trees) = crate::reach::index(folder.path(), &ParseWorkspaceConfig::default())
                 .expect("an index");
             let judged = |trees| {
-                let facts = crate::reach::stored::facts(&db, trees, &forbidden).expect("the facts");
+                let facts = crate::reach::stored::facts(&db, trees, &forbidden, By::Text);
+                let facts = facts.expect("the facts");
                 let found = judge(&facts, &forbidden);
                 ["by_type", "by_name", "door_by_name"].map(|name| found[&format!("app::{name}")])
             };
@@ -411,6 +412,47 @@ pub mod tests {
             let [by_type, others @ ..] = judged(&trees);
             assert_eq!((by_type, others), (Verdict::CannotTell, by_names), "{then}");
         }
+    }
+
+    /// By the stored answers: `door..` is forbidden, `maybe..` can't be told, and the others are clear.
+    #[test]
+    fn the_types_say_what_runs_without_a_call() {
+        let far = "pub fn door() {} pub fn quiet() {}";
+        let app = "use std::ops::{Add, Deref};
+            pub struct Loud(pub u8); pub struct Calm(pub u8);
+            impl Loud { fn go(&self) { far::door() } } impl Calm { fn go(&self) { far::quiet() } }
+            impl Add<u8> for Loud { type Output = u8; fn add(self, _: u8) -> u8 { far::door(); 1 } }
+            impl Add<u8> for Calm { type Output = u8; fn add(self, _: u8) -> u8 { far::quiet(); 1 } }
+            pub struct Cup { calm: Calm } impl Deref for Cup { type Target = Calm; fn deref(&self) -> &Calm { far::door(); &self.calm } }
+            pub struct Mug(Calm); impl Deref for Mug { type Target = Calm; fn deref(&self) -> &Calm { &self.0 } }
+            pub struct Bell(u8); impl Drop for Bell { fn drop(&mut self) { far::door() } }
+            fn door_method(x: &Loud) { x.go() } fn method(x: &Calm) { x.go() }
+            fn door_operator(x: Loud) -> u8 { x + 1 } fn operator(x: Calm) -> u8 { x + 1 }
+            fn door_step(x: &Cup) { x.go() } fn step(x: &Mug) { x.go() }
+            fn door_field(x: &Cup) -> u8 { x.0 } fn field(x: &Calm) -> u8 { x.0 }
+            fn door_argument(x: &Cup) { take(x) } fn argument(x: &Mug) { take(x) } fn take(_: &Calm) {}
+            fn maybe_drop(_: Bell) {} fn no_drop(_: &Bell) {} fn maybe_param<T>(_: T) {} fn maybe_dyn(x: &dyn Act) { x.act() }
+            pub trait Act { fn act(&self); } impl Act for Loud { fn act(&self) { far::door() } }
+            fn maybe_far(x: other::Lamp) { x.go() } const SUM: u8 = 1 + 1; fn sum(x: [u8; 2]) -> u8 { x[0] + SUM }";
+        let folder = workspace(&[("far", "", far)], app);
+        let release = "[toolchain]\nchannel = \"1.101.0\"\n";
+        std::fs::write(folder.path().join("rust-toolchain.toml"), release).expect("write");
+        let forbidden = Forbidden::parse("[tasks]\nfar::door").expect("a list");
+        let facts = crate::reach::facts_of(folder.path(), &forbidden, By::Types);
+        let found = judge(&facts.expect("the facts"), &forbidden);
+        let own = found.iter().filter_map(|(path, verdict)| {
+            let name = path.strip_prefix("app::")?;
+            (!name.contains("::")).then_some((name, *verdict))
+        });
+        let wrong = own.filter(|(name, verdict)| {
+            let wanted = match name.split('_').next() {
+                Some("door") => Verdict::Forbidden,
+                Some("maybe") => Verdict::CannotTell,
+                _ => Verdict::Clear,
+            };
+            *verdict != wanted
+        });
+        assert_eq!(wrong.collect::<Vec<_>>(), []);
     }
 
     /// Each function of `app` that is called `door..` is forbidden, and the others are clear.

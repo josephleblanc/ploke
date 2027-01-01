@@ -46,6 +46,9 @@ pub mod cmp {
 }
 
 pub mod ops {
+    pub trait Drop {
+        fn drop(&mut self);
+    }
     pub trait Deref {
         type Target: ?Sized;
         fn deref(&self) -> &Self::Target;
@@ -304,7 +307,7 @@ pub mod prelude {
         pub use crate::clone::Clone;
         pub use crate::iter::{IntoIterator, Iterator};
         pub use crate::marker::{Copy, Send, Sized, Sync};
-        pub use crate::ops::{Fn, FnMut, FnOnce};
+        pub use crate::ops::{Drop, Fn, FnMut, FnOnce};
         pub use crate::option::Option::{self, None, Some};
         pub use crate::result::Result::{self, Err, Ok};
     }

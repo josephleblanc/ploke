@@ -702,7 +702,8 @@ impl OldTypes {
     /// Whether a type may have led there. The rows do not say it for `Vec::new`, which can stand for `Alias::new`.
     fn is_by_type(&self, one: &CodeUse) -> bool {
         match (one.kind, &one.target) {
-            (UseKind::MethodCall | UseKind::Operator, _) | (_, Target::Std(_)) => true,
+            (UseKind::MethodCall | UseKind::Operator | UseKind::Deref | UseKind::Drop, _) => true,
+            (_, Target::Std(_)) => true,
             (_, Target::Item(id)) => self.parts.contains(id),
         }
     }
@@ -904,9 +905,7 @@ fn read_how(how: &DataValue) -> Result<Meant, DbError> {
 
 fn read_kind(kind: &DataValue) -> Result<UseKind, DbError> {
     let kind = to_string(kind)?;
-    let mut kinds = UseKind::ALL.into_iter();
-    let known = kinds.find(|known| known.as_str() == kind);
-    known.ok_or_else(|| unreadable(&kind))
+    UseKind::from_name(&kind).ok_or_else(|| unreadable(&kind))
 }
 
 fn address_of(db: &Database, id: Uuid) -> Result<ItemAddress, DbError> {

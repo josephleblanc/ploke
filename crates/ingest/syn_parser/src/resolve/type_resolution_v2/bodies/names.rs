@@ -16,7 +16,9 @@ use super::super::super::impls::{
 
 use super::types::{CodeStart, ItemAt, Named, OfItem, TypeGap};
 use super::*;
-use crate::parser::code::{self, Args, Brings, Code, ExprId, Item, ItemKind, Literal, Name, Path};
+use crate::parser::code::{
+    self, Args, Brings, Code, Expanded, ExprId, Item, ItemKind, Literal, Name, Path,
+};
 use crate::parser::code::{
     BlockId, Expr, Import, LocalId, MacroRulesId, PathId, PathStart, TypeRef, TypeRefId,
 };
@@ -165,7 +167,6 @@ impl Leads {
     /// Whether nothing but an item of the standard library can be meant. `Debug` is no name of the prelude, only its derive is.
     pub(super) fn is_of_std(&self) -> bool {
         let is_std = |lead: &Lead| match &lead.to {
-            LeadTo::Std(_) => true,
             LeadTo::Outside(path) => ["std", "core", "alloc"].contains(&&path[0][..]),
             LeadTo::Item(_) | LeadTo::Elsewhere(_) | LeadTo::InCode | LeadTo::Foreign(_) => false,
         };
@@ -1035,29 +1036,91 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 let object = Ty::Param(impls::ParamKey::Object);
                 let mut goals = Vec::new();
                 for path in traits {
-                    let path = &self.code[*path];
-                    let has_only_args = match self.args_of(path).own {
-                        None => true,
-                        Some(Args::Angles(args)) => {
-                            let mut args = args.iter();
-                            args.all(|arg| matches!(arg, code::Arg::Type(_) | code::Arg::Const(_)))
-                        }
-                        Some(Args::Function { .. }) => false,
-                    };
-                    match self.trait_at(path, path.names.len(), &object)? {
-                        Some(of_trait) if has_only_args => {
-                            goals.push(impls::Goal::Has(object.clone(), of_trait))
-                        }
-                        _ => return Ok(open),
+                    match self.bound(&self.code[*path], &object)? {
+                        Some(own) => goals.extend(own),
+                        None => return Ok(open),
                     }
                 }
                 Ty::Object(goals)
             }
             TypeRef::Infer => Ty::Open(None),
-            TypeRef::Function { .. } | TypeRef::Impl(_) | TypeRef::Macro(_) | TypeRef::Unread => {
-                open
+            TypeRef::Function {
+                params,
+                output,
+                kind,
+            } => {
+                let params = params.iter().map(|id| self.type_of(*id));
+                let params = params.collect::<Known<_>>()?;
+                let output = self.output(*output)?;
+                let abi = kind.abi.map(|abi| self.text(abi));
+                let impls = self.names.impls;
+                impls.function_type(params, output, abi, kind)
             }
+            TypeRef::Macro(call) => match self.code[*call].made {
+                Expanded::Type(made) => self.type_of(made)?,
+                _ => open,
+            },
+            TypeRef::Impl(_) | TypeRef::Unread => open,
         })
+    }
+
+    fn output(&self, output: Option<TypeRefId>) -> Known<Ty> {
+        output.map_or(Ok(Ty::unit()), |id| self.type_of(id))
+    }
+
+    /// What `dyn Fn(u8) -> u16` or `dyn Iterator<Item = u8>` says about `subject`. `None` if some of it is not read.
+    fn bound(&self, path: &'g Path, subject: &Ty) -> Known<Option<Vec<impls::Goal>>> {
+        let Some(mut of_trait) = self.trait_at(path, path.names.len(), subject)? else {
+            return Ok(None);
+        };
+        let impls = self.names.impls;
+        let mut types = Vec::new();
+        match self.args_of(path).own {
+            None => {}
+            Some(Args::Angles(args)) => {
+                for arg in args {
+                    match arg {
+                        code::Arg::Type(_) | code::Arg::Const(_) => {}
+                        code::Arg::IsType(name, ty) => {
+                            types.push((self.text(*name), self.type_of(*ty)?));
+                        }
+                        code::Arg::IsConst(..) | code::Arg::Has(..) | code::Arg::Unread => {
+                            return Ok(None);
+                        }
+                    }
+                }
+            }
+            Some(Args::Function {
+                output, has_names, ..
+            }) => {
+                let output = self.output(*output)?;
+                of_trait = impls.for_all(of_trait, &output, *has_names);
+                types.push(("Output", output));
+            }
+        }
+        let site = self.around()?;
+        let mut goals = Vec::new();
+        for (name, ty) in types {
+            match impls.assoc_is(&site, (subject, &of_trait), name, ty)? {
+                Some(goal) => goals.push(goal),
+                None => return Ok(None),
+            }
+        }
+        goals.insert(0, impls::Goal::Has(subject.clone(), of_trait));
+        Ok(Some(goals))
+    }
+
+    /// The type of `N`, a `const N: usize` of the owner or of what is around it.
+    pub(super) fn param_type(&self, path: PathId) -> Known<Option<Ty>> {
+        let path = &self.code[path];
+        let (Some(context), [name]) = (self.site.context, &path.names[..]) else {
+            return Ok(None);
+        };
+        let End::Param(impls::Arg::Const(_)) = self.end_of(path, Namespace::Value)? else {
+            return Ok(None);
+        };
+        let ty = self.names.names.const_param_type(context, self.text(*name));
+        ty.map(|ty| self.names.impls.plain_type(ty)).transpose()
     }
 
     /// The trait and the type of an impl in the code.
@@ -1166,7 +1229,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         })
     }
 
-    fn constant(&self, id: ExprId) -> Known<impls::Const> {
+    pub(super) fn constant(&self, id: ExprId) -> Known<impls::Const> {
         let written = match &self.code[id] {
             Expr::Literal(Literal::Int { digits, .. }) => self.text(*digits).to_string(),
             Expr::Literal(Literal::Bool(value)) => value.to_string(),
@@ -1674,15 +1737,43 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 leads.found.push(lead);
             }
         }
-        let gaps = doubts.iter().map(|doubt| match doubt {
+        leads.gaps = self.causes(doubts, gaps);
+        leads
+    }
+
+    /// The same for what runs without a call: all of these, or some of them.
+    pub(super) fn leads_of_all(
+        &self,
+        (runs, is_choice): (Answer<Vec<Method>, Doubt>, bool),
+        gaps: &[TypeGap],
+    ) -> Answer<Vec<Lead>, BodyCause> {
+        let how = match is_choice {
+            true => How::OneOf,
+            false => How::One,
+        };
+        let (methods, doubts) = match &runs {
+            Answer::All(all) => (all, &[][..]),
+            Answer::AtLeast(some) => (&some.found, some.gaps()),
+        };
+        let mut found = Vec::new();
+        for method in methods {
+            let lead = self.lead_of(method, how);
+            if !found.contains(&lead) {
+                found.push(lead);
+            }
+        }
+        Answer::new(found, self.causes(doubts, gaps))
+    }
+
+    fn causes(&self, doubts: &[Doubt], gaps: &[TypeGap]) -> Vec<BodyCause> {
+        let causes = doubts.iter().map(|doubt| match doubt {
             Doubt::NothingFits => BodyCause::NoSuchItem,
             Doubt::Type(Some(OpenId::Code(at))) => {
                 BodyCause::NoType(Box::new(gaps[*at as usize].clone()))
             }
             doubt => BodyCause::Doubt(self.names.impls.reason(doubt)),
         });
-        leads.gaps.extend(gaps);
-        leads
+        causes.collect()
     }
 
     fn lead_of(&self, method: &Method, how: How) -> Lead {
@@ -1783,9 +1874,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 }
             }
             LeadTo::InCode | LeadTo::Foreign(_) => return Ok(Err(TypeGap::InCode)),
-            LeadTo::Item(_) | LeadTo::Elsewhere(_) | LeadTo::Std(_) => {
-                return Ok(Err(TypeGap::Missed));
-            }
+            LeadTo::Item(_) | LeadTo::Elsewhere(_) => return Ok(Err(TypeGap::Missed)),
         };
         Ok(match of {
             Ty::Open(_) => Err(TypeGap::Written),
@@ -1887,7 +1976,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 }
             }
             LeadTo::InCode | LeadTo::Foreign(_) => Err(TypeGap::InCode),
-            LeadTo::Item(_) | LeadTo::Elsewhere(_) | LeadTo::Std(_) => {
+            LeadTo::Item(_) | LeadTo::Elsewhere(_) => {
                 Err(constructor.err().unwrap_or(TypeGap::Missed))
             }
         })

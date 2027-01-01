@@ -238,7 +238,7 @@ impl Walk<'_, '_> {
         for (_, args) in path.args.iter().flatten() {
             match args {
                 Args::Angles(args) => self.args(args),
-                Args::Function { params, output } => {
+                Args::Function { params, output, .. } => {
                     self.all(params, Self::ty);
                     self.all(output.as_slice(), Self::ty);
                 }
@@ -272,7 +272,7 @@ impl Walk<'_, '_> {
                 self.ty(*of);
                 self.in_const(|walk| walk.expr(*len));
             }
-            TypeRef::Function { params, output } => {
+            TypeRef::Function { params, output, .. } => {
                 self.all(params, Self::ty);
                 self.all(output.as_slice(), Self::ty);
             }

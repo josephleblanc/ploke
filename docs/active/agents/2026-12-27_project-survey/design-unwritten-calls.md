@@ -8,6 +8,38 @@ the written ones. Builds on [types in code](design-types-in-code.md) (lane `call
 asks `operation` for the type of `a + b` or `*x`, **and throws away what runs** (`let Outcome { ty, .. }`). It does not ask at all for `==`, `<` and `+=`, takes every place as not written to, and gives `?` no
 type of the code around it. Missing are: to keep the answers, to ask at the right time, to ask where a value is converted, and to store them.
 
+## State, 2027-01-01
+
+Steps 1 to 4 are built, all in the one walk of `bodies/types/unwritten.rs`, which goes over the code when its types are final. Step 5 (box F7) is built beside the old way and not the default yet:
+
+- **`check-reach --by-types`** takes the stored rows for methods, operators, added `*` and drops, all at once, in place of the rules for the text (`By` in `xtask/src/reach/facts.rs`). `--both` compares the two ways function by function. That an
+  operator can panic still comes from the text.
+- **Ploke itself, code without tests (39,846):** about 2,340 clear with the rules for the text, 7,151 by the types.
+- **Small programs:** both ways miss the same six, all known. Found by running both: a `break 'a` in the argument of a macro was taken for the `'a` of the macro, and a derive or attribute on one item can write a `Drop` for another type. Code compiles
+  without a `Drop`, so nothing shows that one is there. Each derive or attribute that nobody has read is therefore a gap for the drop of every type of its package that has no `Drop` in sight and is not `Copy`.
+- **rustc as the judge (`--mir --by-types`)** on `ploke-core`, `ploke-records`, `ploke-tree`, `syn_parser`, `ploke-transform`, `ploke-db`, `ploke-tui` and `ploke-eval`: 1,279 clear functions compared, no forbidden call in any. The calls that it
+  named as perhaps not clear were mix-ups of impls with one method name; the judge now looks at the type too. 2,247 more clear functions had no partner in the MIR, so nobody has checked these.
+
+**What only `compare-rustc --between` showed (2027-01-01).** The judge of added `*` compares 1,308 places in single packages and about 69,000 here. At 52 of these ploke said nothing, neither a call nor a gap. Four causes, all where a type is not known:
+
+1. `x.f`, with `x` an `Arc` of a type whose fields nobody read: the note that the steps are not known was only used for references. It is its own kind now (`Turned::Steps`).
+2. `[a, b, x]` and the arms of a `match`, with the type of `x` not known: `a` and `b` can be converted to it, and had no gap.
+3. `x[i]`: the gap stood at the `index` and not at the `*` before it.
+4. `x()`: the same for the value that is called.
+
+Tests: `the_pointers_of_std_run_their_deref` and `what_is_added_by_an_unknown_type_is_a_gap` in `body_unwritten.rs`. So a change to this walk needs `--between`, and not only the comparison of single packages.
+
+- **Stored:** the row `Operator` has the method now (before: each method with that name). `?`, `for`, `.await` and `x[i]` are operators too. Two kinds are new, `Deref` for each `*` that the compiler adds and that is a call, and
+  `Drop`. No new columns. What is not known is a gap with the cause that its type has. An expression that the walk did not reach is a gap too, which takes the place of the number of places asked.
+- **Changed or only read** (row 4): `deref` or `deref_mut`, by what stands around the place. Is that not known, both are there, as one of two.
+- **Conversions** (row 2) are noted while types are worked out (`Typing::note_target`), and asked at the end.
+- **Drops** are never certain. Each value that the body has can be dropped, moved away or not. What goes to the caller counts only if something else is dropped in the body, since that can panic.
+- **Outside types** with a `Drop` of their own (`Vec`, `tempfile::TempDir`, a type of another member) lead to `std::ops::Drop::drop`. So something runs there, and the row does not say of which type. The same holds for every trait method that an
+  impl of another package has: the row names the item of the trait. For boxes H1 and H2 it has to name the impl.
+- **Judges:** `--types` compares each operator and each added `*` with rustc's THIR: 0 wrong. `--made` compares for each function which types with an own `Drop` rustc's MIR drops: 0 missing. And it names each call in the MIR of a function of
+  which ploke claims to know everything (`unsaid`): 0 in 13 packages. Five calls of the language itself are left out there, each with a reason (`is_language` in `xtask/src/compare_rustc/made.rs`).
+- **Open:** async closures. A value behind `dyn` is a gap for its drop.
+
 ## When each is decided, and what must be known first
 
 Order of rustc, checked in its source: `rustc_hir_typeck/src/lib.rs` (`typeck_with_inspect`), `op.rs`, `coercion.rs`, `place_op.rs`, `writeback.rs`, `rustc_mir_build/src/builder/scope.rs`, `elaborate_drops.rs`.
@@ -67,7 +99,3 @@ The line counts are estimates. What it can bring, at most: of 51,037 pieces that
   call comes out. The notes of `Typing` are what such a step would read, so nothing is lost by doing it later.
 - **Improve the rules in `check-reach`.** Today's faults show where that ends.
 
-## Questions
-
-1. The new kinds of stored rows: may I?
-2. `Typing` belongs to lane `calls`. I would add only the notes, and ask nothing about unknown types there. Who does that part, and when does it come?

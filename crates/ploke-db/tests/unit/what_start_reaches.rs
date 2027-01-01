@@ -144,7 +144,7 @@ fn how_many_are_solved() {
             .count()
     };
     let results = ["Door", "Nothing", "InList", "Open", "TooMuch", "Missed"];
-    assert_eq!(results.map(count), [31, 1, 26, 11, 1, 0]);
+    assert_eq!(results.map(count), [40, 1, 17, 11, 1, 0]);
 }
 
 cases! {
@@ -167,13 +167,13 @@ cases! {
     generic_bound InList
     dyn_value InList
 
-    drop InList
-    std_drop InList
-    operator InList
-    question_mark InList
-    for_loop InList
-    deref InList
-    index InList
+    drop Door
+    std_drop Door
+    operator Door
+    question_mark Door
+    for_loop Door
+    deref Door
+    index Door
     macro_in_body Door
     macro_makes_fn_in_body Door
     macro_not_expanded Open["a macro call that is not expanded: std::thread_local", "a name that a macro may make: A"]
@@ -196,8 +196,8 @@ cases! {
     spawn_value Door
     impl_drop_in_other_fn InList
     generic_const_arg Door
-    async_await InList
-    partial_eq_match InList
+    async_await Door
+    partial_eq_match Door
     shared_file_two_targets Door
     shared_file_gap_in_one Door
     shared_file_outside_in_one Door
@@ -219,9 +219,9 @@ cases! {
     const_pointer_as_value Door
     constructor_as_value InList
     foreign_fn_in_body Open["foreign code: abs"]
-    handed_generic Open["what the caller hands over: "]
+    handed_generic Open["what a value drops: ", "what the caller hands over: "]
     handed_function Open["what the caller hands over: "]
-    handed_in_field Open["what the caller hands over: "]
+    handed_in_field Open["what a value drops: ", "what the caller hands over: "]
     dyn_in_static Open["a value that other code can put in a static: V"]
     own_dyn_in_static InList
     function_in_static Open["a value that other code can put in a static: H"]

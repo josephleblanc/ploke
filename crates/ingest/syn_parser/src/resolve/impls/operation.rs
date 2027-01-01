@@ -82,6 +82,15 @@ pub struct Outcome {
 /// A type, and why it is open if it is.
 type Given = (Ty, Vec<Doubt>);
 
+/// The method that makes the iterator or future, and the associated types for that and for what it gives.
+type Turning = (Named, &'static str, &'static str);
+const INTO_ITER: Turning = (("iter::IntoIterator", "into_iter"), "IntoIter", "Item");
+const INTO_FUTURE: Turning = (
+    ("future::IntoFuture", "into_future"),
+    "IntoFuture",
+    "Output",
+);
+
 impl Outcome {
     fn new(running: Running, (ty, gaps): Given) -> Self {
         Self {
@@ -304,6 +313,101 @@ impl<'a> Impls<'a> {
             Operation::Await => self.awaited(solver, of),
             Operation::Each => self.each(solver, of),
         }
+    }
+
+    /// What the first `count` of the `*` run that the compiler adds to a value of type `of`, as in `x.f` and `x.go()`. The
+    /// end is not passed.
+    pub fn derefs(
+        &self,
+        site: &CodeSite<'a>,
+        of: &Ty,
+        (count, is_written): (usize, bool),
+    ) -> Found<Answer<Vec<Method>, Doubt>> {
+        let mut solver = Solver::new(self, site.known());
+        let solver = &mut solver;
+        let mut running = Running::default();
+        let mut of = solver.normal(of)?;
+        for _ in 0..count.min(MAX_STEPS) {
+            if let Ty::Open(id) = of {
+                running.doubt([Doubt::Type(id)]);
+                break;
+            }
+            let Some(step) = self.step_down(solver, &of, is_written)? else {
+                break;
+            };
+            let (methods, gaps) = opened(step.runs);
+            running.add(methods);
+            running.doubt(gaps);
+            (of, _) = opened(step.ty);
+        }
+        let methods = running.methods.into_iter().map(without_vars).collect();
+        Ok(self.as_far_as_known(Answer::new(methods, running.gaps)))
+    }
+
+    /// What can be dropped of what a `for` or `.await` makes of a value of type `of`: the iterator and what it gives, or the
+    /// future.
+    pub fn drops_of_turned(
+        &self,
+        site: &CodeSite<'a>,
+        of: &Ty,
+        is_loop: bool,
+    ) -> Found<Answer<Vec<Method>, Doubt>> {
+        let mut solver = Solver::new(self, site.known());
+        let solver = &mut solver;
+        let of = solver.normal(of)?;
+        let into = if is_loop { INTO_ITER } else { INTO_FUTURE };
+        let (_, made, (item, _)) = self.turned(solver, &of, into)?;
+        let mut running = Running::default();
+        for ty in [Some(made), is_loop.then_some(item)].into_iter().flatten() {
+            let (methods, gaps) = opened(self.drops_in(solver, &ty)?);
+            running.add(methods);
+            running.doubt(gaps);
+        }
+        let methods = running.methods.into_iter().map(without_vars).collect();
+        Ok(self.as_far_as_known(Answer::new(methods, running.gaps)))
+    }
+
+    /// What `x[i]` runs: first each `*` that the compiler adds to `x`, then the `index`.
+    pub fn index_runs(
+        &self,
+        site: &CodeSite<'a>,
+        of: &Ty,
+        (at, is_written): (&Ty, bool),
+    ) -> Found<[Answer<Vec<Method>, Doubt>; 2]> {
+        let mut solver = Solver::new(self, site.known());
+        solver.is_in_code = true;
+        let solver = &mut solver;
+        let (of, at) = (solver.normal(of)?, solver.normal(at)?);
+        let (steps, end) = self.index_end(solver, &of, &at, is_written)?;
+        let own = match end {
+            Err(gaps) => Running {
+                gaps,
+                ..Running::default()
+            },
+            Ok(Ty::Array(..) | Ty::Slice(_)) if at == Ty::Builtin("usize") => Running::default(),
+            Ok(of) => {
+                let found = self.index_of(solver, &of, &at, is_written, Running::default())?;
+                let (methods, gaps) = opened(found.runs);
+                Running {
+                    methods,
+                    gaps,
+                    ..Running::default()
+                }
+            }
+        };
+        Ok([steps, own].map(|running| {
+            let methods = running.methods.into_iter().map(without_vars).collect();
+            self.as_far_as_known(Answer::new(methods, running.gaps))
+        }))
+    }
+
+    /// Whether the trait for changed places is the one that is taken. rustc keeps the other one if there is none, as for the
+    /// `*rc` in `*(*rc).pointer = 1` (`convert_place_op_to_mutable`, `rustc_hir_typeck/src/place_op.rs`).
+    fn is_taken(&self, solver: &mut Solver<'_, 'a>, of: &Ty, of_trait: &TraitRef) -> Found<bool> {
+        let mark = solver.mark();
+        let choice = solver.choose(of, of_trait)?;
+        solver.undo(mark);
+        Ok(!matches!(choice, Choice::No))
     }
 
     /// What runs where a value of type `from` stands and one of type `to` is needed: `&String` for `&str` runs `deref`.
@@ -532,7 +636,8 @@ impl<'a> Impls<'a> {
         let inner = match of {
             Ty::Reference(_, inner) | Ty::Pointer(_, inner) => Some(&**inner),
             of => match self.of_std(of) {
-                Some(("boxed::Box", [Arg::Type(inner)])) => Some(inner),
+                // The second one is the allocator.
+                Some(("boxed::Box", [Arg::Type(inner), ..])) => Some(inner),
                 _ => None,
             },
         };
@@ -540,6 +645,8 @@ impl<'a> Impls<'a> {
             return Ok(Outcome::plain(given_as(solver, inner)?));
         }
         let mut running = Running::default();
+        let written = self.trait_for("ops::DerefMut", None, of);
+        let is_written = is_written && self.is_taken(solver, of, &written)?;
         let named = match is_written {
             true => ("ops::DerefMut", "deref_mut"),
             false => ("ops::Deref", "deref"),
@@ -643,6 +750,10 @@ impl<'a> Impls<'a> {
                         running.doubt(doubts.iter().cloned());
                         return Ok((running, Err(doubts)));
                     }
+                    // If it is not this type, there are more `*`.
+                    if let Choice::Maybe(doubts) = &choice {
+                        running.doubt(doubts.iter().cloned());
+                    }
                     !is_none
                 }
             };
@@ -703,6 +814,8 @@ impl<'a> Impls<'a> {
         mut running: Running,
     ) -> Found<Outcome> {
         let read = ("ops::Index", "index");
+        let written = self.trait_for("ops::IndexMut", Some(at), of);
+        let is_written = is_written && self.is_taken(solver, of, &written)?;
         let taken = match is_written {
             false => self.asked(solver, of, read, Some(at), &mut running)?,
             true => {
@@ -799,12 +912,7 @@ impl<'a> Impls<'a> {
     }
 
     fn awaited(&self, solver: &mut Solver<'_, 'a>, of: &Ty) -> Found<Outcome> {
-        let into = (
-            ("future::IntoFuture", "into_future"),
-            "IntoFuture",
-            "Output",
-        );
-        let (mut running, future, given) = self.turned(solver, of, into)?;
+        let (mut running, future, given) = self.turned(solver, of, INTO_FUTURE)?;
         match &future {
             // Whoever calls an `async fn` counts as running its code, and only who calls it has this type. The code of an
             // `async` block counts as run where it stands.
@@ -819,8 +927,7 @@ impl<'a> Impls<'a> {
     }
 
     fn each(&self, solver: &mut Solver<'_, 'a>, of: &Ty) -> Found<Outcome> {
-        let into = (("iter::IntoIterator", "into_iter"), "IntoIter", "Item");
-        let (mut running, iter, given) = self.turned(solver, of, into)?;
+        let (mut running, iter, given) = self.turned(solver, of, INTO_ITER)?;
         if !matches!(iter, Ty::Open(_)) {
             let next = ("iter::Iterator", "next");
             let _ = self.asked(solver, &iter, next, None, &mut running)?;
@@ -834,7 +941,7 @@ impl<'a> Impls<'a> {
         &self,
         solver: &mut Solver<'_, 'a>,
         of: &Ty,
-        (named, made, item): (Named, &str, &str),
+        (named, made, item): Turning,
     ) -> Found<(Running, Ty, Given)> {
         let mut running = Running::default();
         let of_trait = self.trait_for(named.0, None, of);

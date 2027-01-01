@@ -378,6 +378,8 @@ pub enum Args {
     Function {
         params: Box<[TypeRefId]>,
         output: Option<TypeRefId>,
+        /// Whether a lifetime in it has a name.
+        has_names: bool,
     },
 }
 
@@ -541,7 +543,8 @@ pub enum OrderOp {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Literal {
     Text(Name),
-    Bytes,
+    /// How many.
+    Bytes(usize),
     CText,
     Byte(u8),
     Char(char),
@@ -647,6 +650,7 @@ pub enum TypeRef {
     Function {
         params: Box<[TypeRefId]>,
         output: Option<TypeRefId>,
+        kind: PointerKind,
     },
     /// The traits, without lifetimes.
     Dyn(Box<[PathId]>),
@@ -656,6 +660,17 @@ pub enum TypeRef {
     Infer,
     Macro(MacroCallId),
     Unread,
+}
+
+/// What `unsafe extern "C" fn(&'a u8, ...)` says besides the types.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PointerKind {
+    pub is_unsafe: bool,
+    pub is_variadic: bool,
+    /// `C` also for a plain `extern`.
+    pub abi: Option<Name>,
+    /// Whether a lifetime in it has a name.
+    pub has_names: bool,
 }
 
 /// The inside of `{ .. }`. Its items and imports hold in all of it, as in a small module.

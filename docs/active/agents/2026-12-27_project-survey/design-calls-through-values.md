@@ -250,3 +250,26 @@ Programs named P0 to P8 are those of the [first review](/docs/active/agents/2026
 | – | `tokio` needs the rule about fields | Partly: not for the verdict, since every task must be clear or an entry point. For "which task" yes | 7 |
 | C1 | A trait method as a value is not one function | Right. The table had `AnyImpl`, the rule was missing | 4, G1; step 1 |
 | C7 | No rule for `-> impl` | Right | 4, rule 2; `Hides` |
+
+## What a second tool found (2027-01-01)
+
+Another agent built a check in which rustc does the reading ("The deny list through rustc: dependency graph", a Claude doc; its code is not on our GitHub, so this is from its text and nothing here was run). It has the same four boxes, built and measured on `ploke-eval` with all packages: 94.6% of 60,838 editable functions are clear, and none of 605 programs is missed. What follows from it for this page:
+
+**The same as here:** who makes a value is charged for it; generic code is as the caller says; the code behind a value is judged by the same rule until nothing changes; values are compared by type over the whole program.
+
+**To take over as rules of the groups (steps 2 and 3):**
+
+| Rule | Why |
+|---|---|
+| The group of a `dyn` is compared with the associated types of its *supertraits* too. The result of `dyn FnMut() -> bool` stands in `FnOnce` | Without it, 8,370 functions could not be told because of one closure that they could never get |
+| `&T` to `&dyn Trait` joins without the drop: who borrows does not drop. `Box<T>`, `&mut T` and raw pointers join with it | The table has a slot for the drop in both cases |
+| A method that cannot be called for a type (`where Self: ..` that does not hold) is no member | rustc leaves it out of the table |
+| `main` is given to `lang_start` as a pointer in no readable code | One more start for assumption e |
+| A `static` of `std` that holds a C function which may be missing is judged by the name of that function | Else it is an empty group |
+| A pointer type that is called and that nobody fills can have a line by hand: "never made". If code fills it later, the line no longer holds | Here an empty group is always "can't tell" |
+
+**Where it differs, to decide at step 6.** Here the caller's link always leads to the whole group. There a function gets it only for values that *other* code can hand it: by a parameter, a captured name, a global that can change, or the result of an entry point, each read from its type, fields included, with the direction (the result of a callback comes in, its argument goes out). `dyn Any`, `*mut ()`, and what lies behind `&mut`, `Cell` or `Mutex` count as anything from outside.
+This is not the "first version" that section 6 turned down. That one left the link out by looking at the *maker*. This one looks at what the *caller* can have, and a static that a package fills before `main` is still seen.
+For it: fewer "can't tell", and the measured numbers above. Against it: a way in that the list lacks is a wrong "clear", and it needs the types of all fields without a gap. So the whole group comes first, and this only as a step that makes it smaller, with the programs of both tools as the test.
+
+**Known holes there, which assumption c has here as well:** function pointers read back from raw memory in packages, casts of them inside constants, `Box::from_raw` on a `&mut dyn`.

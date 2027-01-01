@@ -3,12 +3,12 @@
 //! Each `match` names every kind of part, so that a new one cannot be forgotten.
 
 use super::names::{Leads, Meaning, Names, Rib, Scope, Site, UNREAD};
-use super::types::{self, CodeStart, CodeTypes, Meant};
+use super::types::{self, CodeStart, CodeTypes, Meant, What};
 use super::*;
 use crate::parser::code::{
     Arg, Args, Block, BlockId, Code, Expanded, Expr, ExprId, Function, Item, ItemKind, LocalId,
-    MacroCallId, MethodCallId, OperatorKind, OrderOp, Param, Pat, PatId, PathId, PathStart, Root,
-    Statement, TypeRef, TypeRefId,
+    MacroCallId, MethodCallId, Param, Pat, PatId, PathId, PathStart, Root, Statement, TypeRef,
+    TypeRefId,
 };
 
 use ploke_mbe::BuiltinDerive;
@@ -23,6 +23,8 @@ pub(super) struct Walk<'w, 'r, 'a, 'g> {
     meant: Meant<'a>,
     /// The number of the use of each `x.name()`, whose lead comes with the types.
     methods: HashMap<MethodCallId, usize>,
+    /// The same for each operator and `for`.
+    operators: HashMap<ExprId, usize>,
 }
 
 /// See [`BodyReport`].
@@ -41,6 +43,7 @@ pub(super) fn uses_in<'g, 'a>(
 ) -> Result<Named<'g>, SynParserError> {
     let mut walk = walk_of(names, site, code)?;
     walk.meant.locals = walk.found.locals.iter().copied().collect();
+    walk.meant.held = dropped::values_of(code, &walk.found.uses);
     let typed = types::types_in(names.impls, code, &walk.meant)?;
     let mut found = walk.found;
     for (id, meant) in typed.methods {
@@ -48,6 +51,24 @@ pub(super) fn uses_in<'g, 'a>(
         let name = code.text(code[id].name);
         let Leads { found, gaps, .. } = walk.scope.leads_of(meant, name, typed.types.gaps());
         own.leads = Answer::new(found, gaps);
+    }
+    for own in typed.unwritten {
+        let runs = (own.runs, own.is_choice);
+        let leads = walk.scope.leads_of_all(runs, typed.types.gaps());
+        let kind = match own.what {
+            What::Operator(at) => {
+                found.uses[walk.operators[&at]].leads = leads;
+                continue;
+            }
+            What::Deref => UseKind::Deref,
+            What::Drop => UseKind::Drop,
+        };
+        found.uses.push(CodeUse {
+            place: own.place,
+            kind,
+            path: Vec::new(),
+            leads,
+        });
     }
     for one in &mut found.uses {
         let leads = match &mut one.leads {
@@ -89,6 +110,7 @@ fn walk_of<'w, 'r, 'a, 'g>(
         headers: Vec::new(),
         meant: Meant::default(),
         methods: HashMap::new(),
+        operators: HashMap::new(),
     };
     if let Root::Code(id) | Root::ItemsInGraph(id) = code.root {
         let start = walk.scope.owner(id)?;
@@ -153,7 +175,9 @@ impl<'a, 'g> Walk<'_, '_, 'a, 'g> {
             }
             // `N` for a `const N: usize`
             Meaning::NoItem if kind == UseKind::Value => {
-                self.meant.values.insert(id, Err(TypeGap::Written));
+                let ty = self.scope.param_type(id)?;
+                let ty = ty.map(types::Named::Is).ok_or(TypeGap::Written);
+                self.meant.values.insert(id, ty);
                 return self.parts_of_path(id);
             }
             Meaning::Local(_) | Meaning::NoItem => return self.parts_of_path(id),
@@ -182,7 +206,9 @@ impl<'a, 'g> Walk<'_, '_, 'a, 'g> {
             | UseKind::Impl
             | UseKind::MethodCall
             | UseKind::MacroCall
-            | UseKind::Operator => {}
+            | UseKind::Operator
+            | UseKind::Deref
+            | UseKind::Drop => {}
         }
         let written = self.scope.written(path);
         self.add(self.code.place_of(id), kind, written, leads);
@@ -199,7 +225,7 @@ impl<'a, 'g> Walk<'_, '_, 'a, 'g> {
         for (_, args) in path.args.iter().flatten() {
             match args {
                 Args::Angles(args) => self.args(args)?,
-                Args::Function { params, output } => {
+                Args::Function { params, output, .. } => {
                     self.all(params, Self::ty)?;
                     self.all(output.as_slice(), Self::ty)?;
                 }
@@ -238,7 +264,7 @@ impl<'a, 'g> Walk<'_, '_, 'a, 'g> {
                 self.ty(*of)?;
                 self.constant(*len, Ty::Builtin("usize"))
             }
-            TypeRef::Function { params, output } => {
+            TypeRef::Function { params, output, .. } => {
                 self.all(params, Self::ty)?;
                 self.all(output.as_slice(), Self::ty)
             }
@@ -419,12 +445,7 @@ impl<'a, 'g> Walk<'_, '_, 'a, 'g> {
             Expr::For(own) => {
                 let own = &code[*own];
                 self.expr(own.over)?;
-                let place = code.sign(id);
-                let runs = [
-                    "std::iter::IntoIterator::into_iter",
-                    "std::iter::Iterator::next",
-                ];
-                self.operator(place, &runs);
+                self.operator(id);
                 self.within(|walk| {
                     walk.pat(own.pat)?;
                     walk.expr(own.body)
@@ -478,7 +499,7 @@ impl<'a, 'g> Walk<'_, '_, 'a, 'g> {
             Expr::Operator(own) => {
                 let own = &code[*own];
                 self.expr(own.of)?;
-                self.operator(code.sign(id), runs_for(own.kind));
+                self.operator(id);
                 self.all(own.other.as_slice(), Self::expr)
             }
             Expr::Lazy(_, left, right) => {
@@ -508,6 +529,7 @@ impl<'a, 'g> Walk<'_, '_, 'a, 'g> {
             Expr::Tuple(parts) | Expr::Array(parts) => self.all(parts, Self::expr),
             Expr::Repeat { value, len } => {
                 self.expr(*value)?;
+                self.meant.lengths.insert(*len, self.scope.constant(*len)?);
                 self.expr(*len)
             }
             Expr::Range { start, end, .. } => {
@@ -546,17 +568,11 @@ impl<'a, 'g> Walk<'_, '_, 'a, 'g> {
         }
     }
 
-    /// All of `runs` may run, or nothing: `1 + 2` calls no function.
-    fn operator(&mut self, place: BodyPlace, runs: &[&'static str]) {
-        let found = runs.iter().map(|path| Lead {
-            how: How::AnyImpl,
-            to: LeadTo::Std(path),
-        });
-        let leads = Leads {
-            found: found.collect(),
-            ..Leads::default()
-        };
-        self.add(place, UseKind::Operator, Vec::new(), leads);
+    /// An operator or `for`. What it runs comes with the types.
+    fn operator(&mut self, id: ExprId) {
+        let leads = Leads::gap(BodyCause::NeedsTypes);
+        self.operators.insert(id, self.found.uses.len());
+        self.add(self.code.sign(id), UseKind::Operator, Vec::new(), leads);
     }
 
     fn params(&mut self, params: &[Param]) -> Done {
@@ -707,63 +723,5 @@ impl<'a, 'g> Walk<'_, '_, 'a, 'g> {
                 ItemKind::ExternCrate { .. } | ItemKind::Foreign(_) | ItemKind::Unread => Ok(()),
             }
         })
-    }
-}
-
-/// What the operator calls, if the type is not one of the language.
-fn runs_for(kind: OperatorKind) -> &'static [&'static str] {
-    use crate::parser::code::MathOp::*;
-    match kind {
-        OperatorKind::Deref => &["std::ops::Deref::deref", "std::ops::DerefMut::deref_mut"],
-        OperatorKind::Not => &["std::ops::Not::not"],
-        OperatorKind::Neg => &["std::ops::Neg::neg"],
-        OperatorKind::Index => &["std::ops::Index::index", "std::ops::IndexMut::index_mut"],
-        OperatorKind::Try => &[
-            "std::ops::Try::branch",
-            "std::ops::FromResidual::from_residual",
-        ],
-        OperatorKind::Await => &[
-            "std::future::IntoFuture::into_future",
-            "std::future::Future::poll",
-        ],
-        OperatorKind::Math(Add) => &["std::ops::Add::add"],
-        OperatorKind::Math(Sub) => &["std::ops::Sub::sub"],
-        OperatorKind::Math(Mul) => &["std::ops::Mul::mul"],
-        OperatorKind::Math(Div) => &["std::ops::Div::div"],
-        OperatorKind::Math(Rem) => &["std::ops::Rem::rem"],
-        OperatorKind::Math(BitXor) => &["std::ops::BitXor::bitxor"],
-        OperatorKind::Math(BitAnd) => &["std::ops::BitAnd::bitand"],
-        OperatorKind::Math(BitOr) => &["std::ops::BitOr::bitor"],
-        OperatorKind::Math(Shl) => &["std::ops::Shl::shl"],
-        OperatorKind::Math(Shr) => &["std::ops::Shr::shr"],
-        OperatorKind::MathAssign(Add) => &["std::ops::AddAssign::add_assign"],
-        OperatorKind::MathAssign(Sub) => &["std::ops::SubAssign::sub_assign"],
-        OperatorKind::MathAssign(Mul) => &["std::ops::MulAssign::mul_assign"],
-        OperatorKind::MathAssign(Div) => &["std::ops::DivAssign::div_assign"],
-        OperatorKind::MathAssign(Rem) => &["std::ops::RemAssign::rem_assign"],
-        OperatorKind::MathAssign(BitXor) => &["std::ops::BitXorAssign::bitxor_assign"],
-        OperatorKind::MathAssign(BitAnd) => &["std::ops::BitAndAssign::bitand_assign"],
-        OperatorKind::MathAssign(BitOr) => &["std::ops::BitOrAssign::bitor_assign"],
-        OperatorKind::MathAssign(Shl) => &["std::ops::ShlAssign::shl_assign"],
-        OperatorKind::MathAssign(Shr) => &["std::ops::ShrAssign::shr_assign"],
-        OperatorKind::Equal(true) => &["std::cmp::PartialEq::eq"],
-        // The defaults in these traits call the second one.
-        OperatorKind::Equal(false) => &["std::cmp::PartialEq::ne", "std::cmp::PartialEq::eq"],
-        OperatorKind::Order(OrderOp::Less) => &[
-            "std::cmp::PartialOrd::lt",
-            "std::cmp::PartialOrd::partial_cmp",
-        ],
-        OperatorKind::Order(OrderOp::LessEqual) => &[
-            "std::cmp::PartialOrd::le",
-            "std::cmp::PartialOrd::partial_cmp",
-        ],
-        OperatorKind::Order(OrderOp::Greater) => &[
-            "std::cmp::PartialOrd::gt",
-            "std::cmp::PartialOrd::partial_cmp",
-        ],
-        OperatorKind::Order(OrderOp::GreaterEqual) => &[
-            "std::cmp::PartialOrd::ge",
-            "std::cmp::PartialOrd::partial_cmp",
-        ],
     }
 }

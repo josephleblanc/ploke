@@ -227,6 +227,8 @@ struct Unread {
     calls: Vec<(usize, MacroCallNodeId)>,
     /// Derives and attributes on a struct, enum, union or trait.
     on_items: HashMap<AnyNodeId, Vec<MacroCallNodeId>>,
+    /// The first derive or attribute in each package, on whatever it is. It can put any item beside its own.
+    beside: HashMap<usize, MacroCallNodeId>,
     /// Those in an impl or on it, which can give it more methods.
     in_impls: HashMap<ImplNodeId, Doubt>,
     /// Those in a trait or on it. rustc takes any items from them too (`AstFragmentKind::TraitItems` in
@@ -1236,8 +1238,11 @@ impl<'a> Impls<'a> {
             if !matches!(call.outcome, CallOutcome::Gap(_)) || without.contains(&call.id.into()) {
                 continue;
             }
-            // A derive or an attribute can put any item beside its own, just as `name!` can. That is not counted yet: the programs
-            // in `KNOWN_HOLES` of `check-reach`.
+            // A derive or an attribute can put any item beside its own, just as `name!` can. That counts only for `Drop`, as code
+            // compiles without one. For the rest see the programs in `KNOWN_HOLES` of `check-reach`.
+            if let CallPlace::Derive { .. } | CallPlace::Attribute { .. } = call.place {
+                impls.unread.beside.entry(package).or_insert(call.id);
+            }
             let owner = match call.place {
                 CallPlace::Items(owner) => owner,
                 CallPlace::Type { .. } => continue,

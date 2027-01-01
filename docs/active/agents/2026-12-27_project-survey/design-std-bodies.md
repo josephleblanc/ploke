@@ -148,3 +148,14 @@ What rustc and rust-analyzer do, read in their source (rustc at the commit of 1.
 3. Answers for groups, used by `check-reach` in place of "a path outside".
 4. The other packages linked into `std` (`object`, `addr2line`, `unwind`, ..). `hashbrown` and `libc` are in the record.
 5. Both witnesses with planted faults, then the ways up from the ground against the list of doors.
+
+## The bottom: what a second tool does (2027-01-01)
+
+The check of another agent that is built on rustc ("The deny list through rustc: dependency graph", a Claude doc; its code is not on our GitHub, this is from its text) has such a list, `bottom.txt`, in use. For box H3, which still waits for the owner:
+
+- **Three answers** for each C function, with a reason in the same line: harmless, panic, door. One that nobody judged is "can't tell". As planned here.
+- **The answer can depend on who calls:** `std`, or another package. This page does not have that, and should.
+- **Lines of trust** for single functions above the bottom, such as `File::open`. The function is not read, but what the types of the call bring still counts (`as_ref` of the path). This is stronger than "harmless" and needs a reason of its own.
+- **"Given":** for a trait such as `fmt::Write`, only the maker of the value is charged. A `Display` impl writes to a target that it does not choose. Without such a line, every impl that prints reaches every writer.
+
+If its list can be fetched, each line is to be reviewed before ploke uses it. A wrong line says "clear".

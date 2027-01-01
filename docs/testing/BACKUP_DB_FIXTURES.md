@@ -82,6 +82,8 @@ and validated before it is copied or staged.
   types in code were read. A backup made before does not import.
 - 2026-12-31: the stored answers about code changed their meaning when the lanes of calls, types and the standard library were joined, the
   columns did not (`DATA_FORMAT`). A backup made before does not import.
+- 2027-01-01: the rows about code have what runs without being written: what an operator leads to, each `*` that is added, and drops
+  (`DATA_FORMAT`). The columns did not change. A backup made before does not import.
 - The dated files named under "File" below are not in git. The only dated backup in git is
   `ws_fixture_01_canonical_2026-03-21.sqlite`, which no registry entry names and which predates the current schema.
 

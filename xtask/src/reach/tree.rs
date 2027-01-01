@@ -208,6 +208,13 @@ pub fn read(
             around: reader.closure_of(tree.sites.exprs[id]),
         })
         .collect();
+    let inside = tree.sites.exprs.iter();
+    let (settled, running): (Vec<_>, Vec<_>) = inside.partition(|(_, inside)| inside.is_const);
+    let sign = |(id, _): (&ExprId, _)| bytes(code.sign(*id));
+    reader.written.consts = settled.into_iter().map(sign).collect();
+    for one in running {
+        reader.written.consts.remove(&sign(one));
+    }
     reader.owner(signature);
     reader.sites();
     reader.written
@@ -644,7 +651,7 @@ impl Reader<'_> {
         match &code[id] {
             Expr::Literal(literal) => match literal {
                 Literal::Text(_) => NumberRef,
-                Literal::CText | Literal::Bytes => Reference,
+                Literal::CText | Literal::Bytes(_) => Reference,
                 Literal::Byte(_)
                 | Literal::Char(_)
                 | Literal::Int { .. }

@@ -77,7 +77,11 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
     // `--bodies --records ..`: ploke also reads the packages that these use.
     let records = matches!(
         args[..],
-        ["--bodies" | "--types" | "--methods", "--records", ..]
+        [
+            "--bodies" | "--types" | "--methods" | "--made",
+            "--records",
+            ..
+        ]
     );
     if records {
         args.remove(1);
@@ -94,7 +98,7 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
         ["--calls"] => calls::compare(false),
         ["--calls", "--tests"] => calls::compare(true),
         #[cfg(feature = "body_uses")]
-        ["--made", ref packages @ ..] => list_made(packages),
+        ["--made", ref packages @ ..] => list_made(packages, records),
         #[cfg(not(feature = "body_uses"))]
         ["--made" | "--between", ..] => Err(without_code()),
         ["--derived", ref packages @ ..] => derived::compare(&chosen(packages)?),
@@ -132,7 +136,7 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
         }
         ["--shapes", ref seeds @ ..] => list_shapes(seeds),
         _ => Err(XtaskError::new(
-            "Usage: cargo xtask [with-std] compare-rustc [--list <name-version> | --signatures [<name-version>...] | --links [<name-version>...] | --bodies [--records] [<name-version>...] | --made [<name-version>...] | --derived [<name-version>...] | --impls [<name-version>...] | --methods [--records] [<name-version>...] | --inside [--newer] [--seeds 1,2,3] [<name-version>...] | --shapes [--newer] [<seed>...] | --calls [--tests] | --members | --between [<member>...] | --std <library> | --types [--records] [<name-version>...] | --record-types [<name-version>...] | --record-reach | --record <name-version>... | --record-bodies [<name-version>...]]",
+            "Usage: cargo xtask [with-std] compare-rustc [--list <name-version> | --signatures [<name-version>...] | --links [<name-version>...] | --bodies [--records] [<name-version>...] | --made [--records] [<name-version>...] | --derived [<name-version>...] | --impls [<name-version>...] | --methods [--records] [<name-version>...] | --inside [--newer] [--seeds 1,2,3] [<name-version>...] | --shapes [--newer] [<seed>...] | --calls [--tests] | --members | --between [<member>...] | --std <library> | --types [--records] [<name-version>...] | --record-types [<name-version>...] | --record-reach | --record <name-version>... | --record-bodies [<name-version>...]]",
         )),
     }
 }
@@ -385,6 +389,7 @@ struct TypeCounts {
     holes: BTreeMap<(&'static str, &'static str), [usize; 3]>,
     kinds: BTreeMap<&'static str, (usize, usize)>,
     steps: BTreeMap<types::Step, (usize, usize)>,
+    runs: BTreeMap<(&'static str, typed::Judged), usize>,
 }
 
 impl TypeCounts {
@@ -415,7 +420,13 @@ impl TypeCounts {
             for ((file, place), kind) in &found.unseen {
                 println!("{package}\tunseen\t{what}\t{file}:{place}\t-\t{kind}");
             }
-            self.wrong += found.wrong.len();
+            for ((file, place), rustc, ploke) in &found.wrong_runs {
+                println!("{package}\twrong call\t{what}\t{file}:{place}\t{rustc}\t{ploke}");
+            }
+            self.wrong += found.wrong.len() + found.wrong_runs.len();
+            for (kind, count) in &found.runs {
+                *self.runs.entry(*kind).or_default() += count;
+            }
             self.lines.push(format!(
                 "{package:<20} {what:<10} {:>6} {:>6} {:>7} {:>7} {:>10} {:>5} {:>6} {:>6}",
                 found.same,
@@ -481,6 +492,7 @@ impl TypeCounts {
             holes,
             kinds,
             steps,
+            runs,
         } = self;
         eprintln!(
             "{:<20} {:<10} {:>6} {:>6} {:>7} {:>7} {:>10} {:>5} {:>6} {:>6}",
@@ -514,11 +526,15 @@ impl TypeCounts {
             eprintln!("{cause:<26} {kind:<20} {count:>6} {first:>6} {all:>7}");
         }
         eprintln!(
-            "\nWhat the compiler does with values, which ploke does not say yet, and how often it knows the type before:"
+            "\nWhat the compiler does with values, and how often ploke knows the type before:"
         );
         for (step, _, name) in types::Step::ALL {
             let (count, known) = steps.get(&step).copied().unwrap_or_default();
             eprintln!("{name:<26} {count:>7} {known:>7}");
+        }
+        eprintln!("\nWhat runs without being written:");
+        for ((what, judged), count) in &runs {
+            eprintln!("{what:<12} {:<12} {count:>7}", format!("{judged:?}"));
         }
         let later = holes
             .iter()
@@ -530,7 +546,7 @@ impl TypeCounts {
         match wrong + faults {
             0 => Ok(()),
             _ => Err(XtaskError::new(format!(
-                "{wrong} types are not those of rustc, and {faults} bodies have a fault"
+                "{wrong} types or calls are not those of rustc, and {faults} bodies have a fault"
             ))),
         }
     }
@@ -539,8 +555,9 @@ impl TypeCounts {
 /// Prints each call in a macro call that rustc does not have, each call of rustc that ploke has no name for, and at the end
 /// the counts. Builds the packages.
 #[cfg(feature = "body_uses")]
-fn list_made(packages: &[&str]) -> Result<(), XtaskError> {
+fn list_made(packages: &[&str], records: bool) -> Result<(), XtaskError> {
     let mut counts = Vec::new();
+    let (mut missing_drops, mut unsaid) = (0, 0);
     for package in chosen(packages)? {
         let place = workplace(&package)?;
         let flags =
@@ -555,30 +572,63 @@ fn list_made(packages: &[&str]) -> Result<(), XtaskError> {
         let built = place.work.path().join("target");
         std::os::unix::fs::symlink(&built, place.copy.join("target"))
             .map_err(|e| failed(built.display(), e))?;
-        let ploke = bodies::of_ploke(&place.copy, |_| Ok(()))?;
-        let found = made::compare(&ploke.functions, &rustc);
-        for (sign, all) in [("extra", &found.extra), ("missing", &found.missing)] {
+        let ploke = with_records(&place.copy, records)?;
+        let drops = ploke.drops.values().map(String::as_str).collect();
+        let found = made::compare(&ploke.functions, &drops, &rustc);
+        for (sign, all) in [
+            ("extra", &found.extra),
+            ("missing", &found.missing),
+            ("unsaid", &found.unsaid),
+            ("missing drop", &found.drops.missing),
+        ] {
             for (name, places) in all {
                 println!("{package}\t{sign}\t{}\t{name}\t{}", places.len(), places[0]);
             }
         }
         let count = |all: &BTreeMap<String, Vec<String>>| all.values().map(Vec::len).sum::<usize>();
+        let drops = &found.drops;
+        let lost = count(&drops.missing);
+        missing_drops += lost;
+        unsaid += count(&found.unsaid);
         counts.push(format!(
-            "{package:<20} {:>9} {:>7} {:>6} {:>6} {:>7} {:>7}",
+            "{package:<20} {:>9} {:>6} {:>7} {:>6} {:>6} {:>7} {:>7} {:>6} {:>6} {:>6} {lost:>7} {:>6}",
             found.functions,
+            found.known,
             found.unknown,
             found.same,
             count(&found.extra),
             found.calls,
             count(&found.missing),
+            count(&found.unsaid),
+            drops.same,
+            drops.open,
+            drops.more,
         ));
     }
     eprintln!(
-        "{:<20} {:>9} {:>7} {:>6} {:>6} {:>7} {:>7}",
-        "crate", "functions", "unknown", "same", "extra", "calls", "missing"
+        "{:<20} {:>9} {:>6} {:>7} {:>6} {:>6} {:>7} {:>7} {:>6} {:>6} {:>6} {:>7} {:>6}",
+        "crate",
+        "functions",
+        "known",
+        "unknown",
+        "same",
+        "extra",
+        "calls",
+        "missing",
+        "unsaid",
+        "drops",
+        "open",
+        "missing",
+        "more"
     );
     counts.iter().for_each(|line| eprintln!("{line}"));
-    Ok(())
+    match missing_drops + unsaid {
+        0 => Ok(()),
+        _ => Err(XtaskError::new(format!(
+            "{missing_drops} times ploke does not say that a type is dropped in a function, and {unsaid} times it leaves out a \
+             call in one where it claims to know all"
+        ))),
+    }
 }
 
 /// Prints each answer about a type and a trait that rustc does not give, and how many ploke cannot give, by cause.

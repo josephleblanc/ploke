@@ -121,7 +121,6 @@ impl Row {
                     self.in_members.add([front, vec![id]].concat(), &place);
                 }
                 LeadTo::Outside(path) => add_path(names(path.iter().map(String::as_str))),
-                LeadTo::Std(path) => add_path(names(path.split("::"))),
                 LeadTo::Foreign(name) => {
                     self.add_gap(kind, (GapCause::Foreign, None), name.clone(), &place)
                 }

@@ -17,8 +17,10 @@ pub(super) enum Turned {
     /// It was converted to this type, of which something was known there. For rustc this is another question than what the
     /// type is in the end: a `&mut T` that goes to an open type is moved, and else there is a new `&mut` to `*x`.
     To(TyAt),
-    /// Nobody knows.
+    /// Nobody knows to what it is converted.
     Unclear(TypeGap),
+    /// Before a field, or where it is called. Nobody knows how often `*` is added, which any type with a `Deref` can have.
+    Steps(TypeGap),
 }
 
 /// A closure or `async` block whose code is read.
@@ -116,28 +118,16 @@ impl From<SynParserError> for Stop {
 type Seen<T> = Result<T, Stop>;
 
 impl<'a, 'g> Typing<'_, 'a, 'g> {
-    /// Notes what the value of `id` is converted to, if a closure could take the place that it is.
+    /// Notes what the value of `id` is converted to. Only a reference or pointer counts: all else is taken as it is.
     pub(super) fn note_target(&mut self, id: ExprId, to: TyAt) -> Found<()> {
-        if self.taking == 0 || !self.is_place(id) {
-            return Ok(());
-        }
         let to = self.known(to)?;
-        let turned = match self.is_unknown(to) {
-            true if self.is_withheld(to) => Turned::Unclear(self.gap_of(to)),
-            // It is taken as it is.
-            true => return Ok(()),
-            false => Turned::To(to),
+        let turned = match self.kind(to) {
+            Kind::Unknown(_) if self.is_withheld(to) => Turned::Unclear(self.gap_of(to)),
+            Kind::Reference(_) | Kind::Pointer(_) => Turned::To(to),
+            _ => return Ok(()),
         };
         self.turned.insert(id, turned);
         Ok(())
-    }
-
-    /// The same for one of several values that become one.
-    pub(super) fn note_joined(&mut self, id: ExprId, all: &Joined) -> Found<()> {
-        match all.target() {
-            Some(to) => self.note_target(id, to),
-            None => Ok(()),
-        }
     }
 
     /// Says for each closure of the code what it takes, the inner ones first, and then asks the goals that waited for it.
@@ -180,8 +170,71 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             };
             done.insert(own.id, found);
         }
-        self.turned.clear();
         self.settle()
+    }
+
+    /// Whether a type has a trait of `std`, or why that is not known.
+    fn has(
+        &mut self,
+        site: &CodeSite<'a>,
+        (ty, of_trait): (TyAt, &str),
+        (args, vars): (Vec<Arg>, &[VarKind]),
+    ) -> Found<Result<bool, TypeGap>> {
+        if self.is_unknown(ty) {
+            return Ok(Err(self.gap_of(ty)));
+        }
+        let goal = self.impls.goal_of_std(self.tree(ty), of_trait, args);
+        Ok(match self.impls.ask(site, &goal, vars)?.holds {
+            Holds::Yes => Ok(true),
+            Holds::No => Ok(false),
+            Holds::Maybe { doubts, .. } => Err(self.gap_from(&doubts)),
+        })
+    }
+
+    /// The first of the three traits that the type has, for so many arguments.
+    pub(super) fn called_as(
+        &mut self,
+        site: &CodeSite<'a>,
+        ty: TyAt,
+        count: usize,
+    ) -> Found<Result<Option<CallKind>, TypeGap>> {
+        let args = (0..count as u32).map(Ty::Var).collect();
+        let args = vec![Arg::Type(Ty::Tuple(args))];
+        let vars = vec![VarKind::Any; count];
+        for (kind, of_trait) in [
+            (CallKind::Fn, "ops::Fn"),
+            (CallKind::FnMut, "ops::FnMut"),
+            (CallKind::FnOnce, "ops::FnOnce"),
+        ] {
+            match self.has(site, (ty, of_trait), (args.clone(), &vars))? {
+                Ok(true) => return Ok(Ok(Some(kind))),
+                Ok(false) => {}
+                Err(gap) => return Ok(Err(gap)),
+            }
+        }
+        Ok(Ok(None))
+    }
+
+    /// Whether a `ref mut` is in it, so that the value is changed through it.
+    pub(super) fn has_ref_mut(&self, id: PatId) -> bool {
+        let code = self.code;
+        match &code[id] {
+            Pat::Bind { local, inner, .. } => {
+                let own = &code[*local];
+                own.is_ref && own.is_mut || inner.is_some_and(|inner| self.has_ref_mut(inner))
+            }
+            Pat::TupleStruct(_, parts) | Pat::Tuple(parts) | Pat::Slice(parts) | Pat::Or(parts) => {
+                parts.iter().any(|part| self.has_ref_mut(*part))
+            }
+            Pat::Struct(_, parts) => parts.iter().any(|(_, part)| self.has_ref_mut(*part)),
+            Pat::Ref(inner) | Pat::Typed(inner, _) => self.has_ref_mut(*inner),
+            Pat::Macro(call) => match code[*call].made {
+                Expanded::Pat(made) => self.has_ref_mut(made),
+                _ => false,
+            },
+            Pat::Path(_) | Pat::Value(_) | Pat::Range { .. } | Pat::Wild | Pat::Rest => false,
+            Pat::Unread => false,
+        }
     }
 }
 
@@ -434,20 +487,9 @@ impl Walk<'_, '_, '_, '_> {
     }
 
     fn has(&mut self, ty: TyAt, of_trait: &str) -> Seen<bool> {
-        self.ask(ty, of_trait, Vec::new(), &[])
-    }
-
-    fn ask(&mut self, ty: TyAt, of_trait: &str, args: Vec<Arg>, vars: &[VarKind]) -> Seen<bool> {
-        if self.typing.is_unknown(ty) {
-            return Err(Stop::Gap(self.typing.gap_of(ty)));
-        }
-        let impls = self.typing.impls;
-        let goal = impls.goal_of_std(self.typing.tree(ty), of_trait, args);
-        match impls.ask(&self.own.site, &goal, vars)?.holds {
-            Holds::Yes => Ok(true),
-            Holds::No => Ok(false),
-            Holds::Maybe { doubts, .. } => Err(Stop::Gap(self.typing.gap_from(&doubts))),
-        }
+        let site = &self.own.site;
+        let has = self.typing.has(site, (ty, of_trait), (Vec::new(), &[]))?;
+        has.map_err(Stop::Gap)
     }
 
     // ---- What an expression is as a place (`cat_expr`) ----
@@ -572,6 +614,13 @@ impl Walk<'_, '_, '_, '_> {
                 // It is moved or copied, whatever it becomes.
                 _ => Ok(Vec::new()),
             },
+            Some(Turned::Steps(gap)) => {
+                let gap = gap.clone();
+                match self.typing.has_deref(place.ty)? {
+                    true => Err(Stop::Gap(gap)),
+                    false => Ok(Vec::new()),
+                }
+            }
         }
     }
 
@@ -750,7 +799,7 @@ impl Walk<'_, '_, '_, '_> {
             Expr::Match { of, arms } => {
                 let place = self.cat_expr(*of)?;
                 let mut pats = arms.iter().map(|arm| arm.pat);
-                let is_changed = pats.any(|pat| self.has_ref_mut(pat));
+                let is_changed = pats.any(|pat| self.typing.has_ref_mut(pat));
                 self.walk_expr(*of, is_changed)?;
                 for arm in arms {
                     if let Some(place) = &place {
@@ -872,7 +921,7 @@ impl Walk<'_, '_, '_, '_> {
     }
 
     fn walk_local(&mut self, value: ExprId, pat: PatId) -> Seen<()> {
-        let is_changed = self.has_ref_mut(pat);
+        let is_changed = self.typing.has_ref_mut(pat);
         self.walk_expr(value, is_changed)?;
         match self.cat_expr(value)? {
             Some(place) => self.walk_pat(place, pat, super::Taken::Moved, false),
@@ -957,6 +1006,7 @@ impl Walk<'_, '_, '_, '_> {
         };
         let asked = &self.typing.calls[self.calls[&id]];
         let (site, of_call) = (asked.site.clone(), asked.of);
+        // This is before the calls are asked again: that waits for what closures take.
         let found = match asked.found.clone() {
             Answer::All(found) => found,
             Answer::AtLeast(_) => match self.typing.asked_again(id, &site, of_call)? {
@@ -1053,21 +1103,9 @@ impl Walk<'_, '_, '_, '_> {
         self.walk_expr(id, false)
     }
 
-    /// The first of the three traits that the type has, for so many arguments.
     fn called_as(&mut self, ty: TyAt, count: usize) -> Seen<Option<CallKind>> {
-        let args = (0..count as u32).map(Ty::Var).collect();
-        let args = vec![Arg::Type(Ty::Tuple(args))];
-        let vars = vec![VarKind::Any; count];
-        for (kind, of_trait) in [
-            (CallKind::Fn, "ops::Fn"),
-            (CallKind::FnMut, "ops::FnMut"),
-            (CallKind::FnOnce, "ops::FnOnce"),
-        ] {
-            if self.ask(ty, of_trait, args.clone(), &vars)? {
-                return Ok(Some(kind));
-            }
-        }
-        Ok(None)
+        let kind = self.typing.called_as(&self.own.site, ty, count)?;
+        kind.map_err(Stop::Gap)
     }
 
     /// What a closure in this one takes from around both.
@@ -1094,28 +1132,6 @@ impl Walk<'_, '_, '_, '_> {
     }
 
     // ---- Patterns (`walk_pat`) ----
-
-    /// Whether a `ref mut` is in it, so that the value is changed through it.
-    fn has_ref_mut(&self, id: PatId) -> bool {
-        let code = self.typing.code;
-        match &code[id] {
-            Pat::Bind { local, inner, .. } => {
-                let own = &code[*local];
-                own.is_ref && own.is_mut || inner.is_some_and(|inner| self.has_ref_mut(inner))
-            }
-            Pat::TupleStruct(_, parts) | Pat::Tuple(parts) | Pat::Slice(parts) | Pat::Or(parts) => {
-                parts.iter().any(|part| self.has_ref_mut(*part))
-            }
-            Pat::Struct(_, parts) => parts.iter().any(|(_, part)| self.has_ref_mut(*part)),
-            Pat::Ref(inner) | Pat::Typed(inner, _) => self.has_ref_mut(*inner),
-            Pat::Macro(call) => match code[*call].made {
-                Expanded::Pat(made) => self.has_ref_mut(made),
-                _ => false,
-            },
-            Pat::Path(_) | Pat::Value(_) | Pat::Range { .. } | Pat::Wild | Pat::Rest => false,
-            Pat::Unread => false,
-        }
-    }
 
     /// Goes through each `&`, as a pattern does that is none. `is_text`: the last one stays, as `"a"` is a `&str`.
     fn peel(
@@ -1244,7 +1260,7 @@ impl Walk<'_, '_, '_, '_> {
             Pat::Value(value) => {
                 let is_text = matches!(
                     code[*value],
-                    Expr::Literal(Literal::Text(_) | Literal::Bytes | Literal::CText)
+                    Expr::Literal(Literal::Text(_) | Literal::Bytes(_) | Literal::CText)
                 );
                 self.peel(&mut place, taken, is_text)?;
                 self.borrow(place, Use::Read)

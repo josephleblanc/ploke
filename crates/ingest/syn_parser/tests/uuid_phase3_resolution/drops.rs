@@ -4,7 +4,7 @@
 use ploke_core::Answer;
 use syn_parser::{
     parser::{graph::GraphAccess, nodes::TypeDefNode},
-    resolve::impls::{CodeOwner, Impls, impls_of_trees, known_types},
+    resolve::impls::{Arg, CodeOwner, Impls, Ty, impls_of_trees, known_types},
 };
 
 use super::{
@@ -249,8 +249,14 @@ fn types_of_std_that_run_nothing_of_ours() {
             _ => None,
         });
         let field = node.expect("the question").fields[0].type_id;
-        let field = impls.type_at(&site, field).expect("a type");
-        match impls.drops(&site, &field).expect("an answer") {
+        // The box itself is always dropped.
+        let Ty::Item(_, args) = impls.type_at(&site, field).expect("a type") else {
+            panic!("a box");
+        };
+        let Some(Arg::Type(field)) = args.first() else {
+            panic!("a type in the box");
+        };
+        match impls.drops(&site, field).expect("an answer") {
             Answer::All(methods) if methods.is_empty() => {
                 if needs_drop == "true" {
                     silent.push(&ty[..]);

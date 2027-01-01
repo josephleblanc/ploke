@@ -397,7 +397,13 @@ impl<'a> Lowering<'a> {
                 syn::PathArguments::Parenthesized(own) => {
                     let params = own.inputs.iter().map(|ty| self.ty(ty)).collect();
                     let output = self.output(&own.output);
-                    args.push((at as u32, Args::Function { params, output }));
+                    let has_names = has_lifetime(own.to_token_stream());
+                    let own = Args::Function {
+                        params,
+                        output,
+                        has_names,
+                    };
+                    args.push((at as u32, own));
                 }
             }
         }
@@ -484,6 +490,15 @@ impl<'a> Lowering<'a> {
             syn::Type::BareFn(ty) => TypeRef::Function {
                 params: ty.inputs.iter().map(|input| self.ty(&input.ty)).collect(),
                 output: self.output(&ty.output),
+                kind: PointerKind {
+                    is_unsafe: ty.unsafety.is_some(),
+                    is_variadic: ty.variadic.is_some(),
+                    abi: ty.abi.as_ref().map(|abi| match &abi.name {
+                        Some(name) => self.word(&name.value()),
+                        None => self.word("C"),
+                    }),
+                    has_names: has_lifetime(ty.to_token_stream()),
+                },
             },
             syn::Type::TraitObject(ty) => TypeRef::Dyn(self.traits(&ty.bounds)),
             syn::Type::ImplTrait(ty) => TypeRef::Impl(self.traits(&ty.bounds)),
@@ -959,7 +974,7 @@ impl<'a> Lowering<'a> {
     fn literal(&mut self, literal: &syn::Lit) -> ExprId {
         let code = match literal {
             syn::Lit::Str(own) => Literal::Text(self.word(&own.value())),
-            syn::Lit::ByteStr(_) => Literal::Bytes,
+            syn::Lit::ByteStr(own) => Literal::Bytes(own.value().len()),
             syn::Lit::CStr(_) => Literal::CText,
             syn::Lit::Byte(own) => Literal::Byte(own.value()),
             syn::Lit::Char(own) => Literal::Char(own.value()),
@@ -1790,6 +1805,14 @@ fn attributes_of(code: &syn::Expr) -> &[syn::Attribute] {
         Let Lit Loop Macro Match MethodCall Paren Path Range RawAddr Reference Repeat Return Struct Try TryBlock Tuple
         Unary Unsafe While Yield
     )
+}
+
+fn has_lifetime(tokens: TokenStream) -> bool {
+    tokens.into_iter().any(|token| match token {
+        TokenTree::Punct(mark) => mark.as_char() == '\'',
+        TokenTree::Group(group) => has_lifetime(group.stream()),
+        TokenTree::Ident(_) | TokenTree::Literal(_) => false,
+    })
 }
 
 #[cfg(test)]

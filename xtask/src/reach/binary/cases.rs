@@ -155,7 +155,7 @@ fn walked(
 mod tests {
     use super::super::compare;
     use super::*;
-    use crate::reach::facts::PieceKind;
+    use crate::reach::facts::{By, PieceKind};
     use ploke_core::Answer;
 
     /// What `start` reaches in a program with this code.
@@ -219,7 +219,8 @@ mod tests {
         let folder = tempfile::tempdir().expect("a folder");
         let files = format!("--- src/main.rs\n{code}");
         let program = [built(folder.path(), &files, &doors, &cut).expect("it builds")];
-        let mut facts = crate::reach::facts_of(folder.path(), &forbidden).expect("ploke reads it");
+        let mut facts =
+            crate::reach::facts_of(folder.path(), &forbidden, By::Text).expect("ploke reads it");
         let names = |facts: &_| {
             let found = compare(facts, &forbidden, &program).holes.into_iter();
             let name = |hole: String| {

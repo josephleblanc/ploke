@@ -167,28 +167,30 @@ pub(super) fn read_members(
 }
 
 /// In which namespaces the name of a use can be. A pattern says no more: `Lamp { .. }` is a type, `TOP` a value.
-fn spaces_of(kind: &str) -> Result<&'static [Space], TransformError> {
+fn spaces_of(kind: UseKind) -> &'static [Space] {
+    use UseKind::*;
     match kind {
-        "Call" | "MethodCall" | "Value" | "Operator" => Ok(&[Space::Value]),
-        "Literal" | "Type" | "Impl" => Ok(&[Space::Type]),
-        "Pattern" => Ok(&[Space::Type, Space::Value]),
-        _ => Err(unreadable(&format!("the kind of use `{kind}`"))),
+        Call | MethodCall | Value | Operator | Deref | Drop => &[Space::Value],
+        Literal | Type | Impl => &[Space::Type],
+        Pattern => &[Space::Type, Space::Value],
+        MacroCall => &[Space::Macro],
     }
 }
 
 /// The one item that a use of this kind can mean.
-fn target_of(kind: &str, found: BTreeSet<Item>) -> Result<Uuid, Gap> {
+fn target_of(kind: UseKind, found: BTreeSet<Item>) -> Result<Uuid, Gap> {
+    use UseKind::*;
     let fits = |item: &Item| {
         let known = TARGET_TABLES.iter().find(|(table, _)| *table == item.table);
         let (_, target_kind) = known?;
         let is_type = ["Enum", "Trait", "TypeAlias"].contains(target_kind);
         let is_free = match kind {
             // Such a name is a new variable
-            "Pattern" => is_type || ["Function", "Method"].contains(target_kind),
-            "Type" | "Impl" => false,
+            Pattern => is_type || ["Function", "Method"].contains(target_kind),
+            Type | Impl => false,
             // A path that leads to a function starts in a module, and that is no trait or type with methods.
-            "MethodCall" => *target_kind != "Method",
-            _ => is_type,
+            MethodCall | Operator | Deref | Drop => *target_kind != "Method",
+            Call | Value | Literal | MacroCall => is_type,
         };
         (!is_free).then_some(item.id)
     };
@@ -206,7 +208,7 @@ fn unreadable(what: &str) -> TransformError {
 
 /// An entry of `links` or `outside` in `body`.
 struct Use<'v> {
-    kind: &'v str,
+    kind: UseKind,
     is_one_of: bool,
     to: &'v DataValue,
     places: &'v [DataValue],
@@ -219,8 +221,9 @@ fn read_uses(list: &DataValue) -> Result<Vec<Use<'_>>, TransformError> {
             return Err(unreadable("not four parts"));
         };
         let how = how.get_str().and_then(Meant::from_name);
+        let kind = kind.get_str().and_then(UseKind::from_name);
         Ok(Use {
-            kind: kind.get_str().ok_or_else(|| unreadable("the kind"))?,
+            kind: kind.ok_or_else(|| unreadable("the kind of use"))?,
             is_one_of: how.ok_or_else(|| unreadable("how it is meant"))? == Meant::OneOf,
             to,
             places: places.get_slice().ok_or_else(|| unreadable("the places"))?,
@@ -328,7 +331,7 @@ impl OpenCode {
             let path = path.iter().filter_map(DataValue::get_str);
             let package = path.clone().next().unwrap_or_default();
             let why = [package, cause, detail];
-            self.add(owner, Limit::outside(cause), why, one.kind, path);
+            self.add(owner, Limit::outside(cause), why, one.kind.as_str(), path);
         }
         Ok(())
     }
@@ -351,7 +354,7 @@ pub(super) fn link_code(
     let members_at = column(schema.in_members())?;
     let mut open = OpenCode::default();
     // Code names the same item again and again
-    let mut known: HashMap<(String, Vec<String>), Result<Uuid, Gap>> = HashMap::new();
+    let mut known: HashMap<(UseKind, Vec<String>), Result<Uuid, Gap>> = HashMap::new();
     for (key, vals) in stored.rows(db, table)? {
         let owner = first_id(&key)?;
         open.add_inside(owner, &vals[gaps_at])?;
@@ -390,14 +393,14 @@ pub(super) fn link_code(
                 ends.push((None, is_of_type));
                 continue;
             }
-            let asked = (one.kind.to_string(), path);
+            let asked = (one.kind, path);
             if !known.contains_key(&asked) {
                 let mut lookup = Lookup {
                     db,
                     packages,
                     offers,
                     names: Names {
-                        spaces: spaces_of(one.kind)?.to_vec(),
+                        spaces: spaces_of(one.kind).to_vec(),
                         with_members: true,
                         hidden: HashMap::new(),
                     },

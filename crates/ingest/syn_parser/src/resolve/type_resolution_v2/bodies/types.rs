@@ -6,6 +6,7 @@
 
 mod captures;
 mod infer;
+mod unwritten;
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -30,6 +31,7 @@ use crate::parser::code::{
 use captures::{Parts, Taking, Turned};
 use infer::{Closing, Joined, Unknowns};
 pub use infer::{Rule, Rules};
+pub(super) use unwritten::{Unwritten, What};
 
 type Found<T> = Result<T, SynParserError>;
 
@@ -267,6 +269,10 @@ pub(super) struct Meant<'a> {
     pub(super) roots: Vec<CodeStart<'a>>,
     /// The macro calls that stand among the items of a `mod`, so they are no values.
     pub(super) item_calls: Vec<ExprId>,
+    /// The values that can be dropped.
+    pub(super) held: CodeValues,
+    /// Of arrays like `[0; N]`.
+    pub(super) lengths: HashMap<ExprId, Const>,
 }
 
 impl Meant<'_> {
@@ -332,7 +338,7 @@ enum Ends {
 }
 
 struct Loop {
-    label: Option<String>,
+    label: Option<Name>,
     /// `break` without a label leaves this one.
     is_loop: bool,
     values: Joined,
@@ -432,8 +438,13 @@ struct Typing<'w, 'a, 'g> {
     bound: Vec<LocalId>,
     /// Those that are read, the inner ones first. What they take is found in the end.
     closures: Vec<Taking<'a>>,
-    /// For places in them.
+    /// What is done to a value between its expression and the place where it stands.
     turned: FxHashMap<ExprId, Turned>,
+    unwritten: Vec<Unwritten>,
+    /// The drops of values that go to the caller.
+    given_away: Vec<Unwritten>,
+    /// The expressions that [`Typing::note_runs`] has looked at.
+    walked: Vec<bool>,
 }
 
 /// The lookup of an `x.name()`.
@@ -446,10 +457,11 @@ struct Asked<'a> {
     is_final: bool,
 }
 
-/// The types, and what each `x.name()` means.
+/// The types, what each `x.name()` means, and what runs besides what is written.
 pub(super) struct Typed {
     pub(super) types: CodeTypes,
     pub(super) methods: Vec<(MethodCallId, Answer<Candidates, Doubt>)>,
+    pub(super) unwritten: Vec<Unwritten>,
 }
 
 pub(super) fn types_in<'a>(impls: &Impls<'a>, code: &Code, meant: &Meant<'a>) -> Found<Typed> {
@@ -457,6 +469,7 @@ pub(super) fn types_in<'a>(impls: &Impls<'a>, code: &Code, meant: &Meant<'a>) ->
         return Ok(Typed {
             types: CodeTypes::default(),
             methods: Vec::new(),
+            unwritten: Vec::new(),
         });
     };
     let mut table = Table::default();
@@ -484,6 +497,9 @@ pub(super) fn types_in<'a>(impls: &Impls<'a>, code: &Code, meant: &Meant<'a>) ->
         bound: Vec::new(),
         closures: Vec::new(),
         turned: FxHashMap::default(),
+        unwritten: Vec::new(),
+        given_away: Vec::new(),
+        walked: vec![false; code.exprs.len()],
     };
     for start in &meant.roots {
         typing.start(start)?;
@@ -509,39 +525,18 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         let mut closing = Closing::default();
         let mut methods = Vec::new();
         for call in std::mem::take(&mut self.calls) {
-            let Asked {
-                id,
-                site,
-                of,
-                found,
-                is_final,
-            } = call;
-            // The same question with all that the rest of the code said. It is the same method.
-            let found = match is_final {
-                true => found,
-                false => {
-                    let later = self.asked_again(id, &site, of)?;
-                    if let (Answer::All(own), Answer::All(later)) = (&found, &later)
-                        && let (Some(own), Some(later)) = (own.meant(), later.meant())
-                        && own.declared != later.declared
-                    {
-                        let name = self.code.text(self.code[id].name);
-                        let of = self.tree(of);
-                        let fault = format!("`{name}` of {}", self.impls.text(&of));
-                        return Ok(self.finish_with(fault));
-                    }
-                    later
-                }
-            };
-            let found = match found {
-                Answer::AtLeast(some) => {
-                    let gaps = some.gaps().iter().cloned();
-                    let gaps = gaps.map(|gap| closing.doubt(&self, gap)).collect();
-                    Answer::new(some.found, gaps)
-                }
-                found => found,
-            };
-            methods.push((id, found));
+            methods.push((call.id, closing.answer(&self, call.found)));
+        }
+        self.note_missed();
+        let has_drops = self.unwritten.iter().any(|own| own.what == What::Drop);
+        let mut given = std::mem::take(&mut self.given_away);
+        // See [`CodeValues::given`].
+        given.retain(|_| has_drops);
+        let mut unwritten = std::mem::take(&mut self.unwritten);
+        unwritten.append(&mut given);
+        for own in &mut unwritten {
+            let runs = std::mem::replace(&mut own.runs, Answer::All(Vec::new()));
+            own.runs = closing.answer(&self, runs);
         }
         let missed = self.hole(TypeGap::Missed);
         let mut rules = Vec::new();
@@ -564,7 +559,38 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 fault: None,
             },
             methods,
+            unwritten,
         })
+    }
+
+    /// Asks each `x.name()` from number `first` on with all that the rest of the code said. It is the same method.
+    fn ask_again(&mut self, first: usize) -> Found<()> {
+        for at in first..self.calls.len() {
+            let Asked {
+                id,
+                ref site,
+                of,
+                is_final: false,
+                ..
+            } = self.calls[at]
+            else {
+                continue;
+            };
+            let site = site.clone();
+            let later = self.asked_again(id, &site, of)?;
+            if let (Answer::All(own), Answer::All(later)) = (&self.calls[at].found, &later)
+                && let (Some(own), Some(later)) = (own.meant(), later.meant())
+                && own.declared != later.declared
+                && self.unknowns.fault.is_none()
+            {
+                let name = self.code.text(self.code[id].name);
+                let of = self.tree(of);
+                let fault = format!("`{name}` of {}", self.impls.text(&of));
+                self.unknowns.fault = Some(fault);
+            }
+            self.calls[at].found = later;
+        }
+        Ok(())
     }
 
     /// What `x.name()` means, with all that is known of `x` by now.
@@ -589,7 +615,12 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         let unknown = self.table.unknown(0);
         let doubt = Doubt::Type(Some(OpenId::Code(0)));
         let calls = self.calls.into_iter();
+        let unwritten = self.unwritten.into_iter().map(|own| Unwritten {
+            runs: Answer::new(Vec::new(), vec![doubt.clone()]),
+            ..own
+        });
         Typed {
+            unwritten: unwritten.collect(),
             types: CodeTypes {
                 exprs: vec![unknown; self.exprs.len()].into(),
                 rules: Box::default(),
@@ -626,12 +657,17 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             let goal = self.fresh_goal(goal, &TypeGap::Written);
             self.add_goal(goal);
         }
+        let mut taken = Vec::new();
         for (pat, ty) in params {
             let ty = self.take(ty, &TypeGap::Written);
             self.pat(*pat, ty, Taken::Moved)?;
+            taken.push((*pat, ty));
         }
+        let first_call = self.calls.len();
         self.expr_as(*body, self.given)?;
-        self.close()
+        self.close()?;
+        self.ask_again(first_call)?;
+        self.note_runs(&taken, *body, first_call)
     }
 
     // ---- Types ----
@@ -792,18 +828,21 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 let of = self.free(*whole)?;
                 let of = self.known_deep(of)?;
                 if self.is_unknown(of) {
+                    let gap = self.gap_of(of);
+                    self.turned.insert(*whole, Turned::Steps(gap));
                     return Ok(self.hole_like(of));
                 }
                 let of = self.tree(of);
                 match self.impls.field(&self.site, &of, code.text(*name))? {
                     FieldLookup::One { ty, by } => {
-                        if self.taking > 0 && !by.is_empty() {
+                        if !by.is_empty() {
                             self.turned.insert(*whole, Turned::By(by));
                         }
                         self.take(&ty, &TypeGap::Written)
                     }
                     FieldLookup::Unknown(doubts) => {
                         let gap = self.gap_from(&doubts);
+                        self.turned.insert(*whole, Turned::Steps(gap.clone()));
                         self.hole(gap)
                     }
                 }
@@ -844,7 +883,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             }
             Expr::Cast { of, to } => {
                 let to = self.written(*to);
-                if self.taking > 0 && self.is_place(*of) {
+                if let Kind::Reference(_) | Kind::Pointer(_) = self.kind(to) {
                     self.turned.insert(*of, Turned::To(to));
                 }
                 let of = self.expr(*of, Expected::Cast(to))?;
@@ -881,11 +920,10 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 let part = types.place();
                 for id in parts {
                     let ty = self.expr(*id, Expected::Is(part))?;
-                    self.note_joined(*id, &types)?;
-                    self.join(&mut types, ty)?;
+                    self.join_value(&mut types, *id, ty)?;
                 }
                 let ty = self.joined(types);
-                self.array(ty, parts.len().to_string())
+                self.array(ty, Const::Written(parts.len().to_string()))
             }
             Expr::Repeat { value, len } => {
                 // Without a hint, unlike a list (`check_expr_repeat`, `rustc_hir_typeck/src/expr.rs`).
@@ -897,10 +935,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                     None => self.free(*value)?,
                 };
                 self.expr_as(*len, self.basic.usize)?;
-                let len = match &code[*len] {
-                    Expr::Literal(Literal::Int { digits, .. }) => code.text(*digits).to_string(),
-                    _ => format!("{len:?}"),
-                };
+                let len = self.meant.lengths[len].clone();
                 self.array(ty, len)
             }
             Expr::Range {
@@ -918,11 +953,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 never
             }
             Expr::Break { label, value } => {
-                let label = label.map(|label| code.text(label));
-                let own = self.loops.iter().rposition(|own| match label {
-                    Some(label) => own.label.as_deref() == Some(label),
-                    None => own.is_loop,
-                });
+                let own = self.left_by(*label);
                 // The first `break` says what this place is, and the next ones see it (`check_expr_break`).
                 let expected = own.map_or(Expected::Nothing, |at| {
                     Expected::Is(self.loops[at].values.place())
@@ -932,11 +963,11 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                     None => unit,
                 };
                 if let Some(at) = own {
-                    let mut values = self.loops[at].values;
-                    if let Some(value) = value {
-                        self.note_joined(*value, &values)?;
+                    let mut values = self.loops[at].values.clone();
+                    match value {
+                        Some(value) => self.join_value(&mut values, *value, ty)?,
+                        None => self.join(&mut values, ty)?,
                     }
-                    self.join(&mut values, ty)?;
                     self.loops[at].values = values;
                 }
                 never
@@ -968,8 +999,8 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         })
     }
 
-    fn array(&mut self, of: TyAt, length: String) -> TyAt {
-        let length = self.table.add_const(&Const::Written(length));
+    fn array(&mut self, of: TyAt, length: Const) -> TyAt {
+        let length = self.table.add_const(&length);
         self.table
             .make(Kind::Array, &[Part::Type(of), Part::Const(length)])
     }
@@ -1227,8 +1258,12 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             Literal::Text(_) | Literal::Built(BuiltValue::Text) => {
                 self.table.reference(false, self.basic.str)
             }
-            Literal::Bytes | Literal::Built(BuiltValue::Bytes) => {
-                let bytes = self.array(self.basic.u8, "_".to_string());
+            Literal::Bytes(count) => {
+                let bytes = self.array(self.basic.u8, Const::Written(count.to_string()));
+                self.table.reference(false, bytes)
+            }
+            Literal::Built(BuiltValue::Bytes) => {
+                let bytes = self.array(self.basic.u8, Const::Written("_".to_string()));
                 self.table.reference(false, bytes)
             }
             Literal::CText => {
@@ -1313,8 +1348,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 self.expr_as(*condition, self.basic.bool)?;
             }
             let ty = self.expr(*value, expected)?;
-            self.note_joined(*value, &types)?;
-            self.join(&mut types, ty)?;
+            self.join_value(&mut types, *value, ty)?;
             ends = ends.min(self.ends);
         }
         self.ends = before.max(ends);
@@ -1324,12 +1358,26 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         })
     }
 
+    /// The loop or block that a `break` leaves. The `'a` that a macro writes is not the `'a` around its call.
+    fn left_by(&mut self, label: Option<Name>) -> Option<usize> {
+        let mut loops = self.loops.iter();
+        let found = loops.rposition(|own| match label {
+            Some(_) => own.label == label,
+            None => own.is_loop,
+        });
+        if found.is_none() {
+            // It can be each of them.
+            self.loops.iter_mut().for_each(|own| own.has_macro = true);
+        }
+        found
+    }
+
     /// `expected` is what a `break` gives.
     fn in_loop(&mut self, label: Option<Name>, body: ExprId, expected: Expected) -> Found<Loop> {
         let before = self.ends;
         let values = self.place_of(expected.is());
         self.loops.push(Loop {
-            label: label.map(|label| self.code.text(label).to_string()),
+            label,
             is_loop: true,
             values,
             has_macro: false,
@@ -1477,24 +1525,26 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 self.exprs[self.code.number_of(call.callee)] = Some(ty);
                 match self.value(*path)? {
                     Ok(Value::Called(called, ..)) => called,
-                    Ok(Value::Is(ty)) => self.called(ty, call.args.len())?,
+                    Ok(Value::Is(ty)) => self.called(call.callee, ty, call.args.len())?,
                     Err(gap) => Callee::unknown(self.hole(gap)),
                 }
             }
             _ => {
                 let ty = self.free(call.callee)?;
-                self.called(ty, call.args.len())?
+                self.called(call.callee, ty, call.args.len())?
             }
         };
         self.args(&call.args, &callee, expected)?;
         Ok(callee.output)
     }
 
-    /// What the call of a value gives.
-    fn called(&mut self, ty: TyAt, count: usize) -> Found<Callee> {
+    /// What the call of the value of `of` gives.
+    fn called(&mut self, of: ExprId, ty: TyAt, count: usize) -> Found<Callee> {
         let mut ty = self.known(ty)?;
+        let mut refs = 0;
         while let Kind::Reference(_) = self.kind(ty) {
             ty = self.known(self.inner(ty))?;
+            refs += 1;
         }
         let (inputs, output) = match self.kind(ty) {
             Kind::Other(rest) if matches!(self.table.rest(rest), Ty::Function { .. }) => {
@@ -1506,8 +1556,12 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 let (inputs, output) = self.signature(ty);
                 (Some(inputs), output)
             }
-            Kind::Unknown(_) => (None, self.hole_like(ty)),
-            _ => return self.called_by_trait(ty, count),
+            Kind::Unknown(_) => {
+                let gap = self.gap_of(ty);
+                self.turned.insert(of, Turned::Steps(gap));
+                (None, self.hole_like(ty))
+            }
+            _ => return self.called_by_trait((of, ty, refs), count),
         };
         Ok(Callee {
             inputs,
@@ -1856,7 +1910,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             BlockKind::Labeled(label) => {
                 let values = self.place_of(expected.is());
                 self.loops.push(Loop {
-                    label: Some(self.code.text(label).to_string()),
+                    label: Some(label),
                     is_loop: false,
                     values,
                     has_macro: false,
@@ -1872,7 +1926,13 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                     return Ok(ty);
                 }
                 self.ends = before;
-                self.join(&mut own.values, ty)?;
+                match self.code[id].statements.last() {
+                    Some(Statement::Expr {
+                        code,
+                        end: StatementEnd::Value,
+                    }) => self.join_value(&mut own.values, *code, ty)?,
+                    _ => self.join(&mut own.values, ty)?,
+                }
                 self.joined(own.values)
             }
             BlockKind::Async { .. } => {
@@ -2130,7 +2190,8 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                     // The length of the rest is not written anywhere.
                     Kind::Array => {
                         let part = self.inner(ty);
-                        Ok((part, self.array(part, format!("{id:?}"))))
+                        let len = Const::Written(format!("{id:?}"));
+                        Ok((part, self.array(part, len)))
                     }
                     _ => Err(self.gap_of_part(ty)),
                 };

@@ -1834,12 +1834,41 @@ behind(&|h| { // h: u64
 });
 handled(|i| { // i: u16
 1 });
-let j: &dyn Fn(u8) -> u8 = &|k| { // k: ? written type = u8
+let j: &dyn Fn(u8) -> u8 = &|k| { // k: u8
 k };
 with((by, 1u8), |(l, m)| { // l: &Lamp and m: u8
 });
-let n: fn(&Lamp) -> u8 = |o| { // o: ? written type = &Lamp
+let n: fn(&Lamp) -> u8 = |o| { // o: &Lamp
 o.level() };",
+    );
+}
+
+#[test]
+fn types_of_functions_are_read_in_code() {
+    check_in(
+        "pub struct Lamp { pub level: u8 }
+pub trait Each { type Item; fn next(&mut self) -> Option<Self::Item>; }
+macro_rules! small { () => { u16 } }
+macro_rules! list { ($of:ty) => { Option<$of> } }
+pub fn go<const N: usize, const IS: bool>(lamp: &Lamp, all: [u8; N])",
+        "\
+let a: &dyn Fn(&Lamp) -> u8 = &|p| { // p: &Lamp
+p.level };
+let b = a(lamp); // b: u8
+let c: unsafe extern \"C\" fn(u8, char) = todo!(); // c: unsafe extern \"C\" fn(u8, char)
+let d: fn(&Lamp) -> Option<&u8> = |y| Some(&y.level);
+let e = d(lamp); // e: Option<&u8>
+let f: &mut dyn Each<Item = char> = todo!();
+let g = f.next(); // g: Option<char>
+let h: small!() = 1; // h: u16
+let i: Vec<small!()> = Vec::new(); // i: Vec<u16>
+let j: list![u32] = None; // j: Option<u32>
+let k = N; // k: usize
+let l = if IS { [1; N] } else { all };
+let q = l[0]; // q: u8
+let m = b\"four\"; // m: &[u8; 4]
+let n = |x: fn(u8)| x; // n: {closure(fn(u8)) -> fn(u8)} = _
+let o: for<'a> fn(&'a u8) -> &'a u8 = |z| z; // o: fn(&u8) -> &u8",
     );
 }
 
@@ -1923,11 +1952,11 @@ let g = name; // g: {fn(&Lamp) -> char} = _
 let h = if flag { name } else { other }; // h: fn(&Lamp) -> char
 let i = [name, name]; // i: [{fn(&Lamp) -> char}; 2] = [_; 2]
 let j = g(&Lamp { level: 1 }); // j: char
-let k: fn(u8) -> Lamp = Lamp::made; // k: ? written type = fn(u8) -> Lamp
+let k: fn(u8) -> Lamp = Lamp::made; // k: fn(u8) -> Lamp
 let l = give(same)(1u16); // l: u16
 let (m, n) = twice(Lamp::made); // m: {fn(u8) -> Lamp} = _
 let o = n(1); // o: Lamp
-let p = Lamp::made as fn(u8) -> Lamp; // p: ? written type = fn(u8) -> Lamp
+let p = Lamp::made as fn(u8) -> Lamp; // p: fn(u8) -> Lamp
 let u = read(|x| Some(1i8)); // u: Option<i8>
 fn inner(x: u8) -> i64 { 1 }
 let q = Row(1u8).map(inner).first(); // q: i64

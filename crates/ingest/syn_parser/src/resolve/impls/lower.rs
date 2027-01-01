@@ -81,7 +81,7 @@ pub(super) struct Place<'a> {
     /// Whether `Self` is a type with lifetimes.
     pub(super) has_lives: bool,
     /// For which questions the types here are read.
-    asked: Asked,
+    pub(super) asked: Asked,
     /// Of [`Links::by_script`], those that a name stands for here.
     are_there: Vec<OrdinaryTypeDefId>,
     /// The attribute macro that gets what is written here. It can make something else of it.

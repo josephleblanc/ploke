@@ -857,54 +857,7 @@ fn what_is_dropped_in_each_type_of_std() {
             "{right} right, {refused} refused by rustc, silent: {silent:#?}\nopen: {open:#?}\nwrong: {wrong:#?}"
         );
         assert_eq!(wrong, [""; 0]);
-        // They free memory, close a file, or give back a lock or borrow.
-        assert_eq!(
-            silent,
-            [
-                "cell::Ref",
-                "cell::RefMut",
-                "char::ToUppercase",
-                "char::ToLowercase",
-                "ffi::VaList",
-                "string::String",
-                "string::FromUtf8Error",
-                "string::IntoChars",
-                "ffi::CString",
-                "ffi::NulError",
-                "ffi::FromVecWithNulError",
-                "ffi::IntoStringError",
-                "io::WriterPanicked",
-                "env::Vars",
-                "env::VarsOs",
-                "env::VarError",
-                "env::Args",
-                "env::ArgsOs",
-                "fs::File",
-                "path::PathBuf",
-                "process::Child",
-                "process::ChildStdin",
-                "process::ChildStdout",
-                "process::ChildStderr",
-                "process::Output",
-                "process::Stdio",
-                "ffi::OsString",
-                "io::PipeReader",
-                "io::PipeWriter",
-                "io::StdinLock",
-                "io::StdoutLock",
-                "io::StderrLock",
-                "net::TcpStream",
-                "net::TcpListener",
-                "net::UdpSocket",
-                "thread::Builder",
-                "thread::Scope",
-                "thread::Thread",
-                "os::fd::OwnedFd",
-                "os::unix::net::UnixDatagram",
-                "os::unix::net::UnixListener",
-                "os::unix::net::UnixStream",
-            ]
-        );
+        assert_eq!(silent, [""; 0]);
     });
 }
 

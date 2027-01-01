@@ -227,6 +227,8 @@ pub struct Closure {
 pub struct Written {
     pub found: Vec<Found>,
     pub closures: Vec<Closure>,
+    /// The signs of the expressions that only the compiler runs. A macro can write one there and also where it runs.
+    pub consts: HashSet<Range<usize>>,
 }
 
 /// The syntax of a piece.

@@ -7,7 +7,7 @@ use syn_parser::resolve::type_resolution_v2::bodies::{NoCode, resolve_types_and_
 use syn_parser::{GraphAccess, ParserOutput};
 
 use super::body_macros::build_with;
-use super::body_names::{leads_of, parse_with, reports, starts_of};
+use super::body_names::{is_unwritten, leads_of, parse_with, reports, starts_of};
 
 /// What each derived method names, as `Lamp::clone: text kind leads`. The impl says of what type the method is.
 fn uses(output: &ParserOutput, text: &str) -> Vec<String> {
@@ -36,7 +36,7 @@ fn uses(output: &ParserOutput, text: &str) -> Vec<String> {
         let call = calls.find(|it| it.id == call).expect("the call");
         let made = call.made_text.as_deref().expect("a text");
         let made = &made[start as usize..];
-        for one in &report.uses {
+        for one in report.uses.iter().filter(|one| !is_unwritten(one)) {
             let written = &made[one.place.start as usize..one.place.end as usize];
             let (kind, leads) = (one.kind.as_str(), leads_of(one, &starts, text));
             all.push(format!("{}: {written} {kind} {leads}", method.name));
@@ -76,7 +76,8 @@ mod clone { pub trait Clone {} }
 fn the_code_of_a_derive_is_read_like_all_code() {
     let number =
         "eq: ::core::intrinsics::discriminant_value Call core::intrinsics::discriminant_value";
-    let equal = "eq: == Operator any std::cmp::PartialEq::eq";
+    // What `discriminant_value` gives is known only with `core`.
+    let equal = "eq: == Operator ? type of another package";
     let default = "::core::default::Default::default Call any std::default::Default::default";
     let wanted = [
         "clone: Lamp Literal Struct@3",
@@ -86,7 +87,7 @@ fn the_code_of_a_derive_is_read_like_all_code() {
         number,
         "eq: Self::In Pattern Variant",
         "eq: Self::In Pattern Variant",
-        equal,
+        "eq: == Operator std::cmp::PartialEq::eq",
         "default: Shelf Literal Struct@5",
         &format!("default: {default}"),
     ];

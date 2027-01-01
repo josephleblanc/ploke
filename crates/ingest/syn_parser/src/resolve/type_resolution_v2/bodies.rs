@@ -86,8 +86,6 @@ pub enum LeadTo {
     Elsewhere(BodyTargetId),
     /// An item of another package, as in `outside_name`. What is there is looked up when both packages are stored.
     Outside(OutsidePath),
-    /// The same for what an operator calls.
-    Std(&'static str),
     /// An item in the code itself. The graph has no node for it, and its code counts for the owner.
     InCode,
     /// A function in an `extern` block in the code.

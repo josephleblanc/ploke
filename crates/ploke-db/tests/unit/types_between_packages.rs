@@ -291,7 +291,26 @@ fn a_derive_on_a_type_of_a_member_leaves_paths_into_std() {
     let targets: Vec<_> = uses.into_iter().map(|one| one.target).collect();
     let new = ["std", "sync", "Barrier", "new"].map(str::to_string);
     assert_eq!(targets, [Target::Std(new.to_vec())]);
+    // What a `Barrier` drops is known only with the record of `std`.
+    let gaps: Vec<_> = gaps.into_iter().map(|gap| gap.kind).collect();
+    assert_eq!(gaps, [Some(UseKind::Drop)]);
+}
+
+/// A value of another member is dropped, and what that runs is not silent.
+#[test]
+fn the_drop_of_a_type_of_a_member_is_there() {
+    let folder = workspace();
+    let bell = "pub struct Bell; impl Drop for Bell { fn drop(&mut self) {} } pub struct Calm;";
+    write(folder.path(), "core/src/lib.rs", &format!("{CORE}{bell}\n"));
+    let go = "pub fn rings(_: Option<core_lib::Bell>) {}\npub fn is_calm(_: core_lib::Calm) {}";
+    write(folder.path(), "app/src/lib.rs", &format!("{APP}{go}\n"));
+    let db = index(folder.path());
+    let (uses, gaps) = of(&db, "rings");
+    let uses: Vec<_> = uses.into_iter().map(|one| (one.kind, one.target)).collect();
+    let drop = method(&db, "Bell", "drop");
+    assert_eq!(uses, [(UseKind::Drop, Target::Item(drop))]);
     assert_eq!(gaps, []);
+    assert_eq!(of(&db, "is_calm"), (Vec::new(), Vec::new()));
 }
 
 /// Cargo builds a library without its tests for all others, also for their tests.

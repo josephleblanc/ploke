@@ -186,6 +186,27 @@ reasons! {
     }
 }
 
+/// Who says what runs without being written, and what `x.name()` leads to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum By {
+    /// The rules of `tree.rs`, which know little more than what is written.
+    Text,
+    /// The stored answers, which come from the types.
+    Types,
+}
+
+impl By {
+    /// Whether the stored rows answer for what the reader of the text has this reason for.
+    pub fn is_stored(self, reason: Reason) -> bool {
+        use Reason::*;
+        self == Self::Types
+            && matches!(
+                reason,
+                Method | Dyn | Operator | Deref | Coercion | Question | ForLoop | Await | Drop
+            )
+    }
+}
+
 impl Reason {
     pub const fn bit(self) -> u32 {
         1 << self as u32

@@ -240,8 +240,6 @@ pub enum Said {
     },
     /// Something in another package, which has this name if the types were asked.
     Outside(Option<String>),
-    /// An item of the standard library.
-    Std,
     /// One of these, and nothing else.
     OneOf(Vec<Said>),
     Gap(&'static str),
@@ -296,8 +294,6 @@ impl Said {
             Said::Outside(_) if is_here(wanted) => Judged::Wrong,
             Said::Outside(package) if !is_in(wanted, package.as_deref()) => Judged::Wrong,
             Said::Outside(_) => Judged::Same,
-            Said::Std if ["alloc", "core", "proc_macro", "std"].contains(&wanted) => Judged::Same,
-            Said::Std => Judged::Wrong,
             Said::OneOf(all) => {
                 let best = all.iter().map(|one| one.judge(wanted)).max();
                 best.unwrap_or(Judged::Wrong)
@@ -311,7 +307,6 @@ impl Said {
             Said::Link { target, .. } => target.clone().unwrap_or_default(),
             Said::Outside(None) => "outside".to_string(),
             Said::Outside(Some(package)) => format!("outside, in {package}"),
-            Said::Std => "std".to_string(),
             Said::OneOf(all) => all.iter().map(Said::text).join(" | "),
             Said::Gap(cause) => cause.to_string(),
         }
@@ -338,10 +333,7 @@ pub fn compare(rustc: &Bodies, ploke: &BTreeMap<Place, Said>, calls: &[Place]) -
                 };
                 *found.outside.entry(which).or_default() += 1;
             }
-            (Some(wanted), Said::Std) if said.judge(wanted) == Judged::Same => {
-                *found.outside.entry("std").or_default() += 1;
-            }
-            (Some(wanted), Said::Link { .. } | Said::Outside(_) | Said::Std | Said::OneOf(_)) => {
+            (Some(wanted), Said::Link { .. } | Said::Outside(_) | Said::OneOf(_)) => {
                 match (said.judge(wanted), said) {
                     (Judged::Same, Said::OneOf(_)) => found.listed += 1,
                     (Judged::Same, _) => found.same += 1,
@@ -399,7 +391,7 @@ pub fn judge_methods<'c>(
         match said {
             Said::Gap(_) => return "open",
             Said::OneOf(_) => return "one of a list",
-            Said::Link { .. } | Said::Outside(_) | Said::Std => {}
+            Said::Link { .. } | Said::Outside(_) => {}
         }
         let Some(wanted) = rustc.get(place).map(|name| name.trim_end_matches(TYPE)) else {
             return "known, rustc says nothing";
@@ -571,6 +563,8 @@ pub struct Code {
     /// Links in code that a macro made. It is in no file, so these are not compared.
     pub made: usize,
     pub functions: Vec<Function>,
+    /// The types of the package with a `Drop` of their own, by that method.
+    pub drops: HashMap<AnyNodeId, String>,
     /// What is known of the packages that this one uses, if they were read.
     pub packages: Option<Arc<StdRecord>>,
 }
@@ -609,6 +603,8 @@ pub struct Elsewhere {
     names: HashMap<AnyNodeId, String>,
     of_trait: HashMap<AnyNodeId, String>,
     types: HashMap<AnyNodeId, String>,
+    /// The name of each method, without the path.
+    methods: HashMap<AnyNodeId, String>,
     /// Whether the records of the packages that are used were asked too.
     has_records: bool,
 }
@@ -619,6 +615,7 @@ impl Elsewhere {
         let names = library.names.iter();
         let names = names.map(|(id, name)| (*id, name_in(package, name)));
         self.names.extend(names);
+        self.methods.extend(typed::methods_of(library.graph));
         let of_trait = library.of_trait.iter();
         self.of_trait
             .extend(of_trait.map(|(id, name)| (*id, name.clone())));
@@ -947,7 +944,22 @@ impl<'g> Library<'g> {
             |id| self.path_of(id),
         );
         types.elsewhere.clone_from(&elsewhere.types);
+        let others = elsewhere.methods.iter();
+        types
+            .methods
+            .extend(others.map(|(id, name)| (*id, name.clone())));
         let targets = Targets::of(self, &types);
+        let drops = graph.impls().iter().flat_map(|node| &node.methods);
+        let drops = drops.filter(|method| method.name == "drop");
+        code.drops = drops
+            .filter_map(|method| {
+                let id = AnyNodeId::from(method.id);
+                match targets.has_impl.get(&id)? {
+                    Shape::Named(path, _) => Some((id, last_of(path).to_string())),
+                    _ => None,
+                }
+            })
+            .collect();
         for report in reports {
             let made = places_of_calls(report.code);
             typed::add(&mut code.types, &report, &types, &made, |place| {
@@ -965,14 +977,35 @@ impl<'g> Library<'g> {
                 && let Some((first, last)) = ends(&place)
                 && let Some(name) = function_names.get(&report.owner.into())
             {
+                let drops = report.uses.iter().filter(|one| one.kind == UseKind::Drop);
+                let (mut dropped, mut has_open_drop) = (HashSet::new(), false);
+                for one in drops {
+                    let found = match &one.leads {
+                        Answer::All(found) => &found[..],
+                        Answer::AtLeast(more) => {
+                            has_open_drop = true;
+                            &more.found[..]
+                        }
+                    };
+                    dropped.extend(found.iter().filter_map(|lead| match &lead.to {
+                        LeadTo::Item(id) => code.drops.get(&AnyNodeId::from(*id)).cloned(),
+                        _ => None,
+                    }));
+                }
                 code.functions.push(Function {
+                    dropped,
+                    has_open_drop,
+                    has_gap: report
+                        .uses
+                        .iter()
+                        .any(|one| matches!(one.leads, Answer::AtLeast(_))),
                     file,
                     lines: first.0..=last.0,
                     name: name.clone(),
                     uses: report
                         .uses
                         .iter()
-                        .filter_map(|one| named(one, &made))
+                        .filter_map(|one| named(one, &made, &function_names))
                         .collect(),
                 });
             }
@@ -986,7 +1019,12 @@ impl<'g> Library<'g> {
                 // The types of other code are not compared, and rustc has no path for an operator.
                 if matches!(
                     one.kind,
-                    UseKind::Type | UseKind::Impl | UseKind::Operator | UseKind::MacroCall
+                    UseKind::Type
+                        | UseKind::Impl
+                        | UseKind::Operator
+                        | UseKind::Deref
+                        | UseKind::Drop
+                        | UseKind::MacroCall
                 ) {
                     continue;
                 }
@@ -1012,7 +1050,6 @@ impl<'g> Library<'g> {
                         Said::Outside(path.first().cloned())
                     }
                     LeadTo::Outside(_) => Said::Outside(None),
-                    LeadTo::Std(_) => Said::Std,
                     LeadTo::InCode | LeadTo::Foreign(_) => Said::Gap("in the code"),
                 };
                 let said_of_all = |found: &[Lead]| match found {
@@ -1064,7 +1101,11 @@ fn places_of_calls(code: &syn_parser::parser::code::Code) -> HashSet<BodyPlace> 
     calls.map(|(id, _)| code.place_of(id)).collect()
 }
 
-fn named(one: &CodeUse<'_>, calls: &HashSet<BodyPlace>) -> Option<Named> {
+fn named(
+    one: &CodeUse<'_>,
+    calls: &HashSet<BodyPlace>,
+    names: &HashMap<AnyNodeId, String>,
+) -> Option<Named> {
     if matches!(
         one.kind,
         UseKind::Type | UseKind::Impl | UseKind::Literal | UseKind::Pattern
@@ -1078,16 +1119,24 @@ fn named(one: &CodeUse<'_>, calls: &HashSet<BodyPlace>) -> Option<Named> {
     };
     let outside = found.iter().filter_map(|lead| match &lead.to {
         LeadTo::Outside(path) => Some(path.join("::")),
-        LeadTo::Std(path) => Some(path.to_string()),
+        _ => None,
+    });
+    let items = found.iter().filter_map(|lead| match &lead.to {
+        LeadTo::Item(id) => names.get(&AnyNodeId::from(*id)).cloned(),
         _ => None,
     });
     Some(Named {
+        items: items.collect(),
         kind: one.kind,
         written: one.path.join("::"),
         is_known: matches!(one.leads, Answer::All(_)),
         outside: outside.collect(),
         in_macro: calls.iter().any(is_inside),
     })
+}
+
+fn last_of(path: &str) -> &str {
+    path.rsplit("::").next().unwrap_or(path)
 }
 
 /// A function with what its code uses.
@@ -1097,6 +1146,12 @@ pub struct Function {
     pub lines: RangeInclusive<usize>,
     pub name: String,
     pub uses: Vec<Named>,
+    /// The types of the package whose own `Drop` can run there.
+    pub dropped: HashSet<String>,
+    /// Whether it is not known for some value.
+    pub has_open_drop: bool,
+    /// Whether ploke says of anything in it that it is not known.
+    pub has_gap: bool,
 }
 
 pub struct Named {
@@ -1105,6 +1160,8 @@ pub struct Named {
     pub is_known: bool,
     /// The paths in other packages that it leads to.
     pub outside: Vec<String>,
+    /// Those in this one.
+    pub items: Vec<String>,
     pub in_macro: bool,
 }
 
@@ -1113,7 +1170,7 @@ fn only_item(found: &[Lead]) -> Result<BodyTargetId, &'static str> {
     match found {
         [Lead { to, .. }] => match to {
             LeadTo::Item(id) => Ok(*id),
-            LeadTo::Outside(_) | LeadTo::Std(_) | LeadTo::Elsewhere(_) => Err("outside"),
+            LeadTo::Outside(_) | LeadTo::Elsewhere(_) => Err("outside"),
             LeadTo::InCode | LeadTo::Foreign(_) => Err("in the code"),
         },
         _ => Err("one of several"),

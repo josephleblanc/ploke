@@ -98,6 +98,12 @@ fn uses_of(edition: &str, text: &str, is_asked: impl Fn(UseKind) -> bool) -> Vec
     uses_of_parsed(&parse_in(edition, text), text, is_asked)
 }
 
+/// Whether it runs without being written. `body_unwritten.rs` asks about these.
+pub(super) fn is_unwritten(one: &CodeUse<'_>) -> bool {
+    matches!(one.kind, UseKind::Deref | UseKind::Drop)
+}
+
+/// Without what nobody wrote.
 pub(super) fn uses_of_parsed(
     output: &ParserOutput,
     text: &str,
@@ -108,7 +114,8 @@ pub(super) fn uses_of_parsed(
     for report in reports(output) {
         assert_ne!(report.code.root, Root::Unread);
         let start = starts[&AnyNodeId::from(report.owner)];
-        for one in report.uses.iter().filter(|one| is_asked(one.kind)) {
+        let written = report.uses.iter().filter(|one| !is_unwritten(one));
+        for one in written.filter(|one| is_asked(one.kind)) {
             let from = start + one.place.start as usize;
             let written = &text[from..start + one.place.end as usize];
             let kind = one.kind.as_str();
@@ -137,7 +144,6 @@ pub(super) fn leads_of(
                 format!("{}{}", id.kind_str(), line.unwrap_or_default())
             }
             LeadTo::Outside(path) => path.join("::"),
-            LeadTo::Std(path) => path.to_string(),
             LeadTo::InCode => "in the code".to_string(),
             LeadTo::Foreign(name) => format!("extern {name}"),
             LeadTo::Elsewhere(id) => panic!("there is no other member: {id:?}"),
@@ -230,7 +236,7 @@ fn what_needs_types_is_a_gap_with_its_cause() {
             "let f = |x| x.glow();",
             "glow MethodCall ? type from later code",
         ),
-        ("<fn()>::area();", "<fn()>::area Call ? needs types"),
+        ("<fn()>::area();", "<fn()>::area Call ? no such item"),
         ("missing();", "missing Call ? not found"),
         ("Lamp::missing();", "Lamp::missing Call ? no such item"),
     ] {
@@ -303,7 +309,9 @@ fn go() { Command::new(1); process::exit(1); std::fs::write(1, 2); drop(1); let 
 ";
     let output = parse_in("2021", code);
     let mut paths = Vec::new();
-    for one in reports(&output).iter().flat_map(|report| &report.uses) {
+    let reports = reports(&output);
+    let uses = reports.iter().flat_map(|report| &report.uses);
+    for one in uses.filter(|one| !is_unwritten(one)) {
         let ([lead], []) = parts(one) else {
             panic!("{one:?}")
         };
@@ -641,7 +649,8 @@ fn what_is_missing_in_one_target_stays() {
     let reports = reports(&output);
     let with_uses = reports.iter().filter(|one| !one.uses.is_empty());
     let counts = with_uses.map(|report| {
-        let counts = report.uses.iter().map(|one| {
+        let written = report.uses.iter().filter(|one| !is_unwritten(one));
+        let counts = written.map(|one| {
             let (found, gaps) = parts(one);
             (one.path.join("::"), found.len(), gaps.len())
         });
@@ -759,8 +768,8 @@ fn types_and_operators_are_uses() {
     let found = uses_of("2021", &text, is_asked);
     let wanted = [
         "Lamp Type Struct@4",
-        "+ Operator any std::ops::Add::add",
-        "* Operator any std::ops::Deref::deref, any std::ops::DerefMut::deref_mut",
+        "+ Operator ? not found",
+        "* Operator ? not found",
         "Vec<Mode> Type std::prelude::v1::Vec",
         "Mode Type Enum",
         "Out Type ? not found",

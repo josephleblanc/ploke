@@ -1177,6 +1177,23 @@ impl<'a> TypeRelationResolver<'a> {
         params.find(is_named).map(|param| param.id)
     }
 
+    /// The type of `N` in `const N: usize`.
+    fn const_param_type(
+        &self,
+        context: ResolutionContext,
+        name: &str,
+    ) -> Option<OrdinaryTypeUseId> {
+        let mut params = self.generic_params_in_scope(context);
+        params.find_map(|param| match &param.kind {
+            GenericParamKind::Const {
+                name: found,
+                type_id,
+                ..
+            } if found == name => Some(*type_id),
+            _ => None,
+        })
+    }
+
     fn associated_owner_for_scope_owner(
         &self,
         owner: TypeResolutionScopeOwnerId,

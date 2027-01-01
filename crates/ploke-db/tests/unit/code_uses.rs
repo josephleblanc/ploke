@@ -5,12 +5,12 @@ use std::path::Path;
 
 use ploke_core::Answer;
 use ploke_db::code_uses::{
-    Cause, CodeGap, CodeUse, Target, User, UserGap, addresses_of, users_of_path, uses_of,
-    uses_of_all,
+    self, Cause, CodeGap, CodeUse, Target, User, UserGap, addresses_of, users_of_path, uses_of_all,
 };
 use ploke_db::package_links::{self, UserGap as AnyGap};
 use ploke_db::{Database, DbError, to_uuid};
 use ploke_transform::schema::body_uses::{Limit, Meant};
+use syn_parser::parser::bodies::UseKind;
 use tempfile::TempDir;
 use uuid::Uuid;
 
@@ -123,6 +123,16 @@ fn users_of(db: &Database, item: Uuid) -> Result<Answer<Vec<User>, UserGap>, DbE
 }
 
 /// What is found, and what is missing. It must not say that there is nothing else if there is a gap.
+/// What is written in the code. Most tests here are about names. For the rest there are `code_has_rows_that_follow_its_changes`
+/// (body_uses.rs), `what_start_reaches.rs`, and `body_unwritten.rs` in `syn_parser`.
+fn uses_of(db: &Database, id: Uuid) -> Result<Answer<Vec<CodeUse>, CodeGap>, DbError> {
+    let is_written = |kind: UseKind| !matches!(kind, UseKind::Deref | UseKind::Drop);
+    let (mut found, mut gaps) = parts(Ok(code_uses::uses_of(db, id)?));
+    found.retain(|one| is_written(one.kind));
+    gaps.retain(|gap| gap.kind.is_none_or(is_written));
+    Ok(Answer::new(found, gaps))
+}
+
 fn parts<T, G>(answer: Result<Answer<Vec<T>, G>, DbError>) -> (Vec<T>, Vec<G>)
 where
     G: Clone,
@@ -296,7 +306,11 @@ fn uses_of_code_are_found_in_all_members() {
     let of_path = |path: &[&str]| parts(users_of_path(&db, path));
     let (known, gaps) = of_path(&["std", "mem", "drop"]);
     assert_eq!(users(&db, &known), ["unknown Call 1"]);
-    let wanted = ["MacroCall in 1", "NotLoaded(\"serde\") in 1"];
+    let wanted = [
+        "MacroCall in 1",
+        "NeedsTypes (type of another package) in 3",
+        "NotLoaded(\"serde\") in 1",
+    ];
     assert_eq!(hidden(&db, &gaps), wanted);
     let known = users(&db, &of_path(&["std"]).0);
     assert_eq!(known, ["by_glob Call 1", "unknown Call 1"]);
@@ -624,11 +638,13 @@ fn a_build_gives_derived_methods_their_code() {
     let of_eq = [
         "In Pattern 2",
         "core::intrinsics::discriminant_value Call 2",
-        "std::cmp::PartialEq::eq Operator any impl 2",
+        "std::cmp::PartialEq::eq Operator 1",
     ];
-    let without_gaps = |uses: &[&str]| (uses.iter().map(|it| it.to_string()).collect(), vec![]);
-    assert_eq!(row(&db, "clone"), without_gaps(&of_clone));
-    assert_eq!(row(&db, "eq"), without_gaps(&of_eq));
+    let texts = |all: &[&str]| all.iter().map(|it| it.to_string()).collect::<Vec<_>>();
+    assert_eq!(row(&db, "clone"), (texts(&of_clone), vec![]));
+    // What `discriminant_value` gives is known only with the record of `core`.
+    let of_other = "NeedsTypes (type of another package) ";
+    assert_eq!(row(&db, "eq"), (texts(&of_eq), texts(&[of_other])));
     assert_eq!(users_of_out(&db), ["clone"]);
     let fresh = index(root);
     for name in ["clone", "eq", "fmt"] {

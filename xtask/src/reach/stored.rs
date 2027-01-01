@@ -20,7 +20,7 @@ use syn_parser::parser::bodies::UseKind;
 use syn_parser::parser::nodes::AnyNodeId;
 
 use super::closures::{self, Number};
-use super::facts::{Facts, Gap, Piece, PieceId, PieceKind, Reason, Step, Target};
+use super::facts::{By, Facts, Gap, Piece, PieceId, PieceKind, Reason, Step, Target};
 use super::listed::{Ends, Listed};
 use super::lists::Forbidden;
 use super::source::{self, Around, Code, Found, Known, Names, Seen, Signature, Written};
@@ -219,6 +219,7 @@ struct Graph {
     owners: Vec<Owner>,
     /// All items of traits, with and without a default.
     trait_items: HashSet<Id>,
+    by: By,
 }
 
 struct Package {
@@ -357,8 +358,13 @@ pub fn trees(parsed: &ParsedWorkspace) -> Result<Trees, XtaskError> {
     Ok(trees)
 }
 
-pub fn facts(db: &Database, trees: &Trees, forbidden: &Forbidden) -> Result<Facts, XtaskError> {
-    let graph = Graph::read(&Rows(db))?;
+pub fn facts(
+    db: &Database,
+    trees: &Trees,
+    forbidden: &Forbidden,
+    by: By,
+) -> Result<Facts, XtaskError> {
+    let graph = Graph::read(&Rows(db), by)?;
     let known = graph.known(&Rows(db), trees)?;
     let list = List {
         forbidden,
@@ -402,14 +408,14 @@ fn listed(
         let root = roots.first().map(|row| text(&row[0]));
         let root = root.ok_or_else(|| failed(script, "no workspace"))?;
         let (db, trees) = super::index(Path::new(&root), config)?;
-        let graph = Graph::read(&Rows(&db))?;
+        let graph = Graph::read(&Rows(&db), graph.by)?;
         let known = graph.known(&Rows(&db), &trees)?;
         graph.ends(&db, lines, &known)
     })
 }
 
 impl Graph {
-    fn read(rows: &Rows) -> Result<Self, XtaskError> {
+    fn read(rows: &Rows, by: By) -> Result<Self, XtaskError> {
         let mut packages = HashMap::new();
         for row in rows.of(
             "?[ns, name, root] := *crate_context{namespace: ns, name, root_path: root @ 'NOW'}",
@@ -501,7 +507,7 @@ impl Graph {
         let is_derived = |owner: &Owner| made.get(&owner.id).is_some_and(|made| made.is_derive);
         owners
             .retain(|owner| owner.has_code || owner.table == Table::Function || is_derived(owner));
-        let bodies = bodies(rows)?;
+        let bodies = bodies(rows, by)?;
         let mut graph = Self {
             packages,
             modules,
@@ -515,6 +521,7 @@ impl Graph {
             bodies,
             owners,
             trait_items,
+            by,
         };
         for owner in &graph.owners {
             graph.around.entry(owner.id).or_insert(owner.parent);
@@ -1265,7 +1272,7 @@ fn made(rows: &Rows) -> Result<HashMap<Id, Made>, XtaskError> {
     Ok(made)
 }
 
-fn bodies(rows: &Rows) -> Result<HashMap<Id, Body>, XtaskError> {
+fn bodies(rows: &Rows, by: By) -> Result<HashMap<Id, Body>, XtaskError> {
     let mut kinds = HashMap::new();
     for (table, kind) in TARGET_TABLES {
         for row in rows.of(&format!("?[id] := *{table}{{id @ 'NOW'}}"))? {
@@ -1287,8 +1294,12 @@ fn bodies(rows: &Rows) -> Result<HashMap<Id, Body>, XtaskError> {
             let ends = outside.entry((bytes.start, bytes.end, kind)).or_default();
             ends.push(end);
         };
-        // A type that is named runs nothing by that. What operators run, the reader of the text says.
-        let is_silent = |kind| matches!(kind, UseKind::Type | UseKind::Impl | UseKind::Operator);
+        // A type that is named runs nothing by that.
+        let is_silent = |kind| match kind {
+            UseKind::Type | UseKind::Impl => true,
+            UseKind::Operator | UseKind::Deref | UseKind::Drop => by == By::Text,
+            _ => false,
+        };
         for one in uses.into_iter().filter(|one| !is_silent(one.kind)) {
             for bytes in one.places {
                 match &one.target {
@@ -1299,7 +1310,8 @@ fn bodies(rows: &Rows) -> Result<HashMap<Id, Body>, XtaskError> {
                             bytes,
                             kind: one.kind,
                             target,
-                            is_sure: one.how == Meant::One,
+                            // A value can be moved away before.
+                            is_sure: one.how == Meant::One && one.kind != UseKind::Drop,
                             target_kind: kind
                                 .ok_or_else(|| failed("a name in code", "it leads to no item"))?,
                         });
@@ -1309,7 +1321,7 @@ fn bodies(rows: &Rows) -> Result<HashMap<Id, Body>, XtaskError> {
                         bytes,
                         End {
                             path: path.clone(),
-                            is_sure: one.how != Meant::OneOf,
+                            is_sure: one.how != Meant::OneOf && one.kind != UseKind::Drop,
                             is_any_impl: one.how == Meant::AnyImpl,
                             cause: None,
                         },
@@ -1370,6 +1382,14 @@ struct Seer<'g> {
     header: Option<&'g Header>,
 }
 
+impl Seer<'_> {
+    /// Where the path there leads.
+    fn links_at(&self, start: usize) -> impl Iterator<Item = &Link> {
+        let links = self.body.links.iter();
+        links.filter(move |link| link.bytes.start == start && !is_by_type(link.kind))
+    }
+}
+
 impl Around for Seer<'_> {
     fn of_self(&self) -> bool {
         self.of_self
@@ -1381,18 +1401,15 @@ impl Around for Seer<'_> {
             result: None,
         };
         let outside = self.body.outside.iter();
-        let mut outside = outside.filter(|one| one.bytes.start == start).peekable();
+        let outside = outside.filter(|one| one.bytes.start == start && !is_by_type(one.kind));
+        let mut outside = outside.peekable();
         if outside.peek().is_some() {
             return outside
                 .flat_map(|one| &one.ends)
                 .any(|end| is_constructor(&end.path))
                 .then(|| any(64));
         }
-        let mut links = self
-            .body
-            .links
-            .iter()
-            .filter(|link| link.bytes.start == start);
+        let mut links = self.links_at(start);
         let link = links.next()?;
         if links.next().is_some() {
             return Some(any(64));
@@ -1419,11 +1436,7 @@ impl Around for Seer<'_> {
     }
 
     fn value(&self, start: usize) -> Option<source::Value> {
-        let mut links = self
-            .body
-            .links
-            .iter()
-            .filter(|link| link.bytes.start == start);
+        let mut links = self.links_at(start);
         let link = links.next()?;
         if links.next().is_some() {
             // Of a macro call. Which name is meant is not said.
@@ -1444,11 +1457,7 @@ impl Around for Seer<'_> {
     }
 
     fn may_change(&self, start: usize, field: &str) -> bool {
-        let mut links = self
-            .body
-            .links
-            .iter()
-            .filter(|link| link.bytes.start == start);
+        let mut links = self.links_at(start);
         let own = links
             .next()
             .filter(|_| links.next().is_none())
@@ -1615,6 +1624,12 @@ impl Joining<'_> {
             let draft = found.closure.map_or(0, |number| number + 1);
             let at = found.bytes.start;
             match &found.seen {
+                Seen::Gap(reason, name) if self.graph.by.is_stored(*reason) => {
+                    // That it is an operator of the language is in the rows, and not that it can panic.
+                    let can_panic = *reason == Reason::Operator
+                        && !matches!(&name[..], "!" | "==" | "!=" | "<" | "<=" | ">" | ">=");
+                    self.drafts[draft].can_panic |= can_panic && !found.is_const;
+                }
                 Seen::Gap(reason, name) => {
                     seen_names.insert((*reason, name.clone()));
                     if *reason == Reason::FunctionValue {
@@ -1661,7 +1676,8 @@ impl Joining<'_> {
                     let runs = !(found.is_const && *is_call);
                     let mut is_known = false;
                     let links = self.body.links.iter().enumerate();
-                    for (number, link) in links.filter(|(_, link)| link.bytes.start == at) {
+                    let is_it = |kind, bytes: &Range<usize>| bytes.start == at && !is_by_type(kind);
+                    for (number, link) in links.filter(|(_, one)| is_it(one.kind, &one.bytes)) {
                         is_known = true;
                         used_links.insert(number);
                         if runs {
@@ -1669,7 +1685,7 @@ impl Joining<'_> {
                         }
                     }
                     let outside = self.body.outside.iter().enumerate();
-                    for (number, one) in outside.filter(|(_, one)| one.bytes.start == at) {
+                    for (number, one) in outside.filter(|(_, one)| is_it(one.kind, &one.bytes)) {
                         used_outside.insert(number);
                         if runs {
                             self.outside(one, false, draft);
@@ -1716,8 +1732,9 @@ impl Joining<'_> {
         let running: HashSet<_> = running.iter().map(|found| &found.bytes).collect();
         let settled = settled.iter().map(|found| &found.bytes);
         let settled: HashSet<_> = settled.filter(|bytes| !running.contains(bytes)).collect();
-        let is_settled = |kind: UseKind, bytes: &Range<usize>| {
-            kind == UseKind::MethodCall && settled.contains(bytes)
+        let is_settled = |kind: UseKind, bytes: &Range<usize>| match self.graph.by {
+            By::Text => kind == UseKind::MethodCall && settled.contains(bytes),
+            By::Types => is_by_type(kind) && self.written.consts.contains(bytes),
         };
 
         // What only the graph has. The reader has left it out, or does not see it as a name.
@@ -1750,7 +1767,9 @@ impl Joining<'_> {
                 Some(UseKind::MacroCall) => is_seen(&[Reason::CodeMacro], &one.path),
                 _ => used_missing.contains(&number),
             };
-            if !is_told {
+            let is_settled = self.graph.by == By::Types
+                && one.kind.is_some_and(|kind| is_settled(kind, &one.bytes));
+            if !is_told && !is_settled {
                 for draft in self.closures_at(&one.bytes) {
                     self.missing(one, draft);
                 }
@@ -1781,7 +1800,7 @@ impl Joining<'_> {
         if matches!(link.target_kind, "Struct" | "Union" | "Variant") {
             return;
         }
-        let is_sure = link.is_sure && !self.has_gap(&link.bytes);
+        let is_sure = link.is_sure && !self.has_gap(&link.bytes, link.kind);
         if self.graph.trait_items.contains(&link.target) {
             if let Some(line) = self.list.listed.line_of(&link.target) {
                 let step = (To::Outside(line.to_string()), at, is_sure);
@@ -1808,7 +1827,9 @@ impl Joining<'_> {
         } else {
             name.to_string()
         };
-        if self.is_doubtful(target) {
+        // For a value, the lookup itself asks who can see the method and for which arguments it is.
+        let is_looked_up = self.graph.by == By::Types && is_by_type(link.kind);
+        if !is_looked_up && self.is_doubtful(target) {
             self.drafts[draft]
                 .gaps
                 .push((Reason::DoubtfulLink, name, at));
@@ -1837,8 +1858,13 @@ impl Joining<'_> {
     }
 
     /// Whether something else can be meant there. `f()` for a constant `f` is certain: it says only that the value is not known.
-    fn has_gap(&self, bytes: &Range<usize>) -> bool {
-        let mut missing = self.body.missing.iter();
+    /// Which `*` the compiler adds to `x` and what it drops says nothing about the method in `x.go()`.
+    fn has_gap(&self, bytes: &Range<usize>, kind: UseKind) -> bool {
+        let is_about = |gap: &Missing| match gap.kind {
+            Some(own) if is_by_type(own) => own == kind,
+            _ => true,
+        };
+        let mut missing = self.body.missing.iter().filter(|gap| is_about(gap));
         missing.any(|one| one.bytes == *bytes && one.cause != GapCause::OfValue)
     }
 
@@ -1881,12 +1907,15 @@ impl Joining<'_> {
         }
         let mut links = self.body.links.iter();
         let has_link = links.any(|link| link.bytes == one.bytes && link.kind == one.kind);
-        let is_alone = !has_link && one.ends.len() == 1;
+        let is_alone = !has_link && one.ends.len() == 1 && one.kind != UseKind::Drop;
         let (sure, unsure): (Vec<_>, Vec<_>) =
             one.ends.iter().partition(|end| end.is_sure || is_alone);
+        let has_gap = self.has_gap(&one.bytes, one.kind);
         let gaps = &mut self.drafts[draft].gaps;
         match (&unsure[..], one.kind) {
             ([], _) => {}
+            // All that it can be is in the list, or there is a gap beside it, which is told for itself.
+            (_, kind) if self.graph.by == By::Types && is_by_type(kind) => {}
             // Every type and trait with such a method is in the list, which says nothing that the name does not.
             (_, UseKind::MethodCall) => {
                 let gap = (Reason::Method, one.name().to_string(), at);
@@ -1899,9 +1928,14 @@ impl Joining<'_> {
                 gaps.push((Reason::NameUnknown, paths.join(" or "), at));
             }
         }
-        let is_sure = unsure.is_empty() && !self.has_gap(&one.bytes);
+        let is_sure = unsure.is_empty() && !has_gap;
         for end in sure {
             self.end(end, is_sure, at, draft);
+        }
+        if self.graph.by == By::Types && is_by_type(one.kind) && !has_gap {
+            for end in unsure {
+                self.end(end, false, at, draft);
+            }
         }
     }
 
@@ -1952,6 +1986,9 @@ impl Joining<'_> {
             GapCause::OfValue => Reason::FunctionValue,
             GapCause::NeedsTypes | GapCause::NoSuchItem | GapCause::Doubt => match one.kind {
                 Some(UseKind::MethodCall) => Reason::Method,
+                Some(UseKind::Operator) => Reason::Operator,
+                Some(UseKind::Deref) => Reason::Deref,
+                Some(UseKind::Drop) => Reason::Drop,
                 _ => Reason::TraitItem,
             },
             GapCause::MacroCall => Reason::CodeMacro,
@@ -1977,10 +2014,14 @@ impl Joining<'_> {
 
 /// Whether it is about a path, and not about `x.name()`, a macro call or the code itself.
 fn is_name(one: &Missing) -> bool {
-    !matches!(
-        one.kind,
-        None | Some(UseKind::MethodCall | UseKind::MacroCall)
-    )
+    one.kind
+        .is_some_and(|kind| kind != UseKind::MacroCall && !is_by_type(kind))
+}
+
+/// Whether the type of a value says what it leads to, and no path.
+fn is_by_type(kind: UseKind) -> bool {
+    use UseKind::*;
+    matches!(kind, MethodCall | Operator | Deref | Drop)
 }
 
 #[cfg(test)]
@@ -2137,7 +2178,7 @@ mod tests {
     #[test]
     fn all_tables_are_there() {
         let db = Database::init_with_schema().expect("the schema");
-        let found = facts(&db, &Trees::new(), &Forbidden::default());
+        let found = facts(&db, &Trees::new(), &Forbidden::default(), By::Text);
         let found = found.expect("each script fits the schema");
         assert!(found.pieces.is_empty());
     }

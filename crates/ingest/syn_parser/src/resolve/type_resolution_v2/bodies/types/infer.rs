@@ -7,7 +7,7 @@
 use std::cell::RefCell;
 
 use super::*;
-use crate::resolve::impls::{CallAsked, Declares, Goal, Holds, Hole, Scheme, VarKind};
+use crate::resolve::impls::{Adjust, CallAsked, Declares, Goal, Holds, Hole, Scheme, VarKind};
 
 /// How often one goal is asked. Each time one more of its unknowns is known, and there can always be new ones.
 const MAX_ASKED: usize = 64;
@@ -137,7 +137,7 @@ pub(super) struct Question {
 }
 
 /// The type of a value that comes from one of several places (`CoerceMany` in `rustc_hir_typeck/src/coercion.rs`).
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(super) struct Joined {
     /// What the first one is converted to.
     place: TyAt,
@@ -146,6 +146,8 @@ pub(super) struct Joined {
     /// What all of them are so far.
     found: Option<TyAt>,
     count: usize,
+    /// The expressions whose values they are.
+    values: Vec<ExprId>,
 }
 
 impl Joined {
@@ -1087,6 +1089,7 @@ impl<'a> Typing<'_, 'a, '_> {
             is_given: !self.is_open(place),
             found: None,
             count: 0,
+            values: Vec::new(),
         }
     }
 
@@ -1105,7 +1108,12 @@ impl<'a> Typing<'_, 'a, '_> {
             Same::Yes => found,
             Same::Maybe => self.either(ty, found),
             Same::No => match self.convert(found, ty)? {
-                Same::Yes => ty,
+                Same::Yes => {
+                    for own in &all.values {
+                        self.turned.insert(*own, Turned::To(ty));
+                    }
+                    ty
+                }
                 Same::Maybe => self.either(ty, found),
                 Same::No => match self.pointer_for(ty, found)? {
                     Some(pointer) => pointer,
@@ -1136,6 +1144,29 @@ impl<'a> Typing<'_, 'a, '_> {
             Same::Maybe => Some(self.either(ty, pointer)),
             Same::No => None,
         })
+    }
+
+    /// The same for the value of `id`.
+    pub(super) fn join_value(&mut self, all: &mut Joined, id: ExprId, ty: TyAt) -> Found<()> {
+        let before = all.target();
+        if let Some(to) = before {
+            self.note_target(id, to)?;
+        }
+        self.join(all, ty)?;
+        all.values.push(id);
+        if let (false, Some(_), Some(found)) = (all.is_given, before, all.found) {
+            if self.is_withheld(found) {
+                // Any of them can be converted to what nobody knows.
+                let gap = self.gap_of(found);
+                for own in &all.values {
+                    self.turned.insert(*own, Turned::Unclear(gap.clone()));
+                }
+            } else if before != Some(found) && found == ty {
+                // The others became what this one is.
+                self.turned.remove(&id);
+            }
+        }
+        Ok(())
     }
 
     /// Of two types, one is not clear.
@@ -1223,7 +1254,12 @@ impl<'a> Typing<'_, 'a, '_> {
 
     /// What `f()` asks and gives if a trait says it: `f` is a type parameter, a `dyn Fn()`, or a `Box` with one. Each of the
     /// three traits asks for `FnOnce`, so the first step that has this one counts (`try_overloaded_call_step`).
-    pub(super) fn called_by_trait(&mut self, ty: TyAt, count: usize) -> Found<Callee> {
+    pub(super) fn called_by_trait(
+        &mut self,
+        (of, ty, refs): (ExprId, TyAt, usize),
+        count: usize,
+    ) -> Found<Callee> {
+        let callee = of;
         let of = self.tree(ty);
         let (steps, end) = match self.impls.steps(&self.site, &of)? {
             Answer::All(steps) => (steps, TypeGap::Value),
@@ -1232,7 +1268,7 @@ impl<'a> Typing<'_, 'a, '_> {
                 (some.found, gap)
             }
         };
-        for step in steps {
+        for (at, step) in steps.into_iter().enumerate() {
             let inputs: Vec<_> = (0..count).map(|_| self.open()).collect();
             let input = self.table.tuple(inputs.clone());
             let own = self.take(&step, &TypeGap::Later);
@@ -1246,9 +1282,14 @@ impl<'a> Typing<'_, 'a, '_> {
                     is_early: false,
                 } => {
                     let gap = self.gap_from(&doubts);
+                    self.turned.insert(callee, Turned::Steps(gap.clone()));
                     return Ok(Callee::unknown(self.hole(gap)));
                 }
                 Holds::Yes | Holds::Maybe { .. } => {}
+            }
+            if at > 0 {
+                let by = vec![Adjust::Deref; refs + at];
+                self.turned.insert(callee, Turned::By(by));
             }
             let output = self.given_by(own, ("ops::FnOnce", Some(input)), "Output");
             self.settle()?;
@@ -1257,6 +1298,7 @@ impl<'a> Typing<'_, 'a, '_> {
                 ..Callee::unknown(output)
             });
         }
+        self.turned.insert(callee, Turned::Steps(end.clone()));
         Ok(Callee::unknown(self.hole(end)))
     }
 
@@ -1857,8 +1899,23 @@ impl Closing {
         (own, rules)
     }
 
+    pub(super) fn answer<T>(
+        &mut self,
+        typing: &Typing<'_, '_, '_>,
+        answer: Answer<T, Doubt>,
+    ) -> Answer<T, Doubt> {
+        match answer {
+            Answer::AtLeast(some) => {
+                let gaps = some.gaps().iter().cloned();
+                let gaps = gaps.map(|gap| self.doubt(typing, gap)).collect();
+                Answer::new(some.found, gaps)
+            }
+            found => found,
+        }
+    }
+
     /// `doubt` about the unknowns that are left.
-    pub(super) fn doubt(&mut self, typing: &Typing<'_, '_, '_>, doubt: Doubt) -> Doubt {
+    fn doubt(&mut self, typing: &Typing<'_, '_, '_>, doubt: Doubt) -> Doubt {
         match doubt {
             Doubt::Type(Some(OpenId::Code(number))) => {
                 Doubt::Type(Some(OpenId::Code(self.number(typing, number))))

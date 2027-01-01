@@ -1,6 +1,6 @@
 # The types of a package, then under each file the places of expressions and the number of the type. `=` is a name
-# in a pattern. After it stands what the compiler does with the value, and the type that this gives. See
-# `xtask/src/compare_rustc/types.rs`
+# in a pattern. After it stands what the compiler does with the value, and the type that this gives. After a `+`
+# stands what an operator calls. See `xtask/src/compare_rustc/types.rs`
 &dyn [core::error::Error]
 &T
 &std::path::Path

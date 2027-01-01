@@ -264,6 +264,7 @@ loose[type] := *impl_trait_type{{ type_id: type @ 'NOW' }}
             }
             // The compiler calls the same for each field, and the types of these belong to the type.
             Cause::Inside(Derived, _) => return,
+            Cause::Inside(Doubt, _) if gap.kind == Some(UseKind::Drop) => "what a value drops",
             Cause::OfTrait | Cause::Inside(Doubt | NoSuchItem, _) => {
                 self.add_all(owner, by_name);
                 "which impl is meant"

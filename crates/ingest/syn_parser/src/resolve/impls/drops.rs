@@ -9,9 +9,9 @@ use ploke_core::Answer;
 
 use super::{
     CodeSite, ImplKey, Impls,
-    handed::Running,
+    handed::{Running, method_of_std},
     lives::Lives,
-    methods::Method,
+    methods::{Method, Runs},
     operation::{opened, without_vars},
     solve::{AssocValue, Eval, MAX_SIZE, Numbers, Solver},
     ty::{Arg, Const, Doubt, Goal, OpaqueId, StdId, TraitKey, TraitRef, Ty, TypeKey},
@@ -37,8 +37,9 @@ const HOLD_NOTHING: [&str; 3] = [
 const HIDE: [&str; 1] = ["task::Waker"];
 
 impl<'a> Impls<'a> {
-    /// What runs if a value of type `ty` is dropped. `All` with nothing in it says that nothing of this package runs, and
-    /// that no other package decides it.
+    /// What runs if a value of type `ty` is dropped. `All` with nothing in it says that nothing runs. The `Drop` of a type of
+    /// another package, such as `tempfile::TempDir`, which removes a folder, stands for itself: it is not known here which
+    /// type it was.
     pub fn drops(&self, site: &CodeSite<'a>, ty: &Ty) -> Found<Answer<Vec<Method>, Doubt>> {
         let mut solver = Solver::new(self, site.known());
         let (methods, gaps) = opened(self.drops_in(&mut solver, ty)?);
@@ -168,6 +169,9 @@ impl<'a> Impls<'a> {
             };
             let ty = Ty::Item(TypeKey::Own(id), Vec::new());
             running.doubt(self.hidden_impl((&ty, &of_trait), &Numbers::new()));
+            let mut packages = self.packages_of(id.into());
+            let beside = packages.find_map(|package| self.unread.beside.get(&package));
+            running.doubt(beside.copied().map(Doubt::Macro));
         }
     }
 
@@ -200,6 +204,7 @@ impl<'a> Impls<'a> {
                 continue;
             }
             if let Some((_, asks)) = solver.fit(def, &ty, &of_trait)? {
+                running.add([method_of_std("ops::Drop", "drop", Runs::Outside)]);
                 // `io::Error` and `Waker` hold their value behind a pointer that does not say what it is.
                 let mut is_pointer = |part: &Ty| match part {
                     Ty::Pointer(..) => true,

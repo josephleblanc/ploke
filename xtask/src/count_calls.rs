@@ -278,6 +278,8 @@ fn count_stored(
                 | UseKind::Pattern
                 | UseKind::MacroCall
                 | UseKind::Operator
+                | UseKind::Deref
+                | UseKind::Drop
                 | UseKind::Type
                 | UseKind::Impl => continue,
             };
@@ -318,6 +320,8 @@ fn count_stored(
                         | UseKind::Literal
                         | UseKind::Pattern
                         | UseKind::Operator
+                        | UseKind::Deref
+                        | UseKind::Drop
                         | UseKind::Type
                         | UseKind::Impl,
                     ),

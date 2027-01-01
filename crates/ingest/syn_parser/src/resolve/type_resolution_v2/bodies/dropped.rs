@@ -53,35 +53,36 @@ pub struct Captured {
 impl BodyReport<'_> {
     /// Without what stands in macro calls that are not expanded, or that `syn` does not read: both are gaps of their own.
     pub fn values(&self) -> CodeValues {
-        let is_static = |lead: &Lead| matches!(lead.to, LeadTo::Item(BodyTargetId::Static(_)));
-        let mut names = HashSet::new();
-        for one in &self.uses {
-            let is_place = matches!(&one.leads, Answer::All(leads) if !leads.is_empty() && leads.iter().all(is_static));
-            if one.kind == UseKind::Value && !is_place {
-                names.insert(one.place);
-            }
-        }
-        let mut walk = Walk {
-            code: self.code,
-            names,
-            found: CodeValues::default(),
-            seen: Seen::default(),
-        };
-        walk.found.kept = self
-            .code
-            .params
-            .iter()
-            .map(|own| CodeValue::Param(own.pat))
-            .collect();
-        for param in &self.code.params {
-            walk.pat(param.pat);
-        }
-        match self.code.root {
-            Root::Code(id) | Root::ItemsInGraph(id) => walk.given(id),
-            Root::Unread => {}
-        }
-        walk.found
+        values_of(self.code, &self.uses)
     }
+}
+
+/// `uses` are those of its paths.
+pub(super) fn values_of(code: &Code, uses: &[CodeUse<'_>]) -> CodeValues {
+    let is_static = |lead: &Lead| matches!(lead.to, LeadTo::Item(BodyTargetId::Static(_)));
+    let mut names = HashSet::new();
+    for one in uses {
+        let is_place = matches!(&one.leads, Answer::All(leads) if !leads.is_empty() && leads.iter().all(is_static));
+        if one.kind == UseKind::Value && !is_place {
+            names.insert(one.place);
+        }
+    }
+    let mut walk = Walk {
+        code,
+        names,
+        found: CodeValues::default(),
+        seen: Seen::default(),
+    };
+    let params = code.params.iter();
+    walk.found.kept = params.map(|own| CodeValue::Param(own.pat)).collect();
+    for param in &code.params {
+        walk.pat(param.pat);
+    }
+    match code.root {
+        Root::Code(id) | Root::ItemsInGraph(id) => walk.given(id),
+        Root::Unread => {}
+    }
+    walk.found
 }
 
 struct Walk<'g> {
@@ -472,7 +473,7 @@ impl Walk<'_> {
         for (_, args) in path.args.iter().flatten() {
             match args {
                 Args::Angles(args) => self.args(args),
-                Args::Function { params, output } => {
+                Args::Function { params, output, .. } => {
                     params.iter().for_each(|ty| self.ty(*ty));
                     output.iter().for_each(|ty| self.ty(*ty));
                 }
@@ -502,7 +503,7 @@ impl Walk<'_> {
                 self.ty(*of);
                 self.expr(*len);
             }
-            TypeRef::Function { params, output } => {
+            TypeRef::Function { params, output, .. } => {
                 params.iter().for_each(|ty| self.ty(*ty));
                 output.iter().for_each(|ty| self.ty(*ty));
             }

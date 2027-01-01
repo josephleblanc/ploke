@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use itertools::Itertools;
 use ploke_core::Answer;
 use syn_parser::parser::ParsedCodeGraph;
-use syn_parser::parser::bodies::BodyPlace;
+use syn_parser::parser::bodies::{BodyPlace, UseKind};
 use syn_parser::parser::code::{BlockKind, Code, Expr, ExprId, OperatorKind, Origin, Pat};
 use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::{
@@ -14,7 +14,9 @@ use syn_parser::parser::nodes::{
 };
 use syn_parser::parser::types::GenericParamNode;
 use syn_parser::resolve::impls::{Arg, CodeOf, Const, Impls, ParamKey, Ty, TypeKey};
-use syn_parser::resolve::type_resolution_v2::bodies::{BodyCause, BodyReport, TypeGap};
+use syn_parser::resolve::type_resolution_v2::bodies::{
+    BodyCause, BodyReport, CodeUse, How, LeadTo, TypeGap,
+};
 use syn_parser::resolve::unresolved::Cause;
 
 use super::bodies::Place;
@@ -41,6 +43,68 @@ pub struct Said {
     pub rules: String,
     /// The types that this one follows from are known: of `x` in `x.name()`.
     pub is_first: bool,
+    /// What each `*` calls that the compiler adds.
+    pub derefs: Runs,
+    /// What the operator calls, if it is one. Not for `?` and `.await`, which are several calls.
+    pub operator: Option<Runs>,
+}
+
+/// The names of the functions that run somewhere, and not in code of `std` that runs there.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Runs {
+    names: Vec<String>,
+    is_open: bool,
+    /// Only some of them, and it is not known which.
+    is_choice: bool,
+}
+
+/// What ploke says of something that runs without being written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Judged {
+    Same,
+    /// It is one of several.
+    Listed,
+    Open,
+    Wrong,
+}
+
+impl Runs {
+    fn of(one: &CodeUse<'_>, names: &HashMap<AnyNodeId, String>) -> Self {
+        let (found, is_open) = match &one.leads {
+            Answer::All(found) => (found, false),
+            Answer::AtLeast(some) => (&some.found, true),
+        };
+        let named = found.iter().filter_map(|lead| match &lead.to {
+            LeadTo::Item(id) | LeadTo::Elsewhere(id) => names.get(&AnyNodeId::from(*id)).cloned(),
+            LeadTo::Outside(path) => path.last().cloned(),
+            LeadTo::InCode | LeadTo::Foreign(_) => None,
+        });
+        Self {
+            names: named.collect(),
+            is_open,
+            is_choice: found.iter().any(|lead| lead.how == How::OneOf),
+        }
+    }
+
+    /// `is_exact`: no other `deref` may be there. What code of `std` runs in turn stands in the same list, such as the `clone`
+    /// of ours for a `Cow`.
+    fn judge(&self, wanted: &[&str], is_exact: bool) -> Judged {
+        let has_all = wanted
+            .iter()
+            .all(|name| self.names.iter().any(|own| own == name));
+        let has_more = match is_exact {
+            true => self.names.iter().any(|own| {
+                matches!(&own[..], "deref" | "deref_mut") && !wanted.contains(&&own[..])
+            }),
+            false => wanted.is_empty() && !self.names.is_empty(),
+        };
+        match (self.is_open, self.is_choice) {
+            (true, _) => Judged::Open,
+            (_, true) if has_all => Judged::Listed,
+            _ if has_all && !has_more => Judged::Same,
+            _ => Judged::Wrong,
+        }
+    }
 }
 
 /// The number of the body, and where the cause is in memory. Equal types share their causes.
@@ -65,6 +129,16 @@ pub struct Names<'i, 'a> {
     /// Those of other members of the workspace, each with its crate.
     pub elsewhere: HashMap<AnyNodeId, String>,
     params: HashMap<GenericParamNodeId, String>,
+    /// The name of each method, also of the other members.
+    pub methods: HashMap<AnyNodeId, String>,
+}
+
+/// The methods of a package by their IDs.
+pub fn methods_of(graph: &ParsedCodeGraph) -> impl Iterator<Item = (AnyNodeId, String)> + '_ {
+    let of_impls = graph.impls().iter().flat_map(|node| &node.methods);
+    let of_traits = graph.traits().iter().flat_map(|node| &node.methods);
+    let all = of_impls.chain(of_traits);
+    all.map(|node| (AnyNodeId::from(node.id), node.name.clone()))
 }
 
 impl<'i, 'a> Names<'i, 'a> {
@@ -112,6 +186,7 @@ impl<'i, 'a> Names<'i, 'a> {
             types: types.collect(),
             elsewhere: HashMap::new(),
             params,
+            methods: methods_of(graph).collect(),
         }
     }
 
@@ -324,8 +399,16 @@ pub fn add(
             doubt,
             rules: String::new(),
             is_first,
+            derefs: Runs::default(),
+            operator: None,
         }
     };
+    let mut runs = HashMap::new();
+    for one in &report.uses {
+        if matches!(one.kind, UseKind::Operator | UseKind::Deref) {
+            runs.insert((one.place, one.kind), Runs::of(one, &names.methods));
+        }
+    }
     // rustc has no expressions in patterns
     let in_patterns = code.pats.iter().flat_map(|(_, pat)| match pat {
         Pat::Value(value) => [Some(*value), None],
@@ -351,6 +434,20 @@ pub fn add(
                 report.types.expr(code, id),
                 is_first,
             );
+            let sign = code.sign(id);
+            said.derefs = match &code[id] {
+                // What is added there is inside of it.
+                Expr::Macro(_) => Runs::default(),
+                _ => runs
+                    .get(&(sign, UseKind::Deref))
+                    .cloned()
+                    .unwrap_or_default(),
+            };
+            if let Expr::Operator(own) = &code[id]
+                && !matches!(code[*own].kind, OperatorKind::Try | OperatorKind::Await)
+            {
+                said.operator = runs.get(&(sign, UseKind::Operator)).cloned();
+            }
             let rules = report.types.rules(code, id).list();
             said.rules = rules.map(|rule| format!(" [{}]", rule.label())).collect();
             all.exprs.insert(place, said);
@@ -421,8 +518,13 @@ pub struct Difference {
     /// Expressions with a hole, by what is written.
     pub open: BTreeMap<&'static str, usize>,
     pub known: BTreeMap<&'static str, usize>,
-    /// How often the compiler does each step, and how often with a value whose type ploke knows. ploke says no step.
+    /// How often the compiler does each step, and how often with a value whose type ploke knows. ploke says only those that
+    /// are calls.
     pub steps: BTreeMap<Step, (usize, usize)>,
+    /// How often something runs without being written, or can: each `*` that is added, and each operator.
+    pub runs: BTreeMap<(&'static str, Judged), usize>,
+    /// What rustc calls there, and what ploke says.
+    pub wrong_runs: Vec<(Place, String, String)>,
 }
 
 pub fn compare(
@@ -461,6 +563,31 @@ pub fn compare(
                 format!("{}{}", said.ty, said.rules),
             )
         };
+        let derefs = typed.steps.iter().filter_map(|step| match step {
+            Step::CallsDeref => Some("deref"),
+            Step::CallsDerefMut => Some("deref_mut"),
+            _ => None,
+        });
+        let asked = [
+            ("added *", derefs.collect_vec(), Some(&said.derefs)),
+            (
+                "operator",
+                typed.runs.as_deref().into_iter().collect_vec(),
+                said.operator.as_ref(),
+            ),
+        ];
+        for (what, wanted, own) in asked {
+            let Some(own) = own else { continue };
+            if wanted.is_empty() && *own == Runs::default() {
+                continue;
+            }
+            let judged = own.judge(&wanted, what == "added *");
+            *found.runs.entry((what, judged)).or_default() += 1;
+            if judged == Judged::Wrong {
+                let texts = (wanted.join(", "), own.names.join(", "));
+                found.wrong_runs.push((place.clone(), texts.0, texts.1));
+            }
+        }
         if said
             .gaps
             .first()
@@ -551,6 +678,7 @@ mod tests {
             ty: Shape::read(ty).unwrap(),
             steps: vec![Step::Reference],
             after: None,
+            runs: None,
         }
     }
 
@@ -562,6 +690,8 @@ mod tests {
             doubt: None,
             rules: String::new(),
             is_first: true,
+            derefs: Runs::default(),
+            operator: None,
         }
     }
 

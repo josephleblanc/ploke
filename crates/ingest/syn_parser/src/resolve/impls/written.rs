@@ -7,6 +7,8 @@ use super::{
     *,
 };
 
+use crate::parser::code::PointerKind;
+
 /// What the arguments are that nobody wrote.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Missing {
@@ -106,6 +108,61 @@ impl<'a> Impls<'a> {
                 lives: Lives::NONE,
             },
         }
+    }
+
+    /// `fn(u8) -> u16` in code.
+    pub fn function_type(
+        &self,
+        parameters: Vec<Ty>,
+        output: Ty,
+        abi: Option<&str>,
+        kind: &PointerKind,
+    ) -> Ty {
+        Ty::Function {
+            lives: match kind.has_names {
+                true => Lives::UNSEEN,
+                false => Lives::of_recorded(parameters.iter(), &output),
+            },
+            parameters,
+            output: Box::new(output),
+            is_unsafe: kind.is_unsafe,
+            is_variadic: kind.is_variadic,
+            abi: abi.filter(|abi| *abi != "Rust").map(str::to_string),
+        }
+    }
+
+    /// `Fn(&u8) -> u16` in code, asked of something behind `dyn`.
+    pub fn for_all(&self, mut of_trait: TraitRef, output: &Ty, has_names: bool) -> TraitRef {
+        of_trait.lives = match &of_trait.args[..] {
+            [Arg::Type(Ty::Tuple(inputs))] if !has_names => {
+                Lives::of_recorded(inputs.iter(), output)
+            }
+            _ => Lives::UNSEEN,
+        };
+        if of_trait.lives == Lives::UNSEEN {
+            of_trait.lives = Lives::in_record(&of_trait.args);
+        }
+        of_trait
+    }
+
+    /// What `subject: of_trait<name = ty>` says besides. `None` if it is not known which trait has the type.
+    pub fn assoc_is(
+        &self,
+        site: &CodeSite<'a>,
+        (subject, of_trait): (&Ty, &TraitRef),
+        name: &str,
+        ty: Ty,
+    ) -> Result<Option<Goal>, SynParserError> {
+        let asked = &site.place().asked;
+        let declaring = self.links.declaring(of_trait, subject, name, asked)?;
+        Ok(declaring.map(|of_trait| {
+            let of = AssocOf {
+                subject: subject.clone(),
+                of_trait,
+                name: name.to_string(),
+            };
+            Goal::Equal(of, ty)
+        }))
     }
 
     /// The associated type `<subject as of_trait>::name`. Without a trait, the bounds at `site` say which one it is.

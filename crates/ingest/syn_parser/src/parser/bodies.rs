@@ -69,8 +69,13 @@ pub enum UseKind {
     MethodCall,
     /// `name!(..)`, which is not expanded in code.
     MacroCall,
-    /// `a + b`, `x?`, `for` and the like, which call an item of a trait of `std`.
+    /// `a + b`, `x?`, `for` and the like, which can call an item of a trait of `std`.
     Operator,
+    /// A `*` that the compiler adds, and that calls a `deref`: `&string` for a `&str`, or `x.f` with the field behind it.
+    Deref,
+    /// A value that the code can drop, by how it is written: whether it was moved away before is not looked at. So nothing of
+    /// this is certain to run here.
+    Drop,
     /// A type or trait that is written in the code.
     Type,
     /// The type or trait that an `impl` in the code is for. It can run wherever that is used.
@@ -78,7 +83,7 @@ pub enum UseKind {
 }
 
 impl UseKind {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 11] = [
         Self::Call,
         Self::Value,
         Self::Literal,
@@ -86,9 +91,15 @@ impl UseKind {
         Self::MethodCall,
         Self::MacroCall,
         Self::Operator,
+        Self::Deref,
+        Self::Drop,
         Self::Type,
         Self::Impl,
     ];
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.as_str() == name)
+    }
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -99,6 +110,8 @@ impl UseKind {
             Self::MethodCall => "MethodCall",
             Self::MacroCall => "MacroCall",
             Self::Operator => "Operator",
+            Self::Deref => "Deref",
+            Self::Drop => "Drop",
             Self::Type => "Type",
             Self::Impl => "Impl",
         }

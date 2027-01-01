@@ -28,6 +28,8 @@ pub struct Typed {
     pub steps: Vec<Step>,
     /// The type after the steps.
     pub after: Option<Shape>,
+    /// The function that an operator calls: `add`. Of one that the language has there is none.
+    pub runs: Option<String>,
 }
 
 /// Something that the compiler does with a value and nobody wrote.
@@ -35,8 +37,10 @@ pub struct Typed {
 pub enum Step {
     /// `*` of a reference or a `Box`.
     Deref,
-    /// `*` that calls `Deref::deref` or `DerefMut::deref_mut`.
+    /// `*` that calls `Deref::deref`.
     CallsDeref,
+    /// `*` that calls `DerefMut::deref_mut`.
+    CallsDerefMut,
     Reference,
     Mutable,
     Raw,
@@ -51,9 +55,10 @@ pub enum Step {
 }
 
 impl Step {
-    pub const ALL: [(Self, char, &str); 9] = [
+    pub const ALL: [(Self, char, &str); 10] = [
         (Self::Deref, '*', "deref"),
         (Self::CallsDeref, 'D', "deref that is a call"),
+        (Self::CallsDerefMut, 'E', "deref_mut that is a call"),
         (Self::Reference, '&', "reference"),
         (Self::Mutable, 'M', "mutable reference"),
         (Self::Raw, 'R', "raw pointer"),
@@ -101,6 +106,8 @@ struct Done {
     calls: Option<String>,
     /// Whether the compiler makes the call out of an operator or adds it.
     is_made: bool,
+    /// See [`Typed::runs`].
+    runs: Option<String>,
     parts: Vec<Done>,
 }
 
@@ -150,11 +157,14 @@ impl Open {
         let is_scope = kind.starts_with("Scope");
         let is_call = kind.starts_with("Call");
         let calls = is_call.then(|| self.parts.first().map(|fun| fun.ty.clone()));
+        let calls = calls.flatten();
+        let runs = calls.as_deref().filter(|_| self.is_made);
         let mut done = Done {
+            runs: runs.and_then(name_of),
             written: self.ty.clone(),
             ty: std::mem::take(&mut self.ty),
             is_scope,
-            calls: calls.flatten(),
+            calls,
             is_made: self.is_made,
             steps: Vec::new(),
             parts: Vec::new(),
@@ -167,6 +177,7 @@ impl Open {
                 done.steps = inner.steps;
                 done.kind = inner.kind;
                 done.calls = inner.calls;
+                done.runs = inner.runs;
                 done.is_made = inner.is_made;
                 done.parts = inner.parts;
             }
@@ -184,17 +195,23 @@ impl Open {
                     name.contains("::Deref::deref)") || name.contains("::DerefMut::deref_mut)")
                 });
             let is_operator = inner.is_made && inner.steps.is_empty();
+            let deref = match inner.calls.as_deref() {
+                Some(name) if name.contains("::DerefMut::deref_mut)") => Step::CallsDerefMut,
+                _ => Step::CallsDeref,
+            };
             match (step, &mut inner.parts[..]) {
                 (Step::Deref, [_, of]) if calls_deref && !of.is_scope => {
                     done.written = std::mem::take(&mut of.written);
                     done.steps = std::mem::take(&mut of.steps);
                     // The reference that `deref` takes
                     done.steps.pop();
-                    done.steps.push(Step::CallsDeref);
+                    done.steps.push(deref);
+                    done.runs = of.runs.take();
                 }
                 // A written `*x` or `x[i]` that calls a function
-                (Step::Deref, _) if is_operator => {}
+                (Step::Deref, _) if is_operator => done.runs = inner.runs.take(),
                 _ => {
+                    done.runs = inner.runs.take();
                     done.written = std::mem::take(&mut inner.written);
                     done.steps = std::mem::take(&mut inner.steps);
                     done.steps.push(step);
@@ -206,6 +223,14 @@ impl Open {
         done.parts.iter_mut().for_each(|part| part.parts.clear());
         done
     }
+}
+
+/// `add` of `FnDef(DefId(2:1 ~ core[6]::ops::arith::Add::add), [..])`.
+fn name_of(function: &str) -> Option<String> {
+    let (_, path) = function.split_once("DefId(")?;
+    let (path, _) = path.split_once(')')?;
+    let (_, name) = path.rsplit_once("::")?;
+    Some(name.to_string())
 }
 
 pub fn read(printed: impl BufRead) -> Result<Types, XtaskError> {
@@ -333,6 +358,7 @@ impl Types {
             ty,
             steps: done.steps.clone(),
             after,
+            runs: done.runs.clone(),
         };
         if self.exprs.get(&place).is_some_and(|own| *own != typed) {
             self.several.insert(place);
@@ -347,6 +373,7 @@ impl Types {
                 ty,
                 steps: Vec::new(),
                 after: None,
+                runs: None,
             };
             self.names.insert(place, typed);
         }
@@ -394,8 +421,8 @@ pub fn save(package: &str, types: &Types) -> Result<(), XtaskError> {
     let numbers_of: HashMap<_, _> = names.iter().zip(0..).collect();
     let mut text = String::from(
         "# The types of a package, then under each file the places of expressions and the number of the type. `=` is a name\n\
-         # in a pattern. After it stands what the compiler does with the value, and the type that this gives. See\n\
-         # `xtask/src/compare_rustc/types.rs`\n",
+         # in a pattern. After it stands what the compiler does with the value, and the type that this gives. After a `+`\n\
+         # stands what an operator calls. See `xtask/src/compare_rustc/types.rs`\n",
     );
     for name in &names {
         writeln!(text, "{name}").expect("write to a string");
@@ -422,6 +449,9 @@ pub fn save(package: &str, types: &Types) -> Result<(), XtaskError> {
         if let Some(after) = &typed.after {
             let steps: String = typed.steps.iter().map(|step| step.sign()).collect();
             write!(text, "{steps}{}", number(after)).expect("write to a string");
+        }
+        if let Some(name) = &typed.runs {
+            write!(text, "+{name}").expect("write to a string");
         }
     }
     text.push('\n');
@@ -465,6 +495,10 @@ pub fn saved(package: &str) -> Result<Types, XtaskError> {
             let read = || {
                 let is_name = one.starts_with('=');
                 let (columns, said) = one.trim_start_matches('=').split_once('/')?;
+                let (said, runs) = match said.split_once('+') {
+                    Some((said, runs)) => (said, Some(runs.to_string())),
+                    None => (said, None),
+                };
                 let (from, to) = columns.split_once('-')?;
                 let end = match to.contains(':') {
                     true => to.to_string(),
@@ -487,6 +521,7 @@ pub fn saved(package: &str) -> Result<Types, XtaskError> {
                     ty,
                     steps: steps?,
                     after,
+                    runs,
                 };
                 Some((is_name, place, typed))
             };
@@ -540,7 +575,9 @@ mod tests {
         let all = types.exprs.into_iter().map(|((_, place), typed)| {
             let steps: String = typed.steps.iter().map(|step| step.sign()).collect();
             let after = typed.after.map(|ty| format!(" {steps} {ty}"));
-            (place, format!("{}{}", typed.ty, after.unwrap_or_default()))
+            let runs = typed.runs.map(|name| format!(" + {name}"));
+            let [after, runs] = [after, runs].map(Option::unwrap_or_default);
+            (place, format!("{}{after}{runs}", typed.ty))
         });
         all.collect()
     }
@@ -588,7 +625,7 @@ mod tests {
         );
         let all = scope((5, 7), "str", &deref(&made));
         let inner = said("3:6-3:7", "std::string::String & &std::string::String");
-        let wanted = [said("3:5-3:7", "str"), inner.clone()];
+        let wanted = [said("3:5-3:7", "str + deref"), inner.clone()];
         assert_eq!(only(&all), wanted);
 
         // `x.deref()`, whose value is borrowed again

@@ -9,7 +9,7 @@ use std::process::Command;
 
 use itertools::Itertools;
 
-use super::facts::{Facts, PieceKind};
+use super::facts::{By, Facts, PieceKind};
 use super::lists::{Forbidden, Guard};
 use super::spread::{Verdict, spread};
 use crate::XtaskError;
@@ -24,14 +24,18 @@ pub(crate) struct Body {
     pub(crate) line: usize,
     pub(crate) calls: Vec<String>,
     /// An overflow, an index or a division that is checked while it runs.
-    can_panic: bool,
+    pub(crate) can_panic: bool,
 }
 
 pub fn run(packages: &[String], forbidden: &Forbidden) -> Result<(), XtaskError> {
+    let (by, packages) = match packages {
+        [first, rest @ ..] if first == "--by-types" => (By::Types, rest),
+        _ => (By::Text, packages),
+    };
     if packages.is_empty() {
         return Err(XtaskError::new(super::USAGE));
     }
-    let facts = super::facts_of(Path::new("."), forbidden)?;
+    let facts = super::facts_of(Path::new("."), forbidden, by)?;
     let spread = spread(&facts, forbidden, &Guard::none(&facts));
     let verdict = |piece: usize| spread.reach[piece].verdict;
     let mut by_name: HashMap<&str, Vec<usize>> = HashMap::new();
@@ -91,12 +95,17 @@ pub fn run(packages: &[String], forbidden: &Forbidden) -> Result<(), XtaskError>
                     .get(last(call))
                     .map(Vec::as_slice)
                     .unwrap_or_default();
-                let named = named
-                    .iter()
-                    .filter(|one| is_named(&facts.pieces[**one].path, call, &ours));
-                let mut named = named.peekable();
+                let path_of = |one: usize| &facts.pieces[one].path[..];
+                let named = named.iter().copied();
+                let mut named: Vec<_> = named
+                    .filter(|one| is_named(path_of(*one), call, &ours))
+                    .collect();
+                // Impls don't overlap, so the one for this type is the one that runs.
+                if named.iter().any(|one| is_for_type(path_of(*one), call)) {
+                    named.retain(|one| is_for_type(path_of(*one), call));
+                }
                 let is_clear =
-                    named.peek().is_some() && named.all(|one| verdict(*one) == Verdict::Clear);
+                    !named.is_empty() && named.iter().all(|one| verdict(*one) == Verdict::Clear);
                 if kind.is_none() && (is_clear || is_builtin(call)) {
                     continue;
                 }
@@ -431,6 +440,17 @@ pub(super) fn is_named(path: &str, call: &str, ours: &HashSet<&str>) -> bool {
     by.is_some() || short(of) == short(type_and_trait(path).0) || path_before(of).is_none()
 }
 
+/// Whether the piece `path` is in the impl of a trait for the type that the call names.
+fn is_for_type(path: &str, call: &str) -> bool {
+    match (type_and_trait(path), type_and_trait(call)) {
+        ((own, Some(_)), (of, Some(_))) => {
+            // A name alone can be a parameter
+            path_before(of).is_some() && path_before(own).is_some() && last(own) == last(of)
+        }
+        _ => false,
+    }
+}
+
 /// Operators between numbers and references to them, which are functions for rustc.
 pub(super) fn is_builtin(call: &str) -> bool {
     let of = call
@@ -447,6 +467,18 @@ pub(super) fn is_builtin(call: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_impl_for_a_type_is_known_by_its_name() {
+        let call = "<tools::Lamp as tools::Tool>::name";
+        assert!(is_for_type("<ours::tools::Lamp as Tool>::name", call));
+        assert!(!is_for_type("<ours::tools::Cup as Tool>::name", call));
+        assert!(!is_for_type("<T as Tool>::name", call));
+        assert!(!is_for_type(
+            "<ours::T as Tool>::name",
+            "<T as tools::Tool>::name"
+        ));
+    }
 
     #[test]
     fn calls_and_drops_are_read() {

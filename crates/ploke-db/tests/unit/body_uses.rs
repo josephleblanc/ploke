@@ -124,6 +124,12 @@ fn code_has_rows_that_follow_its_changes() {
     assert_eq!(users(&db), wanted_users);
     let wanted_gaps = [
         "Function Call Name not found absent::call",
+        // `unknown!()` can make an `impl Drop for Lamp`, and `lamp.glow()` can take `*lamp`.
+        "Function Deref Doubt an impl can be inside of code ",
+        "Function Drop Doubt an impl can be inside of code ",
+        "Function Drop NeedsTypes doubt about a type ",
+        "Function Drop NeedsTypes not found ",
+        "Function Drop NeedsTypes type of another package ",
         "Function MacroCall MacroCall null unknown",
         // `unknown!()` can make an `impl Lamp` with a `glow`.
         "Function MethodCall Doubt an impl can be inside of code fade",
@@ -136,6 +142,10 @@ fn code_has_rows_that_follow_its_changes() {
     let known_gaps = [
         "Function Call Name not found absent::call",
         // `Lamp` has no `glow`, so what comes after it has no type.
+        "Function Deref NeedsTypes fault in types ",
+        "Function Drop NeedsTypes fault in types ",
+        "Function Drop NeedsTypes not found ",
+        "Function Drop NeedsTypes type of another package ",
         "Function MethodCall NeedsTypes fault in types fade",
         "Function MethodCall NeedsTypes fault in types glow",
         "Function MethodCall NoSuchItem null glow",
@@ -163,12 +173,5 @@ fn code_has_rows_that_follow_its_changes() {
     assert_eq!(gaps(&db), wanted_gaps);
 
     store(&db, folder.path(), &TEXT.replace("unknown!();", ""));
-    let wanted_gaps = [
-        "Function Call Name not found absent::call",
-        // `Lamp` has no `glow` now, so what comes after it has no type.
-        "Function MethodCall NeedsTypes fault in types fade",
-        "Function MethodCall NeedsTypes fault in types glow",
-        "Function MethodCall NoSuchItem null glow",
-    ];
-    assert_eq!(gaps(&db), wanted_gaps);
+    assert_eq!(gaps(&db), known_gaps);
 }

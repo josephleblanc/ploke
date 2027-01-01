@@ -9,7 +9,7 @@ use std::path::Path;
 use ploke_core::Answer;
 use syn::visit::{self, Visit};
 
-use super::facts::{Facts, Gap, Group, PieceId, PieceKind, Reason, Step, Target};
+use super::facts::{By, Facts, Gap, Group, PieceId, PieceKind, Reason, Step, Target};
 use super::lists::{Forbidden, Guard};
 use super::mir::{self, Body, first, is_builtin, is_named, last, path_before, type_and_trait};
 use super::spread::{Verdict, parts, spread};
@@ -364,7 +364,7 @@ pub fn run(packages: &[String], forbidden: &Forbidden) -> Result<(), XtaskError>
     if packages.is_empty() {
         return Err(XtaskError::new(super::USAGE));
     }
-    let mut facts = super::facts_of(Path::new("."), forbidden)?;
+    let mut facts = super::facts_of(Path::new("."), forbidden, By::Text)?;
     let bodies = packages
         .iter()
         .map(|package| Ok((package.replace('-', "_"), mir::bodies(package)?)));
