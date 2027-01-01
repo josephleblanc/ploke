@@ -4,7 +4,7 @@
 use cozo::{DataValue, Db, MemStorage, Num};
 
 use crate_context::{transform_build_script, transform_crate_context};
-pub use workspace::{store_parsed_workspace, transform_parsed_workspace};
+pub use workspace::{store_parsed_workspace, store_typed_workspace, transform_parsed_workspace};
 // -- from workspace
 use syn_parser::ParsedCodeGraph;
 use syn_parser::parser::nodes::*;
@@ -66,7 +66,7 @@ pub use replace_crate::{NamedItems, items_named, outdated_types};
 mod typed;
 #[cfg(feature = "body_uses")]
 pub use typed::Together;
-pub use typed::{Parsed, Typed, read_together};
+pub use typed::{Names, Parsed, Typed, read_together};
 mod workspace;
 // -- primary nodes --
 #[cfg(feature = "body_uses")]

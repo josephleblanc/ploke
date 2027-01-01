@@ -1,12 +1,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::mpsc::sync_channel;
 
 use cozo::{DataValue, Db, MemStorage, ScriptMutability};
 use itertools::Itertools;
 use ploke_core::WorkspaceId;
 use syn_parser::{
-    ParsedWorkspace, discovery::workspace::WorkspaceMetadataSection, in_parallel,
+    ModuleTree, ParsedCodeGraph, ParsedCrate, ParsedWorkspace,
+    discovery::workspace::WorkspaceMetadataSection, in_parallel, parser::code::Code,
     resolve::impls::take_codes,
 };
 
@@ -15,7 +17,7 @@ use crate::schema::crate_node::{CrateContextSchema, WorkspaceMetadataSchema};
 use tracing::instrument;
 use uuid::Uuid;
 
-use super::typed::read_codes;
+use super::typed::{Typed, read_codes};
 use super::{CrateChange, CrateUpdate, compare_typed_graph, link_packages, remove_crate};
 
 /// Transforms workspace metadata into a database row and then transforms each parsed crate graph.
@@ -37,9 +39,43 @@ pub fn store_parsed_workspace(
     parsed_workspace: ParsedWorkspace,
     write: impl Fn(CrateUpdate) -> Result<CrateChange, TransformError>,
 ) -> Result<Vec<CrateChange>, TransformError> {
-    let before = stored_crates(db)?;
+    let ParsedWorkspace {
+        crates: parsed,
+        workspace,
+    } = parsed_workspace;
+    let (crates, codes) = without_code(parsed)?;
+    let parsed = crates
+        .iter()
+        .map(|(graph, trees)| (graph, &trees[..]))
+        .collect_vec();
+    let typed = read_codes(&parsed, codes, &[])?;
+    give_memory_back();
+    store_typed(db, crates, typed, &workspace, write)
+}
+
+/// The same for packages whose code was read before, so that their rows are `typed`, in the order of the crates: see
+/// `Together::typed_of`. Their code is not read again.
+pub fn store_typed_workspace(
+    db: &Db<MemStorage>,
+    parsed_workspace: ParsedWorkspace,
+    typed: Vec<Typed>,
+    write: impl Fn(CrateUpdate) -> Result<CrateChange, TransformError>,
+) -> Result<Vec<CrateChange>, TransformError> {
+    let ParsedWorkspace {
+        crates: parsed,
+        workspace,
+    } = parsed_workspace;
+    let (crates, _codes) = without_code(parsed)?;
+    give_memory_back();
+    store_typed(db, crates, typed, &workspace, write)
+}
+
+/// The packages without the code that is not stored, and that code.
+type WithoutCode = (Vec<(ParsedCodeGraph, Vec<ModuleTree>)>, Vec<Vec<Arc<Code>>>);
+
+fn without_code(parsed: Vec<ParsedCrate>) -> Result<WithoutCode, TransformError> {
     let (mut crates, mut codes) = (Vec::new(), Vec::new());
-    for parsed_crate in parsed_workspace.crates {
+    for parsed_crate in parsed {
         let mut parser_output = parsed_crate.parser_output;
         let mut merged_graph = parser_output.extract_merged_graph().ok_or_else(|| {
             TransformError::Transformation(
@@ -49,9 +85,24 @@ pub fn store_parsed_workspace(
         codes.push(take_codes(&mut merged_graph));
         crates.push((merged_graph, parser_output.extract_module_trees()));
     }
-    let parsed = crates.iter().map(|(graph, trees)| (graph, &trees[..]));
-    let typed = read_codes(&parsed.collect_vec(), codes, &[])?;
-    give_memory_back();
+    Ok((crates, codes))
+}
+
+fn store_typed(
+    db: &Db<MemStorage>,
+    crates: Vec<(ParsedCodeGraph, Vec<ModuleTree>)>,
+    typed: Vec<Typed>,
+    workspace: &WorkspaceMetadataSection,
+    write: impl Fn(CrateUpdate) -> Result<CrateChange, TransformError>,
+) -> Result<Vec<CrateChange>, TransformError> {
+    let before = stored_crates(db)?;
+    if crates.len() != typed.len() {
+        return Err(TransformError::Transformation(format!(
+            "of {} parsed crates {} were read",
+            crates.len(),
+            typed.len()
+        )));
+    }
     let crates = crates.into_iter().zip(typed).enumerate().collect();
     let mut changes = Vec::new();
     // One thread writes while the others make rows. They wait for it, so that few of the rows are there twice.
@@ -85,7 +136,7 @@ pub fn store_parsed_workspace(
     let linked = link_packages(db, &changes, &BTreeSet::new());
     give_memory_back();
     let stored = stored.and(linked);
-    let stored = stored.and_then(|_| transform_workspace_metadata(db, &parsed_workspace.workspace));
+    let stored = stored.and_then(|_| transform_workspace_metadata(db, workspace));
     if let Err(error) = stored {
         return Err(match remove_new_crates(db, &before) {
             Ok(()) => error,

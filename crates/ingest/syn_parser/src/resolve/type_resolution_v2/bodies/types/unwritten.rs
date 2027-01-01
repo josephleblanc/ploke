@@ -87,6 +87,8 @@ impl<'a> Typing<'_, 'a, '_> {
         body: ExprId,
         first_call: usize,
     ) -> Found<()> {
+        let _runs = tracing::trace_span!("index/read code/bodies/types in bodies/unwritten calls")
+            .entered();
         let calls = self.calls.iter().enumerate().skip(first_call);
         let calls = calls.map(|(at, call)| (call.id, at)).collect();
         let held = &self.meant.held;

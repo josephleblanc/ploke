@@ -11,7 +11,7 @@ use std::{
 use ploke_core::Answer;
 
 use super::{
-    CodeSite, ImplKey, Impls,
+    CodeSite, ImplKey, Impls, counts,
     handed::{Running, method_of_std},
     lives::Lives,
     methods::{Method, Runs},
@@ -47,11 +47,13 @@ impl<'a> Impls<'a> {
     /// another package, such as `tempfile::TempDir`, which removes a folder, stands for itself: it is not known here which
     /// type it was.
     pub fn drops(&self, site: &CodeSite<'a>, ty: &Ty) -> Found<Answer<Vec<Method>, Doubt>> {
+        counts::count(counts::counter(9));
         let mut solver = Solver::new(self, site.known());
         let is_shared = solver.is_general && is_same_everywhere(ty);
         if is_shared {
             let drops = self.drops.read().expect("no panic");
             if let Some(known) = drops.get(ty) {
+                counts::count(counts::counter(10));
                 return Ok(known.clone());
             }
         }

@@ -17,11 +17,14 @@ mod report;
 mod source;
 mod spread;
 mod stored;
+mod times;
 mod tree;
 mod unread_features;
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
+
+use tracing::info_span;
 
 use ploke_db::Database;
 use serde_json::json;
@@ -109,16 +112,30 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
 }
 
 fn check(asked: &Args) -> Result<(), XtaskError> {
+    let times = times::Times::install();
+    let found = match &times {
+        None => check_with(asked),
+        Some(times) => times.around(|| check_with(asked)),
+    };
+    if let Some(times) = times {
+        times.report();
+    }
+    found
+}
+
+fn check_with(asked: &Args) -> Result<(), XtaskError> {
     let forbidden = Forbidden::read(&asked.forbidden)?;
     let start = Instant::now();
-    let (db, trees) = index(&asked.dir, &Default::default())?;
+    let (db, trees) = info_span!("index").in_scope(|| index(&asked.dir, &Default::default()))?;
     let indexed = start.elapsed();
-    let facts = stored::facts(&db, &trees, &forbidden)?;
+    let facts = info_span!("facts").in_scope(|| stored::facts(&db, &trees, &forbidden))?;
     let read = start.elapsed();
     let nothing = Guard::none(&facts);
     let guard = Guard::read(&asked.protected, &facts)?;
-    let open = spread::spread(&facts, &forbidden, &nothing);
-    let closed = spread::spread(&facts, &forbidden, &guard);
+    let open = info_span!("walk/protected by nothing")
+        .in_scope(|| spread::spread(&facts, &forbidden, &nothing));
+    let closed = info_span!("walk/protected by the list")
+        .in_scope(|| spread::spread(&facts, &forbidden, &guard));
     let before = Run {
         facts: &facts,
         forbidden: &forbidden,
@@ -131,6 +148,7 @@ fn check(asked: &Args) -> Result<(), XtaskError> {
         guard: &guard,
         spread: &closed,
     };
+    let _report = info_span!("report").entered();
     println!("PROVISIONAL LISTS. This measures, and blocks nothing.");
     println!("\n==== Nothing is protected ====\n{}", before.text());
     println!(
@@ -184,7 +202,8 @@ fn check(asked: &Args) -> Result<(), XtaskError> {
 ///
 /// `config`: which packages, and with which features besides those of the build.
 fn index(dir: &Path, config: &ParseWorkspaceConfig) -> Result<(Database, Trees), XtaskError> {
-    index_with(dir, config, known_packages()?)
+    let known = info_span!("index/records: load").in_scope(known_packages)?;
+    index_with(dir, config, known)
 }
 
 fn index_with(
@@ -194,11 +213,17 @@ fn index_with(
 ) -> Result<(Database, Trees), XtaskError> {
     let root = dir.canonicalize().map_err(|e| failed(dir.display(), e))?;
     let parsed = parse_workspace_with_packages(&root, config, known);
-    let mut parsed = parsed.map_err(|e| failed(dir.display(), e))?;
-    add_packages(&mut parsed)?;
-    let trees = stored::trees(&parsed)?;
-    let db = Database::init_with_schema().map_err(|e| failed("the database", e))?;
-    db.store_workspace(parsed)
+    let mut parsed =
+        info_span!("index/parse").in_scope(|| parsed.map_err(|e| failed(dir.display(), e)))?;
+    info_span!("index/records: add to members").in_scope(|| add_packages(&mut parsed))?;
+    let codes = stored::without_code(&mut parsed)?;
+    let (trees, typed) =
+        info_span!("index/read code").in_scope(|| stored::trees(&parsed, &codes))?;
+    let db = info_span!("index/init database")
+        .in_scope(Database::init_with_schema)
+        .map_err(|e| failed("the database", e))?;
+    info_span!("index/store")
+        .in_scope(|| db.store_workspace_typed(parsed, typed))
         .map_err(|e| failed(dir.display(), e))?;
     Ok((db, trees))
 }

@@ -2,10 +2,12 @@
 //!
 //! The database says what a name leads to, the tree what is written. What only the tree has is a gap: see `tree.rs`.
 
+use std::cmp::Reverse;
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::path::Path;
+use std::sync::Arc;
 
 use cozo::DataValue;
 use itertools::Itertools;
@@ -14,10 +16,12 @@ use ploke_db::code_uses::{Cause, Target as Named, uses_of_all};
 use ploke_db::package_links::LinkGap;
 use ploke_db::{Database, to_uuid};
 use ploke_transform::schema::body_uses::{GapCause, Meant, TARGET_TABLES};
-use ploke_transform::transform::{Parsed, Together};
-use syn_parser::ParsedWorkspace;
+use ploke_transform::transform::{Names, Parsed, Together, Typed};
 use syn_parser::parser::bodies::UseKind;
+use syn_parser::parser::code::Code as BodyCode;
 use syn_parser::parser::nodes::AnyNodeId;
+use syn_parser::resolve::impls::take_codes;
+use syn_parser::{ParsedWorkspace, in_parallel};
 
 use super::closures::{self, Number};
 use super::facts::{Facts, Gap, Piece, PieceId, PieceKind, Reason, Step, Target};
@@ -291,58 +295,140 @@ pub fn crates_of(parsed: &ParsedWorkspace) -> Result<Vec<Parsed<'_>>, XtaskError
 /// The code of each owner by its ID.
 pub type Trees = HashMap<Id, Tree>;
 
-/// Reads the code of all packages again, before they are stored: then it is gone.
-pub fn trees(parsed: &ParsedWorkspace) -> Result<Trees, XtaskError> {
-    let mut trees = HashMap::new();
-    let crates = crates_of(parsed)?;
-    let together = Together::read(&crates).map_err(|e| failed("the packages", e))?;
-    for (at, (one, (graph, _))) in parsed.crates.iter().zip(&crates).enumerate() {
-        let name = &one.crate_context.name;
-        let report = together.code_of(at).map_err(|e| failed(name, e))?;
-        for (body, code) in report.bodies.iter().zip(&graph.graph.codes) {
-            if !std::ptr::eq(body.code, &**code) {
-                return Err(failed(
-                    name,
-                    "the bodies are not in the order of their code",
-                ));
-            }
-            let tree = Tree::new(code.clone(), body).map_err(|e| failed(name, e))?;
-            trees.insert(*AnyNodeId::from(body.owner).uuid().as_bytes(), tree);
-        }
-    }
-    Ok(trees)
+/// The code of each package, in the order of `parsed.crates`, taken out of its graph as it is before a package is stored:
+/// the graph keeps what tells of impls in the code, and is asked for its impls without the rest.
+pub fn without_code(parsed: &mut ParsedWorkspace) -> Result<Vec<Vec<Arc<BodyCode>>>, XtaskError> {
+    parsed
+        .crates
+        .iter_mut()
+        .map(|one| {
+            let graph = one
+                .parser_output
+                .merged_graph
+                .as_mut()
+                .ok_or_else(|| failed(&one.crate_context.name, "it has no graph"))?;
+            Ok(take_codes(graph))
+        })
+        .collect()
 }
 
-pub fn facts(db: &Database, trees: &Trees, forbidden: &Forbidden) -> Result<Facts, XtaskError> {
-    let graph = Graph::read(&Rows(db))?;
-    let known = graph.known(&Rows(db))?;
-    let list = List {
-        forbidden,
-        listed: listed(db, &graph, &known, forbidden)?,
+/// Reads the code of all packages once, before they are stored: then it is gone. `codes` is the code of each package,
+/// in the order of `parsed.crates`, taken out of its graph by `take_codes`: the graph is asked for its impls without it,
+/// as it is when its rows are made. Of each package: the tree of each of its bodies, and the rows that are stored of its code.
+pub fn trees(
+    parsed: &ParsedWorkspace,
+    codes: &[Vec<Arc<BodyCode>>],
+) -> Result<(Trees, Vec<Typed>), XtaskError> {
+    let crates = crates_of(parsed)?;
+    let (together, names) =
+        Together::read_with_names(&crates).map_err(|e| failed("the packages", e))?;
+    let _trees = tracing::info_span!("index/read code/trees").entered();
+    // The largest first, so that at the end no thread waits for it. Each keeps the number of its package.
+    let mut each: Vec<_> = names.into_iter().enumerate().collect();
+    each.sort_by_key(|(at, _)| Reverse(codes[*at].len()));
+    let read_one = |(at, names): (usize, Names)| -> Result<_, XtaskError> {
+        let name = &parsed.crates[at].crate_context.name;
+        let codes = &codes[at];
+        let report = together.code_in(at, codes).map_err(|e| failed(name, e))?;
+        let mut trees = Vec::new();
+        for (body, code) in report.bodies.iter().zip(codes) {
+            if !std::ptr::eq(body.code, &**code) {
+                return Err(failed(name, "the bodies are not in the order of its code"));
+            }
+            let tree = tracing::info_span!("index/read code/trees/tree of a body")
+                .in_scope(|| Tree::new(code.clone(), body))
+                .map_err(|e| failed(name, e))?;
+            trees.push((*AnyNodeId::from(body.owner).uuid().as_bytes(), tree));
+        }
+        let typed = together
+            .typed_of(at, names, report)
+            .map_err(|e| failed(name, e))?;
+        Ok((at, trees, typed))
     };
+    // A few at a time: the bodies of each are read on all threads, and each holds its report until it is read.
+    let mut read = Vec::with_capacity(each.len());
+    for group in each.into_iter().chunks(AT_ONCE).into_iter() {
+        let group: Vec<_> = group.collect();
+        read.extend(in_parallel(group, read_one).map_err(|e| failed("the packages", e))?);
+    }
+    let read = read.into_iter().collect::<Result<Vec<_>, _>>()?;
+    let mut trees = Trees::new();
+    let mut by_number = BTreeMap::new();
+    for (at, part, typed) in read {
+        trees.extend(part);
+        by_number.insert(at, typed);
+    }
+    Ok((trees, by_number.into_values().collect()))
+}
+
+/// How many packages have their code read at once. More fills no thread, and each holds its report until it is read.
+const AT_ONCE: usize = 2;
+
+pub fn facts(db: &Database, trees: &Trees, forbidden: &Forbidden) -> Result<Facts, XtaskError> {
+    let (graph, known, list) =
+        tracing::info_span!("facts/read back").in_scope(|| -> Result<_, XtaskError> {
+            let graph = Graph::read(&Rows(db))?;
+            let known = graph.known(&Rows(db))?;
+            let list = List {
+                forbidden,
+                listed: listed(db, &graph, &known, forbidden)?,
+            };
+            Ok((graph, known, list))
+        })?;
     let workers = std::thread::available_parallelism().map_or(1, usize::from);
     let part = graph.owners.len().div_ceil(workers).max(1);
-    let drafts: Vec<Vec<Draft>> = std::thread::scope(|scope| {
-        let parts = graph.owners.chunks(part).map(|owners| {
-            let (graph, known, list) = (&graph, &known, &list);
-            scope.spawn(move || {
-                owners
-                    .iter()
-                    .map(|owner| graph.draft(owner, known, trees.get(&owner.id), list))
-                    .collect::<Vec<_>>()
-            })
-        });
-        let parts: Vec<_> = parts.collect();
-        parts
-            .into_iter()
-            .flat_map(|part| part.join().expect("no panic"))
-            .collect()
+    let drafts: Vec<Vec<Draft>> = tracing::info_span!("facts/draft").in_scope(|| {
+        std::thread::scope(|scope| {
+            let parts = graph.owners.chunks(part).map(|owners| {
+                let (graph, known, list) = (&graph, &known, &list);
+                scope.spawn(move || {
+                    let _draft = tracing::info_span!("facts/draft/body").entered();
+                    owners
+                        .iter()
+                        .map(|owner| graph.draft(owner, known, trees.get(&owner.id), list))
+                        .collect::<Vec<_>>()
+                })
+            });
+            let parts: Vec<_> = parts.collect();
+            parts
+                .into_iter()
+                .flat_map(|part| part.join().expect("no panic"))
+                .collect()
+        })
     });
-    let mut facts = graph.pieces(&known, drafts);
-    graph.unread(&Rows(db), &mut facts)?;
-    unread_features::mark(db, &mut facts)?;
+    let mut facts = tracing::info_span!("facts/pieces").in_scope(|| graph.pieces(&known, drafts));
+    tracing::info_span!("facts/unread: what is not in the graph")
+        .in_scope(|| graph.unread(&Rows(db), &mut facts))?;
+    tracing::info_span!("facts/unread features")
+        .in_scope(|| unread_features::mark(db, &mut facts))?;
     facts.list_notes = list.listed.notes;
     Ok(facts)
+}
+
+/// What `of` gives for each of `all`, on all threads, in the order of `all`.
+fn in_threads<T: Send, R: Send>(
+    all: Vec<T>,
+    of: impl Fn(T) -> Result<R, XtaskError> + Send + Sync,
+) -> Result<Vec<R>, XtaskError> {
+    let of = &of;
+    std::thread::scope(|scope| {
+        let workers = std::thread::available_parallelism().map_or(1, usize::from);
+        let part = all.len().div_ceil(workers).max(1);
+        let parts = all
+            .into_iter()
+            .chunks(part)
+            .into_iter()
+            .map(|group| {
+                let group: Vec<_> = group.collect();
+                scope.spawn(move || group.into_iter().map(&of).collect::<Result<Vec<_>, _>>())
+            })
+            .collect::<Vec<_>>();
+        let parts: Vec<_> = parts
+            .into_iter()
+            .map(|part| part.join().expect("no panic"))
+            .collect::<Result<_, XtaskError>>()?;
+        Ok(parts.into_iter().flatten().collect())
+    })
 }
 
 fn listed(
@@ -394,18 +480,35 @@ impl Graph {
             );
         }
         let mut files = BTreeMap::new();
-        for row in rows.of(
+        let scripts = rows.of(
             "?[id, path, ns, by] := *file_mod{owner_id: id, file_path: path, namespace: ns, declared_by: by @ 'NOW'}",
-        )? {
+        )?;
+        let read = in_threads(scripts.clone(), |row| {
             let path = text(&row[1]);
             let content = std::fs::read_to_string(&path).map_err(|e| failed(&path, e))?;
             let starts = content.match_indices('\n').map(|(at, _)| at + 1);
             let lines = std::iter::once(0).chain(starts).collect();
+            Ok((path, content, lines))
+        })?;
+        for (row, (path, content, lines)) in scripts.into_iter().zip(read) {
             let of = id(&row[0])?;
-            files.insert(of, File { path, package: id(&row[2])?, text: content, lines });
-            let by = list(&row[3]).iter().map(id).collect::<Result<Vec<_>, _>>()?;
+            files.insert(
+                of,
+                File {
+                    path,
+                    package: id(&row[2])?,
+                    text: content,
+                    lines,
+                },
+            );
+            let by = list(&row[3])
+                .iter()
+                .map(id)
+                .collect::<Result<Vec<_>, _>>()?;
             if !by.is_empty() {
-                let module = modules.get_mut(&of).ok_or_else(|| failed("a file", "it has no module"))?;
+                let module = modules
+                    .get_mut(&of)
+                    .ok_or_else(|| failed("a file", "it has no module"))?;
                 module.above = by;
             }
         }
@@ -851,10 +954,12 @@ impl Graph {
             }
         }
         // What calls have made or passed on stands inside them, which is not looked at here.
+        let files: Vec<_> = self.files.values().collect();
+        let found = in_threads(files, |file| Ok(source::functions(&file.text)))?;
         let mut off = 0;
-        for (of, file) in &self.files {
+        for ((of, file), found) in self.files.iter().zip(found) {
             let known = stored.remove(of).unwrap_or_default();
-            match source::functions(&file.text) {
+            match found {
                 Ok(all) => {
                     for one in all.into_iter().filter(|one| !known.contains(&one.start)) {
                         match one.has_cfg {

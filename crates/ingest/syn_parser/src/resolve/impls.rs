@@ -69,6 +69,7 @@ fn has_no_call(ty: &Ty) -> bool {
 }
 
 mod ask;
+pub mod counts;
 mod drops;
 mod erased;
 mod given;

@@ -1231,7 +1231,7 @@ pub(crate) fn visit_made_items(
 /// Analyze a single file for Phase 2 (UUID Path) - The Worker Function
 /// Receives context from analyze_files_parallel.
 #[cfg(feature = "cfg_eval")]
-#[instrument(target = TRACE_TARGET_INVARIANTS, skip(crate_context), fields(root_module_name))]
+#[instrument(target = TRACE_TARGET_INVARIANTS, skip(crate_context), fields(root_module_name), name = "index/parse/file")]
 fn open_file(
     file_path: PathBuf,
     package_path: PackagePath,
@@ -1252,6 +1252,7 @@ fn open_file(
         // Removed parse_and_combine_cfgs_from_attrs import
     };
 
+    let reading = tracing::info_span!("index/parse/file/read").entered();
     let file_content = std::fs::read_to_string(&file_path).map_err(|e| {
         syn::Error::new(
             proc_macro2::Span::call_site(),
@@ -1264,6 +1265,8 @@ fn open_file(
         true => blank(&file_content).0,
         false => file_content,
     };
+    drop(reading);
+    let parsing = tracing::info_span!("index/parse/file/syn").entered();
 
     // Check edition for dual-syn dispatch
     if edition == Edition::E2015 {
@@ -1295,6 +1298,8 @@ fn open_file(
         (file, legacy_rewrite) =
             try_parse_file_with_legacy_keyword_fallback(&blanked, crate_context, edition)?;
     }
+    drop(parsing);
+    let conditions = tracing::info_span!("index/parse/file/cfg").entered();
     if only_names {
         expand::keep_names(&mut file, &file_content);
     }
@@ -1312,6 +1317,7 @@ fn open_file(
     }
     let checked = supported_syntax::check_file_for(&active_cfg, &file)?;
     let undecided_cfgs = undecided_names(&active_cfg, &checked.conditions, &decided);
+    drop(conditions);
 
     // 1. Create VisitorState with the provided context
     let mut state = state::VisitorState::new(
@@ -1797,7 +1803,7 @@ pub(crate) fn with_texts<T>(read: impl FnOnce() -> T) -> T {
 /// Process multiple files in parallel using rayon
 ///
 /// Takes DiscoveryOutput and distributes work to analyze_file_phase2.
-#[instrument(skip_all, fields(crate_count = discovery_output.crate_contexts.len()))]
+#[instrument(skip_all, fields(crate_count = discovery_output.crate_contexts.len()), name = "index/parse/files")]
 pub fn analyze_files_parallel(
     discovery_output: &DiscoveryOutput, // Takes output from Phase 1
     _num_workers: usize, // May not be directly used if relying on rayon's default pool size
@@ -1885,6 +1891,7 @@ fn parse_package(
         errors,
     } = open_package(crate_context, inputs, expansion.as_mut());
     if let Some(expansion) = expansion {
+        let _expanding = tracing::info_span!("index/parse/expand").entered();
         expansion.finish(&mut files);
     }
 
@@ -2089,7 +2096,8 @@ fn open_package(
                 false => Ok(true),
             };
             let advanced = match goes_on {
-                Ok(true) => expansion.advance(&mut open, readings.as_ref()),
+                Ok(true) => tracing::info_span!("index/parse/expand")
+                    .in_scope(|| expansion.advance(&mut open, readings.as_ref())),
                 Ok(false) => break Vec::new(),
                 Err(error) => Err(error),
             };

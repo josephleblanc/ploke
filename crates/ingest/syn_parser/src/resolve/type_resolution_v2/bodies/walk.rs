@@ -41,10 +41,17 @@ pub(super) fn uses_in<'g, 'a>(
     site: Site<'_>,
     code: &'g Code,
 ) -> Result<Named<'g>, SynParserError> {
-    let mut walk = walk_of(names, site, code)?;
-    walk.meant.locals = walk.found.locals.iter().copied().collect();
-    walk.meant.held = dropped::values_of(code, &walk.found.uses);
-    let typed = types::types_in(names.impls, code, &walk.meant)?;
+    let mut walk = tracing::trace_span!("index/read code/bodies/names in bodies")
+        .in_scope(|| walk_of(names, site, code))?;
+    let typed = {
+        let _held = tracing::trace_span!("index/read code/bodies/held values").entered();
+        walk.meant.locals = walk.found.locals.iter().copied().collect();
+        walk.meant.held = dropped::values_of(code, &walk.found.uses);
+        drop(_held);
+        tracing::trace_span!("index/read code/bodies/types in bodies")
+            .in_scope(|| types::types_in(names.impls, code, &walk.meant))?
+    };
+    let _leads = tracing::trace_span!("index/read code/bodies/where names lead").entered();
     let mut found = walk.found;
     for (id, meant) in typed.methods {
         let own = &mut found.uses[walk.methods[&id]];

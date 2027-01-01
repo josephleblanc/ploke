@@ -12,6 +12,7 @@ use ploke_transform::transform::{
     CrateChange, CrateUpdate, compare_parsed_graph, compare_union_crate_and_structural_masks,
     has_neighbours, store_parsed_workspace, stored_inputs_hash,
 };
+use ploke_transform::transform::{Typed, store_typed_workspace};
 use syn_parser::discovery::CrateContext;
 use syn_parser::parser::BuildFeatures;
 use syn_parser::resolve::impls::RecordScan;
@@ -59,6 +60,18 @@ impl Database {
         workspace: ParsedWorkspace,
     ) -> Result<Vec<CrateChange>, TransformError> {
         store_parsed_workspace(self, workspace, |update| {
+            self.write_update(update, |update| update.write_unlinked(self))
+        })
+    }
+
+    /// The same for packages whose code was read before: `typed` is what was read of each, in the order of the crates, and
+    /// their code is not read again. See `ploke_transform::transform::store_typed_workspace`.
+    pub fn store_workspace_typed(
+        &self,
+        workspace: ParsedWorkspace,
+        typed: Vec<Typed>,
+    ) -> Result<Vec<CrateChange>, TransformError> {
+        store_typed_workspace(self, workspace, typed, |update| {
             self.write_update(update, |update| update.write_unlinked(self))
         })
     }

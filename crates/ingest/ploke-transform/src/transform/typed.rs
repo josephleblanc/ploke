@@ -40,7 +40,7 @@ pub struct Typed {
 }
 
 /// Where names outside of the code lead.
-pub(super) struct Names {
+pub struct Names {
     /// In the order of the trees.
     pub(super) reports: Vec<TypeRelationReport>,
     pub(super) exports: Option<Exports>,
@@ -48,12 +48,20 @@ pub(super) struct Names {
 
 impl Names {
     fn read((graph, trees): Parsed) -> Result<Self, TransformError> {
-        let reports = resolve_types_of_trees(graph, trees).map_err(|err| {
-            TransformError::Transformation(format!("typed type relation resolution failed: {err}"))
-        })?;
-        let exports = exports_of_library(graph, trees).map_err(|err| {
-            TransformError::Transformation(format!("cannot tell what the library offers: {err}"))
-        })?;
+        let reports = tracing::info_span!("index/read code/signatures: types")
+            .in_scope(|| resolve_types_of_trees(graph, trees))
+            .map_err(|err| {
+                TransformError::Transformation(format!(
+                    "typed type relation resolution failed: {err}"
+                ))
+            })?;
+        let exports = tracing::info_span!("index/read code/signatures: exports")
+            .in_scope(|| exports_of_library(graph, trees))
+            .map_err(|err| {
+                TransformError::Transformation(format!(
+                    "cannot tell what the library offers: {err}"
+                ))
+            })?;
         Ok(Self { reports, exports })
     }
 
@@ -113,15 +121,9 @@ pub(super) fn read_codes(
     // The largest first, so that at the end no thread waits for it, and its code is gone early.
     each.sort_by_key(|(_, (_, codes))| Reverse(codes.len()));
     let typed = in_parallel(each, |(at, (names, codes))| {
-        let code = CodeRows::of(together.code_in(at, &codes)?);
+        let code = together.code_in(at, &codes)?;
+        let typed = together.typed_of(at, names, code)?;
         drop(codes);
-        let package = &together.packages[at];
-        let typed = Typed {
-            names,
-            code,
-            seen: package.seen_in_code().map_err(unresolved)?,
-            with: together.used_by(at)?,
-        };
         Ok((at, typed))
     });
     let typed = typed.map_err(unresolved)?.into_iter();
@@ -142,21 +144,50 @@ pub struct Together<'g> {
 #[cfg(feature = "body_uses")]
 impl<'g> Together<'g> {
     pub fn read(crates: &[Parsed<'g>]) -> Result<Self, TransformError> {
+        Self::read_with_names(crates).map(|(together, _)| together)
+    }
+
+    /// The same, with what the names of each package lead to, in the order of the crates: [`Self::typed_of`] needs them.
+    pub fn read_with_names(crates: &[Parsed<'g>]) -> Result<(Self, Vec<Names>), TransformError> {
         let names = crates.iter().map(|one| Names::read(*one));
-        Self::link(crates, &names.collect::<Result<Vec<_>, _>>()?)
+        let names = names.collect::<Result<Vec<_>, _>>()?;
+        let together = Self::link(crates, &names)?;
+        Ok((together, names))
+    }
+
+    /// What is stored of the package at this position: the rows of its code, as [`read_codes`] makes them, from what its
+    /// code came to. Whoever has the report makes the rows from it; the code is not read a second time for them.
+    pub fn typed_of(
+        &self,
+        at: usize,
+        names: Names,
+        code: CodeReport<'_>,
+    ) -> Result<Typed, TransformError> {
+        let package = &self.packages[at];
+        Ok(Typed {
+            names,
+            code: CodeRows::of(code),
+            seen: package.seen_in_code().map_err(unresolved)?,
+            with: self.used_by(at)?,
+        })
     }
 
     fn link(crates: &[Parsed<'g>], names: &[Names]) -> Result<Self, TransformError> {
         let linked = match crates {
             [_] => None,
-            _ => Some(link(crates, names)?),
+            _ => Some(
+                tracing::info_span!("index/read code/link names")
+                    .in_scope(|| link(crates, names))?,
+            ),
         };
         let packages = crates.iter().map(|(graph, trees)| {
             let links = match &linked {
                 Some(linked) => linked.links_of(context_of(graph)?.namespace)?,
                 None => OutsideLinks::default(),
             };
-            Package::read(graph, trees, links).map_err(unresolved)
+            tracing::info_span!("index/read code/impls of package")
+                .in_scope(|| Package::read(graph, trees, links))
+                .map_err(unresolved)
         });
         Ok(Self {
             packages: packages.collect::<Result<_, _>>()?,
@@ -195,8 +226,9 @@ impl<'g> Together<'g> {
         self.code_in(at, &self.crates[at].0.graph.codes)
     }
 
-    /// The same for a graph from which `codes` were taken.
-    fn code_in<'c>(
+    /// The same for a graph from which `codes` were taken: the code is this list, and the graph is asked for its impls
+    /// without it, as the packages beside it ask theirs.
+    pub fn code_in<'c>(
         &self,
         at: usize,
         codes: &'c [Arc<Code>],
