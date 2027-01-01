@@ -38,7 +38,7 @@ impl VisitorState {
     }
 
     fn keep_code(&mut self, (code, open): (Code, OpenCode), start: usize) {
-        if !open.calls.is_empty() {
+        if !open.calls.is_empty() || !open.makers.is_empty() {
             let body = OpenBody {
                 index: self.code_graph.codes.len(),
                 source: self.source.clone(),

@@ -29,12 +29,17 @@ use super::words::words;
 use super::{Expansion, LARGEST, OpenFile, Source, edition_of, select};
 use crate::discovery::CrateContext;
 use crate::parser::bodies::BodyOwnerId;
-use crate::parser::code::lower::{BlockImport, Link, LinkKind, Lowering, Mark, OpenCall, OpenCode};
+use crate::parser::code::lower::{
+    BlockImport, Link, LinkKind, Lowering, Mark, OpenCall, OpenCode, OpenMakers,
+};
 use crate::parser::code::{Code, MacroRulesId, NotExpanded};
 use crate::parser::graph::CodeGraph;
 use crate::parser::nodes::Attribute;
 use crate::parser::visitor::cfg_evaluator::ActiveCfg;
 use crate::parser::visitor::with_texts;
+
+mod makers;
+use makers::InText;
 
 /// Code with macro calls in it.
 #[derive(Debug)]
@@ -172,6 +177,8 @@ struct State<'a> {
     ends: HashMap<usize, Link>,
     /// The arguments of the calls that are not expanded.
     failed: HashMap<usize, (usize, Range<usize>)>,
+    /// Each with the number of its text.
+    makers: Vec<(usize, OpenMakers)>,
     undecided: Vec<String>,
     /// What has to be read before this code can be expanded.
     needed: Vec<Needed>,
@@ -220,7 +227,7 @@ impl Expansion<'_> {
                 let file = &open[key.0];
                 let code = &file.state.code_graph.codes[body.index];
                 // Code of edition 2015 is dropped if a word in it is one of a later edition
-                if code.macro_calls.iter().next().is_none() {
+                if code.macro_calls.iter().next().is_none() && body.open.makers.is_empty() {
                     return None;
                 }
                 let known = cfgs[key.0].get(&code.owner);
@@ -322,6 +329,7 @@ impl<'a> Body<'a> {
             read: HashMap::new(),
             ends: HashMap::new(),
             failed: HashMap::new(),
+            makers: Vec::new(),
             undecided: Vec::new(),
             needed: Vec::new(),
         };
@@ -362,6 +370,18 @@ impl<'a> Body<'a> {
                 }
             }
         }
+        // Each call that is expanded can have brought names, and it can be one of them
+        for (text, makers) in std::mem::take(&mut state.makers) {
+            let place = InText {
+                text: &state.texts[text],
+                lowering: &lowering,
+                state: &state,
+            };
+            match self.harmless(&makers, &place) {
+                Ok(all) => all.into_iter().for_each(|one| lowering.is_harmless(one)),
+                Err(more) => state.needed.extend(more),
+            }
+        }
         match state.needed.is_empty() {
             true => Ok((lowering.close(), state.undecided)),
             false => Err(state.needed),
@@ -387,6 +407,8 @@ impl<'a> Body<'a> {
             };
             state.rules.insert(id, own);
         }
+        let makers = open.makers.into_iter().map(|makers| (number, makers));
+        state.makers.extend(makers);
         let calls = open.calls.into_iter().rev();
         left.extend(calls.map(|call| Next {
             call,
@@ -633,10 +655,13 @@ impl<'a> Body<'a> {
         }
         let found = match name.home {
             Some(_) => self.at_path(name.path, name.home)?,
-            None => match self.in_blocks(name.path, name.here, links, &mut Vec::new())? {
-                Some(found) => Some(found),
-                None => self.at_path(name.path, None)?,
-            },
+            None => {
+                let at_path = |path: &[String]| self.at_path(path, None);
+                match self.in_blocks(name.path, name.here, links, &mut Vec::new(), &at_path)? {
+                    Some(found) => Some(found),
+                    None => at_path(name.path)?,
+                }
+            }
         };
         match found {
             Some(found) => self.found(found, name.edition),
@@ -692,10 +717,10 @@ impl<'a> Body<'a> {
     }
 
     /// What the name means, if it is the same in all targets.
-    fn agreed(
+    fn agreed<T: PartialEq>(
         &self,
-        find: impl Fn(&Here, Builds) -> Result<Option<Meaning>, Stop>,
-    ) -> Result<Option<Meaning>, Stop> {
+        find: impl Fn(&Here, Builds) -> Result<Option<T>, Stop>,
+    ) -> Result<Option<T>, Stop> {
         let mut all = self.here.iter().map(|(here, builds)| find(here, *builds));
         let first = all.next().expect("some target has the code")?;
         for other in all {
@@ -712,6 +737,51 @@ impl<'a> Body<'a> {
         path: &[String],
         home: Option<PackageIndex>,
     ) -> Result<Option<Meaning>, Stop> {
+        self.asked(path, home, NameKind::Bang, |found, own| {
+            Some(match found {
+                Meant::Macro {
+                    definition,
+                    is_sure,
+                    home,
+                } => Meaning::Macro {
+                    definition,
+                    is_sure,
+                    home: match home == own {
+                        true => self.home(),
+                        false => home.into(),
+                    },
+                },
+                Meant::BuiltIn(BuiltIn::CfgSelect) => Meaning::Select,
+                Meant::BuiltIn(BuiltIn::Include) => Meaning::Not(NotExpanded::Include),
+                Meant::Elsewhere(elsewhere) => match elsewhere {
+                    Elsewhere::StandardMacro { package, name } => {
+                        match StandardCrate::named(&package) {
+                            Some(package) => Meaning::Standard(package, name),
+                            None => Meaning::Not(NotExpanded::Standard),
+                        }
+                    }
+                    Elsewhere::Standard(_) => Meaning::Not(NotExpanded::Standard),
+                    Elsewhere::NotOnDisk(_) | Elsewhere::Unreadable { .. } => {
+                        Meaning::Not(NotExpanded::Package)
+                    }
+                    Elsewhere::Procedural { .. } => Meaning::Not(NotExpanded::Procedural),
+                    Elsewhere::Missing(_) => return None,
+                    Elsewhere::NotAsked | Elsewhere::Derive(_) => {
+                        Meaning::Not(NotExpanded::NotFound)
+                    }
+                },
+            })
+        })
+    }
+
+    /// What is found at a path in the module around the code. `read` also gets the home of the code in that target.
+    fn asked<T: PartialEq>(
+        &self,
+        path: &[String],
+        home: Option<PackageIndex>,
+        kind: NameKind,
+        read: impl Fn(Meant, Home) -> Option<T>,
+    ) -> Result<Option<T>, Stop> {
         let mut path = path.to_vec();
         if home.is_some() {
             // The text has `crate` or the name of the crate. A name alone comes from `local_inner_macros`
@@ -731,58 +801,27 @@ impl<'a> Body<'a> {
                     false => Home::from(home),
                 }),
                 builds,
-                kind: NameKind::Bang,
+                kind,
             };
             let found = match self.names.find(self.packages, &question) {
                 Answer::Found(found) => Some(found),
                 Answer::Needs(needed) => return Err(Stop::Needs(needed)),
                 Answer::Unknown => self.names.fallback(self.packages, &question),
             };
-            Ok(match found {
-                None | Some(Meant::Elsewhere(Elsewhere::Missing(_))) => None,
-                Some(Meant::Macro {
-                    definition,
-                    is_sure,
-                    home,
-                }) => Some(Meaning::Macro {
-                    definition,
-                    is_sure,
-                    home: match home == own {
-                        true => self.home(),
-                        false => home.into(),
-                    },
-                }),
-                Some(Meant::BuiltIn(BuiltIn::CfgSelect)) => Some(Meaning::Select),
-                Some(Meant::BuiltIn(BuiltIn::Include)) => Some(Meaning::Not(NotExpanded::Include)),
-                Some(Meant::Elsewhere(elsewhere)) => Some(match elsewhere {
-                    Elsewhere::StandardMacro { package, name } => {
-                        match StandardCrate::named(&package) {
-                            Some(package) => Meaning::Standard(package, name),
-                            None => Meaning::Not(NotExpanded::Standard),
-                        }
-                    }
-                    Elsewhere::Standard(_) => Meaning::Not(NotExpanded::Standard),
-                    Elsewhere::NotOnDisk(_) | Elsewhere::Unreadable { .. } => {
-                        Meaning::Not(NotExpanded::Package)
-                    }
-                    Elsewhere::Procedural { .. } => Meaning::Not(NotExpanded::Procedural),
-                    Elsewhere::Missing(_) | Elsewhere::NotAsked | Elsewhere::Derive(_) => {
-                        Meaning::Not(NotExpanded::NotFound)
-                    }
-                }),
-            })
+            Ok(found.and_then(|found| read(found, own)))
         })
     }
 
     /// The macro that an import in a block around the call gives. `used`: the imports that lead here, by their link and
-    /// their number in it.
-    fn in_blocks(
+    /// their number in it. `at_path`: what a path means in the module.
+    fn in_blocks<T>(
         &self,
         path: &[String],
         here: Link,
         links: &[(LinkKind, Link)],
         used: &mut Vec<(usize, usize)>,
-    ) -> Result<Option<Meaning>, Stop> {
+        at_path: &dyn Fn(&[String]) -> Result<Option<T>, Stop>,
+    ) -> Result<Option<T>, Stop> {
         let first = plain(&path[0]);
         if matches!(first, "" | "crate" | "$crate") {
             return Ok(None);
@@ -820,9 +859,9 @@ impl<'a> Body<'a> {
                 };
                 let full = [&self.path_of(import)[..], rest].concat();
                 used.push((number, index));
-                let found = match self.in_blocks(&full, Some(number), links, used)? {
+                let found = match self.in_blocks(&full, Some(number), links, used, at_path)? {
                     Some(found) => Some(found),
-                    None => self.at_path(&full, None)?,
+                    None => at_path(&full)?,
                 };
                 used.pop();
                 match found {

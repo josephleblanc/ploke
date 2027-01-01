@@ -39,3 +39,59 @@ hidden_in_package_by_alias	door	main; start
 hidden_in_package_method	door	main; start
 hidden_in_package_of_trait	door	<ext::L as G>::go; main; start
 hidden_in_app_for_package	door	hide::<impl ext::G for L>::go; main; start
+hidden_derive	door	door; hide::<impl L>::go; main; start
+hidden_attr	door	door; hide::<impl L>::go; main; start
+hidden_call	door	door; hide::<impl L>::go; main; start
+hidden_derive_closure	door	door; hide::{closure#0}::<impl L>::go; main; start
+hidden_derive_inner	door	door; hide::a::<impl L>::go; main; start
+hidden_derive_module	door	door; hide::m::<impl L>::go; main; start
+hidden_derive_const	door	_::<impl L>::go; door; main; start
+hidden_attr_const	door	_::<impl L>::go; door; main; start
+hidden_call_const	door	_::<impl L>::go; door; main; start
+hidden_derive_const_fn	door	_::a::<impl L>::go; door; main; start
+hidden_derive_const_in_fn	door	door; hide::A::<impl L>::go; main; start
+hidden_derive_len	door	A::0::{constant#0}::<impl L>::go; door; main; start
+hidden_attr_len	door	A::0::{constant#0}::<impl L>::go; door; main; start
+hidden_call_len	door	A::0::{constant#0}::<impl L>::go; door; main; start
+hidden_derive_len_in_fn	door	door; hide::{constant#0}::<impl L>::go; main; start
+hidden_derive_number	door	A::B::{constant#0}::<impl L>::go; door; main; start
+hidden_derive_number_in_fn	door	door; hide::A::B::{constant#0}::<impl L>::go; main; start
+hidden_derive_arg	door	B::{constant#0}::<impl L>::go; door; main; start
+hidden_derive_method	door	A::a::<impl L>::go; door; main; start
+hidden_attr_method	door	A::a::<impl L>::go; door; main; start
+hidden_call_method	door	A::a::<impl L>::go; door; main; start
+hidden_derive_trait	door	A::a::<impl L>::go; door; main; start
+hidden_derive_macro	door	door; hide::<impl L>::go; main; start
+hidden_attr_macro	door	door; hide::<impl L>::go; main; start
+hidden_call_macro	door	door; hide::<impl L>::go; main; start
+hidden_derive_passed	door	door; hide::<impl L>::go; main; start
+hidden_derive_assert	door	door; hide::<impl L>::go; main; start
+hidden_attr_assert	door	door; hide::<impl L>::go; main; start
+hidden_call_assert	door	door; hide::<impl L>::go; main; start
+hidden_derive_local_key	door	A::__rust_std_internal_init_fn::<impl L>::go; door; main; start
+hidden_attr_struct	door	door; hide::<impl L>::go; main; start
+hidden_attr_impl	door	door; hide::<impl L>::go; main; start
+hidden_attr_on_method	door	door; hide::Z::y::<impl L>::go; main; start
+hidden_attr_use	door	door; hide::<impl L>::go; main; start
+hidden_attr_extern	door	door; hide::<impl L>::go; main; start
+hidden_attr_second	door	door; hide::<impl L>::go; main; start
+hidden_attr_if	door	door; hide::<impl L>::go; main; start
+hidden_derive_if	door	door; hide::<impl L>::go; main; start
+hidden_derive_name	door	L::go; door; main; start
+hidden_derive_name_in_fn	door	door; hide::<impl L>::go; main; start
+hidden_derive_debug	door	door; hide::<impl L>::go; main; start
+hidden_derive_own_method	door	door; hide::<impl L>::go; main; start
+hidden_derive_assoc_const	door	door; main; start
+hidden_derive_drop	door	door; hide::<impl std::ops::Drop for L>::drop; main; start
+hidden_derive_deref	door	door; hide::<impl std::ops::Deref for L>::deref; main; start
+hidden_derive_operator	door	door; hide::<impl std::ops::Neg for L>::neg; main; start
+hidden_derive_operator_second	door	door; hide::<impl std::cmp::PartialEq<u8> for L>::eq; main; start
+hidden_derive_of_trait	door	door; hi::<L>; hide::<impl H for L>::hi; main; start
+hidden_derive_marker	door	<L as F>::go; door; main; start
+hidden_derive_outside	door	door; hide::<impl H for std::vec::Vec<u8>>::hi; main; start
+hidden_derive_outside_as	door	door; hi::<std::vec::Vec<u8>>; hide::<impl H for std::vec::Vec<u8>>::hi; main; start
+hidden_derive_in_package	door	main; start
+hidden_derive_in_package_drop	door	main; start
+hidden_attr_in_package	door	main; start
+hidden_attr_in_package_drop	door	main; start
+hidden_derive_in_app_for_package	door	door; hi::<base::L>; hide::<impl H for base::L>::hi; main; start

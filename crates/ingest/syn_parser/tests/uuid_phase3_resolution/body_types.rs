@@ -499,7 +499,6 @@ fn go(lamp: Lamp, cup: Cup) { lamp.glow(); cup.glow(); Lamp::new(); }
 
 /// The same from inside of a function, where an impl counts for the whole package too. rustc runs the `glow` that is made there.
 #[test]
-#[ignore = "a macro on an item in a function counts for nothing outside of it (R28 in protection-gaps.md)"]
 fn a_macro_on_an_item_in_a_function_can_have_the_method() {
     for item in [
         "#[derive(other::Glow)] struct Z;",
@@ -517,6 +516,18 @@ fn a_macro_on_an_item_in_a_function_can_have_the_method() {
 
 /// Whether `cup.glow()` is certain beside this item with a macro of `clap_derive`, which is in `folder`.
 fn is_certain_beside(item: &str, folder: &str, version: &str) -> bool {
+    let macros = "#[proc_macro_derive(Parser, attributes(arg))] pub fn parser(_: T) -> T { panic!() }\n\
+         #[proc_macro_derive(Other)] pub fn other(_: T) -> T { panic!() }\n";
+    is_certain_with(("clap_derive", macros), item, folder, version)
+}
+
+/// The same with a package of these macros.
+fn is_certain_with(
+    (package, macros): (&str, &str),
+    item: &str,
+    folder: &str,
+    version: &str,
+) -> bool {
     let code = format!(
         "pub struct Cup; pub trait Glow {{ fn glow(&self) {{}} }} impl Glow for Cup {{}}\n\
          fn go(cup: Cup) {{ cup.glow(); }}\n{item}"
@@ -525,30 +536,26 @@ fn is_certain_beside(item: &str, folder: &str, version: &str) -> bool {
     let (source, uses) = match folder.starts_with("home/") {
         true => (
             "source = \"registry+https://github.com/rust-lang/crates.io-index\"\n",
-            "\"4\"".to_string(),
+            format!("\"{version}\""),
         ),
         false => ("", format!("{{ path = \"../{folder}\" }}")),
     };
     let lock = format!(
-        "version = 4\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\ndependencies = [\"clap_derive\"]\n\
-         [[package]]\nname = \"clap_derive\"\nversion = \"{version}\"\n{source}"
+        "version = 4\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\ndependencies = [\"{package}\"]\n\
+         [[package]]\nname = \"{package}\"\nversion = \"{version}\"\n{source}"
     );
     let files = [
         (
             "app/Cargo.toml",
-            &*format!("app 2021\n[dependencies]\nclap_derive = {uses}\n"),
+            &*format!("app 2021\n[dependencies]\n{package} = {uses}\n"),
         ),
         ("app/Cargo.lock", &lock),
         ("app/src/lib.rs", &code),
         (
             &format!("{folder}/Cargo.toml"),
-            &format!("clap_derive@{version} 2021\n[lib]\nproc-macro = true\n"),
+            &format!("{package}@{version} 2021\n[lib]\nproc-macro = true\n"),
         ),
-        (
-            &format!("{folder}/src/lib.rs"),
-            "#[proc_macro_derive(Parser, attributes(arg))] pub fn parser(_: T) -> T { panic!() }\n\
-             #[proc_macro_derive(Other)] pub fn other(_: T) -> T { panic!() }\n",
-        ),
+        (&format!("{folder}/src/lib.rs"), macros),
         (&format!("{folder}/.cargo-ok"), "{\"v\":1}"),
     ];
     write_files(dir.path(), &files);
@@ -606,6 +613,129 @@ fn a_known_derive_leaves_other_types_alone() {
             "{item}"
         );
     }
+}
+
+/// The same in the code of a function, where each name can also come from an import beside it.
+#[test]
+fn a_known_macro_in_a_function_leaves_other_types_alone() {
+    let home = "home/registry/src/index.crates.io-1";
+    let clap = format!("{home}/clap_derive-4.5.49");
+    let parser =
+        "#[derive(clap_derive::Parser)] #[arg(long)] struct Lamp { #[arg(long)] size: u8 }";
+    let in_function = |before: &str, item: &str| format!("fn z() {{ {before} {item} }}");
+    let is_certain = |code: &str| is_certain_beside(code, &clap, "4.5.49");
+    assert!(is_certain(&in_function("", parser)));
+    let imported = "#[derive(Parser, Debug)] struct Lamp;";
+    assert!(is_certain(&in_function(
+        "use clap_derive::Parser;",
+        imported
+    )));
+    assert!(is_certain(&format!(
+        "mod far {{ use clap_derive::Parser as Other; {} }}",
+        in_function("", "#[derive(Other, Debug)] struct Lamp;")
+    )));
+    let in_macro = format!("macro_rules! own {{ () => {{ {parser} }} }} fn z() {{ own!(); }}");
+    assert!(is_certain(&in_macro));
+
+    for item in [
+        // One that is not known, also beside one that is
+        "#[derive(clap_derive::Other)] struct Lamp;",
+        "#[derive(clap_derive::Parser, clap_derive::Other)] struct Lamp;",
+        "use clap_derive::Other as Debug; #[derive(Debug)] struct Lamp;",
+        // `arg` belongs to `Parser` only
+        "#[derive(Debug)] #[arg(long)] struct Lamp;",
+        // What the user writes in the attributes
+        "#[derive(clap_derive::Parser)] struct Lamp { #[arg(default_value_t = { impl Cup { fn glow(&self) {} } 1 })] size: u8 }",
+        "#[derive(clap_derive::Parser)] #[arg(default_value_t = { impl Cup { fn glow(&self) {} } 1 })] struct Lamp;",
+        "#[derive(clap_derive::Parser)] struct Lamp { #[arg(default_value_t = { #[derive(clap_derive::Other)] struct Z; 1 })] size: u8 }",
+        "#[derive(clap_derive::Parser)] struct Lamp { #[arg(default_value_t = \"{ impl Cup { fn glow(&self) {} } 1 }\")] size: u8 }",
+        "#[derive(clap_derive::Parser)] struct Lamp { #[arg(default_value_t = include!(\"one.rs\"))] size: u8 }",
+    ] {
+        assert!(!is_certain(&in_function("", item)), "{item}");
+    }
+    // Another version, and a package of the same name and version from elsewhere
+    let code = in_function("", parser);
+    let other = format!("{home}/clap_derive-4.5.50");
+    assert!(!is_certain_beside(&code, &other, "4.5.50"));
+    assert!(!is_certain_beside(&code, "mine", "4.5.49"));
+
+    // An attribute, and a derive whose impls ploke makes itself on an item that has a node
+    let tokio = "#[proc_macro_attribute] pub fn main(_: T, _: T) -> T { panic!() }\n\
+         #[proc_macro_attribute] pub fn other(_: T, _: T) -> T { panic!() }\n";
+    let serde = "#[proc_macro_derive(Serialize, attributes(serde))] pub fn serialize(_: T) -> T { panic!() }\n";
+    for (package, macros, version, item, is_certain) in [
+        (
+            "tokio-macros",
+            tokio,
+            "2.7.0",
+            "#[tokio_macros::main] async fn y() {}",
+            true,
+        ),
+        (
+            "tokio-macros",
+            tokio,
+            "2.7.0",
+            "struct Z; impl Z { #[tokio_macros::main] async fn y() {} }",
+            true,
+        ),
+        (
+            "tokio-macros",
+            tokio,
+            "2.7.0",
+            "#[tokio_macros::main(crate = \"a::<{ .. }>\")] async fn y() {}",
+            false,
+        ),
+        (
+            "tokio-macros",
+            tokio,
+            "2.7.0",
+            "#[tokio_macros::other] async fn y() {}",
+            false,
+        ),
+        (
+            "serde_derive",
+            serde,
+            "1.0.228",
+            "#[derive(serde_derive::Serialize)] #[serde(default)] struct Z { #[serde(skip)] a: u8 }",
+            true,
+        ),
+        (
+            "serde_derive",
+            serde,
+            "1.0.999",
+            "#[derive(serde_derive::Serialize)] struct Z;",
+            false,
+        ),
+    ] {
+        let folder = format!("{home}/{package}-{version}");
+        let found = is_certain_with((package, macros), &in_function("", item), &folder, version);
+        assert_eq!(found, is_certain, "{item}");
+    }
+}
+
+/// An attribute in the brackets of a macro or of another attribute is a call like `name!`, and a name of the standard library
+/// says nothing if `use` has given it to `derive`.
+#[test]
+fn a_macro_in_what_a_known_macro_gets_can_have_the_method() {
+    let download = "home/registry/src/index.crates.io-1/clap_derive-4.5.49";
+    let item = |value: &str| {
+        format!(
+            "#[derive(clap_derive::Parser)] struct Lamp {{ #[arg(default_value_t = {value})] size: u8 }}"
+        )
+    };
+    for (value, is_certain) in [
+        ("{ #[allow(unused)] let one = 1; one }", true),
+        ("{ #[derive(clap_derive::Other)] struct Z; 1 }", false),
+        ("{ #[clap_derive::other] fn z() {} 1 }", false),
+    ] {
+        let found = is_certain_beside(&item(value), download, "4.5.49");
+        assert_eq!(found, is_certain, "{value}");
+    }
+    let renamed =
+        "use std::prelude::v1::derive as other; #[other(clap_derive::Other)] struct Lamp;";
+    assert!(!is_certain_beside(renamed, download, "4.5.49"));
+    let same = "#[std::prelude::v1::test] fn z() {}";
+    assert!(is_certain_beside(same, download, "4.5.49"));
 }
 
 /// rustc takes any items from an attribute on an item of a trait. So wherever it looks into that trait, a `glow` that comes

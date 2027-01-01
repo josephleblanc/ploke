@@ -43,7 +43,7 @@ use super::nodes::{
 };
 use super::visitor::{MadePlace, OpenFile, visit_made_items, with_texts};
 use crate::discovery::{CrateContext, TargetKind};
-use crate::parser::code::lower::calls_without_impl;
+use crate::parser::code::lower::{calls_in_item, calls_without_impl};
 use crate::parser::graph::CodeGraph;
 use crate::parser::std_source::has_same_names;
 use crate::resolve::ModuleTreeError;
@@ -1781,7 +1781,7 @@ impl Walk {
     /// say what `$crate` is.
     fn calls_beside(&self, derives: &Derives) -> Option<Vec<Question>> {
         let text = derives.text.as_ref().filter(|_| derives.level == 0)?;
-        let calls = calls_without_impl(text.parse().ok()?)?;
+        let calls = calls_in_item(text.parse().ok()?)?;
         let questions = calls.into_iter().map(|(path, _)| {
             let question = Question {
                 module: self.module.clone(),

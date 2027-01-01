@@ -95,8 +95,8 @@ pub(super) struct InCode {
     hidden: Vec<Hidden>,
     /// Where any impl can be, as nobody knows what is there, with the number of the package.
     unread: Vec<(usize, Within)>,
-    /// Code with an attribute that is not read, on an item or a part of one. It can make a trait for this code, or give one more
-    /// items.
+    /// Code with an attribute that is not read, though it makes no impl: one of nightly Rust, or one on a part of an item. It can
+    /// make a trait for this code, or give one more items.
     open_traits: Vec<(usize, Within)>,
     packages: usize,
 }
@@ -138,11 +138,11 @@ impl InCode {
         if matches!(code.root, Root::Unread)
             || !code.unread.is_empty()
             || calls.any(|(_, call)| can_make_impl(code, call))
+            || code.attributes.iter().any(|one| one.can_make_impl)
             || items.any(|item| matches!(item.kind, ItemKind::Unread))
         {
             self.unread.push((package, Within::Code(code.owner)));
-        }
-        if code.attributes.iter().any(|one| one.is_open) {
+        } else if code.attributes.iter().any(|one| one.is_open) {
             let within = Within::Code(code.owner);
             self.open_traits.push((package, within));
         }
@@ -602,7 +602,10 @@ fn counts(code: &Code) -> bool {
     let mut items = code.blocks.iter().flat_map(|(_, block)| &block.items);
     matches!(code.root, Root::Unread)
         || !code.unread.is_empty()
-        || code.attributes.iter().any(|one| one.is_open)
+        || code
+            .attributes
+            .iter()
+            .any(|one| one.is_open || one.can_make_impl)
         || calls.any(|(_, call)| can_make_impl(code, call))
         || items.any(|item| {
             let kind = &item.kind;

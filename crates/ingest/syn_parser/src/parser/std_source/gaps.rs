@@ -2,6 +2,8 @@
 //!
 //! The list is closed. Anything else that ploke could not read is an error, since an impl could be missing there.
 
+use ploke_mbe::DerivePath;
+
 use crate::parser::code::{Code, Expanded, Item, ItemKind, NotExpanded, Root};
 use crate::parser::graph::{GraphAccess, ParsedCodeGraph};
 use crate::parser::nodes::{CallOutcome, MacroCall};
@@ -93,6 +95,16 @@ fn open_in(code: &Code) -> Vec<String> {
             open.push(format!("`#[{}]`", attribute.path));
         }
     }
+    // The attributes that are no derive are those of the lists above: `std` has no macro of a package
+    let is_derive = |path: &str| {
+        let names: Vec<_> = path.split("::").map(str::to_string).collect();
+        DerivePath::is_list(&names)
+    };
+    let derives = code
+        .attributes
+        .iter()
+        .filter(|own| own.can_make_impl && is_derive(&own.path));
+    open.extend(derives.map(|own| format!("a derive in `#[{}]`", own.path)));
     // `macro spec_str($T:ty) { .. }`: what it makes is in its calls.
     let items = code.blocks.iter().flat_map(|(_, block)| &block.items);
     let unread = items.filter(|item| matches!(item.kind, ItemKind::Unread));
