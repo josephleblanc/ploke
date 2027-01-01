@@ -156,7 +156,7 @@ Direction from the owner (2026-12-29), for when this work starts:
 
 - [ ] 8.7 With the ingestion tests (owner, 2026-12-29): `semver_backup_version_req_matches_method_param_reaches_version` should look its method up by module too, since `tests/` holds a second `VersionReq::matches`. `memchr_iter_return_reaches_iterator_struct` looks for a checkout where `xtask` no longer puts one. See [BACKUP_DB_FIXTURES.md](../../../testing/BACKUP_DB_FIXTURES.md)
 
-Condition on a whole file (question 5 in [test-targets.md](test-targets.md), open): ploke reads `#![cfg(...)]`, uses it for the IDs and stores it on the module, but does not evaluate it, and the items in the file do not carry it. The same condition on an item or a `mod` line is evaluated.
+Condition on a whole file (question 5 in [test-targets.md](test-targets.md)): built on 2026-12-31 (`48793f880`, `fa4413455`, `resolve/switched_off.rs`). Calls, types and impls leave such a file out, search keeps it. Open: an import of a name in a file that *may* be there is linked as certain, only its calls are a doubt (ignored test in `ploke-db/tests/unit/switched_off_file.rs`).
 
 ### Coverage standard for phase 8 (owner, 2026-12-29: tests along the whole pipeline, really complete coverage, but no needless repetition)
 

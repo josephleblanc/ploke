@@ -922,7 +922,8 @@ fn an_index_that_is_never_converted_does_not_fit_an_unread_impl() {
 }
 
 /// rustc takes any items from an attribute on an item of a trait, or on the trait itself. So each type with the trait can
-/// have the method that is asked for, and `go(self)` comes before the `go(&self)` that is written.
+/// have the method that is asked for, and `go(self)` comes before the `go(&self)` that is written. The others can too: an impl
+/// in a function counts for the whole package.
 #[test]
 fn a_macro_can_give_a_trait_more_items() {
     let types = ["S", "Box<S>", "O", "Vec<S>"];
@@ -936,14 +937,12 @@ fn a_macro_can_give_a_trait_more_items() {
         let library = format!("struct S; struct O; {of_trait} impl Tr for S {{}} {own}");
         with_types("2021", &library, &types, |impls, types| {
             let found = given(impls, types, &["go"; 4]);
-            let (made, none) = ("? macro call", "nothing");
-            assert_eq!(found, [made, made, "u8", none], "{of_trait}");
+            assert_eq!(found, ["? macro call"; 4], "{of_trait}");
         });
     }
 }
 
-/// It can also change the `self` of a method that is written. Whatever leads to that method leads to the macro too, but
-/// another method is not certain any more.
+/// It can also change the `self` of a method that is written, so neither method is certain any more.
 #[test]
 fn a_macro_can_move_a_method_of_a_trait() {
     for of_trait in [
@@ -954,7 +953,7 @@ fn a_macro_can_move_a_method_of_a_trait() {
         let library = format!("struct S; {of_trait} impl Tr for S {{}} impl Tr for u8 {{}} {own}");
         with_types("2021", &library, &["S", "u8"], |impls, types| {
             let found = given(impls, types, &["go"; 2]);
-            assert_eq!(found, ["? macro call", "_"], "{of_trait}");
+            assert_eq!(found, ["? macro call"; 2], "{of_trait}");
         });
     }
 }

@@ -6,9 +6,10 @@ use ploke_core::Answer;
 use syn_parser::parser::bodies::UseKind;
 use syn_parser::parser::nodes::GraphNode;
 use syn_parser::resolve::impls::impls_of_trees;
-use syn_parser::{GraphAccess, ParserOutput};
+use syn_parser::{GraphAccess, KnownPackages, ParserOutput, parse_crate_with_packages};
 
-use super::body_names::{parse_in, parse_with, reports, uses_of_parsed};
+use super::body_names::{parse_in, parse_with, pin, reports, uses_of_parsed};
+use super::dependency_macros::write_files;
 use super::operations::is_accepted;
 
 const ITEMS: &str = "\
@@ -473,7 +474,8 @@ Ok(()) }";
     assert_eq!(types_of(&output, text, "one?"), ["Lamp"]);
 }
 
-/// Nobody knows what the derive writes: `lamp.glow()` can be a method that comes before the one of the trait.
+/// Nobody knows what the derive writes: `lamp.glow()` can be a method that comes before the one of the trait, and so can
+/// `cup.glow()`, since it can write an impl for any type.
 #[test]
 fn a_derive_that_is_not_expanded_can_have_the_method() {
     let code = "\
@@ -489,10 +491,121 @@ fn go(lamp: Lamp, cup: Cup) { lamp.glow(); cup.glow(); Lamp::new(); }
     let found = uses_of_parsed(&output, code, kinds);
     let wanted = [
         "glow MethodCall Method@3, ? doubt",
-        "glow MethodCall Method@3",
+        "glow MethodCall Method@3, ? doubt",
         "Lamp::new Call ? doubt",
     ];
     assert_eq!(found, wanted);
+}
+
+/// The same from inside of a function, where an impl counts for the whole package too. rustc runs the `glow` that is made there.
+#[test]
+#[ignore = "a macro on an item in a function counts for nothing outside of it (R28 in protection-gaps.md)"]
+fn a_macro_on_an_item_in_a_function_can_have_the_method() {
+    for item in [
+        "#[derive(other::Glow)] struct Z;",
+        "#[other::glow] fn y() {}",
+    ] {
+        let code = format!(
+            "pub struct Cup; pub trait Glow {{ fn glow(&self) {{}} }} impl Glow for Cup {{}}\n\
+             fn z() {{ {item} }}\nfn go(cup: Cup) {{ cup.glow(); }}\n"
+        );
+        let output = parse_in("2021", &code);
+        let found = uses_of_parsed(&output, &code, |kind| kind == UseKind::MethodCall);
+        assert_eq!(found, ["glow MethodCall Method@1, ? doubt"], "{item}");
+    }
+}
+
+/// Whether `cup.glow()` is certain beside this item with a macro of `clap_derive`, which is in `folder`.
+fn is_certain_beside(item: &str, folder: &str, version: &str) -> bool {
+    let code = format!(
+        "pub struct Cup; pub trait Glow {{ fn glow(&self) {{}} }} impl Glow for Cup {{}}\n\
+         fn go(cup: Cup) {{ cup.glow(); }}\n{item}"
+    );
+    let dir = tempfile::tempdir().expect("a folder");
+    let (source, uses) = match folder.starts_with("home/") {
+        true => (
+            "source = \"registry+https://github.com/rust-lang/crates.io-index\"\n",
+            "\"4\"".to_string(),
+        ),
+        false => ("", format!("{{ path = \"../{folder}\" }}")),
+    };
+    let lock = format!(
+        "version = 4\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\ndependencies = [\"clap_derive\"]\n\
+         [[package]]\nname = \"clap_derive\"\nversion = \"{version}\"\n{source}"
+    );
+    let files = [
+        (
+            "app/Cargo.toml",
+            &*format!("app 2021\n[dependencies]\nclap_derive = {uses}\n"),
+        ),
+        ("app/Cargo.lock", &lock),
+        ("app/src/lib.rs", &code),
+        (
+            &format!("{folder}/Cargo.toml"),
+            &format!("clap_derive@{version} 2021\n[lib]\nproc-macro = true\n"),
+        ),
+        (
+            &format!("{folder}/src/lib.rs"),
+            "#[proc_macro_derive(Parser, attributes(arg))] pub fn parser(_: T) -> T { panic!() }\n\
+             #[proc_macro_derive(Other)] pub fn other(_: T) -> T { panic!() }\n",
+        ),
+        (&format!("{folder}/.cargo-ok"), "{\"v\":1}"),
+    ];
+    write_files(dir.path(), &files);
+    pin("1.101.0")(&dir.path().join("app"));
+    let known = KnownPackages::in_home(dir.path().join("home"));
+    let output = parse_crate_with_packages(&dir.path().join("app"), &known).expect("parses");
+    let found = uses_of_parsed(&output, &code, |kind| kind == UseKind::MethodCall);
+    let is_certain = match &found[..] {
+        [one] if one == "glow MethodCall Method@1" => true,
+        [one] if one == "glow MethodCall Method@1, ? doubt" => false,
+        other => panic!("{other:?}"),
+    };
+    // So is what the drop of `cup` runs.
+    let reports = reports(&output);
+    let mut uses = reports.iter().flat_map(|report| &report.uses);
+    let is_open =
+        uses.any(|one| one.kind == UseKind::Drop && matches!(one.leads, Answer::AtLeast(_)));
+    assert_eq!(is_open, !is_certain, "{item}");
+    is_certain
+}
+
+/// `KnownMacro` says that a derive makes impls for its own type only. That counts for the package that was compared, and not for
+/// code that the user writes into the attributes.
+#[test]
+fn a_known_derive_leaves_other_types_alone() {
+    let download = "home/registry/src/index.crates.io-1/clap_derive-4.5.49";
+    let parser = "#[derive(clap_derive::Parser)] struct Lamp { #[arg(long)] size: u8 }";
+    assert!(is_certain_beside(parser, download, "4.5.49"));
+    // Another version, a package of the same name and version from elsewhere, and a macro without a line
+    let other = "home/registry/src/index.crates.io-1/clap_derive-4.5.50";
+    assert!(!is_certain_beside(parser, other, "4.5.50"));
+    assert!(!is_certain_beside(parser, "mine", "4.5.49"));
+    let other = "home/registry/src/my-own-registry-1/clap_derive-4.5.49";
+    assert!(!is_certain_beside(parser, other, "4.5.49"));
+    let unknown = "#[derive(clap_derive::Other)] struct Lamp;";
+    assert!(!is_certain_beside(unknown, download, "4.5.49"));
+
+    for (value, more, is_certain) in [
+        ("{ let one = 1; one }", "", true),
+        ("env!(\"ONE\")", "", true),
+        ("{ impl Cup { fn glow(&self) {} } 1 }", "", false),
+        ("include!(\"one.rs\")", "", false),
+        (
+            "env!()",
+            "macro_rules! env { () => {{ impl Cup { fn glow(&self) {} } 1 }} }",
+            false,
+        ),
+    ] {
+        let item = format!(
+            "{more} #[derive(clap_derive::Parser)] struct Lamp {{ #[arg(default_value_t = {value})] size: u8 }}"
+        );
+        assert_eq!(
+            is_certain_beside(&item, download, "4.5.49"),
+            is_certain,
+            "{item}"
+        );
+    }
 }
 
 /// rustc takes any items from an attribute on an item of a trait. So wherever it looks into that trait, a `glow` that comes
@@ -520,7 +633,8 @@ fn named() { <Lamp as Shine>::glow(); }
     let kinds = |kind| matches!(kind, UseKind::MethodCall | UseKind::Call);
     let wanted = [
         "glow MethodCall Method@3, ? doubt",
-        "glow MethodCall Method@4",
+        // The macro can have an impl for `Cup` in the code of `dim`.
+        "glow MethodCall Method@4, ? doubt",
         "glow MethodCall Method@7, ? doubt",
         "glow MethodCall Method@7, ? doubt",
         // `Far` is there for `Box<Lamp>` too, and comes before what is in the box.

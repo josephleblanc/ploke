@@ -188,9 +188,6 @@ impl<'a> Impls<'a> {
             };
             let ty = Ty::Item(TypeKey::Own(id), Vec::new());
             running.doubt(self.hidden_impl((&ty, &of_trait), &Numbers::new()));
-            let mut packages = self.packages_of(id.into());
-            let beside = packages.find_map(|package| self.unread.beside.get(&package));
-            running.doubt(beside.copied().map(Doubt::Macro));
         }
     }
 

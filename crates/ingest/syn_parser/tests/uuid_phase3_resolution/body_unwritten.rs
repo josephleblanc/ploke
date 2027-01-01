@@ -337,6 +337,53 @@ let b = Steps; // ? doubt";
     check_drops("#[other::add]\nfn beside() {}\nfn go()", body);
 }
 
+/// Whatever the macro stands on, it can put a `Drop` for another type beside it.
+#[test]
+fn a_macro_on_any_kind_of_item_can_make_a_drop() {
+    let body = "\
+let a = Bell(1); // Bell::drop
+let b = Steps; // ? doubt";
+    for item in [
+        "#[derive(other::Add)] struct Z;",
+        "#[derive(other::Add)] enum Z { A }",
+        "#[derive(other::Add)] union Z { a: u8 }",
+        "const _: () = { #[derive(other::Add)] struct Z; };",
+        "#[other::add] struct Z;",
+        "#[other::add] enum Z { A }",
+        "#[other::add] union Z { a: u8 }",
+        "#[other::add] trait Z {}",
+        "trait Z { #[other::add] fn z(); }",
+        "trait Z { #[other::add] const Z: u8; }",
+        "trait Z { #[other::add] type Z; }",
+        "#[other::add] impl Low {}",
+        "impl Low { #[other::add] fn z() {} }",
+        "impl Low { #[other::add] const Z: u8 = 1; }",
+        "#[other::add] type Z = u8;",
+        "#[other::add] const Z: u8 = 1;",
+        "#[other::add] static Z: u8 = 1;",
+        "#[other::add] use std::fmt;",
+        "#[other::add] mod z {}",
+        "mod z { #[other::add] fn z() {} }",
+        "#[other::add] macro_rules! z { () => {} }",
+        "#[other::add] extern \"C\" {}",
+        "#[other::add] extern crate std as z;",
+    ] {
+        check_drops(&format!("{item}\nfn go()"), body);
+    }
+}
+
+/// An impl in a function counts for the whole package, and rustc runs the `Drop` that such a macro makes there.
+#[test]
+#[ignore = "a macro on an item in a function counts for nothing outside of it (R28 in protection-gaps.md)"]
+fn a_macro_on_an_item_in_a_function_can_make_a_drop() {
+    let body = "\
+let a = Bell(1); // Bell::drop
+let b = Steps; // ? doubt";
+    for item in ["#[derive(other::Add)] struct Z;", "#[other::add] fn y() {}"] {
+        check_drops(&format!("fn z() {{ {item} }}\nfn go()"), body);
+    }
+}
+
 /// The `'a` of the macro is not the one around it. So the first `break` gives the block its type, and `&cup` has to become it.
 #[test]
 fn a_label_of_a_macro_is_its_own() {

@@ -9,6 +9,7 @@ use syn_parser::parser::bodies::{BodyOwnerId, BodyPlace, UseKind};
 use syn_parser::parser::code::{Pat, Root};
 use syn_parser::parser::nodes::{AnyNodeId, TypeDefNode};
 
+use syn_parser::resolve::impls::{Arg, Const, impls_of_trees};
 use syn_parser::resolve::type_resolution_v2::bodies::{
     BodyCause, BodyReport, BodyTargetId, CodeUse, How, Lead, LeadTo, resolve_types_and_bodies,
 };
@@ -1052,4 +1053,114 @@ fn go(a: u8) {
         ((5, 21), "run", (5, 8)),
     ];
     assert_eq!(found, wanted);
+}
+
+const RUNS: &str = "\
+pub trait Run {
+fn run(&self) {}
+fn with<U>(&self, _: U) {}
+}
+pub struct Shell;
+impl Run for Shell {
+fn run(&self) {}
+fn with<U>(&self, _: U) {}
+}
+pub struct Pipe;
+impl Run for Pipe {}
+pub trait Give<T> { fn give(&self, _: T) {} }
+impl Give<u8> for Pipe {}
+impl Give<u16> for Pipe { fn give(&self, _: u16) {} }
+pub struct Wrap<T>(pub T);
+impl Run for Wrap<u8> { fn run(&self) {} }
+impl Run for Wrap<u16> { fn run(&self) {} }
+pub fn keep<S, T>(_: S, _: fn(&S) -> T) {}
+pub fn each<S>(_: &[S], _: impl Fn(&S)) {}
+pub fn of_dyn(_: fn(&(dyn Run + 'static))) {}
+pub fn print<T, const N: usize>(_: T, _: impl Copy) {}
+pub fn open<T>() -> T { loop {} }
+";
+
+/// What the types around it say of a function of a trait. `Run::run` for a `Shell` is the one of `Shell`, and not the default.
+#[test]
+fn a_function_of_a_trait_as_a_value_is_that_of_its_type() {
+    let any = "any Method@2";
+    for (code, name, wanted) in [
+        ("keep(Shell, Run::run);", "Run::run", "Method@7"),
+        ("each(&[Shell], Run::run);", "Run::run", "Method@7"),
+        (
+            "let f = Run::with::<u8>; f(&Shell, 1);",
+            "Run::with::<u8>",
+            "Method@8",
+        ),
+        ("let f = Run::run; f(&Shell);", "Run::run", "Method@7"),
+        // It has no function of its own, so this is the default for sure.
+        ("keep(Pipe, Run::run);", "Run::run", "Method@2"),
+        (
+            "let f = Give::give; f(&Pipe, 1u16);",
+            "Give::give",
+            "Method@14",
+        ),
+        (
+            "let f = Give::give; f(&Pipe, 1u8);",
+            "Give::give",
+            "Method@12",
+        ),
+        ("keep(Wrap(1u16), Run::run);", "Run::run", "Method@17"),
+        // Nothing says which one, or ploke does not know it.
+        ("keep(t, Run::run);", "Run::run", any),
+        ("keep(t, T::run);", "T::run", any),
+        ("keep(missing(), Run::run);", "Run::run", any),
+        ("keep(Wrap(missing()), Run::run);", "Run::run", any),
+        (
+            "let f = Give::give; f(&Pipe, missing());",
+            "Give::give",
+            "any Method@12",
+        ),
+        ("of_dyn(Run::run);", "Run::run", any),
+    ] {
+        let text = format!("{RUNS}fn go<T: Run>(t: T) {{ {code} }}\n");
+        let found = uses_of("2021", &text, |kind| kind == UseKind::Value);
+        let found: Vec<_> = found.iter().filter(|line| line.contains("::")).collect();
+        assert_eq!(found, [&format!("{name} Value {wanted}")], "{code}");
+    }
+}
+
+/// `print::<Lamp>` is another value than `print::<Cup>`. Each argument that is not known says so by itself.
+#[test]
+fn a_function_as_a_value_has_its_arguments() {
+    for (code, wanted) in [
+        ("open::<Shell>;", "Shell"),
+        ("print::<Shell, 3>;", "Shell, 3, ? type from later code"),
+        ("let f = print::<_, 3>; f(Pipe, 1u8);", "Pipe, 3, u8"),
+        (
+            "print::<Missing, 3>;",
+            "? written type, 3, ? type from later code",
+        ),
+        // The type that has the trait, and then the argument of the trait or its own
+        ("let f = Give::give; f(&Pipe, 1u16);", "Pipe, u16"),
+        ("Shell::with::<u8>;", "Shell, u8"),
+        ("go::<Shell>;", "Shell"),
+    ] {
+        let text = format!("{RUNS}fn go<T: Run>(t: T) {{ {code} }}\n");
+        let output = parse_in("2021", &text);
+        let graph = output.merged_graph.as_ref().expect("a graph");
+        let impls = impls_of_trees(graph, &output.module_trees).expect("impls");
+        let mut found = Vec::new();
+        for report in reports(&output) {
+            for (id, _) in report.code.exprs.iter() {
+                let args = report.types.args(report.code, id).into_iter();
+                let args = args.map(|arg| match arg {
+                    Answer::All(Arg::Type(ty)) => impls[0].text(&ty),
+                    Answer::All(Arg::Const(Const::Written(text))) => text,
+                    Answer::All(Arg::Const(value)) => format!("{value:?}"),
+                    Answer::AtLeast(more) => format!("? {}", more.gaps()[0].label()),
+                });
+                let args = args.collect::<Vec<_>>().join(", ");
+                found.extend((!args.is_empty()).then_some(args));
+            }
+        }
+        // `f` is the same function.
+        found.dedup();
+        assert_eq!(found, [wanted], "{code}");
+    }
 }

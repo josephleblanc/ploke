@@ -44,7 +44,7 @@ Methods under `#[cfg(test)]` are left out, since rustc's library does not have t
 So the source of `std` can settle at most 1,416 of 22,948 questions (6%), and the signatures of dependencies about 2,500 (11%). The table can also grow without the source, with rustc as the judge.
 
 **Assumed**, each a way in which an answer can be wrong:
-- An attribute or derive that is not expanded makes impls only for its item. That is wrong, see R28 in [protection-gaps](../2026-12-30_protection-gaps.md). What an item under such an attribute says is open for everything outside of it (`Links::changed`).
+- An attribute or derive that is not expanded can make any impl, unless `KnownMacro` in `ploke-mbe` has a line for it: see R28 in [protection-gaps](../2026-12-30_protection-gaps.md). What an item under such an attribute says is open for everything outside of it (`Links::changed`).
 - A package that re-exports a trait of `std` can give it another name. An impl of a trait that nobody has read is a doubt where its items and its `unsafe` allow it to be the one that is asked for.
 - Lifetimes count only where something has to hold for every lifetime (`F: Fn(&u8)`, `for<'a> T: Shape<'a>`): what cannot be seen there is a doubt. Elsewhere they do not: `&'a T: Any` is "yes" though it needs `'static`. rustc takes the impl there too, and refuses the program later. See [design-traits-across-packages.md](design-traits-across-packages.md).
 - Impls inside of code have no node. `in_code.rs` reads where they are, and what they can change is a doubt.

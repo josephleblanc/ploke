@@ -25,9 +25,9 @@ use crate::{
         nodes::{
             AnyNodeId, AnyTypeId, AsAnyNodeId, AttributeInputId, CallGap, CallOutcome, CallPlace,
             FnHeader, FunctionNode, FunctionNodeId, GenericParamNodeId, GenericParamOwnerId,
-            GraphNode, ImplNodeId, ImportNodeId, MacroCallNodeId, MacroCallOwner, ModuleNodeId,
-            OrdinaryTypeDefId, OrdinaryTypeTargetId, OrdinaryTypeUseId, PrimaryNodeId, TraitNodeId,
-            TypeDefNode,
+            GraphNode, ImplNodeId, ImportNodeId, MacroCall, MacroCallNodeId, MacroCallOwner,
+            ModuleNodeId, OrdinaryTypeDefId, OrdinaryTypeTargetId, OrdinaryTypeUseId,
+            PrimaryNodeId, TraitNodeId, TypeDefNode,
         },
         relations::{SyntacticRelation, TypeRelation},
         types::{GenericParamKind, TypeNode},
@@ -229,8 +229,6 @@ struct Unread {
     calls: Vec<(usize, MacroCallNodeId)>,
     /// Derives and attributes on a struct, enum, union or trait.
     on_items: HashMap<AnyNodeId, Vec<MacroCallNodeId>>,
-    /// The first derive or attribute in each package, on whatever it is. It can put any item beside its own.
-    beside: HashMap<usize, MacroCallNodeId>,
     /// Those in an impl or on it, which can give it more methods.
     in_impls: HashMap<ImplNodeId, Doubt>,
     /// Those in a trait or on it. rustc takes any items from them too (`AstFragmentKind::TraitItems` in
@@ -359,6 +357,16 @@ pub fn known_types() -> Vec<(String, Vec<bool>)> {
     types
         .map(|of| (of.std_path().to_string(), of.params_are_const()))
         .collect()
+}
+
+/// What owns the items that a derive or attribute can put beside its own, if these can be any. One of `std` makes no impl for
+/// another type: see `rustc_builtin_macros/src/deriving`.
+fn makes_anything(call: &MacroCall) -> Option<MacroCallOwner> {
+    let (CallPlace::Derive { owner, .. } | CallPlace::Attribute { owner, .. }) = call.place else {
+        return None;
+    };
+    let is_of_std = matches!(call.outcome, CallOutcome::Gap(CallGap::OtherPackage(_)));
+    (!is_of_std && call.can_implement(None, false)).then_some(owner)
 }
 
 fn def_id(node: &TypeDefNode) -> OrdinaryTypeDefId {
@@ -1242,10 +1250,11 @@ impl<'a> Impls<'a> {
             if !matches!(call.outcome, CallOutcome::Gap(_)) || without.contains(&call.id.into()) {
                 continue;
             }
-            // A derive or an attribute can put any item beside its own, just as `name!` can. That counts only for `Drop`, as code
-            // compiles without one. For the rest see the programs in `KNOWN_HOLES` of `check-reach`.
-            if let CallPlace::Derive { .. } | CallPlace::Attribute { .. } = call.place {
-                impls.unread.beside.entry(package).or_insert(call.id);
+            // A derive or an attribute can put any item beside its own, just as `name!` can, if nobody knows what it makes.
+            if let Some(owner) = makes_anything(call)
+                && items.contains(&owner.into())
+            {
+                impls.unread.calls.push((package, call.id));
             }
             let owner = match call.place {
                 CallPlace::Items(owner) => owner,

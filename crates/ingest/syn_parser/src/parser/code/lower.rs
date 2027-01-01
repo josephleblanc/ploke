@@ -45,6 +45,20 @@ pub(in crate::parser) fn can_have_impl(tokens: TokenStream) -> bool {
     calls_without_impl(tokens).is_none_or(|calls| !calls.is_empty())
 }
 
+/// The same for an attribute, where a macro can also read a string as code: `#[tokio::test(crate = "a::<{ .. }>")]`. Code with
+/// an impl has a block.
+pub(in crate::parser) fn argument_can_have_impl(tokens: TokenStream) -> bool {
+    fn has_block(tokens: TokenStream) -> bool {
+        tokens.into_iter().any(|token| match token {
+            TokenTree::Group(group) => has_block(group.stream()),
+            TokenTree::Literal(text) => syn::parse2::<syn::LitStr>(TokenTree::from(text).into())
+                .is_ok_and(|text| text.value().contains('{')),
+            _ => false,
+        })
+    }
+    can_have_impl(tokens.clone()) || has_block(tokens)
+}
+
 /// The path of each macro call in the tokens, at any depth, and the byte where it starts. `::name!` has an empty name in front.
 /// `None` if `impl` stands there.
 pub(crate) fn calls_without_impl(tokens: TokenStream) -> Option<Vec<(Vec<String>, usize)>> {

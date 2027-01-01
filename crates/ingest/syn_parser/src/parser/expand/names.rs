@@ -532,6 +532,8 @@ pub(super) enum Elsewhere {
         helpers: Vec<String>,
         /// See [`CallOutcome::ExpandedVersionGuess`].
         is_guess: bool,
+        /// See [`Packages::is_published`].
+        is_published: bool,
     },
     /// It is built into the compiler.
     Derive(BuiltinDerive),
@@ -544,6 +546,20 @@ pub(super) enum Elsewhere {
     },
     /// This reading of a dependency leaves out what is in others.
     NotAsked,
+}
+
+impl Elsewhere {
+    /// See [`MacroCall::is_published`](crate::parser::nodes::MacroCall::is_published).
+    pub(super) fn is_published(&self) -> bool {
+        matches!(
+            self,
+            Self::Procedural {
+                is_published: true,
+                is_guess: false,
+                ..
+            }
+        )
+    }
 }
 
 /// What is known about a name at some time.
@@ -1383,11 +1399,13 @@ impl<'a> Search<'a> {
             let helpers = helpers.clone();
             let package = format!("{} {}", self.names.package, self.names.version_of_package);
             let name = name.to_string();
+            let reader = self.names.as_dependency.as_ref();
             Meant::Elsewhere(Elsewhere::Procedural {
                 package,
                 name,
                 helpers,
                 is_guess: false,
+                is_published: reader.is_some_and(|own| self.packages.is_published(own.number)),
             })
         })
     }

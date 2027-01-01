@@ -11,7 +11,7 @@ use ploke_core::Answer;
 
 use super::super::super::impls::{
     self, AssocId, Called, Candidates, CodeOwner, CodeSite, Declared, Doubt, FieldTypes, Impls,
-    Method, Missing, OpenId, OutsideMethod, Runs, TraitRef, Ty, TypeKey,
+    Method, Missing, OpenId, OutsideMethod, Runs, Scheme, TraitRef, Ty, TypeKey,
 };
 
 use super::types::{CodeStart, ItemAt, Named, OfItem, TypeGap};
@@ -1774,6 +1774,44 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             doubt => BodyCause::Doubt(self.names.impls.reason(doubt)),
         });
         causes.collect()
+    }
+
+    /// The function `name` of a trait for the types that it is used with. `None` if one of the types that choose the impl is
+    /// not known, or if no impl or trait here is known to have it: what `std` runs can call ours in turn. Then it stays that
+    /// of any impl.
+    pub(super) fn lead_of_impl(
+        &self,
+        site: &CodeSite<'a>,
+        scheme: &Scheme,
+        args: Vec<Answer<impls::Arg, &TypeGap>>,
+        name: &str,
+    ) -> Known<Option<Lead>> {
+        // Those of the trait, `Self` first.
+        let choosing = args.get(..scheme.own.start).unwrap_or_default();
+        if args.len() != scheme.params.len()
+            || choosing.iter().any(|arg| matches!(arg, Answer::AtLeast(_)))
+        {
+            return Ok(None);
+        }
+        let values = args.into_iter().map(|arg| match arg {
+            Answer::All(arg) => arg,
+            Answer::AtLeast(more) => more.found,
+        });
+        let types = scheme.with(&values.collect::<Vec<_>>());
+        let (Some(ty), Some(of_trait)) = (&types.self_type, &types.of_trait) else {
+            return Ok(None);
+        };
+        let found = self.names.impls.item(site, ty, Some(of_trait), name, &[])?;
+        let Answer::All(found) = &found else {
+            return Ok(None);
+        };
+        Ok(match found.one().map(|method| &method.runs) {
+            Some(Runs::One(id)) => Some(Lead {
+                how: How::One,
+                to: target_of(*id),
+            }),
+            _ => None,
+        })
     }
 
     fn lead_of(&self, method: &Method, how: How) -> Lead {
