@@ -565,3 +565,391 @@ fn a_call_that_the_script_decides_is_certain_only_if_its_result_is() {
     assert!(!done.expect("cargo runs").status.success());
     assert_eq!(call_in_ask(&package), "?", "the script stopped");
 }
+
+fn doubt(graph: &ParsedCodeGraph) -> Option<ScriptDoubt> {
+    script(graph).run().expect("a result").doubt.clone()
+}
+
+/// A script that does not say what it reads: Cargo runs it again when any file of the package is newer
+/// (`last_modified_file` of `src/sources/path.rs`).
+const WHOLE_PACKAGE: &str = r#"
+fn main() {
+    println!("cargo:rustc-cfg=probed");
+}
+"#;
+
+/// Needs nothing that a build script writes.
+const SIMPLE_LIBRARY: &str =
+    "#[cfg(probed)] pub fn if_probed() {}\n#[cfg(not(probed))] pub fn if_not_probed() {}\n";
+
+#[test]
+fn a_script_that_names_no_input_runs_again_when_a_file_of_the_package_is_newer() {
+    let package = Package::new(
+        "2021",
+        &[("build.rs", WHOLE_PACKAGE), ("src/lib.rs", SIMPLE_LIBRARY)],
+    );
+    package.cargo(&["check"]);
+    assert_eq!(doubt(&package.parse("")), None);
+    let file = package.path().join("src/other.rs");
+    package.write("src/other.rs", "pub fn other() {}\n");
+    assert_eq!(
+        doubt(&package.parse("")),
+        Some(ScriptDoubt::InputChanged(file.clone()))
+    );
+
+    package.cargo(&["check"]);
+    assert_eq!(doubt(&package.parse("")), None);
+    // `target` and another package in the folder are not files of this one.
+    let inside = package.path().join("target/debug/other");
+    fs::write(&inside, "x").expect("a file");
+    set_time(&inside, 5);
+    package.write("fixtures/other/Cargo.toml", "[package]\nname = \"other\"\n");
+    let other = package.path().join("fixtures/other/new.rs");
+    package.write("fixtures/other/new.rs", "");
+    set_time(&other, 5);
+    assert_eq!(doubt(&package.parse("")), None);
+    // The file that was the newest is gone: the newest is another one now.
+    fs::remove_file(&file).expect("removed");
+    assert_eq!(
+        doubt(&package.parse("")),
+        Some(ScriptDoubt::InputChanged(file))
+    );
+}
+
+/// The version is in what names a unit (`compute_metadata` of `src/compiler/build_runner/mod.rs`): another version
+/// is another package, with its build script again. The time of `Cargo.toml` alone does not count.
+#[test]
+fn a_version_that_the_lock_file_does_not_name_is_not_fresh() {
+    let manifest = "[workspace]\n[workspace.package]\nversion = \"0.1.0\"\n\
+        [package]\nname = \"pkg\"\nversion.workspace = true\nedition = \"EDITION\"\n\
+        [lib]\npath = \"src/lib.rs\"\n[features]\ndefault = [\"std\"]\nstd = []\nextra = []\nother = []\n";
+    let package = Package::new("2021", &[("Cargo.toml", manifest)]);
+    package.cargo(&["check"]);
+    let text = fs::read_to_string(package.path().join("Cargo.toml")).expect("the manifest");
+    package.write("Cargo.toml", &format!("# a comment\n{text}"));
+    assert_eq!(doubt(&package.parse("")), None, "a comment alone");
+    package.write("Cargo.toml", &text.replace("0.1.0", "2.0.0"));
+    let lock = package.path().join("Cargo.lock");
+    assert_eq!(
+        doubt(&package.parse("")),
+        Some(ScriptDoubt::ManifestChanged(lock))
+    );
+    package.cargo(&["check"]);
+    assert_eq!(doubt(&package.parse("")), None);
+}
+
+/// `# env-dep:` of the list that rustc wrote: Cargo keeps the value of the variables that a build script read
+/// (`EncodedDepInfo`), and compares it with the value now (`find_stale_item`). `rerun-if-env-changed` is kept with
+/// the value of that run too, and the `[env]` table of the settings is where a value can come from.
+#[test]
+fn a_variable_that_the_script_read_is_compared_with_its_value_now() {
+    let script = r#"
+fn main() {
+    println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-env-changed=KIND");
+    println!("cargo:rustc-env=DESC={}", env!("CARGO_PKG_DESCRIPTION"));
+    println!("cargo:rustc-env=KIND={}", std::env::var("KIND").unwrap_or_default());
+    println!("cargo:rustc-cfg=probed");
+}
+"#;
+    let manifest = "[workspace]\n[workspace.package]\ndescription = \"first\"\n\
+        [package]\nname = \"pkg\"\nversion = \"0.1.0\"\ndescription.workspace = true\nedition = \"2021\"\n\
+        [lib]\npath = \"src/lib.rs\"\n[features]\ndefault = [\"std\"]\nstd = []\nextra = []\nother = []\n";
+    let files = [
+        ("Cargo.toml", manifest),
+        ("build.rs", script),
+        ("src/lib.rs", SIMPLE_LIBRARY),
+        (".cargo/config.toml", "[env]\nKIND = \"x\"\n"),
+    ];
+    let package = Package::new("2021", &files);
+    package.cargo(&["check"]);
+    assert_eq!(functions(&package.parse("")), ["if_probed"]);
+    assert_eq!(doubt(&package.parse("")), None);
+
+    package.write("Cargo.toml", &manifest.replace("\"first\"", "\"second\""));
+    assert_eq!(
+        doubt(&package.parse("")),
+        Some(ScriptDoubt::EnvChanged("CARGO_PKG_DESCRIPTION".into()))
+    );
+    package.cargo(&["check"]);
+    assert_eq!(doubt(&package.parse("")), None);
+
+    package.write(".cargo/config.toml", "[env]\nKIND = \"y\"\n");
+    assert_eq!(
+        doubt(&package.parse("")),
+        Some(ScriptDoubt::EnvChanged("KIND".into()))
+    );
+    package.cargo(&["check"]);
+    assert_eq!(doubt(&package.parse("")), None);
+    package.write(".cargo/config.toml", "[env]\nKIND = \"x\"\n");
+    assert_eq!(
+        doubt(&package.parse("")),
+        Some(ScriptDoubt::EnvChanged("KIND".into()))
+    );
+}
+
+/// A package with `links` is joined to the scripts of the packages that depend on it
+/// (`connect_run_custom_build_deps` of `src/compiler/unit_dependencies.rs`): when Cargo runs that script again,
+/// or ran it later, this one's result is not what it would give now.
+#[test]
+fn the_script_of_a_package_with_links_decides_whether_this_one_runs_again() {
+    let root = "[workspace]\nmembers = [\"app\", \"dep\"]\nresolver = \"2\"\n";
+    let app = "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"EDITION\"\n\
+        [dependencies]\ndep = { path = \"../dep\" }\n";
+    let dep =
+        "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = \"EDITION\"\nlinks = \"dep\"\n";
+    let script = r#"
+fn main() {
+    println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=dep.txt");
+    println!("cargo::metadata=KIND=calm");
+}
+"#;
+    let files = [
+        ("Cargo.toml", root),
+        ("app/Cargo.toml", app),
+        ("app/build.rs", SCRIPT),
+        ("app/src/lib.rs", LIBRARY),
+        ("app/words.txt", "one"),
+        ("dep/Cargo.toml", dep),
+        ("dep/build.rs", script),
+        ("dep/dep.txt", "one"),
+        ("dep/src/lib.rs", "pub fn given() {}\n"),
+    ];
+    let package = Package::new("2021", &files);
+    package.cargo(&["check", "-p", "app"]);
+    assert_eq!(functions(&package.parse("app")), WITH_SCRIPT);
+    assert_eq!(doubt(&package.parse("app")), None);
+
+    // The input of the other script is newer: Cargo runs it again, and this one after it.
+    package.write("dep/dep.txt", "two");
+    assert_eq!(
+        doubt(&package.parse("app")),
+        Some(ScriptDoubt::DependencyChanged("dep".into()))
+    );
+    // The other script ran later than this one.
+    package.cargo(&["check", "-p", "app"]);
+    assert_eq!(doubt(&package.parse("app")), None);
+    let output = package.saved("run/stdout");
+    let output = output
+        .into_iter()
+        .find(|file| file.to_string_lossy().contains("build/dep/"))
+        .expect("the output of `dep`");
+    set_time(&output, 5);
+    assert_eq!(
+        doubt(&package.parse("app")),
+        Some(ScriptDoubt::DependencyChanged("dep".into()))
+    );
+}
+
+/// The inputs of a script as Cargo reads them (`mtime_recursive` of `src/cargo-util/paths.rs`): a folder by its
+/// newest file and by its own time, a link by its own time and by that of what it points to, and a file that is
+/// not there as changed.
+#[test]
+fn a_folder_a_link_and_a_missing_file_are_read_as_cargo_reads_them() {
+    let script = r#"
+fn main() {
+    println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=words");
+    println!("cargo:rerun-if-changed=link.txt");
+    println!("cargo:rerun-if-changed=gone.txt");
+    println!("cargo:rustc-cfg=probed");
+}
+"#;
+    let package = Package::new(
+        "2021",
+        &[("build.rs", script), ("src/lib.rs", SIMPLE_LIBRARY)],
+    );
+    package.write("words/one.txt", "one");
+    package.write("gone.txt", "one");
+    package.write("real.txt", "one");
+    std::os::unix::fs::symlink("real.txt", package.path().join("link.txt")).expect("a link");
+    package.cargo(&["check"]);
+    assert_eq!(doubt(&package.parse("")), None);
+
+    let newer = package.path().join("words/two.txt");
+    package.write("words/two.txt", "two");
+    assert_eq!(
+        doubt(&package.parse("")),
+        Some(ScriptDoubt::InputChanged(newer))
+    );
+
+    package.cargo(&["check"]);
+    package.write("real.txt", "two");
+    assert_eq!(
+        doubt(&package.parse("")),
+        Some(ScriptDoubt::InputChanged(package.path().join("link.txt"))),
+        "what the link points to"
+    );
+
+    package.cargo(&["check"]);
+    package.write("other.txt", "two");
+    fs::remove_file(package.path().join("link.txt")).expect("removed");
+    std::os::unix::fs::symlink("other.txt", package.path().join("link.txt")).expect("a link");
+    assert_eq!(
+        doubt(&package.parse("")),
+        Some(ScriptDoubt::InputChanged(package.path().join("link.txt"))),
+        "the link points to another file"
+    );
+
+    package.cargo(&["check"]);
+    fs::remove_file(package.path().join("words/one.txt")).expect("removed");
+    assert_eq!(
+        doubt(&package.parse("")),
+        Some(ScriptDoubt::InputChanged(package.path().join("words"))),
+        "a file of the folder is gone: the folder is newer"
+    );
+
+    package.cargo(&["check"]);
+    fs::remove_file(package.path().join("gone.txt")).expect("removed");
+    assert_eq!(
+        doubt(&package.parse("")),
+        Some(ScriptDoubt::InputChanged(package.path().join("gone.txt"))),
+        "a file that is not there"
+    );
+}
+
+/// The five programs of the third review of 1 Jan (`docs/active/agents/2026-12-31_narrow-fixes.md`, cases 33 to 35),
+/// as they were. In four of them ploke said `clear` before the build in which Cargo ran the script again and
+/// `start` ran the door. Now each has a doubt before that build, and Cargo prints `DOOR` in it.
+#[test]
+fn the_programs_of_the_review_have_a_doubt_before_cargo_runs_the_script_again() {
+    const DOOR: &str = "#![allow(warnings)]\n#[cfg(loud)] fn fill() { door(); }\n\
+        #[cfg(not(loud))] fn fill() {}\npub fn door() { println!(\"DOOR\"); }\n\
+        fn start() { fill(); }\nfn main() { start(); }\n";
+    const WITH_DEP: &str = "#![allow(warnings)]\n#[cfg(loud)] fn fill() { door(); }\n\
+        #[cfg(not(loud))] fn fill() {}\npub fn door() { println!(\"DOOR\"); }\n\
+        fn start() { let _ = dep::nothing(); fill(); }\nfn main() { start(); }\n";
+    const MANIFEST: &str = "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\
+        [features]\noff = []\n[workspace]\n";
+    const CHECK: &str = "println!(\"cargo::rustc-check-cfg=cfg(loud)\"); ";
+    let none = format!(
+        "fn main() {{ {CHECK}if std::fs::read_to_string(\"flags.txt\").unwrap().contains(\"loud\") {{ println!(\"cargo::rustc-cfg=loud\"); }} }}"
+    );
+    let version = format!(
+        "fn main() {{ {CHECK}if env!(\"CARGO_PKG_VERSION\").starts_with(\"2\") {{ println!(\"cargo::rustc-cfg=loud\"); }} }}"
+    );
+    let at_run = format!(
+        "fn main() {{ {CHECK}if std::env::var(\"CARGO_PKG_VERSION\").unwrap().starts_with(\"3\") {{ println!(\"cargo::rustc-cfg=loud\"); }} }}"
+    );
+    let folder = "use std::fs;\nfn main() { println!(\"cargo::rustc-check-cfg=cfg(loud)\"); \
+        println!(\"cargo::rerun-if-changed=conf\"); \
+        let all: String = fs::read_dir(\"conf\").unwrap().map(|e| fs::read_to_string(e.unwrap().path()).unwrap()).collect(); \
+        if all.contains(\"loud\") { println!(\"cargo::rustc-cfg=loud\"); } }";
+    let of_dep =
+        "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = \"EDITION\"\nlinks = \"dep\"\n";
+    let script_of_dep = "fn main() { println!(\"cargo::rerun-if-changed=dep.txt\"); \
+        let kind = std::fs::read_to_string(\"dep.txt\").unwrap(); \
+        println!(\"cargo::metadata=KIND={}\", kind.trim()); }";
+    let links = format!(
+        "fn main() {{ {CHECK}if std::env::var(\"DEP_DEP_KIND\").unwrap().contains(\"loud\") {{ println!(\"cargo::rustc-cfg=loud\"); }} }}"
+    );
+    let manifest_with_dep = "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\
+        [dependencies]\ndep = { path = \"dep\" }\n[workspace]\n";
+    type Files = Vec<(String, String)>;
+    type Expected = Box<dyn Fn(&Path) -> Option<ScriptDoubt>>;
+    let files = |items: &[(&str, &str)]| -> Files {
+        items
+            .iter()
+            .map(|(path, text)| ((*path).to_string(), (*text).to_string()))
+            .collect()
+    };
+    let second = MANIFEST.replace("0.1.0", "2.0.0");
+    let third = MANIFEST.replace("0.1.0", "3.0.0");
+    let cases: Vec<(&str, Files, Files, Expected)> = vec![
+        (
+            "d_rerun_none",
+            files(&[
+                ("Cargo.toml", MANIFEST),
+                ("build.rs", &none),
+                ("flags.txt", "calm"),
+                ("src/main.rs", DOOR),
+                ("src/lib.rs", ""),
+            ]),
+            files(&[("flags.txt", "loud")]),
+            Box::new(|root| Some(ScriptDoubt::InputChanged(root.join("flags.txt")))),
+        ),
+        (
+            "d_rerun_version",
+            files(&[
+                ("Cargo.toml", MANIFEST),
+                ("build.rs", &version),
+                ("src/main.rs", DOOR),
+                ("src/lib.rs", ""),
+            ]),
+            files(&[("Cargo.toml", &second)]),
+            Box::new(|root| Some(ScriptDoubt::ManifestChanged(root.join("Cargo.lock")))),
+        ),
+        (
+            "d_rerun_version_run",
+            files(&[
+                ("Cargo.toml", MANIFEST),
+                ("build.rs", &at_run),
+                ("src/main.rs", DOOR),
+                ("src/lib.rs", ""),
+            ]),
+            files(&[("Cargo.toml", &third)]),
+            Box::new(|root| Some(ScriptDoubt::ManifestChanged(root.join("Cargo.lock")))),
+        ),
+        (
+            "d_links_dep",
+            files(&[
+                ("Cargo.toml", manifest_with_dep),
+                ("build.rs", &links),
+                ("dep/Cargo.toml", of_dep),
+                ("dep/build.rs", script_of_dep),
+                ("dep/dep.txt", "calm"),
+                ("dep/src/lib.rs", "pub fn nothing() {}"),
+                ("src/main.rs", WITH_DEP),
+                ("src/lib.rs", ""),
+            ]),
+            files(&[("dep/dep.txt", "loud")]),
+            Box::new(|_| Some(ScriptDoubt::DependencyChanged("dep".into()))),
+        ),
+        (
+            "d_rerun_folder",
+            files(&[
+                ("Cargo.toml", MANIFEST),
+                ("build.rs", folder),
+                ("conf/a.txt", "calm"),
+                ("src/main.rs", DOOR),
+                ("src/lib.rs", ""),
+            ]),
+            files(&[("conf/b.txt", "loud")]),
+            Box::new(|root| Some(ScriptDoubt::InputChanged(root.join("conf/b.txt")))),
+        ),
+    ];
+    for (name, files, change, expected) in cases {
+        let texts: Vec<(&str, &str)> = files
+            .iter()
+            .map(|(path, text)| (path.as_str(), text.as_str()))
+            .collect();
+        let package = Package::new("2021", &texts);
+        package.cargo(&["check"]);
+        assert_eq!(
+            doubt(&package.parse("")),
+            None,
+            "{name}: after the first build"
+        );
+        for (path, text) in &change {
+            package.write(path, text);
+        }
+        assert_eq!(
+            doubt(&package.parse("")),
+            expected(package.path()),
+            "{name}: before the build"
+        );
+        let run = Command::new("cargo")
+            .args(["run", "-q"])
+            .current_dir(package.path())
+            .env_remove("RUSTFLAGS")
+            .output()
+            .expect("cargo runs");
+        let text = String::from_utf8_lossy(&run.stdout);
+        assert!(
+            run.status.success() && text.contains("DOOR"),
+            "{name}: cargo run: {text}{}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+    }
+}
