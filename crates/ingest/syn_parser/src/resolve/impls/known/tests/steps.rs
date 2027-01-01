@@ -31,6 +31,11 @@ const OURS: &str = "#![allow(unused)]
     impl Clone for Part { fn clone(&self) -> Part { Part } fn clone_from(&mut self, _: &Part) {} }
     impl PartialEq for Part { fn eq(&self, _: &Part) -> bool { true } fn ne(&self, _: &Part) -> bool { true } }
     impl Iterator for Each { type Item = Plain; fn next(&mut self) -> Option<Plain> { None } }
+    pub trait Give<T> { fn give(&self, _: T) {} }
+    impl Give<Own> for u16 { fn give(&self, _: Own) {} }
+    impl<T> Give<Option<T>> for u16 { fn give(&self, _: Option<T>) {} }
+    impl Give<u8> for u16 {}
+    impl<T> Give<T> for Plain { fn give(&self, _: T) {} }
     pub fn named(_: Plain) -> u8 { 0 }
     pub fn given(_: &Plain) -> u8 { 0 }";
 
@@ -79,7 +84,15 @@ fn ran_with_std(code: &str) -> Ran {
     read_with(&mut graph, &WHOLE);
     let (_, all) = resolve_types_and_bodies(&graph, &trees).expect("the code");
     let of_impls = graph.impls().iter().flat_map(|node| &node.methods);
-    let names: HashMap<_, _> = of_impls.map(|own| (own.id, own.name.clone())).collect();
+    let mut names: HashMap<_, _> = of_impls.map(|own| (own.id, own.name.clone())).collect();
+    // Which `give` it is: that of the trait, or one of the impls in the order of the text.
+    let of_traits = graph.traits().iter().flat_map(|node| &node.methods);
+    names.extend(of_traits.map(|own| (own.id, "give0".to_string())));
+    let of_impls = graph.impls().iter().flat_map(|node| &node.methods);
+    let gives = of_impls.filter(|own| own.name == "give");
+    for (number, own) in gives.enumerate() {
+        names.insert(own.id, format!("give{}", number + 1));
+    }
     let asked = graph.functions().iter().find(|own| own.name == "a");
     let asked = BodyOwnerId::from(asked.expect("the function").id);
     let mut ran = Ran {
@@ -188,6 +201,20 @@ fn made_by_rustc(code: &str) -> (BTreeSet<String>, BTreeSet<String>) {
         let is_ours = is_ours && item != "<Plain as std::convert::From<Plain>>::from";
         // As rustc writes the impl of a trait of another package for a type of another one.
         let is_ours = is_ours || item == "<impl std::cmp::PartialEq<Own> for u16>::eq";
+        let give = [
+            " as Give<u8>",
+            " as Give<Own>",
+            " as Give<std::option::Option<",
+        ];
+        let give = match name == "give" {
+            true if item.starts_with("<Plain") => Some(3),
+            true => give.iter().position(|of| item.contains(of)),
+            false => None,
+        };
+        if let Some(number) = give {
+            ours.insert(format!("give{number}"));
+            continue;
+        }
         // ploke has what a `?` does with an `Option` or `Result` as a part of the language.
         let is_named = !(code.contains('?') && ["branch", "from_residual"].contains(&&name[..]));
         match () {
@@ -212,6 +239,17 @@ fn made_by_rustc(code: &str) -> (BTreeSet<String>, BTreeSet<String>) {
 #[rustfmt::skip]
 const ANSWERED: &[(&str, &str)] = &[
     ("fn a(x: &Own) -> Own { x.clone() }", "clone"),
+    // The argument says which impl for a type of `std` it is, of a trait of `std` or of ours. `std` can have none of these
+    // (E0117), and no other package one that overlaps (E0119).
+    ("fn a(x: u16, o: &Own) -> bool { x.eq(o) }", "eq"),
+    ("fn a(x: u16, o: &&Own) -> bool { x.eq(*o) }", "eq"),
+    ("fn a(x: &u16, o: &Own) -> bool { PartialEq::eq(x, o) }", "eq"),
+    ("fn a(x: u16) { x.give(8u8) }", "give0"),
+    ("fn a(x: &(u16, u8)) { x.0.give(8u8) }", "give0"),
+    ("fn a(x: u16) { Give::give(&x, 8u8) }", "give0"),
+    ("fn a(x: u16, o: Own) { x.give(o) }", "drop give1"),
+    ("fn a(x: u16, o: Option<u8>) { x.give(o) }", "give2"),
+    ("fn a(x: Plain) { x.give(8u8) }", "give3"),
     // `Some(x.clone())` can drop the value as far as ploke knows, in code of our own and in that of `std`.
     (
         "fn a(x: &Option<Own>) -> Option<Own> { match x { Some(x) => Some(x.clone()), None => None } }",
