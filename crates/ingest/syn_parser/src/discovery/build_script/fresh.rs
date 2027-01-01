@@ -740,7 +740,13 @@ impl<'a> Question<'a> {
         };
         if kind != Kind::Run {
             // A feature that is on in the unit of `within` turns on what its line names in the package.
-            let prefix = format!("{}/", package.name);
+            // The line names it by its key: `digest/std`, or `digest?/std` if it does not turn the dependency on.
+            let key = ask.renamed.as_ref().unwrap_or(&ask.name).replace('-', "_");
+            let of_ask = |line: &String| {
+                let (name, feature) = line.split_once('/')?;
+                let name = name.trim_end_matches('?').replace('-', "_");
+                (name == key).then(|| feature.to_string())
+            };
             let mut wanted = ask.asked_features(package);
             let names: Vec<&str> = on.iter().map(String::as_str).collect();
             wanted.extend(
@@ -748,8 +754,7 @@ impl<'a> Question<'a> {
                     .iter()
                     .flat_map(|feature| within.feature_lines.get(feature))
                     .flatten()
-                    .filter(|line| line.starts_with(&prefix))
-                    .map(|line| line[prefix.len()..].to_string()),
+                    .filter_map(of_ask),
             );
             let built = match features_of(record) {
                 Some(built) => built,

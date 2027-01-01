@@ -1998,4 +1998,43 @@ fn what_a_build_dependency_asks_for_in_its_own_dependencies_makes_cargo_run_the_
     );
     let run = cargo_run(&package, &[]);
     assert!(ran_again(&last, &run), "another version: {run:?}");
+    // (e) a feature of the build dependency turns on one of its dependency, by the key of the line
+    for (at, (name, line)) in [
+        ("far-sub", "far-sub/loud"),
+        ("far-sub", "far-sub?/loud"),
+        ("sub", "sub?/loud"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        // `?` is only for an optional dependency, which another entry turns on.
+        let (optional, turned_on) = match line.contains('?') {
+            true => (", optional = true", format!("\"dep:{name}\", ")),
+            false => ("", String::new()),
+        };
+        // Its own name for each, or Cargo takes the unit of the case before.
+        let with = |far: &str| {
+            dep(&format!(
+                "{name} = {{ package = \"sub\", path = \"../sub2\"{optional} }}\n[features]\ndefault = [\"far{at}\"]\nfar{at} = [{turned_on}{far}]\n"
+            ))
+        };
+        package.write("dep/Cargo.toml", &with(""));
+        package.write(
+            "dep/src/lib.rs",
+            &format!(
+                "pub fn is_loud() -> bool {{ {}::is_loud() }}\n",
+                name.replace('-', "_")
+            ),
+        );
+        last = cargo_run(&package, &[]).expect("a build");
+        assert_eq!(doubt(&package.parse("")), None, "{line}: built without it");
+        package.write("dep/Cargo.toml", &with(&format!("\"{line}\"")));
+        let said = doubt(&package.parse(""));
+        assert!(
+            matches!(said, Some(ScriptDoubt::BuiltWith(_))),
+            "{line}: {said:?}"
+        );
+        let run = cargo_run(&package, &[]);
+        assert!(ran_again(&last, &run), "{line}: {run:?}");
+    }
 }
