@@ -485,8 +485,9 @@ impl<'a> Typing<'_, 'a, '_> {
         Ok(Ok(()))
     }
 
-    /// Gives the names in a pattern a type that is found later, and reads the values in it.
-    fn names_later(&mut self, id: PatId, touches: &mut Vec<TyAt>) -> Found<()> {
+    /// Gives the names in a pattern a type that is found later, and reads the values in it. `taken` is how far the code
+    /// shows it: behind a `&` a name is surely a `&`, and behind a `&mut` there can be one more `&`.
+    fn names_later(&mut self, id: PatId, taken: Taken, touches: &mut Vec<TyAt>) -> Found<()> {
         let code = self.code;
         match &code[id] {
             Pat::Bind { local, inner, .. } => {
@@ -500,25 +501,33 @@ impl<'a> Typing<'_, 'a, '_> {
                         if self.taking > 0 {
                             self.bound.push(*local);
                         }
-                        self.open()
+                        let own = &code[*local];
+                        let inner = self.open();
+                        match taken {
+                            _ if own.is_ref => self.table.reference(own.is_mut, inner),
+                            Taken::Borrowed { is_mut: false } if !own.is_mut => {
+                                self.table.reference(false, inner)
+                            }
+                            Taken::Borrowed { .. } | Taken::Moved => inner,
+                        }
                     }
                 };
                 self.locals[number] = Some(ty);
                 touches.push(ty);
                 match inner {
-                    Some(inner) => self.names_later(*inner, touches),
+                    Some(inner) => self.names_later(*inner, taken, touches),
                     None => Ok(()),
                 }
             }
             Pat::TupleStruct(_, parts) | Pat::Tuple(parts) | Pat::Slice(parts) | Pat::Or(parts) => {
                 let mut parts = parts.iter();
-                parts.try_for_each(|part| self.names_later(*part, touches))
+                parts.try_for_each(|part| self.names_later(*part, taken, touches))
             }
             Pat::Struct(_, parts) => {
                 let mut parts = parts.iter();
-                parts.try_for_each(|(_, part)| self.names_later(*part, touches))
+                parts.try_for_each(|(_, part)| self.names_later(*part, taken, touches))
             }
-            Pat::Ref(inner) => self.names_later(*inner, touches),
+            Pat::Ref(inner) => self.names_later(*inner, Taken::Moved, touches),
             Pat::Value(value) => self.constant_later(*value, touches),
             Pat::Range { start, end, .. } => {
                 let mut ends = start.iter().chain(end);
@@ -529,7 +538,7 @@ impl<'a> Typing<'_, 'a, '_> {
                 self.pat(*inner, own, Taken::Moved)
             }
             Pat::Macro(call) => match code[*call].made {
-                Expanded::Pat(made) => self.names_later(made, touches),
+                Expanded::Pat(made) => self.names_later(made, taken, touches),
                 made => {
                     self.not_made(*call, made);
                     Ok(())
@@ -611,7 +620,7 @@ impl<'a> Typing<'_, 'a, '_> {
     /// For a pattern whose type `ty` ploke does not know: whether it looks through a `&`, and what its parts are.
     pub(super) fn pat_later(&mut self, id: PatId, ty: TyAt, taken: Taken) -> Found<()> {
         let mut touches = vec![ty];
-        self.names_later(id, &mut touches)?;
+        self.names_later(id, taken, &mut touches)?;
         let gap = self.gap_of(ty);
         self.look_later(Look::Pattern { id, ty, taken }, gap, &touches);
         Ok(())

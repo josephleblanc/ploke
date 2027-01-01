@@ -2911,6 +2911,44 @@ is_in(&k, of::<&Lamp>());",
     );
 }
 
+/// What the code shows is known also if the type never is. Behind a `&mut` there can be one more `&`.
+#[test]
+fn a_pattern_shows_that_its_names_are_references() {
+    let text = "\
+pub struct Pair<T>(pub T, pub u16);
+pub fn go() {
+let Pair(a, mut b) = &other::pair();
+let Pair(c, ref d) = &mut other::pair();
+let (ref e, ref mut f) = other::pair();
+let &(g, _) = &other::pair();
+}";
+    let output = parse_in("2021", text);
+    let graph = output.merged_graph.as_ref().expect("a graph");
+    let impls = impls_of_trees(graph, &output.module_trees).expect("impls");
+    let all = reports(&output);
+    let [report] = &all[..] else {
+        panic!("there is one function");
+    };
+    let locals = report.code.locals.iter().map(|(id, local)| {
+        let Answer::AtLeast(more) = report.types.local(report.code, id) else {
+            panic!("nobody has read `other`");
+        };
+        let name = report.code.text(local.name);
+        format!("{name}: {}", impls[0].text(&more.found))
+    });
+    let locals: Vec<_> = locals.collect();
+    let wanted = [
+        "a: &_",
+        "b: _",
+        "c: _",
+        "d: &_",
+        "e: &_",
+        "f: &mut _",
+        "g: _",
+    ];
+    assert_eq!(locals, wanted);
+}
+
 /// `(a, b) = value` takes a late value apart too, and each part is converted to its place.
 #[test]
 fn a_late_value_is_taken_apart() {
