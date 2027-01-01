@@ -526,7 +526,7 @@ mod tests {
     use std::fs;
     use std::path::Path;
 
-    use ploke_common::{fixture_github_clones_dir, workspace_root};
+    use ploke_common::workspace_root;
     use ploke_error::DiagnosticInfo;
     use tempfile::tempdir;
 
@@ -1132,11 +1132,15 @@ edition = "2021"
 
     #[test]
     fn parse_workspace_config_handles_non_standard_root_without_duplicate_crate_roots() {
-        let workspace_root = fixture_github_clones_dir().join("serde");
+        let serde_checkout = ploke_common::github_corpus_checkout(
+            "serde",
+            "serde",
+            ploke_common::GITHUB_FIXTURE_SERDE_REV,
+        );
         let selected_member = Path::new("serde_derive_internals");
 
         let parsed = parse_workspace_with_config(
-            &workspace_root,
+            &serde_checkout,
             &ParseWorkspaceConfig {
                 selected_crates: Some(&[selected_member]),
                 target_selector: None,

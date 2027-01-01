@@ -10,13 +10,31 @@ use tracing_subscriber::fmt::format::FmtSpan;
 use crate::common::{WorkspaceParsePair, parse_workspace_both};
 
 // ---------------------------------------------------------------------------
+// Fixture and tracing helpers
+// ---------------------------------------------------------------------------
+
+/// The serde checkout: the repository's corpus folder first, then the shared
+/// source cache. `cargo xtask setup-github-fixtures` clones it at the commit
+/// that `GITHUB_FIXTURE_SERDE_REV` pins.
+fn serde_checkout() -> std::path::PathBuf {
+    ploke_common::github_corpus_checkout("serde", "serde", ploke_common::GITHUB_FIXTURE_SERDE_REV)
+}
+
+/// The axum checkout: the corpus folder keeps a plain clone as `axum`, while
+/// the shared source cache keeps the checkout of the typed-corpus fixture
+/// registry as `tokio-rs__axum`, pinned at this commit.
+const AXUM_CHECKOUT_SLUG: &str = "tokio-rs__axum";
+const AXUM_CHECKOUT_REV: &str = "a3446d68bc03d61fb8e7513052bad2825d0c0db1";
+
+fn axum_checkout() -> std::path::PathBuf {
+    ploke_common::github_corpus_checkout("axum", AXUM_CHECKOUT_SLUG, AXUM_CHECKOUT_REV)
+}
+
+// ---------------------------------------------------------------------------
 // Tracing helper
 // ---------------------------------------------------------------------------
 
-/// Log file directory for test tracing output.
-const LOG_DIR: &str = "/home/brasides/code/ploke/logs";
-
-/// Initialize `tracing-subscriber` for a single test run.
+/// Initializes `tracing-subscriber` for a single test run.
 ///
 /// Captures the log targets that are instrumented in the pipeline:
 /// - `debug_dup`      – per-step pruning counts inside `ParsedCodeGraph::prune`
@@ -25,7 +43,9 @@ const LOG_DIR: &str = "/home/brasides/code/ploke/logs";
 ///
 /// Output is written to both:
 /// - Console (via `with_test_writer` for cargo test output)
-/// - Log files in `LOG_DIR` (one file per test invocation with timestamp)
+/// - Log files below the checkout's own `target/test-logs` folder (one file
+///   per test invocation with timestamp), resolved from `CARGO_MANIFEST_DIR`
+///   by `ploke_common::workspace_root`.
 ///
 /// The subscriber is silently ignored if another test in the same process
 /// already initialized it (`try_init` returns `Err` instead of panicking).
@@ -34,8 +54,12 @@ fn init_tracing() {
         EnvFilter, Layer, fmt, layer::SubscriberExt, util::SubscriberInitExt,
     };
 
+    let log_dir = ploke_common::workspace_root()
+        .join("target")
+        .join("test-logs");
+
     // Create log directory if it doesn't exist
-    let _ = std::fs::create_dir_all(LOG_DIR);
+    let _ = std::fs::create_dir_all(&log_dir);
 
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| {
         // Default: TRACE on the targets we care about, WARN for everything else.
@@ -46,7 +70,7 @@ fn init_tracing() {
 
     // File appender for "debug_dup" target
     let debug_dup_file =
-        tracing_appender::rolling::never(LOG_DIR, format!("debug_dup_{}.log", std::process::id()));
+        tracing_appender::rolling::never(&log_dir, format!("debug_dup_{}.log", std::process::id()));
     let debug_dup_layer = fmt::layer()
         .with_writer(debug_dup_file)
         .with_ansi(false)
@@ -56,7 +80,7 @@ fn init_tracing() {
 
     // File appender for "mod_tree_build" target
     let mod_tree_file = tracing_appender::rolling::never(
-        LOG_DIR,
+        &log_dir,
         format!("mod_tree_build_{}.log", std::process::id()),
     );
     let mod_tree_layer = fmt::layer()
@@ -68,7 +92,7 @@ fn init_tracing() {
 
     // File appender for relation-validation diagnostics
     let validate_rels_file = tracing_appender::rolling::never(
-        LOG_DIR,
+        &log_dir,
         format!("validate_rels_{}.log", std::process::id()),
     );
     let validate_rels_layer = fmt::layer()
@@ -79,7 +103,7 @@ fn init_tracing() {
         .with_filter(EnvFilter::new("validate_rels=trace"));
 
     let catchall_file =
-        tracing_appender::rolling::never(LOG_DIR, format!("catchall_{}.log", std::process::id()));
+        tracing_appender::rolling::never(&log_dir, format!("catchall_{}.log", std::process::id()));
 
     let catchall_layer = fmt::layer()
         .with_writer(catchall_file)
@@ -117,7 +141,7 @@ fn init_tracing() {
 fn collect_serde_graphs() -> Vec<syn_parser::ParsedCodeGraph> {
     use syn_parser::{discovery::run_discovery_phase, parser::analyze_files_parallel};
 
-    let serde_path = fixture_github_clones_dir().join("serde").join("serde");
+    let serde_path = serde_checkout().join("serde");
     let discovery = run_discovery_phase(None, &[serde_path])
         .expect("Discovery must succeed for serde github clone");
 
@@ -154,7 +178,7 @@ fn parse_serde_github_clone() {
         .format_timestamp(None)
         .try_init();
 
-    let serde_path = fixture_github_clones_dir().join("serde").join("serde");
+    let serde_path = serde_checkout().join("serde");
 
     let result = try_run_phases_and_merge(&serde_path);
 
@@ -175,7 +199,7 @@ fn parse_serde_github_clone() {
 fn discovery_serde_github_clone() {
     use syn_parser::discovery::run_discovery_phase;
 
-    let serde_path = fixture_github_clones_dir().join("serde").join("serde");
+    let serde_path = serde_checkout().join("serde");
 
     let discovery = run_discovery_phase(None, &[serde_path]);
 
@@ -192,7 +216,7 @@ fn discovery_serde_github_clone() {
 fn phase2_serde_github_clone() {
     use syn_parser::{discovery::run_discovery_phase, parser::analyze_files_parallel};
 
-    let serde_path = fixture_github_clones_dir().join("serde").join("serde");
+    let serde_path = serde_checkout().join("serde");
     let discovery =
         run_discovery_phase(None, &[serde_path]).expect("Discovery should succeed for serde");
 
@@ -912,7 +936,7 @@ fn inspect_unmatched_non_method_ids_serde() {
 fn diagnose_all_serde_workspace_members() {
     init_tracing();
 
-    let workspace_root = fixture_github_clones_dir().join("serde");
+    let workspace_root = serde_checkout();
     // Members declared in tests/fixture_github_clones/serde/Cargo.toml.
     let members = [
         "serde",
@@ -982,7 +1006,7 @@ fn diagnose_prune_counts_all_serde_members() {
         resolve::PruningResult,
     };
 
-    let workspace_root = fixture_github_clones_dir().join("serde");
+    let workspace_root = serde_checkout();
     let members = [
         "serde",
         "serde_core",
@@ -1229,9 +1253,7 @@ fn diagnose_serde_crate_root_module() {
         },
     };
 
-    let serde_path = ploke_common::fixture_github_clones_dir()
-        .join("serde")
-        .join("serde");
+    let serde_path = serde_checkout().join("serde");
 
     // -----------------------------------------------------------------------
     // Phase 1: discovery – print the discovered file list
@@ -1500,7 +1522,7 @@ fn assert_parsed_workspace_invariants(pair: &WorkspaceParsePair) {
 
 #[test]
 fn parse_workspace_axum_github_clone() {
-    let ws = fixture_github_clones_dir().join("axum");
+    let ws = axum_checkout();
     let pair = parse_workspace_both(&ws, None, None).expect("axum workspace should parse");
     assert_parsed_workspace_invariants(&pair);
 }
@@ -1526,7 +1548,7 @@ fn parse_workspace_tokio_github_clone() {
 #[test]
 fn diagnose_prune_count_mismatch_serde() {
     // Set up tracing with trace level for debug_dup and mod_tree_build
-    // Logs are written to /home/brasides/code/ploke/logs/
+    // Logs are written below the checkout's own target/test-logs folder.
     init_tracing();
 
     use syn_parser::{
@@ -1737,9 +1759,7 @@ fn diagnose_prune_count_mismatch_serde() {
 fn discovery_finds_non_standard_crate_root() {
     use syn_parser::discovery::run_discovery_phase;
 
-    let crate_path = fixture_github_clones_dir()
-        .join("serde")
-        .join("serde_derive_internals");
+    let crate_path = serde_checkout().join("serde_derive_internals");
 
     // Verify the fixture has the expected non-standard layout
     let lib_rs_at_root = crate_path.join("lib.rs").exists();

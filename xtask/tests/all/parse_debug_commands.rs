@@ -20,7 +20,6 @@ use xtask::executor::Command as _;
 
 const FIXTURE_NODES: &str = "tests/fixture_crates/fixture_nodes";
 const FIXTURE_WORKSPACE: &str = "tests/fixture_workspace/fixture_mock_serde";
-const FIXTURE_GITHUB_SERDE_WORKSPACE: &str = "tests/fixture_github_clones/corpus/serde";
 
 #[test]
 fn parse_debug_cli_accepts_corpus_triage_and_member_filters() {
@@ -142,11 +141,21 @@ fn parse_debug_cargo_targets_succeeds_on_fixture_workspace() {
     }
 }
 
+fn github_serde_workspace() -> PathBuf {
+    // The repository's corpus folder first, then the shared source cache;
+    // panics naming both places when the checkout is missing.
+    ploke_test_utils::github_corpus_checkout(
+        "serde",
+        "serde",
+        ploke_test_utils::GITHUB_FIXTURE_SERDE_REV,
+    )
+}
+
 #[test]
 fn parse_debug_workspace_members_classify_reports_tests_only() {
     let cmd = ParseDebugCli {
         cmd: ParseDebugCmd::WorkspaceMembers(DebugWorkspaceMembers {
-            path: PathBuf::from(FIXTURE_GITHUB_SERDE_WORKSPACE),
+            path: github_serde_workspace(),
             classify: true,
         }),
     };
