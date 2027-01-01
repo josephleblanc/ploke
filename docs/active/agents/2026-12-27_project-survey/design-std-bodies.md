@@ -267,6 +267,29 @@ These are upper limits. A group counts as known for all types; where our own `Ha
 
 The list is long and flat after that: what H3 has to answer is the kinds of the bottom (may a call of the allocator, an intrinsic, a raw pointer in `std` count as running nothing of ours?), and not single functions.
 
+### What could go wrong with each line (for the owner)
+
+**A "yes" trusts what the compiler and the allocator do by themselves, and not a function.** `HashMap::get` would still be read. Its `unsafe` blocks would be read like other code, and each `T: Hash`, closure or drop in them stays a question to our call. So code of ours that `std` runs openly is found with a yes too. What a yes can miss is code that is run without a trace in the source of `std`. The third column is the list of those cases.
+
+| Line | Pieces more | What could run ours all the same | What guards it | My advice |
+|---|---|---|---|---|
+| **0. `discriminant_value` and arithmetic intrinsics**: `Ordering::is_lt`, `cmp` of numbers | part of line 1 | Nothing. It reads a number, or makes one | A closed list of the intrinsics by name. An unknown one stays open. `<`, `max` and `min` of our own types end here | Yes |
+| **1. `unsafe` on pointers**: `String: PartialEq`, `Vec: Deref`, `slice::iter`, `Option::take` | 6,517 | A pointer with its type taken away: `*const ()` that is cast back and called, as in a `Waker` or a `dyn`. `drop_in_place(p)` and `ptr::read(p)` run or make a `Drop` of an element | A call through a pointer or `dyn` stays open, as today. `drop_in_place` has to be a step, the drop of its `T`. `transmute` and a cast to a `fn` stay open. Programs: `drop_waker`, `outside_wake_by_table`, `drop_behind_reference_only` | Yes, with these three rules |
+| | | A panic inside (`x[i]`, `unwrap`): the **hook** of `set_hook`, then drops of what is alive | As in our own code: "can panic" stays in the answer, and the report lists who sets a hook. Program: `outside_panic_hook_from_before` | |
+| **2. The allocator**: `String: Clone`, `Vec: Drop` | 6,354 | Our own **`#[global_allocator]`**, or that of any package in the program. For a library, one in a program that we never see | Only "yes" if no read package has the attribute. If one has it, or a package is not read, each allocation leads to its `alloc`. A library gets the sentence "with the allocator of `std`". Program: `outside_global_allocator` | Yes, but the guard first |
+| | | Too little memory: `handle_alloc_error` ends the program. Its hook needs nightly | A nightly attribute or `set_alloc_error_hook` in the program leaves it open | |
+| | | **`Drop` of an element**: of a `Vec<Own>`, of a key | The drop of a `T` is a question, as above. Program: `drop_items_inside_std` | |
+| **3. Atomics**: `Arc: Clone`, `Arc: Drop` | 656 | `Arc: Drop` drops our value if it is the last. ploke cannot know if it is | It counts as dropped, always. The atomic number itself runs nothing | Yes |
+| **4. `HashMap`, `HashSet`** | 408 | Our own **`Hash`, `Eq`, `Borrow`**, and our own **`Hasher` or `BuildHasher`** | Questions to our types, as built for `Option`. `hashbrown` has to be read like `std`. Programs: `outside_hasher_of_builder`, `outside_borrowed_key` | Yes, after 1 and 2 |
+| | | `RandomState::new` asks the system for random numbers | It is foreign code, so a line for `getrandom`: "reads, changes nothing" | That line is a decision of its own |
+| `BTreeMap` (in 1 and 2) | | Our own **`Ord` or `Borrow`**, also one that breaks the rules of `Ord`. It can make the map wrong, but not run other code | `key.cmp(k.borrow())` is a question | As 1 and 2 |
+| **A closure** (in all) | | `retain(\|x\| ..)`, `sort_by`: it is run by `std` | It counts as run where it stands in our code, as today. A `fn` pointer or a parameter of ours stays open | No decision needed |
+
+Two things that a yes does not settle:
+
+- **Trust in `unsafe` itself.** If a block of `std` has a fault, anything can happen. The same is true for rustc. Nothing in ploke can guard it.
+- **Special impls.** About 140 functions of `core`, `alloc` and `std` are `default fn`. Which one runs depends on the type, and ploke leaves all of them open. Among them are the ways to compare, clone and search slices, and `to_string`. So `String: PartialEq`, `Vec: Clone` and `slice::contains` need H3 **and** this choice. It is my work and no decision: rustc's rule is `specialization_graph`, `Ancestors::leaf_def`.
+
 ## The bottom: what a second tool does (2027-01-01)
 
 The check of another agent that is built on rustc ("The deny list through rustc: dependency graph", a Claude doc; its code is not on our GitHub, this is from its text) has such a list, `bottom.txt`, in use. For box H3, which still waits for the owner:
