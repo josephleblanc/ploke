@@ -15,6 +15,10 @@ use crate::parser::nodes::MacroKind;
 /// A path that starts with the name of a dependency: `["serde", "de", "Error"]`.
 pub type OutsidePath = Vec<String>;
 
+/// What `format_args!` makes names items of this module. It is private, and rustc does not ask that of its own macros: for it
+/// they are language items.
+pub(crate) const FORMAT: [&str; 3] = ["core", "fmt", "rt"];
+
 /// The names of a library that other packages can use.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Exports {
@@ -277,7 +281,7 @@ impl<'a> ModuleNames<'a> {
             if !self.tree.paths_from_root()
                 && let Some((name, inside)) = after.split_first()
             {
-                match self.crate_root(name) {
+                match self.root_after_colons(name, is_use) {
                     Some(root) => (place, rest, is_first) = (root, inside, false),
                     None => return Ok(vec![without_self(after)]),
                 }
@@ -520,6 +524,14 @@ impl<'a> ModuleNames<'a> {
         };
         let mut seen = FxHashSet::from_iter([root.module]);
         let mut open = vec![root];
+        if self.index.is_std() && self.index.own_library.as_deref() == Some(FORMAT[0]) {
+            let mut modules = self.tree.modules().values();
+            let of_format = modules.find(|own| {
+                let names = own.path.iter().skip(1);
+                !own.is_decl() && names.eq(FORMAT[1..].iter())
+            });
+            open.extend(of_format.map(|own| self.at(own.id)));
+        }
         while let Some(place) = open.pop() {
             let offers = self.offered_by(place, &mut FxHashMap::default())?;
             let (mut offered, more) = offers.with_hidden();
@@ -583,8 +595,22 @@ impl<'a> ModuleNames<'a> {
         let mut private: BTreeSet<(String, Hidden)> = BTreeSet::new();
         let has_globs = place.globs(user).into_iter().any(|id| is_public(id.into()));
         for (name, ids) in place.all_named(user) {
-            // Macros are not items of their module: see `add_macros`.
-            let ids = ids.filter(|id| !matches!(id, PrimaryNodeId::Macro(_)));
+            let ids: Vec<_> = ids.collect();
+            for id in &ids {
+                if let PrimaryNodeId::Macro(own) = id
+                    && let Some(node) = self.index.macro_rules.get(own)
+                    && self.index.is_item_macro(node)
+                    && node.is_exported()
+                {
+                    hidden.insert((name, Some(Namespace::Macro)));
+                    let targets = offered.entry(name.to_string()).or_default();
+                    targets.push(ExportTo::Macro(Importable::Item(*id)));
+                }
+            }
+            // Other macros are not items of their module: see `add_macros`.
+            let ids = ids
+                .into_iter()
+                .filter(|id| !matches!(id, PrimaryNodeId::Macro(_)));
             for id in ids.filter(|id| !self.is_off_for_others(*id)) {
                 let mut is_outside = false;
                 for namespace in Namespace::ALL {
@@ -708,6 +734,7 @@ impl<'a> ModuleNames<'a> {
     fn add_macros(&self, offered: &mut Offered) {
         let macros = self.index.graph.macros().iter();
         let is_there = |id| self.has(id) && !self.is_off_for_others(id);
+        let macros = macros.filter(|node| !self.index.is_item_macro(node));
         for node in macros.filter(|node| is_there(node.id.into())) {
             let is_procedural = matches!(node.kind, MacroKind::ProcedureMacro { .. });
             if (is_procedural || node.is_exported())

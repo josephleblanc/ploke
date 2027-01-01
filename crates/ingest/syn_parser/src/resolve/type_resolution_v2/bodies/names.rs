@@ -1482,10 +1482,8 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                     PrimaryNodeId::TypeAlias(id) if is_type => Some(BodyTargetId::TypeAlias(id)),
                     // `Alias { .. }` makes the struct behind it.
                     PrimaryNodeId::TypeAlias(_) => {
-                        match self.type_at_end(&end, None, Missing::Open)? {
-                            Ty::Item(TypeKey::Own(id), _) => Some(id.into()),
-                            _ => None,
-                        }
+                        let ty = self.type_at_end(&end, None, Missing::Open)?;
+                        self.names.impls.own_def(&ty).map(Into::into)
                     }
                     _ => None,
                 };
@@ -1496,8 +1494,11 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             }
             // `Self(1)`
             End::OwnSelf | End::Header(_) => {
-                match self.type_at_end(&end, None, Missing::Open)? {
-                    Ty::Item(TypeKey::Own(id), _) => Leads::one(LeadTo::Item(id.into())),
+                let ty = self.type_at_end(&end, None, Missing::Open)?;
+                if let Some(id) = self.names.impls.own_def(&ty) {
+                    return Ok(Some(Leads::one(LeadTo::Item(id.into()))));
+                }
+                match ty {
                     Ty::Open(_) => Leads::gap(BodyCause::NeedsTypes),
                     // Whatever it is, the header of the impl names it.
                     _ if is_type => return Ok(None),
@@ -1657,13 +1658,11 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
     }
 
     fn variant(&self, ty: &Ty, name: &str, namespace: Namespace) -> Option<VariantNodeId> {
-        match ty {
-            Ty::Item(TypeKey::Own(OrdinaryTypeDefId::Enum(id)), _) => {
-                match self.variants_of(*id, name, namespace)[..] {
-                    [End::Own(Importable::Variant(id))] => Some(id),
-                    _ => None,
-                }
-            }
+        match self.names.impls.own_def(ty) {
+            Some(OrdinaryTypeDefId::Enum(id)) => match self.variants_of(id, name, namespace)[..] {
+                [End::Own(Importable::Variant(id))] => Some(id),
+                _ => None,
+            },
             _ => None,
         }
     }
@@ -1828,8 +1827,8 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                     },
                     PathStart::Type(_) | PathStart::Trait { .. } => self.type_in(path, 1)?,
                 };
-                let of = match named {
-                    Ty::Item(TypeKey::Own(OrdinaryTypeDefId::Enum(own)), _) if own == home => named,
+                let of = match self.names.impls.own_def(&named) {
+                    Some(own) if own == home.into() => named,
                     _ => {
                         let args = self.args(args.of.or(args.own))?;
                         self.names.impls.item_type(home.into(), args, open)?

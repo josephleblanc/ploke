@@ -1,6 +1,20 @@
 #![no_core]
 //! A few items as they are declared in `core`, without what stands around them.
 
+extern crate self as core;
+
+pub mod fmt {
+    mod rt {
+        pub struct Argument<'a> {
+            of: &'a u8,
+        }
+        impl Argument<'_> {
+            pub const fn new_display<T: crate::marker::Copy>(x: &T) -> Argument<'_> {}
+            pub fn show(&self) {}
+        }
+    }
+}
+
 pub mod marker {
     #[lang = "sized"]
     #[rustc_deny_explicit_impl]
@@ -39,6 +53,10 @@ pub mod clone {
     }
 }
 
+pub mod pin {
+    pub macro pin($value:expr $(,)?) { $value }
+}
+
 pub mod cmp {
     pub trait PartialEq<Rhs: ?Sized = Self> {
         fn eq(&self, other: &Rhs) -> bool;
@@ -46,6 +64,16 @@ pub mod cmp {
 }
 
 pub mod ops {
+    pub enum ControlFlow<B, C = ()> { Continue(C), Break(B) }
+    pub trait Try: FromResidual {
+        type Output;
+        type Residual;
+        fn from_output(output: Self::Output) -> Self;
+        fn branch(self) -> ControlFlow<Self::Residual, Self::Output>;
+    }
+    pub trait FromResidual<R = <Self as Try>::Residual> {
+        fn from_residual(residual: R) -> Self;
+    }
     pub trait Drop {
         fn drop(&mut self);
     }

@@ -171,8 +171,7 @@ impl<'a> Impls<'a> {
         let item = known.value_at(path).or_else(|| {
             let (name, around) = path.split_last()?;
             let id = known.trait_at(around)?;
-            let at = known.method(id, name)?;
-            Some(StdItem::OfTrait(id, at as u32))
+            known.item_of_trait(id, name)
         });
         item.map(|item| self.scheme(SchemeOf::Std(item)))
             .transpose()

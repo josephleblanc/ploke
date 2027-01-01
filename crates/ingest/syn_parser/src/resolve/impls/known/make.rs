@@ -39,12 +39,13 @@ use crate::{
             OrdinaryTypeDefId, OrdinaryTypeUseId, ParamData, PrimaryNodeId, StaticNodeId,
             TraitNode, TraitNodeId, TypeDefNode, VariantNodeId,
         },
+        std_source::LINKED,
         type_nodes::TypeNode,
         types::{GenericParamKind, GenericParamNode, VisibilityKind, WherePredicate},
     },
     resolve::{
         module_tree::ModuleTree,
-        unresolved::{BUILTIN_TYPES, Importable},
+        unresolved::{BUILTIN_TYPES, Importable, outside::FORMAT},
     },
 };
 
@@ -152,10 +153,10 @@ fn make(
 }
 
 /// The place of each item in the record.
-struct Numbers {
+pub(super) struct Numbers {
     package: PackageId,
-    types: HashMap<OrdinaryTypeDefId, StdId>,
-    traits: HashMap<TraitNodeId, StdId>,
+    pub(super) types: HashMap<OrdinaryTypeDefId, StdId>,
+    pub(super) traits: HashMap<TraitNodeId, StdId>,
     variants: HashMap<VariantNodeId, (StdId, u32)>,
     functions: HashMap<FunctionNodeId, StdId>,
     consts: HashMap<ConstNodeId, StdId>,
@@ -167,7 +168,7 @@ impl Numbers {
         StdId::new(self.package, number)
     }
 
-    fn of_sources(sources: &[Source<'_>], package: PackageId) -> Self {
+    pub(super) fn of_sources(sources: &[Source<'_>], package: PackageId) -> Self {
         let mut numbers = Self {
             package,
             types: HashMap::new(),
@@ -1049,13 +1050,19 @@ impl<'i, 'a> Maker<'i, 'a> {
         let mut places: HashMap<ModuleNodeId, StdId> = HashMap::new();
         // `std` first, as an item is called by its path there.
         let libraries = match self.is_std() {
-            true => vec!["std", "alloc", "core"],
+            true => ["std", "alloc", "core"].into_iter().chain(LINKED).collect(),
             false => self.shelf.libraries(),
         };
-        for library in libraries {
-            let Some(root) = self.shelf.root(library) else {
-                continue;
-            };
+        let libraries = libraries.into_iter().filter_map(|library| {
+            let root = self.shelf.root(library)?;
+            Some((library.to_string(), root))
+        });
+        let of_format = self.module_at(&FORMAT).filter(|_| self.is_std());
+        let of_format = of_format.map(|module| (FORMAT.join("::"), module));
+        for (library, root) in libraries.chain(of_format) {
+            let library = &library[..];
+            // Only the code of `std` itself can name these.
+            let is_private = LINKED.contains(&library) || library.contains("::");
             let mut next = VecDeque::from([(root, String::new())]);
             let mut place_of = |id: ModuleNodeId, tree: &mut Tree| {
                 *places.entry(id).or_insert_with(|| {
@@ -1088,6 +1095,9 @@ impl<'i, 'a> Maker<'i, 'a> {
                             return Err(internal(format!("what is `{library}::{path}`?")));
                         };
                         items.push(item);
+                        if self.is_std() && is_private {
+                            continue;
+                        }
                         let Some(id) = named.id() else {
                             continue;
                         };
@@ -1129,6 +1139,22 @@ impl<'i, 'a> Maker<'i, 'a> {
             paths.entry(id).or_insert_with(path);
         }
         Ok((tree, Paths(paths)))
+    }
+
+    /// The module at `path`, which starts with the name of the package, whoever can see it.
+    fn module_at(&self, path: &[&str]) -> Option<ModuleNodeId> {
+        let (package, names) = path.split_first()?;
+        let mut sources = self.sources.iter();
+        let (graph, trees) = sources.find(|(graph, _)| {
+            let context = graph.crate_context();
+            context.is_some_and(|context| context.name == *package)
+        })?;
+        let modules = graph.library_tree(trees)?.modules();
+        let own = modules.values().find(|own| {
+            let is_file = !own.is_decl();
+            is_file && own.path.iter().skip(1).eq(names.iter())
+        });
+        own.map(|own| own.id)
     }
 
     /// Where each item is: the library, and the names of the modules with that of the item.

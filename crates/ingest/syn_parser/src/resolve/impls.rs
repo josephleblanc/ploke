@@ -1113,6 +1113,11 @@ impl<'a> Impls<'a> {
         if asks.is_none_or(|asks| asks.normal) {
             unnamed.extend(known.only_tests());
         }
+        let in_code = InCode::read(&graphs, &items, &without)?;
+        let in_code = match known.is_for_itself() {
+            true => in_code.without_unread(),
+            false => in_code,
+        };
         let mut impls = Self {
             links,
             own: Vec::new(),
@@ -1124,7 +1129,7 @@ impl<'a> Impls<'a> {
             unread: Unread::default(),
             functions: HashMap::new(),
             methods: methods::Methods::default(),
-            in_code: InCode::read(&graphs, &items, &without)?,
+            in_code,
             has_users: true,
             unnamed,
             release_doubt: None,
@@ -1166,6 +1171,11 @@ impl<'a> Impls<'a> {
             // No lookup finds it, but its own code is read, and that asks where a method is.
             if off.contains(&node.id.into()) {
                 impls.methods.add_items(node);
+            }
+            // The record has it.
+            if known.is_for_itself() {
+                impls.methods.add_items(node);
+                continue;
             }
             if !items.contains(&node.id.into()) {
                 continue;
@@ -2035,7 +2045,7 @@ impl<'a> Impls<'a> {
     /// The trait `id` with `args` for its parameters.
     pub fn trait_with(&self, id: TraitNodeId, args: Vec<Arg>) -> TraitRef {
         TraitRef {
-            key: TraitKey::Own(id),
+            key: self.links.known.own_trait_key(id),
             args,
             lives: lives::Lives::NONE,
         }

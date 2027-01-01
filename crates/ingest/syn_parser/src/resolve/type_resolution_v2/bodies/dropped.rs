@@ -158,10 +158,7 @@ impl Walk<'_> {
         let code = self.code;
         let is_value = match &code[id] {
             Expr::Path(path) => {
-                self.path(*path);
-                if let [name] = &code[*path].names[..] {
-                    self.seen.used.push((id, *name));
-                }
+                self.name(id, *path);
                 self.names.contains(&code.place_of(*path))
             }
             Expr::Block(BlockKind::Async { is_move }, block) => {
@@ -217,7 +214,12 @@ impl Walk<'_> {
             }
             Expr::Call(call) => {
                 let call = &code[*call];
-                self.expr(call.callee);
+                match &code[call.callee] {
+                    // Its name makes no value that is dropped. All names that one macro call makes have one place, so `names`
+                    // can have this place for another name.
+                    Expr::Path(path) => self.name(call.callee, *path),
+                    _ => self.expr(call.callee),
+                }
                 self.all(&call.args);
                 true
             }
@@ -325,6 +327,13 @@ impl Walk<'_> {
             (true, true) => self.keep(CodeValue::Expr(id)),
             (true, false) => self.found.given.push(id),
             (false, _) => {}
+        }
+    }
+
+    fn name(&mut self, id: ExprId, path: PathId) {
+        self.path(path);
+        if let [name] = &self.code[path].names[..] {
+            self.seen.used.push((id, *name));
         }
     }
 

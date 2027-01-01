@@ -31,7 +31,7 @@ const MOST_CAUSES: usize = 40;
 const FOLDER: &str = "PLOKE_XTASK_PACKAGES";
 
 #[derive(Default)]
-struct Calls {
+pub(super) struct Calls {
     all: usize,
     complete: usize,
     types: Types,
@@ -62,7 +62,7 @@ impl Calls {
         Ok(calls)
     }
 
-    fn add(&mut self, code: &CodeReport<'_>, graph: &ParsedCodeGraph, package: &str) {
+    pub(super) fn add(&mut self, code: &CodeReport<'_>, graph: &ParsedCodeGraph, package: &str) {
         code.bodies.iter().for_each(|body| self.types.add(body));
         for body in &code.bodies {
             for (_, types) in body.types.erased() {
@@ -126,7 +126,7 @@ impl Calls {
         }
     }
 
-    fn print(&self, name: &str) {
+    pub(super) fn print(&self, name: &str) {
         let Self {
             all,
             complete,
@@ -169,7 +169,7 @@ impl Calls {
     }
 }
 
-fn text(cause: &BodyCause) -> Option<String> {
+pub(super) fn text(cause: &BodyCause) -> Option<String> {
     match cause {
         BodyCause::NoType(gap) => match &**gap {
             TypeGap::Doubt(text) => Some(format!("no type: {text}")),
@@ -180,7 +180,7 @@ fn text(cause: &BodyCause) -> Option<String> {
     }
 }
 
-fn print(counts: &BTreeMap<String, usize>) {
+pub(super) fn print(counts: &BTreeMap<String, usize>) {
     let sorted = counts
         .iter()
         .sorted_by_key(|(name, count)| (usize::MAX - **count, *name));

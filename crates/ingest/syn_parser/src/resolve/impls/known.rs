@@ -31,6 +31,7 @@ mod file;
 mod index;
 mod items;
 mod kept;
+mod keys;
 mod make;
 mod names;
 mod packages;
@@ -373,6 +374,8 @@ pub(super) struct Known {
     by_own_trait: HashMap<TraitNodeId, ByHead<StdId>>,
     /// The packages that are the library, if some of their items are not in `ours`.
     itself: Vec<PackageId>,
+    /// Only for the code of the standard library itself.
+    keys: Option<Arc<keys::Keys>>,
 }
 
 /// A package and all that it depends on. Only these can it name.
@@ -768,6 +771,7 @@ impl Known {
             ours: None,
             by_own_trait: HashMap::new(),
             itself: Vec::new(),
+            keys: None,
         }
     }
 
@@ -1667,6 +1671,7 @@ impl Known {
         let records = records.filter_map(|(record, _)| record.as_deref());
         records
             .flat_map(|record| record.index.items(ty, name))
+            .chain(self.private_items(ty, name))
             .collect()
     }
 
@@ -1995,7 +2000,8 @@ impl Known {
             Some(own) => own == name,
             None => name.parse() == Ok(*at),
         })?;
-        let is_open = self.record(id).is_whole && field.is_public && field.variant.is_none();
+        let is_seen = field.is_public || self.is_for_itself();
+        let is_open = self.record(id).is_whole && is_seen && field.variant.is_none();
         let put = |leaf: Leaf<'_>| put_in(&of.params, args, &leaf);
         is_open.then(|| field.ty.replace(&put))
     }
@@ -2018,7 +2024,7 @@ impl Known {
         let put = |leaf: Leaf<'_>| put_in(&of.params, args, &leaf);
         let fields = of.fields.iter().filter(|field| field.variant == number);
         let fields = fields.map(|field| {
-            let is_open = variant.is_some() || field.is_public;
+            let is_open = variant.is_some() || field.is_public || self.is_for_itself();
             is_open.then(|| (field.name.clone(), field.ty.replace(&put)))
         });
         let is_whole = self.record(id).is_whole;
@@ -2092,13 +2098,19 @@ impl Known {
         methods.position(|method| method.name == name)
     }
 
-    pub(super) fn declares_item(&self, id: StdId, name: &str) -> bool {
-        let mut consts = self.trait_of(id).consts.iter();
-        self.method(id, name).is_some() || consts.any(|own| own.name == name)
+    /// The method or constant `name` of a trait.
+    pub(super) fn item_of_trait(&self, id: StdId, name: &str) -> Option<StdItem> {
+        let method = self.method(id, name);
+        let method = method.map(|at| StdItem::OfTrait(id, at as u32));
+        method.or_else(|| {
+            let mut consts = self.trait_of(id).consts.iter().zip(0..);
+            let (_, at) = consts.find(|(own, _)| own.name == name)?;
+            Some(StdItem::ConstOfTrait(id, at))
+        })
     }
 
-    pub(super) fn method_name(&self, id: StdId, at: usize) -> &str {
-        &self.trait_of(id).methods[at].name
+    pub(super) fn declares_item(&self, id: StdId, name: &str) -> bool {
+        self.item_of_trait(id, name).is_some()
     }
 
     pub(super) fn is_deref(&self, key: &TraitKey) -> bool {

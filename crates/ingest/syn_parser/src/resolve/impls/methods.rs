@@ -414,7 +414,7 @@ impl<'a> Methods<'a> {
         for own in AssocNode::of_impl(node) {
             let is_known = match of_trait {
                 TraitKey::Own(_) => true,
-                TraitKey::Std(id) => known.method(*id, own.name()).is_some(),
+                TraitKey::Std(id) => known.declares_item(*id, own.name()),
                 TraitKey::Outside { .. } | TraitKey::Unnamed(_) => false,
             };
             if !is_known {
@@ -467,14 +467,15 @@ enum Candidate<'a> {
 #[derive(Clone, Copy)]
 enum TraitMethod<'a> {
     Own(TraitNodeId, AssocNode<'a>),
-    Std(StdId, usize),
+    /// It is in this trait.
+    Std(StdId, StdItem),
 }
 
 impl TraitMethod<'_> {
     fn is_of(self, method: &Method) -> bool {
         match self {
             Self::Own(_, node) => method.declared == Declared::Here(node.id()),
-            Self::Std(id, at) => method.of_std == Some(StdItem::OfTrait(id, at as u32)),
+            Self::Std(_, item) => method.of_std == Some(item),
         }
     }
 }
@@ -797,7 +798,8 @@ impl<'a> Impls<'a> {
     }
 
     fn add_here(&self, site: &mut CodeSite<'a>, here: &TraitsHere) {
-        let own = here.own.iter().map(|id| TraitKey::Own(*id));
+        let known = self.links.known;
+        let own = here.own.iter().map(|id| known.own_trait_key(*id));
         self.add_to_site(
             site,
             own,
@@ -834,7 +836,8 @@ impl<'a> Impls<'a> {
         globs: &[OutsideGlob],
     ) -> CodeSite<'a> {
         let mut site = site.clone();
-        let own = traits.iter().map(|id| TraitKey::Own(*id));
+        let known = self.links.known;
+        let own = traits.iter().map(|id| known.own_trait_key(*id));
         self.add_to_site(&mut site, own, outside.iter(), globs.iter());
         site
     }
@@ -1352,7 +1355,7 @@ impl<'a> Impls<'a> {
         // The impl of a trait of `std` can be ours: `lamp.clone()`.
         let known = self.links.known;
         let has_it = |key: &TraitKey| {
-            matches!(key, TraitKey::Std(id) if known.method(*id, name).is_some())
+            matches!(key, TraitKey::Std(id) if known.declares_item(*id, name))
                 || self.more_items(key).is_some()
         };
         let of_bounds = |goal: &Goal| matches!(goal, Goal::Has(_, of) if has_it(&of.key));
@@ -1860,15 +1863,20 @@ impl<'a> Impls<'a> {
                 let (_, node) = same.iter().find(|(own, _)| own == id)?;
                 Some(TraitMethod::Own(*id, *node))
             }
-            TraitKey::Std(id) => Some(TraitMethod::Std(*id, self.links.known.method(*id, name)?)),
+            TraitKey::Std(id) => {
+                let item = self.links.known.item_of_trait(*id, name)?;
+                Some(TraitMethod::Std(*id, item))
+            }
             TraitKey::Outside { .. } | TraitKey::Unnamed(_) => None,
         }
     }
 
     /// Whether the crate can use it without a feature that it does not name.
     fn is_offered(&self, item: StdItem, search: &Search<'_, 'a>) -> bool {
-        let feature = self.links.known.feature_of(item);
-        search.has_unstable || feature.is_none_or(|name| self.scopes.has_feature(name))
+        let known = self.links.known;
+        let feature = known.feature_of(item);
+        let can_use = |name| known.is_for_itself() || self.scopes.has_feature(name);
+        search.has_unstable || feature.is_none_or(can_use)
     }
 
     /// Whether the code may name this item of the impl.
@@ -1888,10 +1896,8 @@ impl<'a> Impls<'a> {
     ) -> Found<Option<Fit>> {
         let of_std = match candidate {
             Candidate::OfStd(item) => Some(*item),
-            Candidate::Bound(_, _, TraitMethod::Std(id, at))
-            | Candidate::Trait(_, TraitMethod::Std(id, at)) => {
-                Some(StdItem::OfTrait(*id, *at as u32))
-            }
+            Candidate::Bound(_, _, TraitMethod::Std(_, item))
+            | Candidate::Trait(_, TraitMethod::Std(_, item)) => Some(*item),
             _ => None,
         };
         if of_std.is_some_and(|item| !self.is_offered(item, search)) {
@@ -2114,7 +2120,7 @@ impl<'a> Impls<'a> {
         is_bound: bool,
     ) -> Found<Option<Fit>> {
         let of_std = match method {
-            TraitMethod::Std(id, at) => Some(StdItem::OfTrait(id, at as u32)),
+            TraitMethod::Std(_, item) => Some(item),
             TraitMethod::Own(..) => None,
         };
         let (receiver, output, declared) = match method {
@@ -2130,7 +2136,7 @@ impl<'a> Impls<'a> {
                     Declared::Here(node.id()),
                 )
             }
-            TraitMethod::Std(id, at) => {
+            TraitMethod::Std(id, item) => {
                 let known = self.links.known;
                 // As in rustc, whoever has written the name decides, and not the crate that has the call
                 // (`method_name.span.edition()` in `rustc_hir_typeck/src/method/probe.rs`).
@@ -2139,7 +2145,6 @@ impl<'a> Impls<'a> {
                 if !search.is_path && known.is_hidden(id, own, edition) {
                     return Ok(None);
                 }
-                let item = StdItem::OfTrait(id, at as u32);
                 let around = Some((&subject, &of_trait));
                 let of = self.signature_of_std(solver, item, search.args, around);
                 let path = with_name(known.trait_of(id).full_path(), search.name);
@@ -2168,9 +2173,7 @@ impl<'a> Impls<'a> {
                         let default = node.has_default().then_some(Runs::One(node.id()));
                         (node.name(), default)
                     }
-                    TraitMethod::Std(id, at) => {
-                        (self.links.known.method_name(id, at), Some(Runs::Outside))
-                    }
+                    TraitMethod::Std(..) => (search.name, Some(Runs::Outside)),
                 };
                 let known = match by {
                     By::Impl(ImplKey::Own(id)) => match self.given_by(id, name) {

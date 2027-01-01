@@ -193,6 +193,16 @@ impl InCode {
         }
     }
 
+    /// For code of the standard library. Its reader has refused all that could hide an impl or trait and is in no closed list:
+    /// see `std_source/gaps.rs`.
+    pub(super) fn without_unread(self) -> Self {
+        Self {
+            unread: Vec::new(),
+            open_traits: Vec::new(),
+            ..self
+        }
+    }
+
     /// An item of a trait that only one of two builds has.
     pub(super) fn add_name(&mut self, name: &str) {
         self.names.insert(name.to_string());

@@ -848,7 +848,25 @@ impl<'a> Impls<'a> {
         }
     }
 
-    /// `x?`. `Try` is not stable, so these are all types that have it.
+    /// `x?` in the code of `std`, which can say `R: Try`.
+    fn tried_by_trait(&self, solver: &mut Solver<'_, 'a>, of: &Ty, given: &Ty) -> Found<Outcome> {
+        let mut running = Running::default();
+        let _ = self.asked(solver, of, ("ops::Try", "branch"), None, &mut running)?;
+        let of_trait = self.trait_for("ops::Try", None, of);
+        let (residual, gaps) = self.given(solver, of, &of_trait, "Residual")?;
+        match (given, &gaps[..]) {
+            (Ty::Open(id), _) => running.doubt([Doubt::Type(*id)]),
+            (_, []) => {
+                let named = ("ops::FromResidual", "from_residual");
+                let _ = self.asked(solver, given, named, Some(&residual), &mut running)?;
+            }
+            _ => running.doubt(gaps),
+        }
+        let value = self.given(solver, of, &of_trait, "Output")?;
+        Ok(Outcome::new(running, value))
+    }
+
+    /// `x?`. `Try` is not stable, so in all packages but `std` these are all types that have it.
     fn tried(&self, solver: &mut Solver<'_, 'a>, of: &Ty, given: &Ty) -> Found<Outcome> {
         let known = self.links.known;
         let of_std = |path: &str, inner: &Ty| {
@@ -874,6 +892,9 @@ impl<'a> Impls<'a> {
                 },
                 _ => return Ok(Outcome::unknown(self.no_try(inner))),
             },
+            _ if known.is_for_itself() && !matches!(of, Ty::Open(_)) => {
+                return self.tried_by_trait(solver, of, given);
+            }
             _ => return Ok(Outcome::unknown(self.no_try(of))),
         };
         let mut running = Running::default();

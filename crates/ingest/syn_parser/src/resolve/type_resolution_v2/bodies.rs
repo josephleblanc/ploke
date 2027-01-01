@@ -470,8 +470,8 @@ fn members_of(
                 variants.insert(node.id.into(), node);
                 (node.id.into(), node.id.into())
             }
-            TypeDefNode::TypeAlias(node) => match impls.type_of(node.id.into())? {
-                Ty::Item(TypeKey::Own(id), _) if !elsewhere.has(id.into()) => (id, node.id.into()),
+            TypeDefNode::TypeAlias(node) => match impls.own_def(&impls.type_of(node.id.into())?) {
+                Some(id) if !elsewhere.has(id.into()) => (id, node.id.into()),
                 _ => continue,
             },
         };

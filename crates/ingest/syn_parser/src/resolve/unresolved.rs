@@ -478,6 +478,21 @@ impl<'a> GraphIndex<'a> {
 }
 
 impl GraphIndex<'_> {
+    /// Whether this is code of the standard library itself.
+    fn is_std(&self) -> bool {
+        let context = self.graph.crate_context.as_ref();
+        context.is_some_and(|context| context.cfg.is_std())
+    }
+
+    /// Whether it is a `pub macro name`, which only the standard library has. Its module has it, as any other item.
+    fn is_item_macro(&self, node: &MacroNode) -> bool {
+        let mut attributes = node.attributes.iter();
+        self.is_std()
+            && node.kind == MacroKind::DeclarativeMacro
+            && node.visibility != VisibilityKind::Inherited
+            && !attributes.any(|own| own.name == "macro_export")
+    }
+
     /// Whether `name` is a primitive type and nothing in the package has that name, so that there is nothing
     /// to look up.
     pub(super) fn is_plain_primitive(&self, name: &str) -> bool {
@@ -605,10 +620,12 @@ impl<'a> ModuleNames<'a> {
                     .entry(node.name.as_str())
                     .or_default()
                     .push(*node);
-                if !node.is_exported() {
-                    continue;
+                if !index.is_item_macro(node) {
+                    if !node.is_exported() {
+                        continue;
+                    }
+                    scope = Scope::Module(tree.root());
                 }
-                scope = Scope::Module(tree.root());
             }
             if let PrimaryNodeId::Import(id) = target
                 && index.imports.get(id).is_some_and(|import| import.is_glob)
@@ -896,6 +913,15 @@ impl<'a> ModuleNames<'a> {
         }
     }
 
+    /// The same for `::name`. In the code of `std` that is always looked up in its record, also `::core` in `core`: `format!`
+    /// leads to `::core::fmt::rt`, which is private, and rustc does not ask that of its own macros.
+    fn root_after_colons(&'a self, name: &str, is_use: bool) -> Option<Place<'a>> {
+        match !is_use && self.index.is_std() {
+            true => None,
+            false => self.crate_root(name),
+        }
+    }
+
     /// The same for the crate that an `extern crate` line names.
     pub(super) fn root_of_extern_crate(&'a self, import: &ImportNode) -> Option<Place<'a>> {
         match import.source_path().first()?.as_str() {
@@ -927,7 +953,10 @@ impl<'a> ModuleNames<'a> {
             true => Some(self.at(self.tree.root())),
             false => Some(user),
         };
-        let root = self.crate_root(name);
+        let root = match is_global {
+            true => self.root_after_colons(name, skip.is_some()),
+            false => self.crate_root(name),
+        };
         if let Some(place) = place {
             let is_crate = root.is_some() || self.is_crate_name(name);
             if !is_crate || !place.lookup(name, Namespace::Type, user, skip)?.is_empty() {
@@ -1366,7 +1395,7 @@ impl<'a> ModuleNames<'a> {
             if !self.tree.paths_from_root()
                 && let Some(name) = names.next()
             {
-                match self.crate_root(name) {
+                match self.root_after_colons(name, skip.is_some()) {
                     Some(root) => place = root,
                     None => return Ok(Cause::OtherCrate(name.to_string())),
                 }

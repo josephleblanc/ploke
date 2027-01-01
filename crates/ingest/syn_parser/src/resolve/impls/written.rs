@@ -47,11 +47,16 @@ impl<'a> Impls<'a> {
         let links = &self.links;
         let args = links.with_missing(None, params, args, &inside, None, missing)?;
         let TypeDefNode::TypeAlias(node) = node else {
-            return Ok(Ty::Item(TypeKey::Own(id), args));
+            return Ok(Ty::Item(links.known.type_key(id), args));
         };
         let args = by_param(params, &args);
         let ty = links.lower(node.type_id, &inside)?;
         Ok(ty.replace(&|leaf| known_in(&args, leaf)))
+    }
+
+    /// The item of the package that `ty` is.
+    pub fn own_def(&self, ty: &Ty) -> Option<OrdinaryTypeDefId> {
+        self.links.known.own_def(ty)
     }
 
     /// Whether the standard library has `path`, of which the last `count` names start with that of a built-in type. `None`
@@ -86,7 +91,7 @@ impl<'a> Impls<'a> {
         let links = &self.links;
         let args = links.with_missing(None, params, args, &inside, subject, missing)?;
         Ok(TraitRef {
-            key: TraitKey::Own(id),
+            key: links.known.own_trait_key(id),
             args,
             lives: Lives::NONE,
         })

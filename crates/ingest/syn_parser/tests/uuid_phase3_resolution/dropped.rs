@@ -52,6 +52,7 @@ fn dropped_by(value: &str) -> Vec<&str> {
         "inner(A)" | "_: parameter" | "b: parameter" => vec!["B"],
         "a: parameter" | "c()" => vec!["A"],
         "new::<Later>().await" => vec!["Output"],
+        "own!()" => vec!["D"],
         _ if value.starts_with("Pair {") || value == "new::<Pair>()" => vec!["A", "B"],
         _ => {
             let name = value.strip_prefix("new::<").unwrap_or(value);
@@ -269,4 +270,10 @@ fn what_a_closure_takes() {
             "{code}"
         );
     }
+}
+
+#[test]
+fn the_name_of_a_called_function_is_no_value() {
+    // All that the macro makes has the place of its call, also `GUARD`.
+    check(&["fn ask() { macro_rules! own { () => { take(GUARD) } } own!(); } => own!(); own!()"]);
 }
