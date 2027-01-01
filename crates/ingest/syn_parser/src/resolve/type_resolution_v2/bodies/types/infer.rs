@@ -1172,7 +1172,7 @@ impl<'a> Typing<'_, 'a, '_> {
         &mut self,
         (of, ty, refs): (ExprId, TyAt, usize),
         count: usize,
-    ) -> Found<Callee> {
+    ) -> Found<Result<Callee, TypeGap>> {
         let callee = of;
         let of = self.tree(ty);
         let (steps, end) = match self.impls.steps(&self.site, &of)? {
@@ -1197,23 +1197,26 @@ impl<'a> Typing<'_, 'a, '_> {
                 } => {
                     let gap = self.gap_from(&doubts);
                     self.turned.insert(callee, Turned::Steps(gap.clone()));
-                    return Ok(Callee::unknown(self.hole(gap)));
+                    return Ok(Err(gap));
                 }
                 Holds::Yes | Holds::Maybe { .. } => {}
             }
-            if at > 0 {
-                let by = vec![Adjust::Deref; refs + at];
-                self.turned.insert(callee, Turned::By(by));
-            }
+            match at {
+                0 => self.turned.remove(&callee),
+                _ => {
+                    let by = vec![Adjust::Deref; refs + at];
+                    self.turned.insert(callee, Turned::By(by))
+                }
+            };
             let output = self.given_by(own, ("ops::FnOnce", Some(input)), "Output");
             self.settle()?;
-            return Ok(Callee {
+            return Ok(Ok(Callee {
                 inputs: Some(inputs),
                 ..Callee::unknown(output)
-            });
+            }));
         }
         self.turned.insert(callee, Turned::Steps(end.clone()));
-        Ok(Callee::unknown(self.hole(end)))
+        Ok(Err(end))
     }
 
     /// The head of `ty`. If it is open, first the goals are asked, as rustc does where it needs a type.
@@ -1241,7 +1244,7 @@ impl<'a> Typing<'_, 'a, '_> {
             let waiting = &self.unknowns.waiting;
             let all = waiting.iter().filter_map(|own| match &own.what {
                 What::Goal(goal) => Some(goal.clone()),
-                What::Convert(_) | What::Join(_) => None,
+                What::Convert(_) | What::Join(_) | What::Look(_) => None,
             });
             let all: Vec<_> = all.collect();
             for goal in all {
