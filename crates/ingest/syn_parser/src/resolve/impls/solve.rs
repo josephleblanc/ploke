@@ -1832,7 +1832,10 @@ impl<'s, 'a> Solver<'s, 'a> {
         }
         let parts = match ty {
             Ty::Item(TypeKey::Own(id), args) => {
-                let unread: Vec<_> = impls.macros_on(*id).map(Doubt::Macro).collect();
+                let unread: Vec<_> = impls
+                    .macros_on(*id, &of_trait.key)
+                    .map(Doubt::Macro)
+                    .collect();
                 if !unread.is_empty() {
                     return Ok(Choice::Maybe(unread));
                 }

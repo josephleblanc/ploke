@@ -378,7 +378,9 @@ impl<'a> Body<'a> {
                 state: &state,
             };
             match self.harmless(&makers, &place) {
-                Ok(all) => all.into_iter().for_each(|one| lowering.is_harmless(one)),
+                Ok(all) => all
+                    .into_iter()
+                    .for_each(|(one, is_known)| lowering.is_harmless(one, is_known)),
                 Err(more) => state.needed.extend(more),
             }
         }
@@ -651,6 +653,9 @@ impl<'a> Body<'a> {
             })?;
             if let Some(found) = around {
                 return self.found(found, name.edition);
+            }
+            if (self.here.iter()).any(|(here, builds)| here.scope.is_open(*builds)) {
+                return Err(NotExpanded::Unsure.into());
             }
         }
         let found = match name.home {

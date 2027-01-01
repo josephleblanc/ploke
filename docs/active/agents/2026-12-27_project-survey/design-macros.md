@@ -243,6 +243,38 @@ thiserror: `impl Error`, `impl Display` if there is `#[error]`, one `impl From<F
 **A departure:** serde writes its impl inside `const _: () = { .. }`. I place it in the module of the type: the block has nothing else, and an impl belongs to its type and trait wherever it stands. The comparison has to know this.
 **Attribute macros** (`#[tokio::main]`, `#[async_trait]`) replace the item. The item stays as written, and the call is recorded with its gap. Today this happens only for `extern` blocks [V, `code_visitor.rs:953-962`]; elsewhere it is a quiet gap.
 
+### When the rules for a macro count (built 2027-01-01)
+
+`KnownMacro` and `ModelledDerive` say what a macro makes, without running it. That was compared with rustc for one source of the macro. A name and a version alone do not say that it is this source, and a macro that is taken for another one gives a wrong "clear".
+
+**From crates.io.** A version there never changes, so name and version are enough if three things hold (`Packages::is_compared`):
+
+1. The package is a finished download of crates.io, and not a guess.
+2. So is each package that it needs, through any number of others, by the lock file. A `[patch]` can put another `syn` below `clap_derive`; the lock file then has no source for it, or the one of a repository. `[replace]` counts the same.
+3. No settings of Cargo put a folder in the place of a registry (`[source.x] directory = ".."`), and none say `paths` or `include`.
+
+Otherwise the macro can make anything. Until 2027-01-01 the derives of `serde` and `thiserror` were expanded by name and version alone: a folder with `serde_derive 1.0.228` in its manifest was enough (programs `taken_name_*` in `tests/rustc_reach/hidden.txt`, two of six were wrongly clear).
+
+**From the workspace.** `ExpectedData`, `GenerateNodeInfo` and `CozoRow` are code of ploke, which a loop edits, and their version stays 0.1.0. So their rules (`ploke-mbe/src/modelled/own.rs`) are tied to a hash in `ModelledDerive::SOURCES`. It is over
+
+- the path and the text of each file in the folder of the package, but for `target`. A link gives no hash;
+- its edition, which can stand in the manifest of the workspace;
+- name, version and checksum of each package that it needs, by the lock file. One that is not from crates.io gives no hash, so a macro that needs another package of the workspace has no rules.
+
+After any change there, also of a comment, what the macro makes is open at once, and the test `the_own_macros_have_the_source_that_was_compared` fails and says what to do. Then somebody has to read the change, follow it in the rules, take each new way through the macro in `ploke-mbe/tests/rustc/own.rs`, have rustc expand that (`make.sh`), and write the new hash. Three things are not in the hash, and have to be looked at before a line is added: the package reads nothing outside of its folder and no variable, it has no features, and the features of `syn` do not change what it makes.
+
+The rules give all that the macro writes: the second struct (`ExpectedLamp`, `LampInfo`), the impls of the built-in derives for it, and the impls for the item and for `Vec<Item>`. Code in the functions is not read, as for `serde`. `#[derive(Debug, Clone, PartialEq)]` in what a macro writes means what it means beside the item; if that is not the derive of `std`, the macro stays open. An `impl` that the user writes into an attribute is open too, for `serde` and `thiserror` as well (`MacroCall::leaves_out_impl`).
+
+**A function under `instrument`** is for its callers what is written: the macro changes the code in the braces and nothing else (`KnownMacro::keeps_signature`, compared word for word with what rustc has after it). That holds for a function or method only, and only if no other attribute macro stands on it or around it. Its own code stays unknown, as the macro adds calls that depend on who listens to `tracing`.
+
+**What a line leaves open.** A known derive makes impls of traits for its own item. So the item has no other method without a trait, no `Drop`, and its fields are those that are written (`Impls::can_implement`). Whether it has a trait stays open for each trait, not only for those in `traits`: the macro writes a path such as `clap::Parser`, and where it is used that can be `pub use crate::Glow as Parser`. A known attribute adds no item to an impl or trait. `async_trait` writes another signature, so what such a method gives back is open, and which method is called is not.
+
+**In the database** a package is stored with what the macro made then. So an edit of the macro, or of the lock file, makes its users outdated (`Database::crates_with_other_macros`).
+
+**Not chosen:** a line by hand without a hash, since it would be wrong after the next edit. Running the macro, which is question 23 of the owner. Reading the code of the macro to see what it can make: what `quote!` gets is known at run time only, and a wrong "cannot make an impl" would be a wrong "clear".
+
+**Open:** the same derives on an item inside a function, which count as a macro that can make anything. ploke does not use them there.
+
 ## 8. Matching, errors and limits
 
 **Matching as rustc does it [K]:** all positions of a rule are followed together, not greedily and without going back. If only a fragment can go on, it is parsed; if two could, that is an error; if a fragment fails to parse, the whole call fails and later rules are not tried. A greedy matcher would take another rule than rustc in some cases, without a word. So the first token test of each fragment ("can this start an expression") has to be rustc's too.
@@ -304,7 +336,8 @@ A definition is compiled when it is first called. A faulty macro that nobody cal
 >
 >   "Can make" is read from the words of the macro and all it mentions, without parsing. It can say yes wrongly, which costs time. It can say no wrongly only if a macro is called by a name that another macro makes; the call that needs it then has the gap `NotInPackage`.
 > - `Ambiguous` is not a gap. The features asked for decide, as Cargo adds them up for this package alone. Something else in a build can ask for more.
-> - `[patch]` in a manifest is not looked at.
+> - A name that nothing gives is that of the prelude (`println!`, `derive(Debug)`, `#[test]`), unless something that is not read goes before the prelude without a word. Two things do: `#[macro_use] extern crate` of a package that is not known in full, and for `name!` a file with `#[macro_use]` that is not found. Then the name is a gap (`Names::before_prelude`, `Scope::is_open`). A `use package::*` that is not read needs no gap, and neither does a macro that is not expanded: if such a one has the name, rustc refuses the program (`maybe_push_ambiguity` in `rustc_resolve/src/ident.rs`: `GlobVsOuter`, `MoreExpandedVsOuter`, E0659).
+> - `[patch]` in a manifest is only looked at where the lock file is not enough to find a package. What it does to the rules for a macro is in section 7.
 
 ## 10. Order of work
 

@@ -235,6 +235,20 @@ mod instrument {
     pub fn boxed(a: u8) -> std::pin::Pin<Box<dyn Future<Output = u8>>> {
         Box::pin(async move { a })
     }
+    #[inline]
+    #[tracing::instrument(skip_all)]
+    #[must_use = "{ a }"]
+    pub(crate) unsafe extern "C" fn raw<'a, T, const N: usize>(
+        mut own: [&'a T; N],
+        #[allow(unused)] _: fn(&T) -> u8,
+    ) -> (usize, impl Fn(&'a T) -> u8 + use<'a, T, N>)
+    where
+        T: ?Sized + 'a,
+        [u8; N]: Sized,
+    {
+        own.reverse();
+        (N, |_| 1)
+    }
     pub struct Lamp;
     pub trait Shine {
         #[tracing::instrument(skip(self))]
@@ -245,6 +259,14 @@ mod instrument {
         #[tracing::instrument(skip(self), fields(self.size = 1))]
         pub async fn method(&mut self, a: u8) -> u8 {
             a
+        }
+        #[tracing::instrument(skip(self))]
+        pub(super) fn by_box<T>(self: Box<Self>, _: Option<&T>) -> Self
+        where
+            Self: Sized,
+            T: std::fmt::Debug,
+        {
+            *self
         }
     }
     impl Shine for Lamp {

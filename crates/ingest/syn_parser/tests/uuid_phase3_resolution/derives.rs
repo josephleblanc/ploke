@@ -7,8 +7,9 @@ use syn_parser::parser::nodes::{
     AnyTypeId, AsAnyNodeId, CallGap, CallOutcome, DerivedBy, DerivedCode, ItemSpan, MacroCall,
 };
 use syn_parser::parser::types::TypeNode;
+use syn_parser::{KnownPackages, parse_crate_with_packages};
 
-use super::dependency_macros::parse as parse_packages;
+use super::dependency_macros::{parse as parse_packages, write_files};
 use super::macro_calls::{names, outcomes, parse};
 
 fn call_of(graph: &ParsedCodeGraph, span: ItemSpan) -> (&MacroCall, &str) {
@@ -183,10 +184,46 @@ fn a_derive_that_makes_nothing_says_why() {
     assert_eq!(path, "derive");
 }
 
-/// The app with this file, and packages named as those of `serde` and `thiserror`. `rival` has a derive with the same
-/// name.
+/// A package as if it came from crates.io: name and version, the rest of its manifest, its code, and what it needs.
+type Download<'a> = (&'a str, &'a str, &'a str, &'a str);
+
+/// `needs`: how the lock file lists what the app needs. `files`: those that are no downloads.
+fn with_downloads(needs: &str, files: &[(&str, &str)], downloads: &[Download]) -> ParsedCodeGraph {
+    let dir = tempfile::tempdir().expect("a folder");
+    let mut lock = format!(
+        "version = 4\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\ndependencies = [{needs}]\n"
+    );
+    for (package, manifest, lib, needs) in downloads {
+        let (name, version) = package.split_once('@').expect("a version");
+        lock += &format!(
+            "[[package]]\nname = \"{name}\"\nversion = \"{version}\"\n\
+             source = \"registry+https://github.com/rust-lang/crates.io-index\"\ndependencies = [{needs}]\n"
+        );
+        let folder = format!("home/registry/src/index.crates.io-1/{name}-{version}");
+        let files = [
+            ("Cargo.toml", &*format!("{package} 2021\n{manifest}")),
+            ("src/lib.rs", lib),
+            (".cargo-ok", "{\"v\":1}"),
+        ];
+        let files = files.map(|(path, text)| (format!("{folder}/{path}"), text));
+        write_files(
+            dir.path(),
+            &files.each_ref().map(|(path, text)| (&**path, *text)),
+        );
+    }
+    write_files(dir.path(), files);
+    write_files(dir.path(), &[("app/Cargo.lock", &lock)]);
+    let known = KnownPackages::in_home(dir.path().join("home"));
+    let output = parse_crate_with_packages(&dir.path().join("app"), &known);
+    output
+        .expect("parses")
+        .extract_merged_graph()
+        .expect("a graph")
+}
+
+/// The app with this file, and packages named as those of `serde` and `thiserror`. `rival` has a derive with the same name.
 fn with_known_packages(lib: &str) -> ParsedCodeGraph {
-    let macros = "proc-macro = true\n";
+    let macros = "[lib]\nproc-macro = true\n";
     let derive = |name: &str, helpers: &str| {
         format!(
             "#[proc_macro_derive({name}, attributes({helpers}))] pub fn derive_{name}\
@@ -194,45 +231,40 @@ fn with_known_packages(lib: &str) -> ParsedCodeGraph {
         )
     };
     let serde = [derive("Serialize", "serde"), derive("Deserialize", "serde")].concat();
-    parse_packages(&[
-        (
-            "app/Cargo.toml",
-            "app 2021\n[dependencies]\nserde = { path = \"../serde\" }\nrival = { path = \"../rival\" }\n\
-             fault = { path = \"../thiserror\", package = \"thiserror\" }\n",
-        ),
-        ("app/src/lib.rs", lib),
-        (
-            "serde/Cargo.toml",
-            "serde@1.0.228 2021\n[dependencies]\nserde_derive = { path = \"../serde_derive\" }\n",
-        ),
-        (
-            "serde/src/lib.rs",
-            "pub use serde_derive::{Deserialize, Serialize};\npub trait Serialize {}\npub trait Deserialize<'de> {}\n",
-        ),
-        (
-            "serde_derive/Cargo.toml",
-            &format!("serde_derive@1.0.228 2021\n[lib]\n{macros}"),
-        ),
-        ("serde_derive/src/lib.rs", &serde),
-        (
-            "thiserror/Cargo.toml",
-            "thiserror@2.0.18 2021\n[dependencies]\nthiserror-impl = { path = \"../thiserror_impl\" }\n",
-        ),
-        ("thiserror/src/lib.rs", "pub use thiserror_impl::*;\n"),
-        (
-            "thiserror_impl/Cargo.toml",
-            &format!("thiserror-impl@2.0.18 2021\n[lib]\n{macros}"),
-        ),
-        (
-            "thiserror_impl/src/lib.rs",
-            &derive("Error", "backtrace, error, from, source"),
-        ),
-        (
-            "rival/Cargo.toml",
-            &format!("rival@1.0.0 2021\n[lib]\n{macros}"),
-        ),
-        ("rival/src/lib.rs", &derive("Serialize", "serde")),
-    ])
+    with_downloads(
+        "\"rival\", \"serde\", \"thiserror\"",
+        &[
+            (
+                "app/Cargo.toml",
+                "app 2021\n[dependencies]\nserde = \"1\"\nrival = { path = \"../rival\" }\n\
+                 fault = { version = \"2\", package = \"thiserror\" }\n",
+            ),
+            ("app/src/lib.rs", lib),
+            ("rival/Cargo.toml", &format!("rival@1.0.0 2021\n{macros}")),
+            ("rival/src/lib.rs", &derive("Serialize", "serde")),
+        ],
+        &[
+            (
+                "serde@1.0.228",
+                "[dependencies]\nserde_derive = \"1\"\n",
+                "pub use serde_derive::{Deserialize, Serialize};\npub trait Serialize {}\npub trait Deserialize<'de> {}\n",
+                "\"serde_derive\"",
+            ),
+            ("serde_derive@1.0.228", macros, &serde, ""),
+            (
+                "thiserror@2.0.18",
+                "[dependencies]\nthiserror-impl = \"2\"\n",
+                "pub use thiserror_impl::*;\n",
+                "\"thiserror-impl\"",
+            ),
+            (
+                "thiserror-impl@2.0.18",
+                macros,
+                &derive("Error", "backtrace, error, from, source"),
+                "",
+            ),
+        ],
+    )
 }
 
 #[test]
@@ -343,26 +375,44 @@ fn without_spaces(text: &str) -> String {
 /// What `serde` made before is not known, so its derive is left as a gap that names the version, with no impl.
 #[test]
 fn a_version_that_was_not_compared_has_no_impls() {
-    for (version, is_known) in [("1.0.228", true), ("1.0.150", false), ("1.0.231", false)] {
-        let graph = parse_packages(&[
-            (
-                "app/Cargo.toml",
-                "app 2021\n[dependencies]\nserde_derive = { path = \"../serde_derive\" }\n",
-            ),
-            (
-                "app/src/lib.rs",
-                "#[derive(serde_derive::Serialize)] pub struct Lamp;",
-            ),
-            (
-                "serde_derive/Cargo.toml",
-                &format!("serde_derive@{version} 2021\n[lib]\nproc-macro = true\n"),
-            ),
-            (
-                "serde_derive/src/lib.rs",
-                "#[proc_macro_derive(Serialize)] pub fn derive_serialize\
-                 (_: proc_macro::TokenStream) -> proc_macro::TokenStream { panic!(\"it was run\") }\n",
-            ),
-        ]);
+    let lib = (
+        "app/src/lib.rs",
+        "#[derive(serde_derive::Serialize)] pub struct Lamp;",
+    );
+    let manifest = "[lib]\nproc-macro = true\n";
+    let code = "#[proc_macro_derive(Serialize)] pub fn derive_serialize\
+         (_: proc_macro::TokenStream) -> proc_macro::TokenStream { panic!(\"it was run\") }\n";
+    for (version, is_published, is_known) in [
+        ("1.0.228", true, true),
+        ("1.0.150", true, false),
+        ("1.0.231", true, false),
+        // Somebody can write anything into a folder of this name.
+        ("1.0.228", false, false),
+    ] {
+        let package = format!("serde_derive@{version}");
+        let graph = match is_published {
+            true => {
+                let app = "app 2021\n[dependencies]\nserde_derive = \"1\"\n";
+                let download = (&*package, manifest, code, "");
+                with_downloads(
+                    "\"serde_derive\"",
+                    &[("app/Cargo.toml", app), lib],
+                    &[download],
+                )
+            }
+            false => parse_packages(&[
+                (
+                    "app/Cargo.toml",
+                    "app 2021\n[dependencies]\nserde_derive = { path = \"../serde_derive\" }\n",
+                ),
+                lib,
+                (
+                    "serde_derive/Cargo.toml",
+                    &format!("{package} 2021\n{manifest}"),
+                ),
+                ("serde_derive/src/lib.rs", code),
+            ]),
+        };
         let gap = (!is_known).then(|| CallGap::Procedural {
             package: format!("serde_derive {version}"),
             name: "Serialize".to_string(),

@@ -1182,3 +1182,77 @@ fn a_method_name_has_the_edition_of_its_author() {
     );
     assert_eq!(calls("base::made!();"), wanted(&[("made", base)]));
 }
+
+/// Which of the names `Debug`, `test` and `thread_local` may not be those of the prelude, in the order of the text.
+fn hidden_by(line: &str) -> Vec<String> {
+    let app = "app 2021\n[dependencies]\nabsent = \"1\"\nplain = { path = \"../plain\" }\n\
+               mixed = { path = \"../mixed\" }\ntorn = { path = \"../torn\" }\n\
+               scripted = { path = \"../scripted\" }\nmacros = { path = \"../macros\" }\n";
+    let lib =
+        format!("{line}\n#[derive(Debug)] struct S;\n#[test] fn t() {{}}\nthread_local! {{}}\n");
+    let plain = exported("one", "one");
+    let torn = format!("{plain}mod bad;\n");
+    let macros =
+        "use proc_macro::TokenStream as T;\n#[proc_macro] pub fn two(item: T) -> T { item }\n";
+    let graph = parse(&[
+        ("app/Cargo.toml", app),
+        ("app/src/lib.rs", &lib),
+        ("plain/Cargo.toml", "plain 2021"),
+        ("plain/src/lib.rs", &plain),
+        (
+            "mixed/Cargo.toml",
+            "mixed 2021\n[dependencies]\nmacros = { path = \"../macros\" }\n",
+        ),
+        ("mixed/src/lib.rs", &plain),
+        ("torn/Cargo.toml", "torn 2021"),
+        ("torn/src/lib.rs", &torn),
+        ("torn/src/bad.rs", "fn ( {\n"),
+        ("scripted/Cargo.toml", "scripted 2021"),
+        ("scripted/build.rs", "fn main() {}\n"),
+        ("scripted/src/lib.rs", &plain),
+        (
+            "macros/Cargo.toml",
+            "macros 2021\n[lib]\nproc-macro = true\n",
+        ),
+        ("macros/src/lib.rs", macros),
+    ]);
+    let of_std = CallGap::OtherPackage("std".to_string());
+    let hidden = gaps(&graph).into_iter().filter(|(_, gap)| *gap != of_std);
+    hidden.map(|(name, _)| name).collect()
+}
+
+/// The programs `prelude_*` of `tests/rustc_reach/hidden.txt` run such a macro.
+#[test]
+fn a_package_that_is_not_known_can_hide_the_prelude() {
+    for line in [
+        "#[macro_use] extern crate absent;",
+        "#[macro_use] extern crate mixed;",
+        "#[macro_use] extern crate torn;",
+        "#[macro_use] extern crate scripted;",
+        "#[macro_use] extern crate plain; #[macro_use] extern crate mixed as other;",
+        "#[macro_use] extern crate mixed as other; #[macro_use] extern crate plain;",
+    ] {
+        assert_eq!(hidden_by(line), ["Debug", "test", "thread_local"], "{line}");
+    }
+    // Derives and attributes are not found by the text above.
+    let unread = "#[macro_use] #[path = \"../../../outside.rs\"] mod gone;";
+    assert_eq!(hidden_by(unread), ["thread_local"]);
+}
+
+/// `use absent::*` too: rustc refuses a name that a glob and the prelude have (E0659).
+#[test]
+fn what_cannot_hide_the_prelude() {
+    for line in [
+        "",
+        "use absent::*;",
+        "extern crate absent;",
+        "#[macro_use(other)] extern crate absent;",
+        "#[macro_use] extern crate plain;",
+        "#[macro_use] extern crate macros;",
+        "#[macro_use] extern crate std as other;",
+        "mixed::unknown! {}",
+    ] {
+        let unknown = line.contains("unknown").then_some("mixed::unknown");
+        assert_eq!(hidden_by(line), Vec::from_iter(unknown), "{line}");
+    }
+}

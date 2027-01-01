@@ -622,6 +622,98 @@ fn a_known_derive_leaves_other_types_alone() {
     }
 }
 
+/// What a macro makes depends on the packages below it too. So each of these has to be from crates.io, and so has the one with
+/// the macro. Rust has no word for it: a `[patch]` stands in the manifest only, and the lock file then has no source.
+#[test]
+fn a_known_derive_needs_the_packages_that_it_was_compared_with() {
+    const CRATES_IO: &str = "registry+https://github.com/rust-lang/crates.io-index";
+    let is_certain = |syn: &str, (path, text): (&str, &str)| {
+        let dir = tempfile::tempdir().expect("a folder");
+        let home = "home/registry/src/index.crates.io-1";
+        let code = "pub struct Cup; pub trait Glow { fn glow(&self) {} } impl Glow for Cup {}\n\
+             fn go(cup: Cup) { cup.glow(); }\n#[derive(clap_derive::Parser)] struct Lamp;";
+        let lock = format!(
+            "version = 4\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\ndependencies = [\"clap_derive\"]\n\
+             [[package]]\nname = \"clap_derive\"\nversion = \"4.5.49\"\nsource = \"{CRATES_IO}\"\ndependencies = [\"quote\"]\n\
+             [[package]]\nname = \"quote\"\nversion = \"1.0.40\"\nsource = \"{CRATES_IO}\"\ndependencies = [\"syn\"]\n\
+             [[package]]\nname = \"syn\"\nversion = \"2.0.100\"\n{syn}\n"
+        );
+        let files = [
+            (
+                "app/Cargo.toml",
+                "app 2021\n[dependencies]\nclap_derive = \"4\"\n",
+            ),
+            ("app/Cargo.lock", &*lock),
+            ("app/src/lib.rs", code),
+            (
+                &*format!("{home}/clap_derive-4.5.49/Cargo.toml"),
+                "clap_derive@4.5.49 2021\n[lib]\nproc-macro = true\n[dependencies]\nquote = \"1\"\n",
+            ),
+            (
+                &*format!("{home}/clap_derive-4.5.49/src/lib.rs"),
+                "#[proc_macro_derive(Parser, attributes(arg))] pub fn parser(_: T) -> T { panic!() }\n",
+            ),
+            (&*format!("{home}/clap_derive-4.5.49/.cargo-ok"), "{}"),
+            (path, text),
+        ];
+        write_files(dir.path(), &files);
+        pin("1.101.0")(&dir.path().join("app"));
+        let known = KnownPackages::in_home(dir.path().join("home"));
+        let output = parse_crate_with_packages(&dir.path().join("app"), &known).expect("parses");
+        let found = uses_of_parsed(&output, code, |kind| kind == UseKind::MethodCall);
+        match &found[..] {
+            [one] if one == "glow MethodCall Method@1" => true,
+            [one] if one == "glow MethodCall Method@1, ? doubt" => false,
+            other => panic!("{other:?}"),
+        }
+    };
+    let nothing = ("app/notes.txt", "");
+    let published = format!("source = \"{CRATES_IO}\"");
+    assert!(is_certain(&published, nothing));
+    // Of a folder, of a repository, of another registry, and one that `[replace]` puts away
+    assert!(!is_certain("", nothing));
+    for source in [
+        "git+https://github.com/dtolnay/syn#abcdef0123",
+        "registry+https://example.com/index",
+    ] {
+        assert!(
+            !is_certain(&format!("source = \"{source}\""), nothing),
+            "{source}"
+        );
+    }
+    let replaced =
+        format!("{published}\nreplace = \"syn 2.0.100 (git+https://example.com/syn#ab)\"");
+    assert!(!is_certain(&replaced, nothing));
+
+    // The settings of Cargo: a folder in the place of crates.io, and one that nobody can read
+    for (text, is_same) in [
+        ("[build]\njobs = 2\n", true),
+        (
+            "[source.crates-io]\nreplace-with = \"near\"\n[source.near]\nregistry = \"https://example.com\"\n",
+            true,
+        ),
+        (
+            "[source.crates-io]\nreplace-with = \"mine\"\n[source.mine]\ndirectory = \"vendor\"\n",
+            false,
+        ),
+        ("source = 1\n", false),
+        ("paths = [\"../clap\"]\n", false),
+        ("[source", false),
+    ] {
+        for place in [
+            "app/.cargo/config.toml",
+            "app/.cargo/config",
+            "home/config.toml",
+        ] {
+            assert_eq!(
+                is_certain(&published, (place, text)),
+                is_same,
+                "{place}: {text}"
+            );
+        }
+    }
+}
+
 /// The same in the code of a function, where each name can also come from an import beside it.
 #[test]
 fn a_known_macro_in_a_function_leaves_other_types_alone() {

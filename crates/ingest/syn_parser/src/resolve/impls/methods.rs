@@ -2317,6 +2317,8 @@ impl<'a> Impls<'a> {
         let derives = self.unread.on_items.iter();
         let derives = derives.filter(|(item, _)| is_about(item));
         let derives = derives.flat_map(|(_, calls)| calls);
+        let derives = derives.filter(|one| self.can_implement(one, Some(key)));
+        let derives = derives.map(|one| &one.call);
         let calls = self.unread.calls.iter().map(|(_, call)| call);
         let calls = calls.chain(derives).min();
         let calls = calls.copied().map(Doubt::Macro).into_iter();

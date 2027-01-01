@@ -31,7 +31,8 @@ const BASE: &str = "
     pub fn go() {
         impl Glow for Dark {}
         impl Dark { pub fn wire(&self) -> u8 { 1 } }
-        struct Own;
+        // No macro is called on a part of an item, so this makes nothing.
+        struct Own { #[gone::part] a: u8 }
         impl Glow for Own {}
     }";
 /// Nothing but a body is not read.

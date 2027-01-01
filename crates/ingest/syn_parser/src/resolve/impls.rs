@@ -220,6 +220,14 @@ pub enum Proof {
     Language,
 }
 
+/// A derive or attribute on an item.
+#[derive(Clone, Copy)]
+struct OnItem {
+    call: MacroCallNodeId,
+    /// Whether ploke knows that it makes impls of some traits for the item, and nothing else: see [`KnownMacro`].
+    is_known: bool,
+}
+
 /// Macro calls that are not expanded, and items that are not read. Both can make impls.
 #[derive(Default)]
 struct Unread {
@@ -228,7 +236,7 @@ struct Unread {
     /// Each with its package, as in `Links::packages`.
     calls: Vec<(usize, MacroCallNodeId)>,
     /// Derives and attributes on a struct, enum, union or trait.
-    on_items: HashMap<AnyNodeId, Vec<MacroCallNodeId>>,
+    on_items: HashMap<AnyNodeId, Vec<OnItem>>,
     /// Those in an impl or on it, which can give it more methods.
     in_impls: HashMap<ImplNodeId, Doubt>,
     /// Those in a trait or on it. rustc takes any items from them too (`AstFragmentKind::TraitItems` in
@@ -366,7 +374,7 @@ fn makes_anything(call: &MacroCall) -> Option<MacroCallOwner> {
         return None;
     };
     let is_of_std = matches!(call.outcome, CallOutcome::Gap(CallGap::OtherPackage(_)));
-    (!is_of_std && call.can_implement(None, false)).then_some(owner)
+    (!is_of_std && call.known_macro().is_none()).then_some(owner)
 }
 
 fn def_id(node: &TypeDefNode) -> OrdinaryTypeDefId {
@@ -455,7 +463,9 @@ impl<'a> Links<'a> {
     fn add_changed(&mut self, graph: &ParsedCodeGraph, trees: &[&ModuleTree]) {
         let mut next = Vec::new();
         for call in graph.macro_calls() {
-            if let (Some(on), CallOutcome::Gap(_)) = (call.place.attribute_on(), &call.outcome) {
+            if let (Some(on), CallOutcome::Gap(_)) = (call.place.attribute_on(), &call.outcome)
+                && !call.keeps_signature()
+            {
                 next.push((on.as_any(), call.id));
             }
         }
@@ -1247,7 +1257,8 @@ impl<'a> Impls<'a> {
         let calls =
             calls.flat_map(|(at, graph)| graph.macro_calls().iter().map(move |call| (at, call)));
         for (package, call) in calls {
-            if !matches!(call.outcome, CallOutcome::Gap(_)) || without.contains(&call.id.into()) {
+            let is_open = matches!(call.outcome, CallOutcome::Gap(_)) || call.leaves_out_impl();
+            if !is_open || call.keeps_signature() || without.contains(&call.id.into()) {
                 continue;
             }
             // A derive or an attribute can put any item beside its own, just as `name!` can, if nobody knows what it makes.
@@ -1260,17 +1271,32 @@ impl<'a> Impls<'a> {
                 CallPlace::Items(owner) => owner,
                 CallPlace::Type { .. } => continue,
                 CallPlace::Derive { owner, on } | CallPlace::Attribute { owner, on, .. } => {
+                    let is_known = call.known_macro().is_some();
+                    let on_item = OnItem {
+                        call: call.id,
+                        is_known,
+                    };
                     // What the item says is in [`Links::changed`]. This is what there can be more of.
                     match on {
+                        // A known one makes no other item, so nothing is added to the impl or trait.
+                        Some(
+                            AttributeInputId::Impl(_)
+                            | AttributeInputId::Method(_)
+                            | AttributeInputId::AssocConst(_)
+                            | AttributeInputId::AssocType(_),
+                        ) if is_known => continue,
                         Some(AttributeInputId::Impl(id)) => {
                             impls.unread.in_impls.insert(id, Doubt::Macro(call.id));
                             continue;
                         }
                         // The trait can get more items, and `dyn Shape` impls.
                         Some(AttributeInputId::Trait(id)) => {
-                            impls.unread.in_traits.entry(id).or_insert(Doubt::Macro(call.id));
+                            if !is_known {
+                                let in_traits = &mut impls.unread.in_traits;
+                                in_traits.entry(id).or_insert(Doubt::Macro(call.id));
+                            }
                             let on_items = &mut impls.unread.on_items;
-                            on_items.entry(id.into()).or_default().push(call.id);
+                            on_items.entry(id.into()).or_default().push(on_item);
                             continue;
                         }
                         // Impls that `Drop` and `Send` ask for, and fields
@@ -1280,7 +1306,7 @@ impl<'a> Impls<'a> {
                             | AttributeInputId::Union(_),
                         ) => {
                             let item = on.expect("just matched").as_any();
-                            impls.unread.on_items.entry(item).or_default().push(call.id);
+                            impls.unread.on_items.entry(item).or_default().push(on_item);
                             continue;
                         }
                         // The impl or trait can get more items.
@@ -1645,15 +1671,28 @@ impl<'a> Impls<'a> {
     /// The derives and attributes that can write such an impl: those on the type or trait itself.
     fn macro_on(&self, ours: &Ty) -> Option<Doubt> {
         let on_items = &self.unread.on_items;
-        let call = match ours {
-            Ty::Item(TypeKey::Own(id), _) => self.macros_on(*id).min(),
+        let calls: Vec<_> = match ours {
+            Ty::Item(TypeKey::Own(id), _) => on_items.get(&node_id(*id)).into_iter().collect(),
             Ty::Object(goals) => {
-                let calls = own_traits(goals).filter_map(|id| on_items.get(&id.into()));
-                calls.flatten().copied().min()
+                let traits = own_traits(goals);
+                traits.filter_map(|id| on_items.get(&id.into())).collect()
             }
-            _ => on_items.values().flatten().copied().min(),
+            _ => on_items.values().collect(),
         };
-        call.map(Doubt::Macro)
+        let calls = calls.into_iter().flatten();
+        let calls = calls.filter(|one| self.can_implement(one, None));
+        calls.map(|one| one.call).min().map(Doubt::Macro)
+    }
+
+    /// Whether the macro can make an impl of this trait, or one without a trait.
+    ///
+    /// The names in [`KnownMacro::traits`] do not say which traits these are. A macro writes `impl clap::Parser for Cup {}`, and
+    /// where it stands `clap` can be a module with `pub use crate::Glow as Parser`. But what stands there is a trait, and not
+    /// `Drop`: no known macro writes a `fn drop`, and rustc takes no impl of `Drop` without one.
+    ///
+    /// [`KnownMacro::traits`]: ploke_mbe::KnownMacro::traits
+    fn can_implement(&self, one: &OnItem, of_trait: Option<&TraitKey>) -> bool {
+        !one.is_known || of_trait.is_some_and(|key| *key != self.trait_of_std("ops", "Drop"))
     }
 
     /// Why the trait can have items that have no node.
@@ -1666,9 +1705,16 @@ impl<'a> Impls<'a> {
         }
     }
 
-    fn macros_on(&self, id: OrdinaryTypeDefId) -> impl Iterator<Item = MacroCallNodeId> {
+    /// The macros on the type that can make an impl of this trait for it, or change what it is.
+    fn macros_on(
+        &self,
+        id: OrdinaryTypeDefId,
+        of_trait: &TraitKey,
+    ) -> impl Iterator<Item = MacroCallNodeId> {
         let own = self.unread.on_items.get(&node_id(id));
-        own.into_iter().flatten().copied()
+        let own = own.into_iter().flatten();
+        let own = own.filter(|one| self.can_implement(one, Some(of_trait)));
+        own.map(|one| one.call)
     }
 
     /// What `of_trait` gives as `name` if the impl does not say it.
@@ -1898,7 +1944,8 @@ impl<'a> Impls<'a> {
             .into_iter()
             .for_each(&mut add);
         if let Ty::Item(TypeKey::Own(id), _) = ty {
-            self.macros_on(*id).map(Doubt::Macro).for_each(add);
+            let calls = self.macros_on(*id, &of_trait.key);
+            calls.map(Doubt::Macro).for_each(add);
         }
         doubts
     }

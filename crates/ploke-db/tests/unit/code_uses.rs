@@ -11,6 +11,7 @@ use ploke_db::package_links::{self, UserGap as AnyGap};
 use ploke_db::{Database, DbError, to_uuid};
 use ploke_transform::schema::body_uses::{Limit, Meant};
 use syn_parser::parser::bodies::UseKind;
+use syn_parser::{KnownPackages, ParseWorkspaceConfig, parse_workspace_with_packages};
 use tempfile::TempDir;
 use uuid::Uuid;
 
@@ -641,12 +642,35 @@ pub fn foreign() { unsafe { abs(1) }; }
 fn the_gap_of_a_derived_method_says_who_made_it() {
     let folder = tempfile::tempdir().expect("a folder");
     let root = folder.path();
-    let members = "[workspace]\nresolver = \"2\"\nmembers = [\"app\", \"serde\", \"serde_derive\", \"thiserror\", \"thiserror_impl\"]\n";
-    write(root, "Cargo.toml", members);
-    let member = |folder: &str, name: &str, more: &str, text: &str| {
-        let manifest = format!("[package]\nname = {name}\nedition = \"2021\"\n{more}");
+    write(
+        root,
+        "Cargo.toml",
+        "[workspace]\nresolver = \"2\"\nmembers = [\"app\"]\n",
+    );
+    let app = "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\
+         [dependencies]\nserde = \"1\"\nthiserror = \"2\"\n";
+    write(root, "app/Cargo.toml", app);
+    let text = "#[derive(Clone, serde::Serialize)] pub struct Lamp { pub name: u8 }\n\
+         #[derive(Debug, thiserror::Error)] #[error(\"gone\")] pub struct Gone;\n\
+         pub fn go() { #[derive(Clone)] struct Near; }\n";
+    write_member(root, "app", text);
+
+    // The rules for a derive only count for the source that they were compared with, which is that of crates.io.
+    let mut lock = "version = 4\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\n\
+         dependencies = [\"serde\", \"thiserror\"]\n"
+        .to_string();
+    let mut download = |name: &str, version: &str, needs: &str, more: &str, text: &str| {
+        lock += &format!(
+            "[[package]]\nname = \"{name}\"\nversion = \"{version}\"\n\
+             source = \"registry+https://github.com/rust-lang/crates.io-index\"\ndependencies = [{needs}]\n"
+        );
+        let folder = format!("home/registry/src/index.crates.io-1/{name}-{version}");
+        let manifest = format!(
+            "[package]\nname = \"{name}\"\nversion = \"{version}\"\nedition = \"2021\"\n{more}"
+        );
         write(root, &format!("{folder}/Cargo.toml"), &manifest);
-        write_member(root, folder, text);
+        write(root, &format!("{folder}/.cargo-ok"), "{\"v\":1}");
+        write_member(root, &folder, text);
     };
     let derive = |name: &str, helpers: &str| {
         format!(
@@ -655,39 +679,31 @@ fn the_gap_of_a_derived_method_says_who_made_it() {
         )
     };
     let macros = "[lib]\nproc-macro = true\n";
-    member(
-        "app",
-        "\"app\"\nversion = \"0.1.0\"",
-        "[dependencies]\nserde = { path = \"../serde\" }\nthiserror = { path = \"../thiserror\" }\n",
-        "#[derive(Clone, serde::Serialize)] pub struct Lamp { pub name: u8 }\n\
-         #[derive(Debug, thiserror::Error)] #[error(\"gone\")] pub struct Gone;\n\
-         pub fn go() { #[derive(Clone)] struct Near; }\n",
-    );
-    member(
+    download(
         "serde",
-        "\"serde\"\nversion = \"1.0.228\"",
-        "[dependencies]\nserde_derive = { path = \"../serde_derive\" }\n",
+        "1.0.228",
+        "\"serde_derive\"",
+        "[dependencies]\nserde_derive = \"1\"\n",
         "pub use serde_derive::Serialize;\npub trait Serialize {}\n",
     );
-    member(
-        "serde_derive",
-        "\"serde_derive\"\nversion = \"1.0.228\"",
-        macros,
-        &derive("Serialize", "serde"),
-    );
-    member(
+    let serialize = derive("Serialize", "serde");
+    download("serde_derive", "1.0.228", "", macros, &serialize);
+    download(
         "thiserror",
-        "\"thiserror\"\nversion = \"2.0.18\"",
-        "[dependencies]\nthiserror-impl = { path = \"../thiserror_impl\" }\n",
+        "2.0.18",
+        "\"thiserror-impl\"",
+        "[dependencies]\nthiserror-impl = \"2\"\n",
         "pub use thiserror_impl::*;\n",
     );
-    member(
-        "thiserror_impl",
-        "\"thiserror-impl\"\nversion = \"2.0.18\"",
-        macros,
-        &derive("Error", "backtrace, error, from, source"),
-    );
-    let db = index(root);
+    let error = derive("Error", "backtrace, error, from, source");
+    download("thiserror-impl", "2.0.18", "", macros, &error);
+    write(root, "Cargo.lock", &lock);
+
+    let known = KnownPackages::in_home(root.join("home"));
+    let parsed = parse_workspace_with_packages(root, &ParseWorkspaceConfig::default(), &known)
+        .expect("the workspace parses");
+    let db = Database::init_with_schema().expect("database");
+    db.store_workspace(parsed).expect("stored");
     let script = "?[of, name, id] := *method{ id, name, owner_id: owner @ 'NOW' },
         *impl{ id: owner, self_type: ty @ 'NOW' }, *type_relation{ source_id: ty, target_id @ 'NOW' },
         *struct{ id: target_id, name: of @ 'NOW' }";

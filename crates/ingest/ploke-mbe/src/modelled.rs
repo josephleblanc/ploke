@@ -1,5 +1,5 @@
 //! Derives of packages that ploke knows by their rules, since it never runs a procedural macro: those of `serde_derive`
-//! and `thiserror-impl`. Each gives the header of the impls that the macro makes, and the methods without their
+//! and `thiserror-impl`, and three of ploke itself. Each gives the header of the impls that the macro makes, and the methods without their
 //! bodies.
 //!
 //! An attribute that the rules do not know is an error: a newer version may have given it a meaning.
@@ -8,6 +8,7 @@
 //! item and says `::serde`. The names that the packages only pass on (`_serde::__private::Default`) are those of `core`.
 
 mod error;
+mod own;
 mod serde;
 
 use std::ops::RangeInclusive;
@@ -29,6 +30,31 @@ pub enum ModelledDerive {
     ErrorOne,
     /// `Error` of `thiserror-impl` 2.
     ErrorTwo,
+    /// Of `derive_test_helpers`.
+    ExpectedData,
+    /// `GenerateNodeInfo` of `syn_parser_macros`.
+    NodeInfo,
+    /// Of `ploke-db-derive`.
+    CozoRow,
+}
+
+/// A package of a workspace with a modelled derive. Its version says nothing of what it makes, so the rules count for one text
+/// of it only.
+#[derive(Debug)]
+pub struct Source {
+    /// With its version.
+    pub package: &'static str,
+    pub derive: ModelledDerive,
+    /// The name in `#[proc_macro_derive(name)]`.
+    pub name: &'static str,
+    /// In hex. What is counted says `Packages::source_hash` in `syn_parser`.
+    hash: &'static str,
+}
+
+impl Source {
+    pub fn hash(&self) -> &'static str {
+        self.hash
+    }
 }
 
 /// Versions of a package that were seen to make the same impls as the rules, for all types in `tests/rustc`.
@@ -61,12 +87,42 @@ impl ModelledDerive {
         compared("thiserror-impl", "2.0", 1..=27),
     ];
 
-    /// The parameters that the impls and their methods have beside those of the item: of `serde_derive`, and the last
-    /// one of `thiserror-impl`.
-    pub(crate) const PARAMS: [&str; 4] = ["'de", "__D", "__S", "'_request"];
+    /// The own derives with the source that was compared. After a change there, all that the macro could make in a package is open.
+    /// A new hash needs a look at the whole source, since the test takes only the ways that `tests/rustc/own.rs` takes: the
+    /// rules have to follow it, it has to read nothing outside of its folder, and its package must have no features.
+    pub const SOURCES: &[Source] = &[
+        Source {
+            package: "derive_test_helpers 0.1.0",
+            derive: Self::ExpectedData,
+            name: "ExpectedData",
+            hash: "00ea019758e208a950b46446e62fca4593d09e1a6b34f3c52f1a87c998d32d9a",
+        },
+        Source {
+            package: "syn_parser_macros 0.1.0",
+            derive: Self::NodeInfo,
+            name: "GenerateNodeInfo",
+            hash: "b8e6d8913b763f1ff26484db2913929616dca62c230e693c87c9658105a14f4a",
+        },
+        Source {
+            package: "ploke-db-derive 0.1.0",
+            derive: Self::CozoRow,
+            name: "CozoRow",
+            hash: "d7e0425340414fec3b74680ed0b05482cff18f094ab510e3cd7992febd89084b",
+        },
+    ];
+
+    /// The parameters that the impls and their methods have beside those of the item: of `serde_derive`, then
+    /// one of `thiserror-impl` and one of `CozoRow`.
+    pub(crate) const PARAMS: [&str; 5] = ["'de", "__D", "__S", "'_request", "'_row"];
 
     /// `package`: name and version, such as `serde_derive 1.0.228`. `name`: the one in `#[proc_macro_derive(name)]`.
+    ///
+    /// The caller has to know that it is the source that was compared.
     pub fn find(package: &str, name: &str) -> Option<Self> {
+        let mut own = Self::SOURCES.iter();
+        if let Some(own) = own.find(|own| own.package == package && own.name == name) {
+            return Some(own.derive);
+        }
         let (package, version) = package.split_once(' ')?;
         // One that is not a number, such as in `1.0.230-rc.1`, was not compared.
         let (start, patch) = version.rsplit_once('.')?;
@@ -91,6 +147,36 @@ impl ModelledDerive {
             Self::Serialize => "::serde::Serialize",
             Self::Deserialize => "::serde::Deserialize",
             Self::ErrorOne | Self::ErrorTwo => "::std::error::Error",
+            Self::ExpectedData => "crate::parser::nodes::expected::HasExpected",
+            // It makes an impl without a trait.
+            Self::NodeInfo => "GenerateNodeInfo",
+            Self::CozoRow => "::core::convert::TryFrom<::ploke_db::QueryResult>",
+        }
+    }
+
+    /// The names in a `#[derive(..)]` that it writes. What they mean is asked at the item, and the rules take them to be those of
+    /// the standard library.
+    pub fn writes(self) -> &'static [&'static str] {
+        match self {
+            Self::Serialize | Self::Deserialize | Self::ErrorOne | Self::ErrorTwo => &[],
+            Self::CozoRow => &[],
+            Self::ExpectedData | Self::NodeInfo => &["Debug", "Clone", "PartialEq"],
+        }
+    }
+
+    /// The same for an own derive with this name.
+    pub fn writes_by(name: &str) -> &'static [&'static str] {
+        let mut own = Self::SOURCES.iter();
+        own.find(|own| own.name == name)
+            .map_or(&[], |own| own.derive.writes())
+    }
+
+    /// Whether it makes nothing but impls of traits for the item that it is on.
+    pub fn is_for_item(self) -> bool {
+        match self {
+            Self::Serialize | Self::Deserialize | Self::ErrorOne | Self::ErrorTwo => true,
+            // Another type, an impl without a trait, and one for `Vec<Item>`
+            Self::ExpectedData | Self::NodeInfo | Self::CozoRow => false,
         }
     }
 
@@ -107,6 +193,9 @@ impl ModelledDerive {
             Self::Deserialize => serde::deserialize(&item),
             Self::ErrorOne => error::expand(&item, true),
             Self::ErrorTwo => error::expand(&item, false),
+            Self::ExpectedData => own::expected_data(&item),
+            Self::NodeInfo => own::node_info(&item),
+            Self::CozoRow => own::cozo_row(&item),
         }
     }
 

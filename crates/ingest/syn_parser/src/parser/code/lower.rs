@@ -1843,6 +1843,7 @@ impl<'ast> Visit<'ast> for Attributes {
                 path: AttributePath::names_of(attribute.path()).join("::").into(),
                 is_open: can_change_code(attribute),
                 can_make_impl: is_call && can_be_macro(&attribute.meta),
+                can_make_trait: is_call && can_change_code(attribute),
             };
             self.all.push((span_of(attribute), found));
         }

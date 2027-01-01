@@ -321,6 +321,98 @@ fn the_edition_of_a_macro_is_seen() {
     }
 }
 
+/// What a derive of ploke makes is known for one source of it: `ModelledDerive::SOURCES`. An edit there, or another version of
+/// what it needs, changes the package that uses it, whose own files stay the same.
+#[test]
+fn an_edited_derive_of_ploke_is_seen() {
+    let own = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let read = |path: &str| std::fs::read_to_string(own.join(path)).expect("a file of ploke");
+    let folder = tempfile::tempdir().expect("a folder");
+    let root = folder.path();
+    write(
+        root,
+        "Cargo.toml",
+        "[workspace]\nresolver = \"2\"\nmembers = [\"ploke-db-derive\", \"user\", \"other\"]\n\
+         [workspace.dependencies]\nsyn = \"2\"\nquote = \"1\"\nproc-macro2 = \"1\"\n",
+    );
+    write(root, "rust-toolchain", "1.101.0\n");
+    let member = |name: &str, needs: &str| {
+        format!("[[package]]\nname = \"{name}\"\nversion = \"0.1.0\"\n{needs}\n")
+    };
+    let user = member("user", "dependencies = [\"other\", \"ploke-db-derive\"]\n");
+    let lock = [read("Cargo.lock"), user, member("other", "")].join("\n");
+    write(root, "Cargo.lock", &lock);
+    for file in ["Cargo.toml", "src/lib.rs"] {
+        let text = read(&format!("proc_macros/ploke-db-derive/{file}"));
+        write(root, &format!("ploke-db-derive/{file}"), &text);
+    }
+    for (name, needs, text) in [
+        (
+            "user",
+            "ploke-db-derive = { path = \"../ploke-db-derive\" }\nother = { path = \"../other\" }\n",
+            "#[derive(ploke_db_derive::CozoRow)] pub struct Lamp { size: u8 }\npub type Far = other::Far;\n",
+        ),
+        ("other", "", "pub struct Far;\n"),
+    ] {
+        let manifest = format!(
+            "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[dependencies]\n{needs}"
+        );
+        write(root, &format!("{name}/Cargo.toml"), &manifest);
+        write(root, &format!("{name}/src/lib.rs"), text);
+    }
+    let db = index(root);
+    let outcome = || {
+        let script = "?[outcome] := *macro_call { outcome, place: 'Derive', path @ 'NOW' }, path == 'ploke_db_derive::CozoRow'";
+        let rows = db.raw_query(script).expect("rows").rows;
+        let [row] = &rows[..] else {
+            panic!("one call: {rows:?}");
+        };
+        row[0].get_str().expect("a text").to_string()
+    };
+    assert_eq!(outcome(), "Expanded");
+
+    let code = read("proc_macros/ploke-db-derive/src/lib.rs");
+    let both = names(["ploke-db-derive", "user"]);
+    let edited = format!("{code}// Another text\n");
+    for (text, expected) in [(&edited, "Gap"), (&code, "Expanded")] {
+        write(root, "ploke-db-derive/src/lib.rs", text);
+        let [_, stored] = store(&db, &root.join("ploke-db-derive"));
+        assert_eq!(stored, both);
+        assert_eq!(outcome(), expected);
+        assert_like_new(&db, root);
+    }
+
+    // The checksum of each package below it, for one that has nothing to do with the macro.
+    let known = KnownPackages::default();
+    let user = || {
+        let read = parse_crate_with_packages(&root.join("user"), &known);
+        let graph = read.expect("parses").extract_merged_graph();
+        graph
+            .and_then(|graph| graph.crate_context)
+            .expect("a context")
+    };
+    assert!(db.is_crate_current(&user(), &known).expect("an answer"));
+    let zeros = "0".repeat(64);
+    let other = lock
+        .split("checksum = \"")
+        .map(|part| match part.get(64..65) {
+            Some("\"") => format!("{zeros}{}", &part[64..]),
+            _ => part.to_string(),
+        });
+    let other = other.collect::<Vec<_>>().join("checksum = \"");
+    for (text, expected) in [(&other, "Gap"), (&lock, "Expanded")] {
+        write(root, "Cargo.lock", text);
+        assert!(!db.is_crate_current(&user(), &known).expect("an answer"));
+        store(&db, &root.join("other"));
+        // Nothing of `other` has changed, so nobody looked at the rest.
+        let [_, stored] = store(&db, &root.join("user"));
+        assert!(stored.contains("user"), "{stored:?}");
+        assert_eq!(outcome(), expected);
+        assert!(db.is_crate_current(&user(), &known).expect("an answer"));
+        assert_like_new(&db, root);
+    }
+}
+
 const SCRIPT: &str = r#"
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
