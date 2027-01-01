@@ -398,12 +398,13 @@ fn program(
 mod tests {
     use super::*;
 
-    /// Harmless, and forbidden on purpose: `thread::scope` is on the list, a closure counts for whoever writes it, and the
-    /// code of an `async fn` for whoever calls it.
-    const TOO_CAREFUL: [&str; 3] = [
+    /// Harmless, and forbidden on purpose: `thread::scope` and `thread::spawn` are on the list, a closure counts for whoever
+    /// writes it, and the code of an `async fn` for whoever calls it.
+    const TOO_CAREFUL: [&str; 4] = [
         "quiet_other_field_same_signature",
         "quiet_lazy_map",
         "quiet_future_not_polled",
+        "quiet_thread_local_with_a_drop_before_a_glob",
     ];
 
     /// Their doors are only on the list, and name no program: without their lines the answer would be
