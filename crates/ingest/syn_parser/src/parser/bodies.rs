@@ -1,12 +1,14 @@
 //! What has code, where something stands in it, and how it is used there. The code itself is in [`super::code`].
 
+use serde::{Deserialize, Serialize};
+
 use super::nodes::{
-    AnyNodeId, AssocConstNodeId, ConstNodeId, FunctionNodeId, MacroNodeId, MethodNodeId,
-    StaticNodeId,
+    AnyNodeId, AssocConstNodeId, ConstNodeId, FunctionNodeId, InitializerId, MacroNodeId,
+    MethodNodeId, ModuleNodeId, PrimaryNodeId, StaticNodeId,
 };
 
 /// What has code of its own.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum BodyOwnerId {
     Function(FunctionNodeId),
     Method(MethodNodeId),
@@ -48,6 +50,97 @@ body_owner!(
     Static: StaticNodeId,
     Macro: MacroNodeId,
 );
+
+impl From<InitializerId> for BodyOwnerId {
+    fn from(id: InitializerId) -> Self {
+        match id {
+            InitializerId::Const(id) => id.into(),
+            InitializerId::Static(id) => id.into(),
+        }
+    }
+}
+
+/// A block in code, or around code, whose items are in the graph.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct BlockKey {
+    pub owner: BodyOwnerId,
+    /// 0 for the block that is the value of a const or static. In the code they are counted from 1 on.
+    pub number: u32,
+}
+
+impl From<InitializerId> for BlockKey {
+    fn from(id: InitializerId) -> Self {
+        Self {
+            owner: id.into(),
+            number: 0,
+        }
+    }
+}
+
+impl BlockKey {
+    /// The const or static whose value the block is.
+    pub(crate) fn initializer(self) -> Option<InitializerId> {
+        match self.owner {
+            _ if self.number > 0 => None,
+            BodyOwnerId::Const(id) => Some(InitializerId::Const(id)),
+            BodyOwnerId::Static(id) => Some(InitializerId::Static(id)),
+            _ => None,
+        }
+    }
+}
+
+/// A block in code with items that are in the graph, or with such a block inside of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CodeBlock {
+    pub key: BlockKey,
+    /// The next one around it. `None` if that is the module.
+    pub around: Option<BlockKey>,
+    pub module: ModuleNodeId,
+    pub items: Vec<PrimaryNodeId>,
+    /// What it also has or can have and the graph has not: what macro calls have made.
+    pub others: Vec<String>,
+    /// Whether it can also have items with any other name.
+    pub has_unread: bool,
+    /// Whether a part of the code may not be there, as in `Code::in_one`. Which items stand in it is not kept.
+    pub in_one: bool,
+}
+
+/// What is around an item: another item, or a block in the code of one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum DefnScope {
+    Item(PrimaryNodeId),
+    Code(BlockKey),
+}
+
+impl From<PrimaryNodeId> for DefnScope {
+    fn from(id: PrimaryNodeId) -> Self {
+        Self::Item(id)
+    }
+}
+
+impl DefnScope {
+    pub(crate) fn item(self) -> Option<PrimaryNodeId> {
+        match self {
+            Self::Item(id) => Some(id),
+            Self::Code(_) => None,
+        }
+    }
+
+    /// The block whose names an item here has in scope, if it is not in a module.
+    pub(crate) fn block(self) -> Option<BlockKey> {
+        match self {
+            Self::Item(id) => InitializerId::try_from(id).ok().map(BlockKey::from),
+            Self::Code(block) => Some(block),
+        }
+    }
+
+    pub(crate) fn as_any(self) -> AnyNodeId {
+        match self {
+            Self::Item(id) => id.into(),
+            Self::Code(block) => block.owner.into(),
+        }
+    }
+}
 
 /// Bytes from the start of the item that has the code, so that an edit further up in the file changes none of them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]

@@ -34,6 +34,7 @@ fn items(graph: &CodeGraph) -> Vec<&dyn GraphNode> {
         unread_items: _,
         codes: _,
         code_words: _,
+        code_blocks: _,
     } = graph;
     let mut items: Vec<&dyn GraphNode> = Vec::new();
     items.extend(functions.iter().map(|n| n as &dyn GraphNode));
@@ -166,12 +167,18 @@ fn assert_every_item_has_a_row(fixture: &str, others: &[&str]) {
 
 #[test]
 fn every_item_of_fixture_nodes() {
-    // The impls of derives. `derives` checks such items.
+    // The impls of derives, which `derives` checks, and items in the code of functions, which `items_in_code` checks.
     let others = [
         "enums.rs: Impl impl block",
         "enums.rs: Impl impl block",
         "enums.rs: Method clone",
         "enums.rs: Method fmt",
+        "imports.rs: Impl impl block",
+        "imports.rs: Impl impl block",
+        "imports.rs: Method process",
+        "imports.rs: Method required_method",
+        "imports.rs: Struct DummyTraitUser",
+        "imports.rs: Struct GenTraitImpl",
         "structs.rs: Impl impl block",
         "structs.rs: Method fmt",
     ];

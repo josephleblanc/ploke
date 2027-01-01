@@ -227,8 +227,8 @@ item_rows! {
             "CfgStructAlias", "CfgTraitAlias", "crate::traits::*", "std::env::*", "SubItem", "AttributedStruct",
             "SimpleId", "Duration", "serde", "SerdeAlias",
         ],
-        // The imports, 3 modules and 5 functions. Arguments are kept as tokens, so with spaces.
-        (40, allowed(&["unused_imports", "clippy :: single_component_path_imports"]), true),
+        // The imports, 3 modules, 5 functions and 4 items in their code. Arguments are kept as tokens, so with spaces.
+        (44, allowed(&["unused_imports", "clippy :: single_component_path_imports"]), true),
     ),
     file_macros: module("src/macros.rs", ROOT, "macros")
         => file("macros", "src/macros.rs", vec!["documented_macro"], (5, allowed(&["unused_macros"]), true)),

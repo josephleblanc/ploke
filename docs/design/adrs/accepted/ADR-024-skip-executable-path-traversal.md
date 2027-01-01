@@ -1,7 +1,7 @@
 # ADR-024: Skip Executable-Path Traversal During Code Graph Construction
 
 ## Status
-ACCEPTED
+ACCEPTED. Since 2027-01-01 items that are written out in executable code have nodes: blocks are modelled now, see `docs/active/agents/2026-12-27_project-survey/design-items-in-code.md`. What macro calls make there is still left out.
 
 Git tracking: feature/debug-corpus 17443f68, a9effd02
 

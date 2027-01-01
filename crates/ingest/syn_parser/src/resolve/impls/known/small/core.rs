@@ -1,6 +1,20 @@
 #![no_core]
 //! A few items as they are declared in `core`, without what stands around them.
 
+extern crate self as core;
+
+pub mod fmt {
+    mod rt {
+        pub struct Argument<'a> {
+            of: &'a u8,
+        }
+        impl Argument<'_> {
+            pub const fn new_display<T: crate::marker::Copy>(x: &T) -> Argument<'_> {}
+            pub fn show(&self) {}
+        }
+    }
+}
+
 pub mod marker {
     #[lang = "sized"]
     #[rustc_deny_explicit_impl]
@@ -18,6 +32,10 @@ pub mod marker {
     pub unsafe auto trait Sync {}
     #[rustc_deny_explicit_impl]
     pub trait Tuple {}
+    #[rustc_deny_explicit_impl]
+    pub trait DiscriminantKind {
+        type Discriminant: Copy;
+    }
     pub trait StructuralPartialEq {}
     pub trait Unsize<T: PointeeSized>: PointeeSized {}
     impl<T: PointeeSized> !Send for *const T {}
@@ -39,6 +57,10 @@ pub mod clone {
     }
 }
 
+pub mod pin {
+    pub macro pin($value:expr $(,)?) { $value }
+}
+
 pub mod cmp {
     pub trait PartialEq<Rhs: ?Sized = Self> {
         fn eq(&self, other: &Rhs) -> bool;
@@ -46,6 +68,20 @@ pub mod cmp {
 }
 
 pub mod ops {
+    pub enum ControlFlow<B, C = ()> { Continue(C), Break(B) }
+    pub struct RangeInclusive<Idx> { start: Idx, end: Idx }
+    impl<Idx> RangeInclusive<Idx> {
+        pub const fn new(start: Idx, end: Idx) -> Self { Self { start, end } }
+    }
+    pub trait Try: FromResidual {
+        type Output;
+        type Residual;
+        fn from_output(output: Self::Output) -> Self;
+        fn branch(self) -> ControlFlow<Self::Residual, Self::Output>;
+    }
+    pub trait FromResidual<R = <Self as Try>::Residual> {
+        fn from_residual(residual: R) -> Self;
+    }
     pub trait Drop {
         fn drop(&mut self);
     }
@@ -53,6 +89,7 @@ pub mod ops {
         type Target: ?Sized;
         fn deref(&self) -> &Self::Target;
     }
+    #[lang = "deref_mut"]
     pub trait DerefMut: Deref {
         fn deref_mut(&mut self) -> &mut Self::Target;
     }
@@ -270,6 +307,11 @@ pub mod str {
 }
 
 pub mod ptr {
+    #[rustc_deny_explicit_impl]
+    pub trait Pointee: crate::marker::PointeeSized {
+        type Metadata: Copy;
+    }
+    pub struct DynMetadata<Dyn: ?Sized>(crate::marker::PhantomData<Dyn>);
     pub struct NonNull<T: ?Sized> {
         pointer: crate::pattern_type!(*const T is !null),
     }

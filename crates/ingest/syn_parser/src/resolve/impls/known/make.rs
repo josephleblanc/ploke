@@ -8,6 +8,7 @@ use std::{
     cell::{Cell, RefCell},
     cmp::Reverse,
     collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque},
+    sync::Arc,
 };
 
 use super::{
@@ -15,14 +16,16 @@ use super::{
         AssocId, ImplDef, ImplKey, Impls, Member, OutsideLinks, Targets, Within, def_id,
         in_code::{Header, Of},
         lower::{Asks, Place, internal, params_of, predicates_of},
+        places::discriminant_of,
         solve::swap,
         ty::{
             Arg, AssocOf, Const, Doubt, Goal, OpaqueId, OpenId, PackageId, ParamKey, StdId,
             TraitKey, TraitRef, Ty, TypeKey,
         },
     },
-    AssocType, Code, Field, Gap, Home, Index, Items, Keys, Known, KnownConst, KnownFn, KnownTrait,
+    AssocType, Code, Field, Gap, Home, Index, Items, Known, KnownConst, KnownFn, KnownTrait,
     KnownType, Param, Record, StdItem,
+    keys::Keys,
     names::{Named, Shelf},
     quiet::steps_in,
     stored::Ours,
@@ -40,12 +43,13 @@ use crate::{
             OrdinaryTypeDefId, OrdinaryTypeUseId, ParamData, PrimaryNodeId, StaticNodeId,
             TraitNode, TraitNodeId, TypeDefNode, VariantNodeId,
         },
+        std_source::LINKED,
         type_nodes::TypeNode,
         types::{GenericParamKind, GenericParamNode, VisibilityKind, WherePredicate},
     },
     resolve::{
         module_tree::ModuleTree,
-        unresolved::{BUILTIN_TYPES, Importable},
+        unresolved::{BUILTIN_TYPES, Importable, outside::FORMAT},
     },
 };
 
@@ -160,16 +164,17 @@ fn make(
             impls: of_impls.collect(),
             numbers: Numbers::of_sources(sources, package),
         };
-        let keys = places.keys(sources);
+        let keys = Arc::new(places.keys(sources));
         // Only one from bytes finds what an impl without a trait has: see `Index::items`.
         let (bytes, packages) = record.to_bytes(package)?;
         let mut stored = Record::from_bytes(bytes, packages);
         stored.offer_private();
-        let known = Known::of_source(stored, keys);
+        let known = Known::of_source(stored, keys.clone());
         let impls = Targets::new(last, &others, &known).impls(library)?;
-        for (item, steps) in steps_in(&impls.without_own(), sources, &places)? {
+        for (item, steps) in steps_in(&impls, sources, &places)? {
             record.note_code(item, Code::Steps(steps));
         }
+        record.keys = Some(keys);
         return Ok((record, BTreeSet::new()));
     }
     Ok((record, known.loaded_without(&impls.unnamed)))
@@ -194,17 +199,24 @@ impl Places {
     fn keys(&self, sources: &[Source<'_>]) -> Keys {
         let impls = sources.iter().flat_map(|(graph, _)| graph.impls());
         let impls: HashMap<_, _> = impls.map(|node| (node.id, node)).collect();
+        let traits = sources.iter().flat_map(|(graph, _)| graph.traits());
+        let mut methods: HashMap<_, _> = HashMap::new();
+        for node in traits {
+            let (of, all) = (self.of_trait(node.id), node.methods.iter().zip(0..));
+            methods.extend(all.map(|(own, at)| (own.id, StdItem::OfTrait(of, at))));
+        }
         let mut private = HashMap::new();
         for (at, id) in self.impls.iter().enumerate() {
             let (node, of) = (impls[id], self.numbers.at(at));
+            let all = node.methods.iter().zip(0..);
+            methods.extend(all.map(|(own, at)| (own.id, StdItem::OfImpl(of, at))));
             if node.trait_type.is_some() {
                 continue;
             }
-            let methods = node.methods.iter().zip(0..);
-            let methods = methods.filter(|(own, _)| own.visibility != VisibilityKind::Public);
-            private.extend(
-                methods.map(|(own, at)| (StdItem::OfImpl(of, at), AssocId::Method(own.id))),
-            );
+            let hidden = node.methods.iter().zip(0..);
+            let hidden = hidden.filter(|(own, _)| own.visibility != VisibilityKind::Public);
+            private
+                .extend(hidden.map(|(own, at)| (StdItem::OfImpl(of, at), AssocId::Method(own.id))));
             let consts = node.assoc_consts.iter().zip(0..);
             let consts = consts.filter(|(own, _)| own.visibility != VisibilityKind::Public);
             private.extend(
@@ -217,18 +229,21 @@ impl Places {
                 .map(|(own, id)| (*id, *own))
                 .collect(),
             traits: self.numbers.traits.clone(),
+            functions: self.numbers.functions.clone(),
+            methods,
             private,
+            lists_runs: false,
         }
     }
 }
 
 /// The place of each item in the record.
-struct Numbers {
+pub(super) struct Numbers {
     package: PackageId,
-    types: HashMap<OrdinaryTypeDefId, StdId>,
-    traits: HashMap<TraitNodeId, StdId>,
+    pub(super) types: HashMap<OrdinaryTypeDefId, StdId>,
+    pub(super) traits: HashMap<TraitNodeId, StdId>,
     variants: HashMap<VariantNodeId, (StdId, u32)>,
-    functions: HashMap<FunctionNodeId, StdId>,
+    pub(super) functions: HashMap<FunctionNodeId, StdId>,
     consts: HashMap<ConstNodeId, StdId>,
     statics: HashMap<StaticNodeId, StdId>,
 }
@@ -238,7 +253,7 @@ impl Numbers {
         StdId::new(self.package, number)
     }
 
-    fn of_sources(sources: &[Source<'_>], package: PackageId) -> Self {
+    pub(super) fn of_sources(sources: &[Source<'_>], package: PackageId) -> Self {
         let mut numbers = Self {
             package,
             types: HashMap::new(),
@@ -482,16 +497,21 @@ impl<'i, 'a> Maker<'i, 'a> {
             let node = self.impls.links.impl_nodes[&id];
             let place = self.impls.links.in_impl(node)?;
             let mut items = Items::default();
+            let at = self.numbers.at(known.impls.len());
             for own in &node.methods {
-                items.methods.push(self.method(own, &place)?);
+                let method = self.method(own, &place)?;
+                // The text of a derive is not kept, but there is one.
+                let code = match node.derived_by {
+                    Some(_) => Code::NotRead,
+                    None => method.code,
+                };
+                items.methods.push(KnownFn { code, ..method });
             }
             for own in &node.assoc_consts {
                 items.consts.push(self.constant(own, &place)?);
             }
             known.items.push(items);
-            known
-                .impls
-                .push(self.impl_def(def, self.numbers.at(known.impls.len()))?);
+            known.impls.push(self.impl_def(def, at)?);
         }
         for (of, at) in known.types.iter().zip(0..) {
             if let Home::Public(_) = of.home {
@@ -927,6 +947,10 @@ impl<'i, 'a> Maker<'i, 'a> {
             alias,
             fields,
             variants,
+            discriminant: match node {
+                TypeDefNode::Enum(node) => Some(discriminant_of(&node.attributes).to_string()),
+                _ => None,
+            },
             is_union: matches!(node, TypeDefNode::Union(_)),
             is_partial: false,
         })
@@ -1120,13 +1144,19 @@ impl<'i, 'a> Maker<'i, 'a> {
         let mut places: HashMap<ModuleNodeId, StdId> = HashMap::new();
         // `std` first, as an item is called by its path there.
         let libraries = match self.is_std() {
-            true => vec!["std", "alloc", "core"],
+            true => ["std", "alloc", "core"].into_iter().chain(LINKED).collect(),
             false => self.shelf.libraries(),
         };
-        for library in libraries {
-            let Some(root) = self.shelf.root(library) else {
-                continue;
-            };
+        let libraries = libraries.into_iter().filter_map(|library| {
+            let root = self.shelf.root(library)?;
+            Some((library.to_string(), root))
+        });
+        let of_format = self.module_at(&FORMAT).filter(|_| self.is_std());
+        let of_format = of_format.map(|module| (FORMAT.join("::"), module));
+        for (library, root) in libraries.chain(of_format) {
+            let library = &library[..];
+            // Only the code of `std` itself can name these.
+            let is_private = LINKED.contains(&library) || library.contains("::");
             let mut next = VecDeque::from([(root, String::new())]);
             let mut place_of = |id: ModuleNodeId, tree: &mut Tree| {
                 *places.entry(id).or_insert_with(|| {
@@ -1159,6 +1189,9 @@ impl<'i, 'a> Maker<'i, 'a> {
                             return Err(internal(format!("what is `{library}::{path}`?")));
                         };
                         items.push(item);
+                        if self.is_std() && is_private {
+                            continue;
+                        }
                         let Some(id) = named.id() else {
                             continue;
                         };
@@ -1172,7 +1205,8 @@ impl<'i, 'a> Maker<'i, 'a> {
                         // `Bound` is `ops::Bound` and not `collections::Bound`, as its module is in `ops`.
                         let modules = homes.get(&id).map_or(&[][..], |(_, modules)| modules);
                         let nearness = |path: &str| {
-                            let names = path.split("::").filter(|name| modules.contains(name));
+                            let is_module = |name: &&str| modules.iter().any(|own| own == name);
+                            let names = path.split("::").filter(is_module);
                             (Reverse(path.split("::").count()), names.count())
                         };
                         if *own_home == home && nearness(&path) > nearness(own) {
@@ -1202,8 +1236,25 @@ impl<'i, 'a> Maker<'i, 'a> {
         Ok((tree, Paths(paths)))
     }
 
-    /// Where each item is: the library, and the names of the modules with that of the item.
-    fn homes(&self) -> Made<HashMap<AnyNodeId, (String, Vec<&'a str>)>> {
+    /// The module at `path`, which starts with the name of the package, whoever can see it.
+    fn module_at(&self, path: &[&str]) -> Option<ModuleNodeId> {
+        let (package, names) = path.split_first()?;
+        let mut sources = self.sources.iter();
+        let (graph, trees) = sources.find(|(graph, _)| {
+            let context = graph.crate_context();
+            context.is_some_and(|context| context.name == *package)
+        })?;
+        let modules = graph.library_tree(trees)?.modules();
+        let own = modules.values().find(|own| {
+            let is_file = !own.is_decl();
+            is_file && own.path.iter().skip(1).eq(names.iter())
+        });
+        own.map(|own| own.id)
+    }
+
+    /// Where each item is: the library, and the names of the modules with that of the item. Between them are those of the code
+    /// that it stands in, as `{fn go}`: no path in code leads through one, and a module can be called `go` too.
+    fn homes(&self) -> Made<HashMap<AnyNodeId, (String, Vec<String>)>> {
         let mut homes = HashMap::new();
         for (graph, trees) in self.sources {
             let library = graph.library_tree(trees);
@@ -1228,6 +1279,11 @@ impl<'i, 'a> Maker<'i, 'a> {
                 .statics()
                 .iter()
                 .map(|node| (node.id.into(), &node.name[..]));
+            let of_impls = graph.impls().iter().flat_map(|node| &node.methods);
+            let of_traits = graph.traits().iter().flat_map(|node| &node.methods);
+            let methods = of_impls.chain(of_traits);
+            let methods = methods.map(|node| (node.id.into(), &node.name[..]));
+            let code_names: HashMap<AnyNodeId, &str> = functions.clone().chain(methods).collect();
             let items = types
                 .chain(traits)
                 .chain(functions)
@@ -1237,9 +1293,15 @@ impl<'i, 'a> Maker<'i, 'a> {
                 let (module, _) = self.impls.scopes.of(id)?;
                 let module = library.modules().get(&module);
                 let module = module.ok_or_else(|| internal(format!("no module of {id}")))?;
-                let names = module.path.iter().skip(1).map(String::as_str);
-                let library = context.name.replace('-', "_");
-                homes.insert(id, (library, names.chain([name]).collect()));
+                let mut names: Vec<_> = module.path.iter().skip(1).cloned().collect();
+                let around = PrimaryNodeId::try_from(id).map(|id| library.code_around(id));
+                let around = around.unwrap_or_default().into_iter();
+                names.extend(around.filter_map(|id| {
+                    let name = code_names.get(&id)?;
+                    Some(format!("{{fn {name}}}"))
+                }));
+                names.push(name.to_string());
+                homes.insert(id, (context.name.replace('-', "_"), names));
             }
         }
         Ok(homes)

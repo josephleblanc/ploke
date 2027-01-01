@@ -116,7 +116,8 @@ pub fn compare(ours: &[Function], drops: &HashSet<&str>, rustc: &[Body]) -> Diff
         let named = by_name.get(last(&body.name)).into_iter().flatten();
         let fitting = named.filter(|number| {
             let own = &ours[**number];
-            body.file == own.file && own.lines.contains(&body.line)
+            let is_around = *own.lines.start() < body.header();
+            body.file == own.file && own.lines.contains(&body.line) && !is_around
         });
         match fitting.max_by_key(|number| *ours[**number].lines.start()) {
             Some(number) => {
@@ -178,24 +179,25 @@ mod tests {
     /// A call without a row is only right beside a gap. What the language itself calls needs none.
     #[test]
     fn a_call_that_ploke_leaves_out_is_unsaid() {
+        let function = |has_gap| Function {
+            file: "src/lib.rs".to_string(),
+            lines: 1..=3,
+            name: "go".to_string(),
+            uses: Vec::new(),
+            dropped: HashSet::new(),
+            has_open_drop: false,
+            has_gap,
+        };
+        let body = |calls: &[&str]| Body {
+            name: "go".to_string(),
+            file: "src/lib.rs".to_string(),
+            line: 1,
+            calls: calls.iter().map(ToString::to_string).collect(),
+            places: vec![None; calls.len()],
+            can_panic: false,
+        };
         let count = |calls: &[&str], has_gap| {
-            let ours = Function {
-                file: "src/lib.rs".to_string(),
-                lines: 1..=3,
-                name: "go".to_string(),
-                uses: Vec::new(),
-                dropped: HashSet::new(),
-                has_open_drop: false,
-                has_gap,
-            };
-            let rustc = Body {
-                name: "go".to_string(),
-                file: "src/lib.rs".to_string(),
-                line: 1,
-                calls: calls.iter().map(ToString::to_string).collect(),
-                can_panic: false,
-            };
-            let found = compare(&[ours], &HashSet::new(), &[rustc]);
+            let found = compare(&[function(has_gap)], &HashSet::new(), &[body(calls)]);
             (found.missing.len(), found.unsaid.len())
         };
         let deref = "<job::Lamp as std::ops::Deref>::deref";
@@ -203,6 +205,14 @@ mod tests {
         assert_eq!(count(&[deref], true), (1, 0));
         let of_language = "<std::option::Option as std::ops::Try>::branch";
         assert_eq!(count(&[of_language], false), (0, 0));
+        // `fn go() { #[derive(Shape)] struct Lamp; }`, where the derive makes another `go`.
+        let derived = Body {
+            name: "go::<impl at src/lib.rs:2:10: 2:15>::go".to_string(),
+            line: 2,
+            ..body(&[deref])
+        };
+        let found = compare(&[function(false)], &HashSet::new(), &[derived]);
+        assert_eq!((found.functions, found.unknown), (0, 1));
     }
 
     /// A type that ploke leaves out is missing, unless there is a gap. Of `std` none is asked for, whatever it is called.

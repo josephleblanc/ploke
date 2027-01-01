@@ -574,6 +574,7 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
         defined_types,
         type_graph: _, // the tables of types
         codes: _,
+        code_blocks: _,
         impls,
         traits,
         relations,

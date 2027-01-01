@@ -464,13 +464,17 @@ pub fn graph_resolve_edges(
 link[id, name, other, relation_kind] := item[id, name, hash, span, file],
   *syntax_edge{{ source_id: id, target_id: other, relation_kind @ 'NOW' }}
 
-# What can link to the item: what it is in, the `mod` lines of its file, and its siblings, as a const or static
-# does whose value it is in
+# What can link to the item: what it is in, the `mod` lines of its file, and its siblings and what these own, as a
+# function, method or const does whose code it is in
 from[id, other] := item[id, name, hash, span, file], *{relation}{{ id, {outer}: other @ 'NOW' }}, other != null
 from[id, other] := item[id, name, hash, span, file],
   *file_mod{{ owner_id: id, declared_by @ 'NOW' }}, other in declared_by
 from[id, other] := item[id, name, hash, span, file], *{relation}{{ id, {outer}: outer @ 'NOW' }}, outer != null,
   *syntax_edge{{ source_id: outer, target_id: other @ 'NOW' }}
+from[id, other] := item[id, name, hash, span, file], *{relation}{{ id, {outer}: outer @ 'NOW' }}, outer != null,
+  *syntax_edge{{ source_id: outer, target_id: owner @ 'NOW' }},
+  *syntax_edge{{ source_id: owner, target_id: other, relation_kind @ 'NOW' }},
+  relation_kind in ['ImplAssociatedItem', 'TraitAssociatedItem']
 link[id, name, other, relation_kind] := item[id, name, hash, span, file], from[id, other],
   *syntax_edge{{ source_id: other, target_id: id, relation_kind @ 'NOW' }}
 
@@ -480,6 +484,14 @@ wanted[other] := link[id, name, other, relation_kind]
 
 node_with_context[id, name, canon_path, file_path] := name_of[id, name],
   outer_of[id, mod_id],
+  *module{{ id: mod_id, path: canon_path @ 'NOW' }},
+  above[id, file],
+  *file_mod{{ owner_id: file, file_path @ 'NOW' }}
+
+# A method or const of an impl or trait whose code has the item is in the module of that impl or trait.
+node_with_context[id, name, canon_path, file_path] := link[item, item_name, id, relation_kind],
+  relation_kind in ['CodeItem', 'InitializerItem'], name_of[id, name],
+  outer_of[id, owner], outer_of[owner, mod_id],
   *module{{ id: mod_id, path: canon_path @ 'NOW' }},
   above[id, file],
   *file_mod{{ owner_id: file, file_path @ 'NOW' }}

@@ -390,7 +390,9 @@ pub(super) mod typed_tests {
         );
         let module_any = state.generate_synthetic_node_id("crate", ItemKind::Module, None);
         let module_id: ModuleNodeId = module_any.try_into().expect("module id");
-        state.current_primary_defn_scope.push(module_id.into());
+        state
+            .current_primary_defn_scope
+            .push(crate::parser::nodes::PrimaryNodeId::from(module_id).into());
         state
     }
 

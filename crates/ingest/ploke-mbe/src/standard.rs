@@ -193,15 +193,34 @@ impl StandardMacro {
     }
 }
 
-/// The text of a macro call that stands where a text has to, or `None` if only the build knows it.
-pub type Eager<'e> = dyn FnMut(&Tokens) -> Result<Option<String>, ExpandError> + 'e;
+/// What the caller knows of a macro call that stands in the argument of another one.
+pub trait InnerCalls {
+    /// The text that it makes, or `None` if only the build knows it.
+    fn text(&mut self, call: &Tokens) -> Option<String>;
+    /// Whether it is one of `format_args!`.
+    fn is_format(&mut self, call: &Tokens) -> bool;
+}
+
+impl<T, F> InnerCalls for (T, F)
+where
+    T: FnMut(&Tokens) -> Option<String>,
+    F: FnMut(&Tokens) -> bool,
+{
+    fn text(&mut self, call: &Tokens) -> Option<String> {
+        self.0(call)
+    }
+
+    fn is_format(&mut self, call: &Tokens) -> bool {
+        self.1(call)
+    }
+}
 
 impl Builtin {
     /// `fresh` as in [`Rules::expand_in`].
     pub fn expand(
         self,
         argument: &Tokens,
-        eager: &mut Eager<'_>,
+        inner: &mut dyn InnerCalls,
         fresh: &mut dyn FnMut(Context) -> Context,
     ) -> Result<Built, ExpandError> {
         let text = match self {
@@ -210,7 +229,7 @@ impl Builtin {
             Self::Concat => {
                 let mut whole = String::new();
                 for part in Expressions::of(argument) {
-                    match text_at(&argument.slice(part?), eager)? {
+                    match text_at(&argument.slice(part?), inner)? {
                         Some(text) => whole.push_str(&text),
                         None => return Ok(Built::Value(BuiltValue::Text)),
                     }
@@ -218,7 +237,7 @@ impl Builtin {
                 whole
             }
             Self::FormatArgs | Self::FormatArgsLine => {
-                return format::arguments(argument, eager, fresh).map(Built::Tokens);
+                return format::arguments(argument, inner, fresh).map(Built::Tokens);
             }
         };
         let mut made = Writer::default();
@@ -229,13 +248,13 @@ impl Builtin {
 }
 
 /// The value of a literal, or of a call that makes one, as `concat!` and `format_args!` take it.
-fn text_at(tokens: &Tokens, eager: &mut Eager<'_>) -> Result<Option<String>, ExpandError> {
-    let inner = inner(tokens);
-    let is_call = (0..inner.len()).any(|at| inner.whole(at) == "!");
+fn text_at(tokens: &Tokens, inner: &mut dyn InnerCalls) -> Result<Option<String>, ExpandError> {
+    let tokens = without_fragments(tokens);
+    let is_call = (0..tokens.len()).any(|at| tokens.whole(at) == "!");
     if is_call {
-        return eager(&inner);
+        return Ok(inner.text(&tokens));
     }
-    let text = inner.text();
+    let text = tokens.text();
     let unparsable = |message: String| ExpandError::Unparsable {
         kind: Fragment::Literal,
         found: text.to_string(),
@@ -258,7 +277,7 @@ fn text_at(tokens: &Tokens, eager: &mut Eager<'_>) -> Result<Option<String>, Exp
 }
 
 /// Without the brackets that earlier calls have put around it.
-fn inner(tokens: &Tokens) -> Tokens {
+fn without_fragments(tokens: &Tokens) -> Tokens {
     let mut range = 0..tokens.len();
     while let Some(TokenKind::Open(Bracket::Fragment { .. })) = tokens.kind(range.start)
         && tokens.after_tree(range.start) == range.end

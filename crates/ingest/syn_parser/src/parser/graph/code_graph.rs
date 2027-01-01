@@ -3,6 +3,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use crate::error::SynParserError;
+use crate::parser::bodies::CodeBlock;
 
 use crate::parser::{
     bodies::BodyOwnerId,
@@ -58,6 +59,8 @@ pub struct CodeGraph {
     /// `resolve::impls::named::first_words` needs of it, so that a graph without its code names the same packages as one with it.
     #[serde(skip)]
     pub code_words: Vec<CodeWords>,
+    /// The blocks in the code whose items are nodes, each after the one around it.
+    pub code_blocks: Vec<CodeBlock>,
 }
 
 /// The first words of the paths in the code of `owner`, see [`CodeGraph::code_words`].
@@ -317,6 +320,7 @@ impl CodeGraph {
             unread_items,
             codes,
             code_words,
+            code_blocks,
         } = other;
         self.functions.extend(functions);
         self.defined_types.extend(defined_types);
@@ -334,6 +338,7 @@ impl CodeGraph {
         self.unread_items.extend(unread_items);
         self.codes.extend(codes);
         self.code_words.extend(code_words);
+        self.code_blocks.extend(code_blocks);
     }
     // ANCHOR_END: code_graph_append_all
 }

@@ -1,19 +1,22 @@
 //! What is written in the code of one piece, from its tree. [`Sites`] says where something can run. What runs there by the type of
 //! a value is in the graph, so this looks only at what needs no types.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
+use ploke_core::Answer;
 use syn_parser::parser::bodies::BodyPlace;
 use syn_parser::parser::code::{Code, Expr, ExprId, MathOp, OperatorKind, PathId, PathStart};
-use syn_parser::resolve::impls::{CodeOf, Ty};
+use syn_parser::parser::nodes::AnyNodeId;
+use syn_parser::resolve::impls::{CodeOf, Declared, Doubt, Method, Runs, Ty};
 use syn_parser::resolve::type_resolution_v2::bodies::BodyReport;
 use syn_parser::resolve::type_resolution_v2::bodies::sites::{Around as Inside, SiteKind, Sites};
 
 use super::builds::can_have;
 use super::facts::Reason;
 use super::source::{Closure, Found, Seen, Written};
+use super::stored::Id;
 
 /// The code of one owner, kept until all packages are stored.
 pub struct Tree {
@@ -23,6 +26,60 @@ pub struct Tree {
     written: HashMap<PathId, String>,
     /// For each call of a closure of the same code the number of its expression, by the place of `f` in `f()`.
     called: HashMap<BodyPlace, usize>,
+    /// By the place of the call, as the graph has it.
+    handed: HashMap<(usize, usize), Handed>,
+}
+
+/// What a function of `std` can run because of the types that it is called with.
+#[derive(Default)]
+pub(super) struct Handed {
+    pub(super) items: BTreeSet<Id>,
+    pub(super) outside: BTreeSet<String>,
+    /// The packages that have an impl which runs, and the method.
+    pub(super) packages: BTreeSet<String>,
+    /// Why there can be more, or what only the caller knows.
+    pub(super) open: BTreeSet<String>,
+}
+
+impl Handed {
+    fn add(&mut self, runs: &Answer<Vec<Method>, Doubt>) {
+        let (runs, gaps) = match runs {
+            Answer::All(runs) => (runs, &[][..]),
+            Answer::AtLeast(part) => (&part.found, part.gaps()),
+        };
+        for method in runs {
+            match (&method.runs, &method.declared) {
+                (Runs::One(id), _) => {
+                    self.items.insert(id_of((*id).into()));
+                }
+                (Runs::Outside, Declared::Outside(path)) => {
+                    self.outside.insert(path.join("::"));
+                }
+                (Runs::Package(name), Declared::Outside(path)) => {
+                    self.packages
+                        .insert(format!("{} in {name}", path.join("::")));
+                }
+                // Its code was read.
+                (Runs::Nothing, _) => {}
+                // Whoever makes a closure or names a function is linked to it there.
+                (Runs::Code(_), _) => {}
+                (Runs::Open(_), Declared::Outside(path)) => {
+                    self.open.insert(format!("any {}", path.join("::")));
+                }
+                (_, declared) => {
+                    self.open.insert(format!("any {declared:?}"));
+                }
+            }
+        }
+        // Its name is enough: a type in it can be long.
+        let gaps = gaps.iter().map(|gap| format!("{gap:?}"));
+        let name = |gap: String| gap.split(['(', ' ']).next().map(str::to_string);
+        self.open.extend(gaps.filter_map(name));
+    }
+}
+
+pub(super) fn id_of(id: AnyNodeId) -> Id {
+    *id.uuid().as_bytes()
 }
 
 impl Tree {
@@ -44,12 +101,37 @@ impl Tree {
             Ty::Code(own) if own.id.of == CodeOf::Closure => Some((place, own.id.number as usize)),
             _ => None,
         });
+        let mut handed: HashMap<_, Handed> = HashMap::new();
+        let mut open: HashMap<(usize, usize), isize> = HashMap::new();
+        let key = |place: BodyPlace| (bytes(place).start, bytes(place).end);
+        for (place, runs) in report.types.handed() {
+            let own = handed.entry(key(*place)).or_default();
+            own.add(&runs.runs);
+            runs.drops.iter().for_each(|drops| own.add(drops));
+            *open.entry(key(*place)).or_default() -= 1;
+        }
+        // A macro can make several calls at one place, and each has to be known.
+        for site in &sites.all {
+            let place = match site.what {
+                SiteKind::Name { path, .. } => code.place_of(path),
+                SiteKind::Method(_) => site.place,
+                _ => continue,
+            };
+            *open.entry(key(place)).or_default() += 1;
+        }
+        handed.retain(|place, _| open[place] == 0);
         Ok(Self {
+            handed,
             written: names.collect(),
             called: called.collect(),
             code,
             sites,
         })
+    }
+
+    /// Nothing is known if it is `None`.
+    pub(super) fn handed_at(&self, place: &Range<usize>) -> Option<&Handed> {
+        self.handed.get(&(place.start, place.end))
     }
 
     /// As it is written.

@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 // removed GenerateNodeInfo
 
 use super::*; // Keep for other node types, VisibilityKind etc.
+use crate::parser::bodies::{BlockKey, BodyOwnerId, DefnScope};
 
 // --- Macro Node ---
 
@@ -138,6 +139,23 @@ pub enum TypeOwner {
     Item(PrimaryNodeId),
     /// A method, const or type of an impl or a trait.
     AssocItem(AssociatedItemNodeId),
+}
+
+impl TypeOwner {
+    pub(crate) fn in_scope(scope: DefnScope) -> Self {
+        let owner = match scope {
+            DefnScope::Item(id) => return Self::Item(id),
+            DefnScope::Code(block) => block.owner,
+        };
+        match owner {
+            BodyOwnerId::Function(id) => Self::Item(id.into()),
+            BodyOwnerId::Const(id) => Self::Item(id.into()),
+            BodyOwnerId::Static(id) => Self::Item(id.into()),
+            BodyOwnerId::Macro(id) => Self::Item(id.into()),
+            BodyOwnerId::Method(id) => Self::AssocItem(id.into()),
+            BodyOwnerId::AssocConst(id) => Self::AssocItem(id.into()),
+        }
+    }
 }
 
 impl From<TypeOwner> for AnyNodeId {
@@ -409,11 +427,17 @@ pub enum MacroCallOwner {
     Trait(TraitNodeId),
     /// The call is in the block of a const or static.
     Initializer(InitializerId),
+    /// The call is in another block in code whose items are in the graph.
+    Code(BlockKey),
 }
 
 impl MacroCallOwner {
     /// The narrowest item around a macro call, if the call is in the place of an item there.
-    pub(crate) fn in_scope(scope: PrimaryNodeId) -> Option<Self> {
+    pub(crate) fn in_scope(scope: DefnScope) -> Option<Self> {
+        let scope = match scope {
+            DefnScope::Item(id) => id,
+            DefnScope::Code(block) => return Some(Self::Code(block)),
+        };
         match scope {
             PrimaryNodeId::Module(id) => Some(Self::Module(id)),
             PrimaryNodeId::Impl(id) => Some(Self::Impl(id)),
@@ -430,6 +454,7 @@ impl From<MacroCallOwner> for AnyNodeId {
             MacroCallOwner::Impl(id) => id.into(),
             MacroCallOwner::Trait(id) => id.into(),
             MacroCallOwner::Initializer(id) => PrimaryNodeId::from(id).into(),
+            MacroCallOwner::Code(block) => block.owner.into(),
         }
     }
 }

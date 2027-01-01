@@ -926,10 +926,9 @@ impl<'a> Links<'a> {
     ) -> Lowered<impl Fn(Leaf<'_>) -> Option<Arg> + use<>> {
         let args = by_param(&self.trait_node(id)?.generic_params, args);
         let subject = subject.clone();
+        let own = self.known.key_of_trait(id);
         Ok(move |leaf: Leaf<'_>| match leaf {
-            Leaf::Param(ParamKey::SelfOf(key)) if **key == TraitKey::Own(id) => {
-                Some(Arg::Type(subject.clone()))
-            }
+            Leaf::Param(ParamKey::SelfOf(key)) if **key == own => Some(Arg::Type(subject.clone())),
             leaf => known_in(&args, leaf),
         })
     }

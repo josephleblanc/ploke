@@ -353,7 +353,14 @@ pub(super) fn not_in_all(
     modules: &OfModules,
     others: bool,
 ) -> Vec<(AnyNodeId, There)> {
-    let conditional = conditional(graph);
+    let mut conditional = conditional(graph);
+    // Names in the code do not ask: whoever sees such an item stands in the same part.
+    for block in graph.graph.code_blocks.iter().filter(|block| block.in_one) {
+        for item in &block.items {
+            let seen = conditional.entry(item.as_any());
+            seen.or_insert_with(|| Seen::all_of(graph)).is_open = true;
+        }
+    }
     let all = modules.target.by(others);
     let mut found = Vec::new();
     let mut add = |module: ModuleNodeId, parts: &[AnyNodeId]| {
@@ -362,11 +369,14 @@ pub(super) fn not_in_all(
             found.push((*parts.last().expect("a thing"), there));
         }
     };
-    let mut homes: HashMap<AnyNodeId, ModuleNodeId> = HashMap::new();
+    let mut homes: HashMap<AnyNodeId, (ModuleNodeId, Vec<AnyNodeId>)> = HashMap::new();
     for relation in tree.tree_relations() {
         if let SyntacticRelation::Contains { source, target } = relation.rel() {
-            homes.insert(target.as_any(), *source);
-            add(*source, &[target.as_any()]);
+            // What the code around it asks holds for it too.
+            let mut parts = tree.code_around(*target);
+            parts.push(target.as_any());
+            add(*source, &parts);
+            homes.insert(target.as_any(), (*source, parts));
         }
     }
     for relation in tree.tree_relations() {
@@ -379,8 +389,8 @@ pub(super) fn not_in_all(
             }
             _ => continue,
         };
-        if let Some(module) = homes.get(&home) {
-            add(*module, &[home, id]);
+        if let Some((module, around)) = homes.get(&home) {
+            add(*module, &[&around[..], &[id]].concat());
         }
     }
     found

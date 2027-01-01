@@ -21,6 +21,7 @@ use crate::{
     error::SynParserError,
     parser::{
         ParsedCodeGraph,
+        bodies::BodyOwnerId,
         graph::GraphAccess,
         nodes::{
             AnyNodeId, AnyTypeId, AsAnyNodeId, AttributeInputId, CallGap, CallOutcome, CallPlace,
@@ -87,6 +88,7 @@ mod scheme;
 mod scopes;
 mod signature;
 mod solve;
+mod std_runs;
 mod steps;
 mod table;
 mod text;
@@ -98,8 +100,9 @@ use super::builds::{Doubts, Has, OfModules, There, has, is_guess, not_in_all, sp
 use super::switched_off::{switched_off, undecided};
 use crate::parser::expand::Builds;
 pub use ask::{Holds, Reply, VarKind};
+pub use drops::Drops;
 pub use erased::Erased;
-pub use given::StdCall;
+pub use given::{Given, GivenArgs, StdCall};
 use in_code::InCode;
 pub use in_code::{Within, take_codes};
 #[cfg(test)]
@@ -120,6 +123,7 @@ pub use places::{Life, PlaceKind};
 pub use scheme::{Declares, Scheme, SchemeOf};
 use solve::{By, Choice, Eval, Numbers, Solver};
 pub use solve::{Limits, Spent};
+pub use std_runs::StdRun;
 pub use steps::Ran;
 pub use table::{ConstAt, Kind, Part, Table, TyAt, Types};
 pub use ty::{
@@ -246,6 +250,9 @@ struct Unread {
     items: Vec<(usize, String)>,
     /// Each with its package, as in `Links::packages`.
     calls: Vec<(usize, MacroCallNodeId)>,
+    /// Those of them that stand in the code of a function or method, with that one. An impl that they make counts everywhere,
+    /// and a trait only there.
+    in_bodies: HashMap<MacroCallNodeId, AnyNodeId>,
     /// Derives and attributes on a struct, enum, union or trait.
     on_items: HashMap<AnyNodeId, Vec<OnItem>>,
     /// Those in an impl or on it, which can give it more methods.
@@ -284,6 +291,7 @@ pub struct Impls<'a> {
     scopes: scopes::Scopes<'a>,
     shared: solve::Shared,
     drops: drops::Shared,
+    given: given::Shared,
     schemes: scheme::Schemes,
     limits: Limits,
 }
@@ -501,6 +509,7 @@ impl<'a> Links<'a> {
                 SyntacticRelation::InitializerItem { source, target } => {
                     (source.as_any(), target.as_any())
                 }
+                SyntacticRelation::CodeItem { source, target } => (source.into(), target.as_any()),
                 SyntacticRelation::ImplAssociatedItem { source, target } => {
                     (source.into(), target.as_any())
                 }
@@ -1149,6 +1158,10 @@ impl<'a> Impls<'a> {
         if asks.is_none_or(|asks| asks.normal) {
             unnamed.extend(known.only_tests());
         }
+        let mut in_code = InCode::read(&graphs, &items, &without)?;
+        if known.is_of_source() {
+            in_code.forget_unread();
+        }
         let mut impls = Self {
             links,
             own: Vec::new(),
@@ -1160,13 +1173,14 @@ impl<'a> Impls<'a> {
             unread: Unread::default(),
             functions: HashMap::new(),
             methods: methods::Methods::default(),
-            in_code: InCode::read(&graphs, &items, &without)?,
+            in_code,
             has_users: true,
             unnamed,
             release_doubt: None,
             scopes,
             shared: solve::Shared::default(),
             drops: drops::Shared::default(),
+            given: given::Shared::default(),
             schemes: scheme::Schemes::default(),
             limits: Limits::default(),
         };
@@ -1202,6 +1216,11 @@ impl<'a> Impls<'a> {
             // No lookup finds it, but its own code is read, and that asks where a method is.
             if off.contains(&node.id.into()) {
                 impls.methods.add_items(node);
+            }
+            // The record has it.
+            if known.is_of_source() {
+                impls.methods.add_items(node);
+                continue;
             }
             if !items.contains(&node.id.into()) {
                 continue;
@@ -1274,19 +1293,40 @@ impl<'a> Impls<'a> {
             impls.own.push(def);
         }
 
+        let is_there = |package: usize, owner: MacroCallOwner| {
+            let id = AnyNodeId::from(owner);
+            // Of what is in an impl or trait, `items` has only that.
+            let home = match PrimaryNodeId::try_from(id) {
+                Ok(_) => id,
+                Err(_) => named::home_of(graphs[package], id),
+            };
+            items.contains(&home) && !without.contains(&id)
+        };
         let calls = graphs.iter().enumerate();
         let calls =
             calls.flat_map(|(at, graph)| graph.macro_calls().iter().map(move |call| (at, call)));
         for (package, call) in calls {
+            // `std_source::gaps` lists the calls that stay open there, and why none of them hides an impl or a method.
+            if known.lists_runs() {
+                continue;
+            }
             let is_open = matches!(call.outcome, CallOutcome::Gap(_))
                 || is_guess(&call.outcome)
                 || call.leaves_out_impl();
             if !is_open || call.keeps_signature() || without.contains(&call.id.into()) {
                 continue;
             }
+            if let CallPlace::Items(owner)
+            | CallPlace::Derive { owner, .. }
+            | CallPlace::Attribute { owner, .. } = call.place
+                && let MacroCallOwner::Code(block) = owner
+                && let BodyOwnerId::Function(_) | BodyOwnerId::Method(_) = block.owner
+            {
+                impls.unread.in_bodies.insert(call.id, owner.into());
+            }
             // A derive or an attribute can put any item beside its own, just as `name!` can, if nobody knows what it makes.
             if let Some(owner) = makes_anything(call)
-                && items.contains(&owner.into())
+                && is_there(package, owner)
             {
                 impls.unread.calls.push((package, call.id));
             }
@@ -1345,7 +1385,7 @@ impl<'a> Impls<'a> {
                                 MacroCallOwner::Trait(id) => {
                                     impls.unread.in_traits.entry(id).or_insert(Doubt::Macro(call.id));
                                 }
-                                MacroCallOwner::Module(_) | MacroCallOwner::Initializer(_) => {
+                                MacroCallOwner::Module(_) | MacroCallOwner::Initializer(_) | MacroCallOwner::Code(_) => {
                                     return Err(SynParserError::InternalState(format!(
                                         "{on:?} is in no impl or trait"
                                     )));
@@ -1376,7 +1416,7 @@ impl<'a> Impls<'a> {
                 && !call.has_impl
             {
                 continue;
-            } else if items.contains(&owner.into()) {
+            } else if is_there(package, owner) {
                 impls.unread.calls.push((package, call.id));
                 match owner {
                     MacroCallOwner::Impl(id) => {
@@ -1389,7 +1429,9 @@ impl<'a> Impls<'a> {
                             .entry(id)
                             .or_insert(Doubt::Macro(call.id));
                     }
-                    MacroCallOwner::Module(_) | MacroCallOwner::Initializer(_) => {}
+                    MacroCallOwner::Module(_)
+                    | MacroCallOwner::Initializer(_)
+                    | MacroCallOwner::Code(_) => {}
                 }
             }
         }
@@ -1412,7 +1454,7 @@ impl<'a> Impls<'a> {
                 let is_asked = asks.normal && builds.normal
                     || asks.test && builds.test
                     || item.cause == UnreadCause::Script;
-                if !is_asked || item.is_trait_alias() || !items.contains(&item.owner.into()) {
+                if !is_asked || item.is_trait_alias() || !is_there(package, item.owner) {
                     continue;
                 }
                 let doubt = || Doubt::Item(item.text.clone());
@@ -1432,7 +1474,9 @@ impl<'a> Impls<'a> {
                     }
                     // See `traits_at`
                     MacroCallOwner::Module(_) if item.perhaps_used().is_some() => {}
-                    MacroCallOwner::Module(_) | MacroCallOwner::Initializer(_) => {
+                    MacroCallOwner::Module(_)
+                    | MacroCallOwner::Initializer(_)
+                    | MacroCallOwner::Code(_) => {
                         if item.cause != UnreadCause::Script
                             || in_code::can_have_impl(&item.text, graph)
                         {
@@ -1447,24 +1491,6 @@ impl<'a> Impls<'a> {
             impls.in_code.add_perhaps(within, names, def, has_unread);
         }
         Ok(impls)
-    }
-
-    /// For the code of packages that `known` has a record of: what the graph has is in there, also why it is not all known.
-    fn without_own(self) -> Self {
-        let (mut methods, mut in_code) = (self.methods, self.in_code);
-        methods.forget_impls();
-        in_code.forget_unread();
-        Self {
-            own: Vec::new(),
-            by_trait: HashMap::new(),
-            outside: ByType::default(),
-            places: HashMap::new(),
-            if_there: HashMap::new(),
-            unread: Unread::default(),
-            methods,
-            in_code,
-            ..self
-        }
     }
 
     fn index(&mut self, def: &ImplDef) {
@@ -1548,16 +1574,21 @@ impl<'a> Impls<'a> {
         own.chain(outside).map(|key| self.def(key))
     }
 
+    /// Those of them that can be about `ty`.
+    fn own_about(&self, key: &TraitKey, ty: &Ty) -> impl Iterator<Item = &ImplDef> {
+        let own = self.by_trait.get(key).into_iter();
+        let own = own.flat_map(|own| own.about(ty));
+        let outside = self.outside_for(key, |all| all.about(ty).collect());
+        own.chain(outside).map(|key| self.def(key))
+    }
+
     /// The impls that can be the one of `key` for `ty`.
     fn of_trait(&self, key: &TraitKey, ty: &Ty) -> impl Iterator<Item = &ImplDef> {
         let of_std = match key {
             TraitKey::Std(id) => Some(self.links.known.impls_of(*id, Some(ty))),
             _ => None,
         };
-        let own = self.by_trait.get(key).into_iter();
-        let own = own.flat_map(|own| own.about(ty));
-        let outside = self.outside_for(key, |all| all.about(ty).collect());
-        let own = own.chain(outside).map(|key| self.def(key));
+        let own = self.own_about(key, ty);
         let of_own = match key {
             TraitKey::Own(id) => Some(self.links.known.impls_of_own(*id, Some(ty))),
             _ => None,
@@ -1694,8 +1725,17 @@ impl<'a> Impls<'a> {
 
     /// A macro call or item that can be any item of the package.
     fn unread_in(&self, package: usize) -> Option<Doubt> {
+        self.unread_beside(package, |_| true)
+    }
+
+    /// The same, of the macro calls that `counts` takes.
+    fn unread_beside(
+        &self,
+        package: usize,
+        counts: impl Fn(&MacroCallNodeId) -> bool,
+    ) -> Option<Doubt> {
         let mut calls = self.unread.calls.iter();
-        let call = calls.find(|(of, _)| *of == package);
+        let call = calls.find(|(of, call)| *of == package && counts(call));
         let mut items = self.unread.items.iter();
         call.map(|(_, call)| Doubt::Macro(*call)).or_else(|| {
             let item = items.find(|(of, _)| *of == package);
@@ -1706,8 +1746,20 @@ impl<'a> Impls<'a> {
     /// Why there can be a trait without a node that the code of `owner` has in scope. One of another package is in scope only
     /// by a name, and that has a doubt of its own.
     fn trait_without_node(&self, owner: CodeOwner) -> Option<Doubt> {
-        let item = self.unread_in(0);
-        item.or_else(|| self.in_code.unread_beside(owner))
+        let is_around = |code: AnyNodeId| {
+            let own = owner.node();
+            let trees = &self.scopes.trees;
+            own == code
+                || trees.iter().any(|tree| {
+                    let home = tree.home_of(own);
+                    home.is_some_and(|home| tree.code_around(home).contains(&code))
+                })
+        };
+        let bodies = &self.unread.in_bodies;
+        let item = self.unread_beside(0, |call| {
+            bodies.get(call).is_none_or(|code| is_around(*code))
+        });
+        item.or_else(|| self.in_code.unread_beside(is_around))
     }
 
     fn packages(&self) -> std::ops::Range<usize> {
@@ -2151,7 +2203,7 @@ impl<'a> Impls<'a> {
     /// The trait `id` with `args` for its parameters.
     pub fn trait_with(&self, id: TraitNodeId, args: Vec<Arg>) -> TraitRef {
         TraitRef {
-            key: TraitKey::Own(id),
+            key: self.links.known.key_of_trait(id),
             args,
             lives: lives::Lives::NONE,
         }

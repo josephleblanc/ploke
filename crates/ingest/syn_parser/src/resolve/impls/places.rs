@@ -9,6 +9,7 @@ use super::{
 };
 use crate::parser::expand::edition_of;
 use crate::parser::nodes::Attribute;
+use crate::resolve::unresolved::BUILTIN_TYPES;
 use ploke_mbe::Edition;
 
 type Found<T> = Result<T, SynParserError>;
@@ -244,6 +245,14 @@ impl Impls<'_> {
             _ => return Ok(None),
         }))
     }
+}
+
+/// The type of the number that says which variant an enum has (`ReprOptions::discr_type` of rustc).
+pub(super) fn discriminant_of(attributes: &[Attribute]) -> &'static str {
+    let of_form = attributes.iter().filter(|own| own.name == "repr");
+    let mut args = of_form.flat_map(|own| &own.args);
+    let number = args.find_map(|arg| BUILTIN_TYPES.into_iter().find(|name| name == arg));
+    number.unwrap_or("isize")
 }
 
 fn is_packed(attributes: &[Attribute]) -> bool {

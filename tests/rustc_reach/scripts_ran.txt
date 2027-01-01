@@ -325,3 +325,11 @@ quiet_own_script_other_constructor	-	fill; main; start
 quiet_own_script_other_method	-	<Cup as Fill>::fill; fill; main; start
 quiet_own_script_private_to_a_module	-	fill; main; start
 quiet_own_script_same_method_of_another_type	-	<Cup as Fill>::fill; fill; main; start
+own_script_block_around_an_impl	door	door; fill; main; never::<impl Cup>::fill; start
+own_script_attribute_on_an_impl_in_code	door	door; fill; main; never::<impl Cup>::fill; start
+own_script_attribute_on_an_impl	door	Cup::fill; door; fill; main; start
+own_script_attribute_in_an_attribute_on_an_impl	door	Cup::fill; door; fill; main; start
+own_script_impl_in_a_module_in_code	door	door; fill; main; never::m::<impl Cup>::fill; start
+own_script_arm_around_an_impl	door	door; fill; main; never::<impl Cup>::fill; start
+own_script_select_around_an_impl	door	door; fill; main; never::<impl Cup>::fill; start
+quiet_own_script_block_without_an_impl	-	<Cup as Fill>::fill; fill; main; start

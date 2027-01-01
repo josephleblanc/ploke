@@ -113,8 +113,8 @@ fn a_site_has_the_innermost_closure_and_whether_the_compiler_runs_it() {
 
 #[test]
 fn what_no_expression_shows_is_a_site() {
-    let text = "fn go() { unsafe { a() } unsafe fn b() { c() } use other::*; #[d] struct E; \
-                #[derive(H, Clone)] struct F([u8; g()]); }";
+    let text = "fn go() { unsafe { a() } use other::*; mod own { unsafe fn b() { c() } #[d] struct E; \
+                #[derive(H, Clone)] struct F([u8; g()]); } }";
     let wanted = [
         "glob: }",
         "unsafe: {",
@@ -167,9 +167,9 @@ fn go() { two!({ #[f] c() }); other!(d()) }";
 /// Such a type has no trait that would lead to it.
 #[test]
 fn types_with_only_a_lifetime_are_visited() {
-    let text = "fn go() {
+    let text = "fn go() { mod own {
             trait Inner { fn id(&self) where Self: 'static; }
             fn other<T>(_: T) where T: 'static, [T; { 1 + 2 }]: ?Sized {}
-        }";
+        } }";
     assert_eq!(sites(text), ["Math(Add): + const"]);
 }

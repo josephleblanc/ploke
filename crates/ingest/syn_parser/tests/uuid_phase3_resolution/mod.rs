@@ -44,6 +44,7 @@ mod impls_in_code;
 mod impls_in_generic_code;
 #[cfg(feature = "typed_type_graph")]
 pub mod impls_of_type;
+mod items_in_code;
 /// What others see of a function under an attribute macro that is known
 mod known_attributes;
 mod macro_calls;

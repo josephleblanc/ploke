@@ -17,6 +17,7 @@ use super::super::{
     ty::{Arg, Const, PackageId, TypeKey},
 };
 use super::{Home, KnownType, Record, Unfit, file::READER, known};
+use crate::resolve::type_resolution_v2::bodies::{Around, BodyReport, resolve_bodies};
 use crate::{
     parser::{
         ParsedCodeGraph,
@@ -32,6 +33,7 @@ use crate::{
 
 mod given;
 mod in_folder;
+mod itself;
 mod packages;
 mod process;
 mod quiet;
@@ -89,6 +91,18 @@ fn with_types_and(
     types: &[&str],
     ask: impl FnOnce(&Impls<'_>, &[Ty]),
 ) {
+    with_code((edition, record), library, types, |impls, types, _| {
+        ask(impls, types)
+    });
+}
+
+/// The same with what the code of `library` names.
+fn with_code(
+    (edition, record): (&str, &Arc<StdRecord>),
+    library: &str,
+    types: &[&str],
+    ask: impl FnOnce(&Impls<'_>, &[Ty], &dyn Fn(&mut dyn FnMut(&BodyReport<'_>))),
+) {
     let folder = tempfile::tempdir().expect("a folder");
     std::fs::create_dir(folder.path().join("src")).expect("a folder");
     let manifest = format!(
@@ -115,7 +129,14 @@ fn with_types_and(
             .expect("a type")
     });
     let types: Vec<_> = types.collect();
-    ask(&impls, &types);
+    ask(&impls, &types, &|each| {
+        let around = Around {
+            members: &[],
+            lookup: &|_| None,
+        };
+        let code = resolve_bodies(&member, &graph.graph.codes, &trees, around);
+        code.expect("the code").bodies.iter().for_each(each);
+    });
 }
 
 /// What `x.name()` gives for the type of each `ask`, or why that is not known.

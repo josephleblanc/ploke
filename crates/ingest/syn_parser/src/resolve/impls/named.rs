@@ -91,6 +91,22 @@ impl<'a> There<'a> {
     }
 }
 
+/// The impl or trait that has the method or constant `id`.
+pub(super) fn home_of(graph: &ParsedCodeGraph, id: AnyNodeId) -> AnyNodeId {
+    let impls = graph.impls().iter();
+    let impls = impls.map(|node| (node.id.as_any(), &node.methods, &node.assoc_consts));
+    let traits = graph.traits().iter();
+    let traits = traits.map(|node| (node.id.as_any(), &node.methods, &node.assoc_consts));
+    let mut homes = impls.chain(traits).filter(|(_, methods, consts)| {
+        methods.iter().any(|node| node.id.as_any() == id)
+            || consts.iter().any(|node| node.id.as_any() == id)
+    });
+    let (home, ..) = homes
+        .next()
+        .expect("each method and its impl are in one graph");
+    home
+}
+
 /// The code of these items, also of what is in their impls and traits.
 pub(super) fn codes_of<'g>(
     graph: &'g ParsedCodeGraph,
@@ -180,9 +196,15 @@ pub(super) fn first_words(
             _ => None,
         })
         .collect();
+    let blocks = || graph.graph.code_blocks.iter();
+    let in_code = blocks().flat_map(|block| &block.items);
+    let in_code: HashSet<AnyNodeId> = in_code.map(|id| id.as_any()).collect();
     for node in graph.use_statements() {
         if imports.contains(&node.id.as_any()) && !without.contains(&node.id.as_any()) {
-            words.extend(node.source_path.first().map(|word| word.to_string()));
+            // The code has the word of one in its blocks: see `words_of`.
+            if !in_code.contains(&node.id.as_any()) {
+                words.extend(node.source_path.first().map(|word| word.to_string()));
+            }
             if !node.is_glob && node.source_path != [node.visible_name.clone()] {
                 own.insert(&node.visible_name);
             }
@@ -204,6 +226,8 @@ pub(super) fn first_words(
         .iter()
         .filter(|kept| there.get(kept.owner));
     words.extend(taken.flat_map(|kept| kept.words.iter().cloned()));
+    // Code inside of code sees them too.
+    own.extend(blocks().flat_map(|block| &block.others).map(String::as_str));
     own.extend(tree.modules().values().map(|module| &module.name[..]));
     own.extend(graph.defined_types().iter().map(|of| of.name()));
     own.extend(graph.traits().iter().map(|of| &of.name[..]));

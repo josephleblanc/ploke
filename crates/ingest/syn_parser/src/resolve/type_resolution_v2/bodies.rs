@@ -8,6 +8,7 @@ mod dropped;
 mod elsewhere;
 mod names;
 pub mod sites;
+mod std_runs;
 mod steps;
 #[cfg(test)]
 mod tests;
@@ -20,7 +21,7 @@ use std::sync::Arc;
 use ploke_core::Answer;
 
 use super::super::impls::{
-    AssocId, CodeOwner, Impls, Member as Package, OutsideLinks, TraitRef, Ty, TypeKey,
+    AssocId, CodeOwner, Impls, Member as Package, OutsideLinks, TraitRef, Ty,
 };
 use super::super::switched_off::switched_off;
 use super::super::unresolved::{AskedBy, PRELUDE_VALUES, outside::OutsidePath};
@@ -37,8 +38,9 @@ pub use dropped::{Captured, CodeValue, CodeValues};
 pub use elsewhere::Around;
 use elsewhere::Elsewhere;
 use names::{Names, Site, Values};
+pub use std_runs::StdRuns;
 pub(in crate::resolve) use steps::CodeStep;
-pub use types::{CodeTypes, Rule, Rules, TypeGap, ValueCall};
+pub use types::{CodeTypes, HandedOver, Rule, Rules, TypeGap, ValueCall};
 
 /// What the code of one owner names.
 #[derive(Debug, Clone)]
@@ -50,6 +52,8 @@ pub struct BodyReport<'g> {
     pub locals: Vec<(PathId, LocalId)>,
     /// What each expression and local name is.
     pub types: CodeTypes,
+    /// What it runs of the standard library, if it is code of that.
+    pub std_runs: Option<Box<StdRuns>>,
     /// The code itself. What `syn` does not read in it, and attributes that can change it, are in no use.
     pub code: &'g Code,
 }
@@ -374,12 +378,14 @@ pub(in crate::resolve) fn uses_in_library<'a, 'g>(
             locals,
             types,
             steps,
+            std_runs,
         } = found?;
         let report = BodyReport {
             owner: code.owner,
             uses,
             locals,
             types,
+            std_runs,
             code,
         };
         Some((report, steps))
@@ -518,8 +524,8 @@ fn members_of(
                 variants.insert(node.id.into(), node);
                 (node.id.into(), node.id.into())
             }
-            TypeDefNode::TypeAlias(node) => match impls.type_of(node.id.into())? {
-                Ty::Item(TypeKey::Own(id), _) if !elsewhere.has(id.into()) => (id, node.id.into()),
+            TypeDefNode::TypeAlias(node) => match impls.def_of(&impls.type_of(node.id.into())?) {
+                Some(id) if !elsewhere.has(id.into()) => (id, node.id.into()),
                 _ => continue,
             },
         };
@@ -661,12 +667,14 @@ pub fn resolve_bodies<'g: 'm, 'c, 'm>(
                 locals,
                 types,
                 steps: _,
+                std_runs,
             } = found;
             let report = BodyReport {
                 owner: code.owner,
                 uses,
                 locals,
                 types,
+                std_runs,
                 code,
             };
             if all[at].replace(report).is_some() {

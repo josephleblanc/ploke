@@ -9,7 +9,7 @@ macro_rules! assert_2021 {
 }
 
 macro_rules! arguments {
-    ($text:literal ; ;) => { $crate::fmt::Arguments::from_str($text) };
+    ($text:literal ; $from:ident ;) => { $crate::fmt::Arguments::$from($text) };
     ($text:literal ; ; $($how:ident $value:expr ,)*) => {
         $crate::fmt::Arguments::new($text, &[$($crate::fmt::rt::Argument::$how(&$value)),*])
     };

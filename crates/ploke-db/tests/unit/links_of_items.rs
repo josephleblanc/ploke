@@ -25,6 +25,7 @@ const _: () = {
     mod inner { pub const SIZE: usize = { fn in_size() -> usize { 1 } in_size() }; }
 };
 pub static TABLE: [u8; 1] = { const fn one() -> u8 { 1 } [one()] };
+pub fn outer() { struct InCode; impl InCode { fn deepest() { const LEVEL: u8 = 1; } } }
 #[cfg(unix)]
 #[path = "deep/shared.rs"]
 pub mod sys;
@@ -98,6 +99,7 @@ fn a_lookup_gives_every_link_of_an_item() {
     }
     let covered: Vec<_> = kinds.iter().map(String::as_str).collect();
     let expected = [
+        "CodeItem",
         "Contains",
         "CustomPath",
         "InitializerItem",

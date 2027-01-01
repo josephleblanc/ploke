@@ -41,7 +41,8 @@ const FORMATS: &[&str] = &[
     "e92e8e05-b309-5f9d-9437-71483110a4b5",
     // A conversion is looked at when both types are known, also if that is later in the code: fewer `Deref` are open.
     // `quiet` is a new answer: an impl of `std` that runs nothing else, as `Clone` of `u8`.
-    "05ed97d9-dc47-5175-92ad-e20cd8876b64",
+    // An item that is written in code is an item of its own (`CodeItem`), and the code around it has nothing of it any more.
+    "bfed6c4a-ba93-5f09-a5c7-c490e9ce8161",
 ];
 
 /// What the stored rows mean, IDs and values, and which columns there are. Tables and columns are also compared by themselves.

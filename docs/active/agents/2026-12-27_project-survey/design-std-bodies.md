@@ -73,6 +73,41 @@ The writer of a `Formatter` and the content of an `io::Error` are questions abou
 
 **What this does not show:** how much of it ploke reaches with its own types (the second half of step 1). The names of the two sources were matched by package, trait, type and method: 8,918 of 9,287 were found, and none of those not found had a call through a pointer. Before drops were counted, `io::Error` was missing from the list without a sign.
 
+## What ploke resolves with its own types (step 1, second half)
+
+2027-01-01, `cargo xtask with-std count-calls --std`, std of 1.101.0, 190 s. The bodies of the five packages of the record are resolved with the keys that the record has (`StdRecord::add_to_itself`), so `Vec` in its own code and `Vec` in ours are one type.
+
+| | Method calls with a complete answer | Known | Asks | Drops a `T` or `dyn` | Called value is a pointer or `dyn` | Open | All functions |
+|---|---|---|---|---|---|---|---|
+| core | 21,666 of 22,138 (97.9%) | 17,092 | 4,622 | 1,472 | 40 | 957 (4.0%) | 24,183 |
+| alloc | 6,045 of 6,256 (96.6%) | 1,455 | 445 | 928 | 1 | 107 (3.6%) | 2,936 |
+| libc | 60 of 60 | 464 | 27 | 0 | 0 | 5 (1.0%) | 496 |
+| hashbrown | 1,140 of 1,160 (98.3%) | 375 | 35 | 204 | 2 | 27 (4.2%) | 643 |
+| std | 5,689 of 5,961 (95.4%) | 2,455 | 264 | 823 | 12 | 171 (4.6%) | 3,725 |
+
+Each function stands under the worst of **its own** steps. What the functions that it calls do is not in these numbers.
+
+**The functions that ploke's own packages lead to**, matched by name: 1,204, of which 630 have known steps only, 62 ask, 421 drop something of the caller, 7 call a pointer or `dyn`, and **84 are open**. 205 more could not be matched. Nearly all of these are methods of traits (`Clone::clone`, `From::from`), where our call names the trait and not the impl. 70 are constructors and constants.
+
+**Why the 84 are open** (one function can have several causes):
+
+| Cause | Functions | Example |
+|---|---|---|
+| Generic functions and types declared inside of a function. They have no node, see [design-items-in-code](design-items-in-code.md), step 3 | about 40 | `fn check<T>(f: impl FnMut(T) -> bool) -> impl FnMut(..)` in `Iterator::all`; `DropGuard` in `Vec::retain_mut` |
+| The name of a called function that a macro made counted as a dropped value. Repaired after this run | 14 | `assert_eq!` in `ExactSizeIterator::len` |
+| The derive `ConstParamTy`, which only the compiler has and which stands on one enum of `core`. It counted as something that can give any type a method, also one known only as `T::Item`. Repaired after this run | 12 | `str::find`, `Peekable::peek`, `Iterator::cmp` |
+| A name in a `pub macro` means what it means where the macro is defined; ploke looks it up at the call | 5 | `const_eval_select!` in `f32::clamp` |
+| Types that only the compiler gives: `DiscriminantKind`, `Pointee` | 3 | `mem::discriminant` |
+| Intrinsics without a body | 3 | `mem::transmute` |
+| Packages without a record: `rustc_demangle`, `addr2line`, `object` | 3 | `Symbol::name` in a backtrace |
+
+**What follows for step 2:**
+
+- Types are not the obstacle. Most of the open ones have one cause, and it has a design.
+- An intrinsic without a body must be a line of the ground and never "has no steps".
+- The leads of our code have to name the impl of `std` and not only the trait's method, or a third of the calls cannot use the record.
+- Judged by nothing yet: rustc's MIR of `std` is the witness for it, in step 2.
+
 ## What is stored
 
 For each function one of: *steps*, *not read*, *has none* (foreign, intrinsic). A step is one of:
@@ -117,6 +152,20 @@ The form of the record goes to version 2. It stays one file for each toolchain a
 
 Resolved, open and missed are reported apart, and open ones by how many of our functions they keep from being cleared. The reader of machine code needs tests of its own: it was wrong three times before the numbers above, each time without a sign.
 
+### First runs against the MIR (2027-01-01)
+
+`cargo xtask with-std count-calls --std --mir` compares each call and drop in rustc's MIR of `std` with our steps. A call of rustc that ploke neither has as a step nor leaves open is "unsaid", and the command then fails.
+
+| Run | Unsaid | What was wrong |
+|---|---|---|
+| First | 2,215 | Missing in ploke: what `?` and `for` run, `a..=b`, `Trait::method(x)`, `Trait::<T>::method(x)`, a text as a pattern |
+| Second | 115 | Mostly functions inside of functions and impls that overlap |
+| Third | 8 | All 8 were faults of the judge, which are repaired. It has not run again since |
+
+The third run compared 36,073 calls and 4,456 drops in 10,834 functions: 32,612 calls are steps, 2,916 are chosen by the caller, and 429 are missing in a function that has a gap. ploke names 866 steps more than rustc. 36,399 bodies in the MIR fit no function of ploke (closures, derived code, code that is made for each type), so this says nothing about them.
+
+Of the 1,213 functions of `std` that ploke's own code calls, 572 still reach a gap. The largest causes: types that `std` writes inside of a body, `std::simd`, `try` blocks, bounds for every lifetime, `asm!`, and the three packages without a record (`object`, `addr2line`, `rustc_demangle`).
+
 ## Other ways
 
 | | Why not |
@@ -138,14 +187,46 @@ What rustc and rust-analyzer do, read in their source (rustc at the commit of 1.
 
 - **How well ploke works out types inside `std` is not known.** `std` uses special impls, `unsafe` and nightly forms more than any package. Step 1 measures it.
 - **Solved: the prelude led out of the source (2027-01-01).** While `core` itself was read, `Some`, `None`, `Ok` and `Err` led to the table of `std` that is written by hand, and the signature around them to the source: two types that have to be equal and were not. Now the bodies are read in a second pass, after the record is made, and each type and trait of the source has its key in the record (`Keys`, `impls/known.rs`). So `Some`, `core::option::Option::Some`, `crate::prelude::v1::Some` and the signature have one type, and the traits of operators and of the prelude are those of the source too. Private fields and methods, which the record shows to nobody else, are seen in this pass by who may name them.
+- **Special impls.** ploke's solver does not know that one impl can be more special than another. Where two of `std` fit, both have to count as steps.
 - The ground is judged by hand, and that `unsafe` in `std` does what it says is trusted.
 - All counts are for one program, one target, and a debug build with its extra checks.
 - What this settles of ploke's own functions is not known. The limit today is 686 of 3,734 in eight packages.
 
+## Whose names the bodies use (2027-01-01)
+
+In the code of `core`, `Option` is an item of the package itself (`TypeKey::Own`), while a literal, an operator and each trait that the language knows lead into the record (`TypeKey::Std`). One type must not have two keys. Two ways:
+
+| | Means |
+|---|---|
+| The record gives its items the nodes of the package (`Ours` in `known/stored.rs`, as for a package that its own tests meet again) | `Drop`, `Fn`, `Deref` and others become `TraitKey::Own`, and each place that asks for a trait of the language has to know both |
+| **The package's items get the keys of the record** | Bodies of `std` are read as code that stands outside of it and may see all that is private. Fields, methods and impls come from the record, as at our calls |
+
+**Taken: the second.** What a call means is then a `StdItem` with type arguments, and that is the step that is to be stored. It needs one table, from each node of `core`, `alloc` and `std` to its key, which the maker of the record has (`Numbers` in `known/make.rs`).
+
+Both readers of `std` use this one table (`Keys`, `known/keys.rs`): the one that makes the record, and the one that only lists (`Impls::lists_runs`).
+
+
+## What a step is (step 2, first part)
+
+**This is a list for `count-calls --std`, and no answer of `check-reach` comes from it.** Its steps (`StdRun`) are not those that the record keeps (`Code::Steps`, see "Built" below), which are the only ones with a verdict. The list covers more forms (`?`, `a..=b`, special impls, `unsafe`) and is compared with the MIR of rustc; the record is stricter, and asks nothing about `unsafe`. To make one of the two needs box H3, since most of what only the list has ends in `unsafe`.
+
+`impls/std_runs.rs` and `bodies/std_runs.rs`. Only when the code of `std` itself is read to be listed (`Impls::lists_runs`), each place in a body lists the function of `std` that runs there. No answer about other packages changes. A step (`StdRun`) is one of three:
+
+| Step | When | Example |
+|---|---|---|
+| `One(item)` | exactly one function | `self.len()` on a `Vec` |
+| `Impl(id)` | any function of this impl, with the defaults of its trait that it does not replace | a value handed to a function that asks `T: Write` |
+| `Behind(type, trait)` | the function is chosen when the program runs | a method of a `dyn Write`, a call of a `fn()` |
+
+- **A parameter gives no step.** In `fn f<T: Display>(t: T) { t.fmt(..) }` the function is chosen by whoever calls `f` with a `T`. When `std` does it, the caller's step names the impls for that type. When our code does it, the answer for our call has to (step 3). The same holds for the drop of a `T`.
+- **Special impls.** `std` has impls that overlap (`default fn`). rustc takes the most special one that fits, after it knows all types. The solver does not know this and takes the first. A step therefore lists every impl of `std` whose header fits once its parameters are open. This can only name too much.
+- **What is not known is a gap**, with its cause, never an empty list. A function with a gap is "can't tell".
+- **A function without code** (one of C, or an intrinsic of the compiler) is a line of the ground.
+
 ## Steps
 
-1. **Measure before the format is fixed.** The best case is measured, see above; it does not need our types. What is left needs the types of expressions (lane `calls`). Read the macros above, work out the types in the bodies of the 5,897 functions, count known, asked at our call, and open. Each is reported by how many of the 1,457 functions it concerns, not only by steps. The numbers are discussed before step 2, whatever they are. Step 2 also waits for the independent design (rule 12).
-2. Steps in the record, the closed lists of edges and ground. A test fails for a name without a line.
+1. **Measure before the format is fixed.** The best case is measured, see above; it does not need our types. What is left needs the types of expressions (lane `calls`). Read the macros above, work out the types in the bodies of the 5,897 functions, count known, asked at our call, and open. Each is reported by how many of the 1,457 functions it concerns, not only by steps. Done on 2027-01-01, see above. The owner has said since that open designs do not hold up the work, so step 2 goes on and the numbers stand here for their review. The independent design is written (`design-outside-independent.md`).
+2. Steps in the record, the closed lists of edges and ground. A test fails for a name without a line. In work: the record has the steps of functions without `unsafe` (see "Built"). The wider list of `count-calls --std` is not stored.
 3. Answers for groups, used by `check-reach` in place of "a path outside".
 4. The other packages linked into `std` (`object`, `addr2line`, `unwind`, ..). `hashbrown` and `libc` are in the record.
 5. Both witnesses with planted faults, then the ways up from the ground against the list of doors.

@@ -131,8 +131,10 @@ const PLACES: &[&str] = &[
     "const A: u8 = { fn b() { @ } 1 };",
     "static A: u8 = if true { @ 1 } else { 2 };",
     "struct Own; impl Own { fn a() { @ } }",
+    "struct Own; impl Own { const A: u8 = { @ 1 }; }",
     "struct Own; impl Own { const A: u8 = { { @ 1 } }; }",
     "trait Own { fn a() { @ } }",
+    "trait Own { const A: u8 = { @ 1 }; }",
     "trait Own { const A: u8 = { { @ 1 } }; }",
     "fn a(_: [u8; { @ 1 }]) {}",
     "struct Own([u8; { @ 1 }]);",
@@ -212,7 +214,6 @@ fn a_macro_on_an_item_in_code_can_make_any_impl() {
         // A name of the prelude can be another one, and `derive` can have another name.
         "use http::Debug; #[derive(Debug)] struct Z;",
         "use http::Make as Debug; #[derive(Debug)] struct Z;",
-        "use http::*; #[derive(Debug)] struct Z;",
         "{ #[derive(Debug)] struct Z; } use http::Debug;",
         "use http::test; #[test] fn z() {}",
         "use std::prelude::v1::derive as other; #[other(http::Make)] struct Z;",
@@ -265,6 +266,8 @@ fn a_known_macro_on_an_item_in_code_changes_nothing_outside() {
             "use std::fmt::Debug; fn a() { #[derive(Debug)] struct Z; }",
             "use std::fmt::Debug as Show; fn a() { #[derive(Show)] struct Z; }",
             "fn a() { use std::fmt::Debug as Show; #[derive(Show)] struct Z; }",
+            // If `http` has a `Debug`, rustc refuses the name: `AmbiguityKind::GlobVsOuter`, E0659.
+            "fn a() { use http::*; #[derive(Debug)] struct Z; }",
         ]
         .map(String::from),
     );
@@ -278,8 +281,9 @@ fn a_known_macro_on_an_item_in_code_changes_nothing_outside() {
 }
 
 /// Where no name of a macro is looked up, so that each derive can be any: a module in a function, and code that is only kept as
-/// text.
+/// text. The items of a function have nodes like those of a module, which keep the same parts as text.
 fn stays_open(place: &str) -> bool {
+    let place = place.strip_prefix("fn a() { ").unwrap_or(place);
     place.contains("mod m")
         || place.contains("thread_local!")
         || [
@@ -391,15 +395,36 @@ fn a_hidden_impl_counts_for_its_header() {
     }
     for hidden in [
         // The trait has this method, or a name leads to it that is not known.
-        "fn a() { impl http::Shine for Lamp { fn go(&self) {} } }",
-        "fn a() { impl http::Shine for &Lamp { fn go(self) {} } }",
-        "fn a() { impl<T> http::Shine for T { fn go(&self) {} } }",
+        "fn a() { mod m { impl http::Shine for crate::Lamp { fn go(&self) {} } } }",
+        "fn a() { mod m { impl http::Shine for &crate::Lamp { fn go(self) {} } } }",
+        "fn a() { mod m { impl<T> http::Shine for T { fn go(&self) {} } } }",
     ] {
         assert_eq!(
             are_of_trait(&format!("{NEAR} {hidden}")),
             [false; 2],
             "{hidden}"
         );
+    }
+}
+
+/// An impl in a block has a node, and counts as one in a module.
+#[test]
+fn an_impl_in_a_block_is_known() {
+    for (near, is_sure) in [
+        ("impl Near for Lamp {}", false),
+        ("impl Near for &Lamp {}", true),
+        ("struct Lamp; impl Near for Lamp {}", true),
+        ("trait Near {} impl Near for Lamp {}", true),
+        // No trait with this name is in scope.
+        ("impl http::Shine for Lamp { fn go(&self) {} }", true),
+    ] {
+        for around in [
+            "fn a() { NEAR }",
+            "struct Own; impl Own { fn a() { loop { NEAR } } }",
+        ] {
+            let lib = format!("{NEAR} {}", around.replace("NEAR", near));
+            assert_eq!(are_of_trait(&lib), [is_sure; 2], "{lib}");
+        }
     }
 }
 

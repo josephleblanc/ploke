@@ -145,7 +145,8 @@ pub(super) fn add_hidden(ty: &Ty, hidden: &mut Vec<Ty>) {
 
 impl<'a> Impls<'a> {
     pub fn scheme_of_function(&self, id: FunctionNodeId) -> Found<Arc<Scheme>> {
-        self.scheme(SchemeOf::Function(id))
+        let of_std = self.links.known.own_function(id);
+        self.scheme(of_std.map_or(SchemeOf::Function(id), SchemeOf::Std))
     }
 
     /// `None` if only another package knows it.
@@ -162,7 +163,11 @@ impl<'a> Impls<'a> {
 
     /// `Shape::unit`, of whatever type.
     pub fn scheme_of_item(&self, id: AssocId) -> Found<Arc<Scheme>> {
-        self.scheme(SchemeOf::Assoc(id))
+        let of_std = match id {
+            AssocId::Method(id) => self.links.known.own_method(id),
+            AssocId::Const(_) => None,
+        };
+        self.scheme(of_std.map_or(SchemeOf::Assoc(id), SchemeOf::Std))
     }
 
     /// The function, method or constant at this path. `None` if there is none that ploke knows, or several.
@@ -171,8 +176,7 @@ impl<'a> Impls<'a> {
         let item = known.value_at(path).or_else(|| {
             let (name, around) = path.split_last()?;
             let id = known.trait_at(around)?;
-            let at = known.method(id, name)?;
-            Some(StdItem::OfTrait(id, at as u32))
+            known.item_of_trait(id, name)
         });
         item.map(|item| self.scheme(SchemeOf::Std(item)))
             .transpose()

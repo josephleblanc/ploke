@@ -155,6 +155,7 @@ const _: () = { #[wasm_bindgen] extern "C" { fn js(); } };
                         MacroCallOwner::Impl(_) => "impl",
                         MacroCallOwner::Trait(_) => "trait",
                         MacroCallOwner::Initializer(_) => "const",
+                        MacroCallOwner::Code(_) => "code",
                     },
                     CallPlace::Type { .. } => "type",
                 };

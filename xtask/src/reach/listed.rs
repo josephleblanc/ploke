@@ -681,10 +681,11 @@ pub mod tests {
                 .collect()
         };
         assert_eq!(reasons("<app::Shown as Debug>::fmt"), ["derived"]);
-        // What `clone` takes is not known, so neither is the impl, nor what it gives, which can be dropped.
+        // What `clone` takes is not known, so neither is the impl, nor what it gives, which can be dropped. `Clone::clone` itself
+        // is a step besides, to code of `std` that is not read here.
         assert_eq!(
             reasons("<app::Named as Clone>::clone"),
-            ["trait-item", "drop"]
+            ["trait-item", "drop", "std"]
         );
         assert_eq!(
             facts.pieces[at("<app::Named as Clone>::clone")].kind,
@@ -694,7 +695,7 @@ pub mod tests {
         assert_eq!(*is("<app::Under as Clone>::clone"), Verdict::CannotTell);
         assert_eq!(
             reasons("<app::Under as Clone>::clone"),
-            ["trait-item", "drop"]
+            ["trait-item", "drop", "std"]
         );
         assert_eq!(
             facts.pieces[at("<app::Under as Clone>::clone")].kind,
@@ -702,10 +703,10 @@ pub mod tests {
         );
     }
 
-    /// A derive on an item inside a function: the function has the gap of the macro call that the derive is there, and
-    /// the method it makes is not in the graph as code. Nothing of it is clear.
+    /// A derive on an item inside a function is read like the same one outside: its method is a piece of its own, and open for
+    /// the same reasons.
     #[test]
-    fn a_derive_inside_of_a_function_stays_a_gap() {
+    fn a_derive_inside_of_a_function_is_read() {
         let app = "fn far_door() { far::door() } struct G; impl Clone for G { fn clone(&self) -> G { far_door(); G } }
             fn in_function() { #[derive(Clone)] struct L(G); let _ = L(G).clone(); }
             #[derive(Clone)] struct Before(G);
@@ -715,21 +716,19 @@ pub mod tests {
         let spread = spread(&facts, &forbidden, &Guard::none(&facts));
         let found = all_of(&facts, &spread);
         assert_eq!(found["app::in_function"], Verdict::CannotTell);
-        let number = facts
-            .pieces
-            .iter()
-            .position(|piece| piece.path == "app::in_function")
-            .expect("the function");
-        let reasons: Vec<_> = spread.gaps[number]
-            .iter()
-            .map(|gap| gap.reason.key())
-            .collect();
-        assert!(reasons.contains(&"macro"), "{reasons:?}");
-        // The method that the derive makes there is not in the graph as code.
-        assert!(reasons.contains(&"not-in-graph"), "{reasons:?}");
-        // The same derive outside of the function is read, and open as above.
         assert_eq!(found["app::before"], Verdict::CannotTell);
-        assert!(found.contains_key("<app::Before as Clone>::clone"));
+        let inside = "<app::in_function::L as Clone>::clone";
+        let outside = "<app::Before as Clone>::clone";
+        assert_eq!(found[inside], Verdict::CannotTell);
+        assert_eq!(found[outside], Verdict::CannotTell);
+        let reasons = |path: &str| -> Vec<_> {
+            let mut pieces = facts.pieces.iter();
+            let number = pieces.position(|piece| piece.path == path);
+            let gaps = spread.gaps[number.expect("a piece")].iter();
+            gaps.map(|gap| gap.reason.key()).collect()
+        };
+        assert_eq!(reasons(inside), ["trait-item", "drop", "std"]);
+        assert_eq!(reasons(outside), reasons(inside));
     }
 
     /// A workspace whose `app` has `far` and a download of `serde` 1.0.228 with its derive, whose rules know the helper
@@ -1091,7 +1090,8 @@ pub mod tests {
             .filter(|piece| piece.kind == PieceKind::Derived && piece.path.contains("Debug"))
             .map(|piece| piece.path.clone())
             .collect();
-        assert_eq!(derived.len(), 23);
+        // The one in the function too.
+        assert_eq!(derived.len(), 24);
         for path in &derived {
             let number = facts
                 .pieces

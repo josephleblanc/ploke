@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use super::{
-    Arg, CodeOwner, Doubt, ImplDef, Impls, Member, Target, TraitKey, TraitRef, Ty, TypeKey,
+    Arg, Doubt, ImplDef, Impls, Member, Target, TraitKey, TraitRef, Ty, TypeKey,
     lower::internal,
     methods::{can_be_same, without_references},
     named::{self, codes_of},
@@ -124,8 +124,13 @@ impl InCode {
         };
         for (package, graph) in graphs.iter().enumerate() {
             let codes = codes_of(graph, items, without).into_iter();
-            for code in codes.filter(|code| counts(code)) {
-                found.add_code(package, code);
+            for code in codes {
+                if leaves_out_impl(code, graph) {
+                    found.unread.push((package, Within::Code(code.owner)));
+                }
+                if counts(code) {
+                    found.add_code(package, code);
+                }
             }
             found.add_texts(package, graph);
         }
@@ -186,6 +191,7 @@ impl InCode {
                     | ItemKind::Union(_)
                     | ItemKind::Type { .. }
                     | ItemKind::ExternCrate { .. }
+                    | ItemKind::InGraph { .. }
                     | ItemKind::Foreign(_)
                     | ItemKind::Module(_) => {}
                 }
@@ -199,7 +205,6 @@ impl InCode {
         self.unread.clear();
         self.open_traits.clear();
     }
-
     /// An item of a trait that only one of two builds has.
     pub(super) fn add_name(&mut self, name: &str) {
         self.names.insert(name.to_string());
@@ -325,16 +330,17 @@ impl InCode {
         first.map(|(_, within)| Doubt::Within(within.clone()))
     }
 
-    /// Why there can be a trait that the code of `owner` has in scope. One that is made in a function is only in scope there,
-    /// but in the block of a const there can be functions too.
-    pub(super) fn unread_beside(&self, owner: CodeOwner) -> Option<Doubt> {
+    /// Why there can be a trait that some code has in scope. One that is made in a function is only in scope there and in the
+    /// functions inside of it: `is_around` says whether that is the code. In the block of a const there can be functions that
+    /// have no node.
+    pub(super) fn unread_beside(&self, is_around: impl Fn(AnyNodeId) -> bool) -> Option<Doubt> {
         let unread = self.unread.iter().chain(&self.open_traits);
         let unread = unread.filter(|(package, _)| *package == 0);
         let beside = unread
             .map(|(_, within)| within)
             .find(|within| match within {
-                Within::Code(BodyOwnerId::Function(id)) => owner == CodeOwner::Function(*id),
-                Within::Code(BodyOwnerId::Method(id)) => owner == CodeOwner::Method(*id),
+                Within::Code(BodyOwnerId::Function(id)) => is_around((*id).into()),
+                Within::Code(BodyOwnerId::Method(id)) => is_around((*id).into()),
                 Within::Code(_) => true,
                 Within::Text(_) | Within::Undecided(_) | Within::InOneBuild(_) => false,
             });
@@ -600,14 +606,61 @@ impl<'a> Impls<'a> {
 /// packages with and without its code, as rustc loads them from the whole crate.
 pub fn take_codes(graph: &mut ParsedCodeGraph) -> Vec<Arc<Code>> {
     let codes = &graph.graph.codes;
-    let (kept, taken): (Vec<&Arc<Code>>, Vec<&Arc<Code>>) =
-        codes.iter().partition(|code| counts(code));
+    let (kept, taken): (Vec<&Arc<Code>>, Vec<&Arc<Code>>) = codes
+        .iter()
+        .partition(|code| counts(code) || leaves_out_impl(code, graph));
     graph
         .graph
         .code_words
         .extend(taken.into_iter().map(|code| named::code_words(code)));
     let kept = kept.into_iter().cloned().collect();
     std::mem::replace(&mut graph.graph.codes, kept)
+}
+
+/// Whether the build script could bring a part of the code, and an impl can be in it. What is left out is not read, and where
+/// it ends is not kept, so all of the code is asked.
+fn leaves_out_impl(code: &Code, graph: &ParsedCodeGraph) -> bool {
+    let context = graph.crate_context.as_ref();
+    let is_by_script = |conditions: &[Box<str>]| {
+        context.is_some_and(|context| context.cfg.is_by_script(conditions))
+    };
+    let mut left_out = code.left_out.iter();
+    left_out.any(|one| is_by_script(&one.conditions))
+        && text_of(code.owner, graph).is_none_or(|text| can_have_impl(text, graph))
+}
+
+fn text_of(owner: BodyOwnerId, graph: &ParsedCodeGraph) -> Option<&str> {
+    let (impls, traits) = (graph.impls().iter(), graph.traits().iter());
+    match owner {
+        BodyOwnerId::Function(id) => {
+            let node = graph.functions().iter().find(|node| node.id == id)?;
+            node.body.as_deref()
+        }
+        BodyOwnerId::Method(id) => {
+            let mut all = impls
+                .flat_map(|node| &node.methods)
+                .chain(traits.flat_map(|node| &node.methods));
+            all.find(|node| node.id == id)?.body.as_deref()
+        }
+        BodyOwnerId::AssocConst(id) => {
+            let mut all = impls
+                .flat_map(|node| &node.assoc_consts)
+                .chain(traits.flat_map(|node| &node.assoc_consts));
+            all.find(|node| node.id == id)?.value.as_deref()
+        }
+        BodyOwnerId::Const(id) => {
+            let node = graph.consts().iter().find(|node| node.id == id)?;
+            node.value.as_deref()
+        }
+        BodyOwnerId::Static(id) => {
+            let node = graph.statics().iter().find(|node| node.id == id)?;
+            node.value.as_deref()
+        }
+        BodyOwnerId::Macro(id) => {
+            let node = graph.macros().iter().find(|node| node.id == id)?;
+            node.body.as_deref()
+        }
+    }
 }
 
 /// Whether [`InCode::add_code`] finds something in it.

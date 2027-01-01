@@ -91,5 +91,18 @@ pub(super) fn not_in_library(graph: &ParsedCodeGraph, tree: &ModuleTree) -> Hash
             add(home, node.id.into(), is_test(&node.cfgs));
         }
     }
+    // What stands in the code of a test
+    let inner = tree.tree_relations().iter();
+    let inner = inner.filter_map(|link| match link.rel() {
+        SyntacticRelation::Contains { target, .. } => {
+            let mut around = tree.code_around(*target).into_iter();
+            around
+                .any(|id| found.contains(&id))
+                .then(|| target.as_any())
+        }
+        _ => None,
+    });
+    let inner: Vec<_> = inner.collect();
+    found.extend(inner);
     found
 }

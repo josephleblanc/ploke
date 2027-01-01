@@ -43,9 +43,9 @@ enum Chosen {
 }
 
 impl<'a> Impls<'a> {
-    /// Whether the code of `std` is read now: see [`Keys`](super::known::Keys).
+    /// Whether the code of `std` is read now for its record: see [`Step`](super::known::Step).
     pub fn reads_source(&self) -> bool {
-        self.links.known.is_of_source()
+        self.links.known.is_of_source() && !self.lists_runs()
     }
 
     /// Whether the code of this function can say what it runs, or is to be read now.
@@ -82,6 +82,10 @@ impl<'a> Impls<'a> {
         item: StdItem,
         given: Given,
     ) -> Found<Option<Ran>> {
+        // That list has each function of `std` itself, see `std_runs`.
+        if self.lists_runs() {
+            return Ok(None);
+        }
         let mut ran = Ran::default();
         let (mut kept, mut given_away) = (Vec::new(), Vec::new());
         let mut seen = HashSet::new();

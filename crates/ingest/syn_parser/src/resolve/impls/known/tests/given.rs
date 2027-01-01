@@ -4,8 +4,13 @@
 //! repository is not enough, as `vendor` is missing there:
 //! `PLOKE_RUST_LIBRARY=<unpacked>/rust-src/lib/rustlib/src/rust/library cargo test -p syn_parser --lib -- --ignored what_`
 
-use super::super::super::StdCall;
+use std::collections::HashMap;
+
+use itertools::Itertools as _;
+
+use super::super::super::{Method, StdCall};
 use super::*;
+use crate::parser::bodies::BodyOwnerId;
 
 const LIBRARY: &str = r#"
 use std::{any::Any, cell::RefCell, cmp::Ordering, collections::{BTreeMap, HashMap}, fmt::{self, Debug, Display, Formatter}, hash::{Hash, Hasher}, io::{self, Write}, mem::{forget, ManuallyDrop}, path::Path, rc::Rc, str::FromStr, sync::{Arc, mpsc::{channel, Receiver, RecvError}}, task::Waker, thread::{spawn, JoinHandle}};
@@ -342,6 +347,32 @@ const CALLS: &[(&str, &str, &str)] = &[
     ),
 ];
 
+/// The methods of ours in it.
+fn names_of(runs: &[Method]) -> Vec<String> {
+    let names = runs.iter().filter_map(|run| {
+        let Declared::Outside(path) = &run.declared else {
+            return None;
+        };
+        let name = path[path.len() - 2..].join("::");
+        match &run.runs {
+            Runs::One(_) => Some(name),
+            Runs::Open(_) => Some(format!("any {name}")),
+            Runs::Code(code) => Some(format!("{:?}", code.of)),
+            Runs::Outside | Runs::Nothing | Runs::Package(_) | Runs::Std(_) => None,
+        }
+    });
+    let mut names: Vec<_> = names.collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
+fn shown(impls: &Impls<'_>, runs: &[Method], gaps: &[Doubt]) -> String {
+    let gaps = gaps.iter().map(|gap| format!(" ? {}", impls.reason(gap)));
+    let gaps: String = gaps.unique().collect();
+    format!("{}{gaps}", names_of(runs).join(", "))
+}
+
 #[test]
 #[ignore = "needs the component `rust-src` of the toolchain"]
 fn what_std_runs_of_what_it_is_given() {
@@ -404,11 +435,33 @@ fn what_std_runs_of_what_it_is_given() {
     for (at, (_, code, _)) in CALLS.iter().enumerate() {
         library += &format!("fn call{at}{code}\n");
     }
-    with_types_and(("2021", &record), &library, &[], |impls, _| {
+    with_code(("2021", &record), &library, &[], |impls, _, each_body| {
+        // The same is known at the calls in the code, where the types of the call itself say it.
+        let mut in_code = HashMap::new();
+        each_body(&mut |body| {
+            let BodyOwnerId::Function(id) = body.owner else {
+                return;
+            };
+            let handed = body.types.handed().iter().map(|(_, given)| {
+                let (mut runs, mut gaps) = (Vec::new(), Vec::new());
+                for part in std::iter::once(&given.runs).chain(&*given.drops) {
+                    match &**part {
+                        Answer::All(more) => runs.extend_from_slice(more),
+                        Answer::AtLeast(more) => {
+                            runs.extend_from_slice(&more.found);
+                            gaps.extend_from_slice(more.gaps());
+                        }
+                    }
+                }
+                shown(impls, &runs, &gaps)
+            });
+            in_code.insert(id, handed.collect::<Vec<_>>());
+        });
         let mut named = Vec::new();
         let mut open = Vec::new();
         let mut quiet = 0;
         let mut found = Vec::new();
+        let mut by_code = Vec::new();
         for (at, (path, _, _)) in CALLS.iter().enumerate() {
             let node = impls
                 .functions
@@ -442,20 +495,7 @@ fn what_std_runs_of_what_it_is_given() {
             });
             let fitting = answers.find(|(_, gaps)| !gaps.contains(&Doubt::NothingFits));
             let (runs, gaps) = fitting.unwrap_or_else(|| panic!("{path:?}: nothing fits"));
-            let names = runs.iter().filter_map(|run| {
-                let Declared::Outside(path) = &run.declared else {
-                    return None;
-                };
-                let name = path[path.len() - 2..].join("::");
-                match &run.runs {
-                    Runs::One(_) => Some(name),
-                    Runs::Open(_) => Some(format!("any {name}")),
-                    Runs::Outside | Runs::Nothing => None,
-                }
-            });
-            let mut names: Vec<_> = names.collect();
-            names.sort();
-            names.dedup();
+            let names = names_of(&runs);
             let has = |start: &str, own: &str| {
                 let name = format!("{start}{own}");
                 names.contains(&name)
@@ -476,15 +516,23 @@ fn what_std_runs_of_what_it_is_given() {
                 );
                 open.push(path.join("::"));
             }
-            let gaps: Vec<_> = gaps
-                .iter()
-                .map(|gap| format!(" ? {}", impls.reason(gap)))
-                .collect();
-            found.push((
+            let shown = shown(impls, &runs, &gaps);
+            by_code.push((
                 path.join("::"),
-                format!("{}{}", names.join(", "), gaps.concat()),
+                in_code[&node.id].join(" | "),
+                shown.clone(),
             ));
+            found.push((path.join("::"), shown));
         }
+        by_code.retain(|(_, code, by_types)| code != by_types);
+        let others: Vec<_> = by_code.iter().map(|(path, ..)| &path[..]).collect();
+        // Their code has more than this one call.
+        let more_calls = [
+            "std::thread::spawn",
+            "std::sync::Arc::make_mut",
+            "std::result::Result::unwrap",
+        ];
+        assert_eq!(others, more_calls, "{by_code:#?}");
         let expected: Vec<_> = CALLS
             .iter()
             .map(|(path, _, runs)| (path.to_string(), runs.to_string()))

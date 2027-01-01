@@ -41,6 +41,7 @@ pub struct Kept(pub Option<D>);
 pub fn wait<F: std::future::Future>(f: F) -> F::Output {
     match std::pin::pin!(f).poll(&mut std::task::Context::from_waker(std::task::Waker::noop())) { std::task::Poll::Ready(x) => x, _ => panic!() }
 }
+macro_rules! same { ($item:item) => { $item } }
 pub fn take<T>(_: T) {}
 pub fn see<T>(_: &T) {}
 "#;
@@ -52,6 +53,7 @@ fn dropped_by(value: &str) -> Vec<&str> {
         "inner(A)" | "_: parameter" | "b: parameter" => vec!["B"],
         "a: parameter" | "c()" => vec!["A"],
         "new::<Later>().await" => vec!["Output"],
+        "own!()" => vec!["D"],
         _ if value.starts_with("Pair {") || value == "new::<Pair>()" => vec!["A", "B"],
         _ => {
             let name = value.strip_prefix("new::<").unwrap_or(value);
@@ -208,7 +210,9 @@ fn values_that_nobody_wrote() {
 #[test]
 fn items_in_code() {
     check(&[
-        "fn ask() { fn inner(a: A) -> B { new::<C>(); B } inner(A); } => a: parameter; new::<C>(); A; inner(A) | B",
+        "fn ask() { fn inner(a: A) -> B { std::mem::forget(a); B } inner(A); } => A; inner(A)",
+        // No node has this one.
+        "fn ask() { same! { fn inner(a: A) -> B { new::<C>(); B } } inner(A); } => a: parameter; new::<C>(); A; inner(A) | B",
     ]);
 }
 
@@ -269,4 +273,10 @@ fn what_a_closure_takes() {
             "{code}"
         );
     }
+}
+
+#[test]
+fn the_name_of_a_called_function_is_no_value() {
+    // All that the macro makes has the place of its call, also `GUARD`.
+    check(&["fn ask() { macro_rules! own { () => { take(GUARD) } } own!(); } => own!(); own!()"]);
 }
