@@ -78,6 +78,10 @@ pub(super) struct Package {
     declared: BTreeSet<String>,
     /// The features that are on by default, and all that those turn on.
     defaults: BTreeSet<String>,
+    /// The name under `links`, when the manifest has it.
+    links: Option<String>,
+    /// What every feature of the manifest turns on, as written (`digest/std` too).
+    feature_lines: BTreeMap<String, Vec<String>>,
     /// The build dependencies for this platform.
     builds: Vec<Ask>,
     /// The other dependencies for this platform.
@@ -134,6 +138,12 @@ impl Package {
             lib,
             declared: declared_features(&manifest),
             defaults: default_features(&manifest),
+            links: package.links.clone(),
+            feature_lines: manifest
+                .features
+                .iter()
+                .map(|(name, list)| (name.clone(), list.clone()))
+                .collect(),
             builds: asks(root, &manifest, features, true),
             normals: asks(root, &manifest, features, false),
         })
@@ -144,12 +154,14 @@ impl Package {
         self.tracked.get(key).cloned()
     }
 
-    /// The dependency on the package with this name, as the manifest asks for it.
-    fn ask(&self, name: &str) -> Option<&Ask> {
-        self.normals
-            .iter()
-            .chain(&self.builds)
-            .find(|ask| ask.name == name)
+    /// The dependency on the package with this name, as the manifest asks for it: in the build dependencies
+    /// when `build`, else in the others.
+    fn ask_in(&self, name: &str, build: bool) -> Option<&Ask> {
+        if build {
+            self.builds.iter().find(|ask| ask.name == name)
+        } else {
+            self.normals.iter().find(|ask| ask.name == name)
+        }
     }
 }
 
@@ -204,11 +216,22 @@ fn default_features(manifest: &Manifest) -> BTreeSet<String> {
 /// The features that `names` turn on, and all that those turn on. `dep:` lines are dependencies, not features,
 /// and `other/feature` is a feature of another package: Cargo lists neither with the features of the unit.
 fn turned_on_by(manifest: &Manifest, names: &[&str]) -> BTreeSet<String> {
+    turned_on_by_lines(
+        &manifest
+            .features
+            .iter()
+            .map(|(name, list)| (name.clone(), list.clone()))
+            .collect::<BTreeMap<_, _>>(),
+        names,
+    )
+}
+
+fn turned_on_by_lines(lines: &BTreeMap<String, Vec<String>>, names: &[&str]) -> BTreeSet<String> {
     let mut on = BTreeSet::new();
     let mut todo: Vec<&str> = names.to_vec();
     while let Some(name) = todo.pop() {
         if on.insert(name.to_string())
-            && let Some(list) = manifest.features.get(name)
+            && let Some(list) = lines.get(name)
         {
             todo.extend(
                 list.iter()
@@ -308,7 +331,7 @@ fn asks(root: &Path, manifest: &Manifest, features: Option<&[&str]>, build: bool
 }
 
 /// What a unit is, from the name of its record.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
     /// The run of a build script.
     Run,
@@ -360,7 +383,8 @@ pub(super) struct Question<'a> {
     lock: Result<Vec<Locked>, PathBuf>,
     /// By the name of the package.
     units: HashMap<String, Vec<Unit>>,
-    packages: HashMap<PathBuf, Option<Package>>,
+    /// By folder and features of the unit.
+    packages: HashMap<(PathBuf, BTreeSet<String>), Option<Package>>,
     /// By the name of the package: where a package that is not a `path` dependency has its source.
     sources: HashMap<String, Option<PathBuf>>,
     /// The units that were found fresh, so that one that many need is read once.
@@ -441,7 +465,7 @@ impl<'a> Question<'a> {
         &mut self,
         record: &Record,
         unit: &Unit,
-        kind: Kind,
+        kind_of_record: Kind,
         package: &Package,
         when: SystemTime,
         asked: &BTreeSet<String>,
@@ -449,7 +473,7 @@ impl<'a> Question<'a> {
         if self.fresh.contains(&unit.records) {
             return None;
         }
-        if let Some(doubt) = self.built_with_changed(record, unit, kind, package, asked) {
+        if let Some(doubt) = self.built_with_changed(record, unit, kind_of_record, package, asked) {
             return Some(doubt);
         }
         for (_, name, _, number) in &record.deps {
@@ -463,12 +487,20 @@ impl<'a> Question<'a> {
                 return Some(ScriptDoubt::DependencyChanged(other_package.name.clone()));
             };
             let kind = Kind::of(&other_file);
+            let from_build = kind_of_record == Kind::Script;
             let next = if other_package.name == package.name {
                 asked.clone()
             } else {
-                self.asked_of(package, &other_package)
+                self.asked_of(package, &other_package, from_build)
             };
-            if let Some(doubt) = self.needs_changed(&other_record, &other_package, package, kind) {
+            if let Some(doubt) = self.needs_changed(
+                &other_record,
+                &other,
+                kind,
+                &other_package,
+                package,
+                from_build,
+            ) {
                 return Some(doubt);
             }
             if let Some(doubt) =
@@ -528,7 +560,7 @@ impl<'a> Question<'a> {
         package: &Package,
         asked: &BTreeSet<String>,
     ) -> Option<ScriptDoubt> {
-        let host = (kind != Kind::Run).then(|| self.host_rustflags.as_ref());
+        let host = (kind != Kind::Run).then_some(self.host_rustflags.as_ref());
         match host {
             Some(Err(why)) => return Some(ScriptDoubt::BuiltWith(why.clone())),
             Some(Ok(wanted)) if wanted != &record.rustflags => {
@@ -567,33 +599,51 @@ impl<'a> Question<'a> {
         })
     }
 
-    /// What the record of a unit that a script needs says against what the manifest of the package and the lock
-    /// file ask for now: the side of the rule that the files cannot show. Cargo makes another unit when a build
-    /// dependency is asked for with other features, in another version or from another place, or is added, and the
-    /// run of the script of a package with `links` is another unit when that package is asked for otherwise.
+    /// What the record of a unit says against what is asked for now, for every unit that a script needs, as
+    /// far as it goes: the line of the package whose record names the unit (`within`), and the lines of the
+    /// unit's own package for what its record names. Cargo makes another unit when a dependency is asked for with
+    /// other features, in another version or from another place, or is added or taken away (`compute_metadata`
+    /// has the units it needs in it). `from_build`: whether the record that names the unit is that of the build
+    /// of a script, whose dependencies are the build dependencies.
     fn needs_changed(
         &mut self,
         record: &Record,
+        unit: &Unit,
+        kind: Kind,
         package: &Package,
         within: &Package,
-        kind: Kind,
+        from_build: bool,
     ) -> Option<ScriptDoubt> {
-        match kind {
-            Kind::Script if package.name == within.name => {}
-            Kind::Run if package.name != within.name => {
-                let ask = within.ask(&package.name)?;
-                return self.ask_changed(ask, package, &within.root);
-            }
-            _ => return None,
-        }
-        let mut asked: BTreeSet<String> = BTreeSet::new();
-        for ask in &within.builds {
-            let Some(dep) = self.package_of(within, &ask.name) else {
+        if package.name != within.name {
+            let Some(ask) = within.ask_in(&package.name, from_build) else {
                 return Some(ScriptDoubt::BuiltWith(format!(
-                    "`{}` is a build dependency now, and its package was not found",
-                    ask.name
+                    "`{}` was a {}dependency when the {} was built, and is not one now",
+                    package.name,
+                    if from_build { "build " } else { "" },
+                    if from_build { "script" } else { "unit" }
                 )));
             };
+            let on = features_of(record).unwrap_or_default();
+            if let Some(doubt) = self.built_with(unit, kind, record, ask, package, within, &on) {
+                return Some(doubt);
+            }
+        }
+        let asks = match kind {
+            Kind::Script => &package.builds,
+            Kind::Code | Kind::Run => &package.normals,
+        };
+        let mut asked: BTreeSet<String> = BTreeSet::new();
+        let on = features_of(record).unwrap_or_default();
+        for ask in asks {
+            // The package of a dependency that cannot be found says nothing about what Cargo would build.
+            let Some(dep) = self.package_of(package, &ask.name) else {
+                return Some(ScriptDoubt::DependencyChanged(ask.name.clone()));
+            };
+            // The run of a script is joined to the runs of the scripts of the packages with `links` it
+            // depends on (`connect_run_custom_build_deps`).
+            if kind == Kind::Run && dep.links.is_none() {
+                continue;
+            }
             let extern_name = ask.extern_name(&dep);
             let Some((_, _, _, number)) = record
                 .deps
@@ -601,20 +651,95 @@ impl<'a> Question<'a> {
                 .find(|(_, name, _, _)| *name == extern_name)
             else {
                 return Some(ScriptDoubt::BuiltWith(format!(
-                    "`{}` is a build dependency now, and was not when the script was built",
-                    ask.name
+                    "`{}` is a {}dependency now, and was not when the {} was built",
+                    ask.name,
+                    if kind == Kind::Script { "build " } else { "" },
+                    if kind == Kind::Script {
+                        "script"
+                    } else {
+                        "unit"
+                    }
                 )));
             };
-            let Some((dep_unit, dep_package)) = self.unit_of(within, *number) else {
+            let Some((dep_unit, dep_package)) = self.unit_of(package, *number) else {
                 return Some(ScriptDoubt::DependencyChanged(ask.name.clone()));
             };
-            let Ok(Some((dep_record, _))) = dep_unit.any_record() else {
-                return Some(ScriptDoubt::DependencyChanged(dep_package.name.clone()));
+            let Ok(Some((dep_record, dep_file))) = dep_unit.any_record() else {
+                return Some(ScriptDoubt::DependencyChanged(ask.name.clone()));
             };
-            let wanted = ask.asked_features(&dep_package);
-            let built = match features_of(&dep_record) {
+            if let Some(doubt) = self.built_with(
+                &dep_unit,
+                Kind::of(&dep_file),
+                &dep_record,
+                ask,
+                &dep_package,
+                package,
+                &on,
+            ) {
+                return Some(doubt);
+            }
+            asked.insert(extern_name);
+        }
+        // What the record names and no line asks for now: Cargo makes a unit without it. The own build of
+        // a script is named without a line.
+        for (_, name, _, number) in record
+            .deps
+            .iter()
+            .filter(|(_, name, _, _)| !asked.contains(name))
+        {
+            let own = self
+                .unit_of(package, *number)
+                .is_some_and(|(_, package_of)| package_of.name == package.name);
+            if !own {
+                return Some(ScriptDoubt::BuiltWith(format!(
+                    "`{name}` was a {}dependency when the {} was built, and is not one now",
+                    if kind == Kind::Script { "build " } else { "" },
+                    if kind == Kind::Script {
+                        "script"
+                    } else {
+                        "unit"
+                    }
+                )));
+            }
+        }
+        None
+    }
+
+    /// Whether the unit that `within` asks for by `ask` is the one Cargo would build now: the features, both ways
+    /// (the build of a script writes them; a run does not), what a `path` dependency declares, the folder of a
+    /// `path` dependency, and what `Cargo.lock` says.
+    #[allow(clippy::too_many_arguments)]
+    fn built_with(
+        &self,
+        unit: &Unit,
+        kind: Kind,
+        record: &Record,
+        ask: &Ask,
+        package: &Package,
+        within: &Package,
+        on: &BTreeSet<String>,
+    ) -> Option<ScriptDoubt> {
+        let when = if kind == Kind::Script {
+            "script"
+        } else {
+            "unit"
+        };
+        if kind != Kind::Run {
+            // A feature that is on in the unit of `within` turns on what its line names in the package.
+            let prefix = format!("{}/", package.name);
+            let mut wanted = ask.asked_features(package);
+            let names: Vec<&str> = on.iter().map(String::as_str).collect();
+            wanted.extend(
+                turned_on_by_lines(&within.feature_lines, &names)
+                    .iter()
+                    .flat_map(|feature| within.feature_lines.get(feature))
+                    .flatten()
+                    .filter(|line| line.starts_with(&prefix))
+                    .map(|line| line[prefix.len()..].to_string()),
+            );
+            let built = match features_of(record) {
                 Some(built) => built,
-                None => return Some(ScriptDoubt::Unread(dep_unit.records.clone())),
+                None => return Some(ScriptDoubt::Unread(unit.records.clone())),
             };
             let missing: Vec<_> = wanted.difference(&built).cloned().collect();
             if !missing.is_empty() {
@@ -629,57 +754,42 @@ impl<'a> Question<'a> {
             let extra: Vec<_> = built.difference(&wanted).cloned().collect();
             if !extra.is_empty() {
                 return Some(ScriptDoubt::BuiltWith(format!(
-                    "`{}` with the features {} when the script was built, and {} asked for now",
+                    "`{}` with the features {} when the {when} was built, and {} asked for now",
                     ask.name,
                     list(&extra),
                     list(&wanted)
                 )));
             }
-            // The folder of a `path` dependency is in the hash of its unit (`PackageId`): what rustc listed
-            // for the unit says from where it was built.
-            if let Some(root) = &ask.root
-                && let Some(built_from) = source_of_unit(&dep_unit, self.workspace, self.target)
-                && super::real_path(&built_from) != super::real_path(root)
-            {
-                return Some(ScriptDoubt::BuiltWith(format!(
-                    "`{}` was built from {}, and the manifest names {} now",
-                    ask.name,
-                    built_from.display(),
-                    root.display()
-                )));
-            }
-            // What the manifest of a `path` dependency declares is in the hash of its unit.
-            if ask.root.is_some() {
-                let Ok(declared) =
-                    serde_json::from_str::<BTreeSet<String>>(&dep_record.declared_features)
-                else {
-                    return Some(ScriptDoubt::Unread(dep_unit.records.clone()));
-                };
-                if declared != dep_package.declared {
-                    return Some(ScriptDoubt::BuiltWith(format!(
-                        "`{}` declares the features {} now, and {} when the script was built",
-                        ask.name,
-                        list(&dep_package.declared),
-                        list(&declared)
-                    )));
-                }
-            }
-            if let Some(doubt) = self.ask_changed(ask, &dep_package, &within.root) {
-                return Some(doubt);
-            }
-            asked.insert(extern_name);
         }
-        // What the record names and no line asks for now: Cargo makes a unit without it.
-        if let Some((_, name, _, _)) = record
-            .deps
-            .iter()
-            .find(|(_, name, _, _)| !asked.contains(name))
+        // The folder of a `path` dependency is in the hash of its unit (`PackageId`): what rustc listed for the
+        // unit says from where it was built.
+        if let Some(root) = &ask.root
+            && let Some(built_from) = source_of_unit(unit, self.workspace, self.target)
+            && super::real_path(&built_from) != super::real_path(root)
         {
             return Some(ScriptDoubt::BuiltWith(format!(
-                "`{name}` was a build dependency when the script was built, and is not one now"
+                "`{}` was built from {}, and the manifest names {} now",
+                ask.name,
+                built_from.display(),
+                root.display()
             )));
         }
-        None
+        // What the manifest of a `path` dependency declares is in the hash of its unit.
+        if ask.root.is_some() && kind != Kind::Run {
+            let Ok(declared) = serde_json::from_str::<BTreeSet<String>>(&record.declared_features)
+            else {
+                return Some(ScriptDoubt::Unread(unit.records.clone()));
+            };
+            if declared != package.declared {
+                return Some(ScriptDoubt::BuiltWith(format!(
+                    "`{}` declares the features {} now, and {} when the {when} was built",
+                    ask.name,
+                    list(&package.declared),
+                    list(&declared)
+                )));
+            }
+        }
+        self.ask_changed(ask, package, &within.root)
     }
 
     /// The package of a dependency: from the folder that the manifest names, else from where Cargo has its source.
@@ -782,9 +892,9 @@ impl<'a> Question<'a> {
 
     /// The features that `within` asks for in the package of `other`, as its dependency: a unit of `other` is
     /// another one when they change.
-    fn asked_of(&self, within: &Package, other: &Package) -> BTreeSet<String> {
+    fn asked_of(&self, within: &Package, other: &Package, build: bool) -> BTreeSet<String> {
         within
-            .ask(&other.name)
+            .ask_in(&other.name, build)
             .map(|ask| ask.asked_features(other))
             .unwrap_or_default()
     }
@@ -910,7 +1020,14 @@ impl<'a> Question<'a> {
                     Some(root) => root.clone(),
                     None => source_of_unit(&unit, self.workspace, self.target)?,
                 };
-                let package = self.package(&root)?;
+                // The features of the unit say whether an optional dependency of its package is on.
+                let features = unit
+                    .any_record()
+                    .ok()
+                    .flatten()
+                    .and_then(|(record, _)| features_of(&record))
+                    .unwrap_or_default();
+                let package = self.package_with(&root, &features)?;
                 return Some((unit, package));
             }
         }
@@ -928,8 +1045,18 @@ impl<'a> Question<'a> {
 
     fn package(&mut self, root: &Path) -> Option<Package> {
         self.packages
-            .entry(root.to_path_buf())
+            .entry((root.to_path_buf(), BTreeSet::new()))
             .or_insert_with(|| Package::load(root, None))
+            .clone()
+    }
+
+    fn package_with(&mut self, root: &Path, features: &BTreeSet<String>) -> Option<Package> {
+        self.packages
+            .entry((root.to_path_buf(), features.clone()))
+            .or_insert_with(|| {
+                let names = features.iter().map(String::as_str).collect::<Vec<_>>();
+                Package::load(root, Some(&names))
+            })
             .clone()
     }
 

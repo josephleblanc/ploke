@@ -1905,3 +1905,97 @@ fn another_build_script_file_leaves_no_result() {
     assert!(ran_again(&first, &second), "{}", second.unwrap_or_default());
     assert_eq!(doubt(&package.parse("")), None, "after the build");
 }
+
+/// What a build dependency asks for in its own dependencies is in the unit of the build of the script too
+/// (`compute_metadata`): another feature, another folder, a dependency added or another version of a `path`
+/// dependency make Cargo run the script again. Ploke follows the units as far as they go.
+#[test]
+fn what_a_build_dependency_asks_for_in_its_own_dependencies_makes_cargo_run_the_script_again() {
+    let dep = |deps: &str| {
+        format!(
+            "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[dependencies]\n{deps}"
+        )
+    };
+    let sub = |name: &str, version: &str| {
+        format!(
+            "[package]\nname = \"{name}\"\nversion = \"{version}\"\nedition = \"2021\"\n[features]\nloud = []\n"
+        )
+    };
+    let sublib = "#[cfg(feature = \"loud\")] pub fn is_loud() -> bool { true }\n\
+                  #[cfg(not(feature = \"loud\"))] pub fn is_loud() -> bool { false }\n";
+    let first = "sub = { path = \"../sub\" }\n";
+    let package = Package::new(
+        "2021",
+        &texts(&files(&[
+            (
+                "Cargo.toml",
+                &format!("{APP}[workspace]\n[build-dependencies]\ndep = {{ path = \"dep\" }}\n"),
+            ),
+            ("build.rs", &BY_FEATURE.replace("RUN_HEAD", RUN_HEAD)),
+            ("src/main.rs", RUN_DOOR),
+            ("dep/Cargo.toml", &dep(first)),
+            (
+                "dep/src/lib.rs",
+                "pub fn is_loud() -> bool { sub::is_loud() }\n",
+            ),
+            ("sub/Cargo.toml", &sub("sub", "0.1.0")),
+            ("sub/src/lib.rs", sublib),
+            ("sub2/Cargo.toml", &sub("sub", "0.1.0")),
+            ("sub2/src/lib.rs", sublib),
+            ("sub3/Cargo.toml", &sub("sub2", "0.1.0")),
+            ("sub3/src/lib.rs", sublib),
+        ])),
+    );
+    let mut last = cargo_run(&package, &[]).expect("a calm build");
+    assert_eq!(doubt(&package.parse("")), None, "nothing changed");
+    // (a) the same package from another folder
+    package.write("dep/Cargo.toml", &dep("sub = { path = \"../sub2\" }\n"));
+    assert!(
+        matches!(doubt(&package.parse("")), Some(ScriptDoubt::BuiltWith(_))),
+        "another folder"
+    );
+    let run = cargo_run(&package, &[]);
+    assert!(ran_again(&last, &run), "another folder: {run:?}");
+    last = run.expect("a build");
+    assert_eq!(
+        doubt(&package.parse("")),
+        None,
+        "built for the other folder"
+    );
+    // (b) a feature turned on
+    package.write(
+        "dep/Cargo.toml",
+        &dep("sub = { path = \"../sub2\", features = [\"loud\"] }\n"),
+    );
+    assert!(
+        matches!(doubt(&package.parse("")), Some(ScriptDoubt::BuiltWith(_))),
+        "a feature of the dependency of the build dependency"
+    );
+    let run = cargo_run(&package, &[]);
+    assert!(ran_again(&last, &run), "a feature: {run:?}");
+    last = run.expect("a build");
+    assert_eq!(doubt(&package.parse("")), None, "built with the feature");
+    // (c) a dependency added
+    package.write(
+        "dep/Cargo.toml",
+        &dep(
+            "sub = { path = \"../sub2\", features = [\"loud\"] }\nsub2 = { path = \"../sub3\" }\n",
+        ),
+    );
+    assert!(
+        matches!(doubt(&package.parse("")), Some(ScriptDoubt::BuiltWith(_))),
+        "a dependency added"
+    );
+    let run = cargo_run(&package, &[]);
+    assert!(ran_again(&last, &run), "added: {run:?}");
+    last = run.expect("a build");
+    assert_eq!(doubt(&package.parse("")), None, "built with the addition");
+    // (d) another version of a `path` dependency of the build dependency
+    package.write("sub3/Cargo.toml", &sub("sub2", "0.2.0"));
+    assert!(
+        matches!(doubt(&package.parse("")), Some(ScriptDoubt::BuiltWith(_))),
+        "another version"
+    );
+    let run = cargo_run(&package, &[]);
+    assert!(ran_again(&last, &run), "another version: {run:?}");
+}
