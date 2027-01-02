@@ -112,8 +112,7 @@ impl Leads {
 
     /// `branches`: of the macro around, if its branches were seen.
     fn in_tokens(tokens: TokenStream, of: Of, around: Around, branches: &Branches) -> Self {
-        let tokens: Vec<_> = tokens.into_iter().collect();
-        let tokens = Tokens(&tokens);
+        let tokens = Tokens::of(tokens);
         let is_made = matches!(around, Around::Macro | Around::Given);
         let has_parts = around == Around::Macro && of != Of::Code;
         let mut found = Self {
@@ -137,9 +136,7 @@ impl Leads {
                     Self::default()
                 }
                 // `Token![mod]` is a type of `syn`, and no line comes from it.
-                TokenTree::Group(word)
-                    if tokens.is_call(at) && is_keyword(&tokens.0[at - 2], word.stream()) =>
-                {
+                TokenTree::Group(word) if is_keyword(tokens.called(at), word.stream()) => {
                     Self::default()
                 }
                 TokenTree::Group(group) => {
@@ -156,24 +153,23 @@ impl Leads {
                         },
                         (Around::Items, None) => match tokens.item_before(at) {
                             true => Around::Items,
-                            false if of == Of::Code && tokens.is_call(at) => Around::Macro,
+                            false if of == Of::Code && tokens.called(at).is_some() => Around::Macro,
                             false => Around::Code,
                         },
-                        (Around::Code, None) => match of == Of::Code && tokens.is_call(at) {
+                        (Around::Code, None) => match of == Of::Code && tokens.called(at).is_some()
+                        {
                             true => Around::Macro,
                             false => Around::Code,
                         },
                     };
                     is_exported = false;
-                    // A macro with the name of the one in `syn` that puts in what it is given is another one.
-                    let is_other = inside == Around::Rules
-                        && at > 0
+                    let inner = (inside == Around::Rules).then(|| Branches::of(group.stream()));
+                    // A macro with the name of the one in `syn` that takes more than words is another one.
+                    let is_other = at > 0
                         && tokens.is_word(at - 1, "Token")
-                        && puts_in(group.stream());
-                    let inner = match inside {
-                        Around::Rules => Some(Branches::of(group.stream())),
-                        _ => None,
-                    };
+                        && inner
+                            .as_ref()
+                            .is_some_and(|one| !one.words.is_empty() || !one.others.is_empty());
                     let inner = inner.as_ref().unwrap_or(branches);
                     let to = match is_other {
                         true => To::InPackage,
@@ -248,16 +244,16 @@ impl Leads {
     /// `#[path = ".."]`, also in a `cfg_attr`: it can stand before a `mod name;` that the macro is given. And a word for an attribute
     /// macro.
     fn by_path(attribute: &Group, branches: &Branches) -> Self {
-        let tokens: Vec<_> = attribute.stream().into_iter().collect();
+        let tokens = Tokens::of(attribute.stream());
         let mut found = Self {
-            rewrites: Tokens(&tokens).is_attribute_of_parts() && !branches.takes(&Tokens(&tokens)),
+            rewrites: tokens.is_attribute_of_parts() && !branches.takes(&tokens),
             ..Self::default()
         };
-        for (at, token) in tokens.iter().enumerate() {
+        for (at, token) in tokens.0.iter().enumerate() {
             found = found.with(match token {
                 TokenTree::Group(group) => Self::by_path(group, branches),
-                TokenTree::Ident(word) if is(word, "path") && matches!(tokens.get(at + 1), Some(TokenTree::Punct(sign)) if sign.as_char() == '=') => {
-                    Self::by_argument(tokens[at + 2..].iter().cloned().collect())
+                TokenTree::Ident(word) if is(word, "path") && tokens.is(at + 1, '=') => {
+                    Self::by_argument(tokens.0[at + 2..].iter().cloned().collect())
                 }
                 TokenTree::Ident(word) if is(word, "include") || is(word, "mod") => {
                     Self::from(To::InPackage)
@@ -314,8 +310,7 @@ fn block_of(rest: &[TokenTree]) -> Option<&Group> {
 
 /// Whether `$(..)*` has attributes alone.
 fn has_only_attributes(repeated: &Group) -> bool {
-    let tokens: Vec<_> = repeated.stream().into_iter().collect();
-    let tokens = Tokens(&tokens);
+    let tokens = Tokens::of(repeated.stream());
     tokens.0.iter().enumerate().all(|(at, token)| match token {
         TokenTree::Group(_) => tokens.is_attribute(at),
         TokenTree::Punct(sign) => sign.as_char() == '#',
@@ -325,8 +320,7 @@ fn has_only_attributes(repeated: &Group) -> bool {
 
 /// Whether `$(..)*` has nothing that is written here.
 fn has_only_parts(repeated: &Group) -> bool {
-    let tokens: Vec<_> = repeated.stream().into_iter().collect();
-    let tokens = Tokens(&tokens);
+    let tokens = Tokens::of(repeated.stream());
     tokens.0.iter().enumerate().all(|(at, token)| match token {
         TokenTree::Group(group) => tokens.is_gap(at) && has_only_parts(group),
         TokenTree::Ident(_) => tokens.is_gap(at),
@@ -337,8 +331,7 @@ fn has_only_parts(repeated: &Group) -> bool {
 
 /// Whether something is put into these items, as `$name` or `#name`. Not what only becomes an argument of a macro.
 fn has_gap(tokens: TokenStream) -> bool {
-    let tokens: Vec<_> = tokens.into_iter().collect();
-    let tokens = Tokens(&tokens);
+    let tokens = Tokens::of(tokens);
     tokens.0.iter().enumerate().any(|(at, token)| match token {
         TokenTree::Punct(sign) if sign.as_char() == '$' => true,
         TokenTree::Punct(sign) if sign.as_char() == '#' => match tokens.0.get(at + 1) {
@@ -346,33 +339,14 @@ fn has_gap(tokens: TokenStream) -> bool {
             Some(TokenTree::Ident(_)) => true,
             _ => false,
         },
-        TokenTree::Group(group) => !tokens.is_call(at) && has_gap(group.stream()),
+        TokenTree::Group(group) => !tokens.called(at).is_some() && has_gap(group.stream()),
         _ => false,
     })
 }
 
-/// Whether one of these branches writes something that it is given.
-fn puts_in(rules: TokenStream) -> bool {
-    fn has_name(tokens: TokenStream) -> bool {
-        let tokens: Vec<_> = tokens.into_iter().collect();
-        let tokens = Tokens(&tokens);
-        tokens.0.iter().enumerate().any(|(at, token)| match token {
-            TokenTree::Punct(sign) => sign.as_char() == '$' && !tokens.is_word(at + 1, "crate"),
-            TokenTree::Group(group) => has_name(group.stream()),
-            TokenTree::Ident(_) | TokenTree::Literal(_) => false,
-        })
-    }
-    let rules: Vec<_> = rules.into_iter().collect();
-    let rules = Tokens(&rules);
-    rules.0.iter().enumerate().any(|(at, token)| match token {
-        TokenTree::Group(body) => rules.is(at.wrapping_sub(1), '>') && has_name(body.stream()),
-        TokenTree::Ident(_) | TokenTree::Literal(_) | TokenTree::Punct(_) => false,
-    })
-}
-
 /// Whether a macro of this name that gets these tokens is `Token![mod]`, with one word.
-fn is_keyword(name: &TokenTree, given: TokenStream) -> bool {
-    matches!(name, TokenTree::Ident(name) if is(name, "Token")) && given.into_iter().count() == 1
+fn is_keyword(name: Option<&Ident>, given: TokenStream) -> bool {
+    name.is_some_and(|name| is(name, "Token")) && given.into_iter().count() == 1
 }
 
 /// Whether a text is a path with a `..`, or a part of one.
@@ -395,8 +369,8 @@ pub(super) struct Words {
 }
 
 impl Words {
-    /// In what the macro of this name is given.
-    pub(super) fn given(name: &TokenTree, tokens: TokenStream) -> Self {
+    /// In what stands in brackets, after the name of a macro if it is given to one.
+    pub(super) fn given(name: Option<&Ident>, tokens: TokenStream) -> Self {
         let mut words = Self::of(tokens.clone());
         if is_keyword(name, tokens) {
             words.has_keyword = std::mem::take(&mut words.has_mod);
@@ -405,16 +379,12 @@ impl Words {
     }
 
     pub(super) fn of(tokens: TokenStream) -> Self {
-        let tokens: Vec<_> = tokens.into_iter().collect();
-        let tokens = Tokens(&tokens);
+        let tokens = Tokens::of(tokens);
         let mut words = Self::default();
         for (at, token) in tokens.0.iter().enumerate() {
             match token {
                 TokenTree::Group(group) => {
-                    let inner = match tokens.is_call(at) {
-                        true => Self::given(&tokens.0[at - 2], group.stream()),
-                        false => Self::of(group.stream()),
-                    };
+                    let inner = Self::given(tokens.called(at), group.stream());
                     words.has_include |= inner.has_include;
                     words.has_module |= inner.has_module;
                     words.has_mod |= inner.has_mod;
@@ -452,8 +422,7 @@ struct Branches {
 
 impl Branches {
     fn of(rules: TokenStream) -> Self {
-        let rules: Vec<_> = rules.into_iter().collect();
-        let rules = Tokens(&rules);
+        let rules = Tokens::of(rules);
         let mut branches = Self::default();
         for (at, token) in rules.0.iter().enumerate() {
             if let TokenTree::Group(matcher) = token
@@ -467,8 +436,7 @@ impl Branches {
     }
 
     fn add(&mut self, matcher: TokenStream) -> String {
-        let tokens: Vec<_> = matcher.into_iter().collect();
-        let tokens = Tokens(&tokens);
+        let tokens = Tokens::of(matcher);
         let mut text = String::new();
         let mut at = 0;
         while let Some(token) = tokens.0.get(at) {
@@ -504,17 +472,14 @@ impl Branches {
 
     /// Whether these tokens stand the same way in a matcher. Then who calls the macro has written them beside each other.
     fn takes(&self, tokens: &Tokens) -> bool {
-        let text = format!("[ {}] ", in_order(tokens.0));
+        let text = format!("[ {}] ", in_order(&tokens.0));
         self.matchers.iter().any(|matcher| matcher.contains(&text))
     }
 }
 
 fn in_order(tokens: &[TokenTree]) -> String {
     let texts = tokens.iter().map(|token| match token {
-        TokenTree::Group(group) => {
-            let inner: Vec<_> = group.stream().into_iter().collect();
-            in_brackets(group, &in_order(&inner))
-        }
+        TokenTree::Group(group) => in_brackets(group, &in_order(&Tokens::of(group.stream()).0)),
         other => format!("{other} "),
     });
     texts.collect()
@@ -530,10 +495,14 @@ fn in_brackets(group: &Group, inner: &str) -> String {
 }
 
 /// The tokens beside each other, by their place.
-struct Tokens<'a>(&'a [TokenTree]);
+pub(super) struct Tokens(pub(super) Vec<TokenTree>);
 
-impl Tokens<'_> {
-    fn is(&self, at: usize, sign: char) -> bool {
+impl Tokens {
+    pub(super) fn of(tokens: TokenStream) -> Self {
+        Self(tokens.into_iter().collect())
+    }
+
+    pub(super) fn is(&self, at: usize, sign: char) -> bool {
         matches!(self.0.get(at), Some(TokenTree::Punct(one)) if one.as_char() == sign)
     }
 
@@ -542,7 +511,7 @@ impl Tokens<'_> {
     }
 
     /// Whether this is what is put in here: the name of `$name`, or what stands in `$(..)*`.
-    fn is_gap(&self, at: usize) -> bool {
+    pub(super) fn is_gap(&self, at: usize) -> bool {
         at > 0 && self.is(at - 1, '$')
     }
 
@@ -558,9 +527,12 @@ impl Tokens<'_> {
             && (self.is(at - 1, '#') || at > 1 && self.is(at - 1, '!') && self.is(at - 2, '#'))
     }
 
-    /// Whether this is what stands in the brackets of `name!(..)`.
-    fn is_call(&self, at: usize) -> bool {
-        at > 1 && self.is(at - 1, '!') && self.is_name(at - 2)
+    /// The `name` if this is what stands in the brackets of `name!(..)`.
+    pub(super) fn called(&self, at: usize) -> Option<&Ident> {
+        match self.0.get(at.checked_sub(2)?) {
+            Some(TokenTree::Ident(name)) if self.is(at - 1, '!') => Some(name),
+            _ => None,
+        }
     }
 
     /// Whether what ends before this can be a `mod name;` by what is put in: `$name` or `$(..)*` and then more of them, or one word.
@@ -665,7 +637,7 @@ impl Tokens<'_> {
     /// Whether this has items again: what a macro is given that is called in the place of an item, a branch in it as `cfg_if!`
     /// has them, and `mod name { .. }`.
     fn item_before(&self, at: usize) -> bool {
-        if self.is_call(at) {
+        if self.called(at).is_some() {
             // Back over the path of the macro
             let mut start = at - 2;
             while start > 0 && (self.is_name(start - 1) || self.is(start - 1, ':')) {
@@ -683,7 +655,7 @@ impl Tokens<'_> {
 }
 
 /// The value of a literal that is a text.
-fn text_of(literal: &str) -> Option<String> {
+pub(super) fn text_of(literal: &str) -> Option<String> {
     syn::parse_str::<syn::LitStr>(literal)
         .ok()
         .map(|text| text.value())

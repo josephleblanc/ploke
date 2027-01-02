@@ -8,7 +8,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use proc_macro2::{Delimiter, Group};
+use proc_macro2::{Delimiter, Group, Ident};
 pub use proc_macro2::{TokenStream, TokenTree};
 use quote::ToTokens as _;
 use syn::punctuated::Punctuated;
@@ -18,7 +18,7 @@ use walkdir::WalkDir;
 
 use super::features::BuiltWith;
 use super::include;
-use super::leads::{Leads, Of, To, Words, has_way_out, is as is_word, texts_in};
+use super::leads::{Leads, Of, To, Tokens, Words, has_way_out, is as is_word, text_of, texts_in};
 use super::packages::Packages;
 use crate::discovery::build_script::Given as GivenFlags;
 use crate::discovery::{BuildScript, CrateContext, DependencyMap as _, TargetKind, context_with};
@@ -240,7 +240,7 @@ impl Job<'_> {
             // Also one that a `cfg` leaves out where it is named: the macro can name it a second time.
             with_word.retain(|path| self.is_member || !is_apart(folder, path));
             let given = given.files.into_iter();
-            with_word.extend(given.filter(|path| can_have(path, words)));
+            with_word.extend(given.filter(|path| can_have(path, &text_in(path), words)));
         } else {
             with_word.clear();
         }
@@ -304,14 +304,14 @@ impl Job<'_> {
         let (mut leads_away, mut has_own_cfg_if) = (false, false);
         let all: Vec<_> = files_of(folder).collect();
         for path in &all {
-            match std::fs::read(path) {
+            let text = text_in(path);
+            if can_have(path, &text, words) {
+                followed.with_word.push(path.clone());
+            }
+            match text {
                 Ok(text) => {
-                    let text = String::from_utf8_lossy(&text);
                     leads_away |= can_lead_away(&text);
                     has_own_cfg_if |= text.contains("macro_rules! cfg_if");
-                    if has_word(&text, words) && can_be_rust(path, &text) {
-                        followed.with_word.push(path.clone());
-                    }
                 }
                 Err(error) => {
                     let why = format!("`{}`: {error}", path.display());
@@ -321,7 +321,8 @@ impl Job<'_> {
         }
         let script = context.build_script.as_ref();
         if let Some(BuildScript::Ran(run)) = script {
-            let written = files_of(&run.out_dir).filter(|path| can_have(path, words));
+            let written = files_of(&run.out_dir);
+            let written = written.filter(|path| can_have(path, &text_in(path), words));
             followed.written = written.collect();
         }
         let open_script = script.filter(|one| one.open_kind().is_some());
@@ -383,29 +384,25 @@ fn is_apart(folder: &Path, path: &Path) -> bool {
 
 /// What the macros in these files lead to.
 fn leads_of(files: &BTreeSet<PathBuf>, of: Of) -> Leads {
-    let texts = files.iter().filter_map(|path| std::fs::read(path).ok());
-    let leads = texts.map(|text| Leads::of(&String::from_utf8_lossy(&text), of));
+    let texts = files.iter().filter_map(|path| text_in(path).ok());
+    let leads = texts.map(|text| Leads::of(&text, of));
     leads.fold(Leads::default(), Leads::with)
-}
-
-fn has_word(text: &str, words: &[&str]) -> bool {
-    words.iter().any(|word| text.contains(word))
-}
-
-/// A file with another ending can be Rust as well: `include!` takes any name.
-fn can_be_rust(path: &Path, text: &str) -> bool {
-    is_rust(path) || text.parse::<TokenStream>().is_ok()
 }
 
 fn is_rust(path: &Path) -> bool {
     path.extension().is_some_and(|ext| ext == "rs")
 }
 
-/// Whether the file can have code with one of the words. One that cannot be read can.
-fn can_have(path: &Path, words: &[&str]) -> bool {
-    std::fs::read(path).map_or(true, |text| {
-        let text = String::from_utf8_lossy(&text);
-        has_word(&text, words) && can_be_rust(path, &text)
+fn text_in(path: &Path) -> std::io::Result<String> {
+    std::fs::read(path).map(|text| String::from_utf8_lossy(&text).into_owned())
+}
+
+/// Whether the file with this text can have code with one of the words. One that cannot be read can, and one with another ending
+/// can be Rust as well: `include!` takes any name.
+fn can_have(path: &Path, text: &std::io::Result<String>, words: &[&str]) -> bool {
+    text.as_ref().map_or(true, |text| {
+        let is_code = || is_rust(path) || text.parse::<TokenStream>().is_ok();
+        words.iter().any(|word| text.contains(word)) && is_code()
     })
 }
 
@@ -801,32 +798,25 @@ impl Ways<'_> {
     /// What stands in no item that `syn` reads: a `mod name;` and an `include!` in it count as if they stood here. Who calls a
     /// macro that was made elsewhere is asked by [`Leads`]. `is_given`: whether a macro gets it, and its words are noted.
     fn tokens(&mut self, tokens: TokenStream, is_given: bool) {
-        let tokens: Vec<_> = tokens.into_iter().collect();
-        let is = |at: usize, sign: char| matches!(tokens.get(at), Some(TokenTree::Punct(one)) if one.as_char() == sign);
-        let is_name = |at: usize| matches!(tokens.get(at), Some(TokenTree::Ident(_)));
-        let is_gap = |at: usize| at > 0 && is(at - 1, '$');
+        let tokens = Tokens::of(tokens);
         // The attributes before an item
         let mut before = TokenStream::new();
-        for (at, token) in tokens.iter().enumerate() {
+        for (at, token) in tokens.0.iter().enumerate() {
             match token {
                 TokenTree::Group(group) => {
-                    let is_called = at > 1 && is(at - 1, '!') && is_name(at - 2);
-                    if is_called && !is_given {
-                        self.note(
-                            Words::given(&tokens[at - 2], group.stream()),
-                            group.stream(),
-                        );
+                    match tokens.called(at) {
+                        Some(name) if !is_given => self.given(Some(name), group.stream()),
+                        _ => self.tokens(group.stream(), is_given),
                     }
-                    self.tokens(group.stream(), is_given || is_called);
-                    match at > 0 && (is(at - 1, '#') || is(at - 1, '!')) {
+                    match at > 0 && (tokens.is(at - 1, '#') || tokens.is(at - 1, '!')) {
                         true => before.extend(group.stream()),
                         false => before = TokenStream::new(),
                     }
                 }
                 TokenTree::Punct(sign) if sign.as_char() == ';' => before = TokenStream::new(),
-                TokenTree::Ident(word) if is_word(word, "include") && !is_gap(at) => {
-                    match tokens.get(at + 2) {
-                        _ if !is(at + 1, '!') => {}
+                TokenTree::Ident(word) if is_word(word, "include") && !tokens.is_gap(at) => {
+                    match tokens.0.get(at + 2) {
+                        _ if !tokens.is(at + 1, '!') => {}
                         Some(TokenTree::Group(group)) => {
                             self.include(&group.stream().to_string());
                         }
@@ -834,9 +824,9 @@ impl Ways<'_> {
                         _ => self.in_package("an `include!` that a macro makes".to_string()),
                     }
                 }
-                TokenTree::Ident(word) if is_word(word, "mod") && !is_gap(at) => {
-                    match tokens.get(at + 1) {
-                        Some(TokenTree::Ident(name)) if is(at + 2, ';') => {
+                TokenTree::Ident(word) if is_word(word, "mod") && !tokens.is_gap(at) => {
+                    match tokens.0.get(at + 1) {
+                        Some(TokenTree::Ident(name)) if tokens.is(at + 2, ';') => {
                             let paths = paths_in(before.clone());
                             // None is no fault: the macro can be called elsewhere ([`Leads`]), or only speaks of such a line.
                             self.module(&name.to_string(), &paths);
@@ -849,25 +839,34 @@ impl Ways<'_> {
         }
     }
 
-    /// What one macro is given.
-    fn note(&mut self, words: Words, tokens: TokenStream) {
+    /// What one macro is given, with its name if it has one.
+    fn given(&mut self, name: Option<&Ident>, tokens: TokenStream) {
+        let words = Words::given(name, tokens.clone());
         let can_lead = words.has_include || words.has_mod || words.has_module && words.has_path;
         self.given.leads |= can_lead || words.has_keyword;
         self.given.can_be_kept |= can_lead;
         self.given.has_module |= words.has_module;
         let mut texts = Vec::new();
-        texts_in(tokens, &mut texts);
+        texts_in(tokens.clone(), &mut texts);
+        // A file outside of the folder that leads to another. Nobody follows it from there.
+        let root = &self.context.root_path;
+        let leads_on = |path: &PathBuf| {
+            let tokens = || text_in(path).unwrap_or_default().parse();
+            let has_way = |tokens| Words::of(tokens) != Words::default();
+            !path.starts_with(root) && tokens().map_or(is_rust(path), has_way)
+        };
         let mut is_way_out = false;
         for text in &texts {
             let files = self.files(text);
             let is_unknown = files.is_empty() && has_way_out(text);
-            let leads_on = files.iter().any(|path| self.leads_on(path));
+            let leads_on = files.iter().any(leads_on);
             self.given.has_way_out |= is_unknown;
             self.given.leads_on |= leads_on;
             is_way_out |= is_unknown || leads_on;
             self.given.files.extend(files);
         }
         self.given.leads_out |= is_way_out && words != Words::default();
+        self.tokens(tokens, true);
     }
 
     /// The files that a macro can mean by a text, if it is a path out of the folder or a part of one.
@@ -882,26 +881,18 @@ impl Ways<'_> {
         let found = found.iter().map(|path| path.normalize());
         found.filter(|path| path.is_file()).collect()
     }
-
-    /// Whether the file is outside of the folder and can lead to another. Nobody follows it from there.
-    fn leads_on(&self, path: &Path) -> bool {
-        let text = std::fs::read(path).unwrap_or_default();
-        let text = String::from_utf8_lossy(&text);
-        !path.starts_with(&self.context.root_path) && (can_lead_away(&text) || text.contains("mod"))
-    }
 }
 
 /// The text after each `path =`.
 fn paths_in(tokens: TokenStream) -> Vec<String> {
-    let tokens: Vec<_> = tokens.into_iter().collect();
+    let tokens = Tokens::of(tokens);
     let mut found = Vec::new();
-    for (at, token) in tokens.iter().enumerate() {
+    for (at, token) in tokens.0.iter().enumerate() {
         match token {
             TokenTree::Group(group) => found.extend(paths_in(group.stream())),
             TokenTree::Ident(word) if is_word(word, "path") => {
-                let text = tokens.get(at + 2).map(ToString::to_string);
-                let text = text.and_then(|text| syn::parse_str::<syn::LitStr>(&text).ok());
-                found.extend(text.map(|text| text.value()));
+                let text = tokens.0.get(at + 2).map(ToString::to_string);
+                found.extend(text.and_then(|text| text_of(&text)));
             }
             _ => {}
         }
@@ -911,20 +902,19 @@ fn paths_in(tokens: TokenStream) -> Vec<String> {
 
 impl<'a> Visit<'a> for Ways<'_> {
     fn visit_item_mod(&mut self, module: &'a syn::ItemMod) {
-        let attributes = module.attrs.iter();
-        // A `cfg_attr` is only there if what the build leaves out is followed too.
-        let is_path = |attribute: &&syn::Attribute| {
-            ["path", "cfg_attr"].iter().any(|name| {
-                attribute
-                    .path()
-                    .get_ident()
-                    .is_some_and(|one| is_word(one, name))
-            })
+        let is = |one: &syn::Attribute, name| {
+            let word = one.path().get_ident();
+            word.is_some_and(|word| is_word(word, name))
         };
-        let paths = attributes
-            .filter(is_path)
-            .flat_map(|attribute| paths_in(attribute.meta.to_token_stream()));
-        let paths: Vec<_> = paths.collect();
+        // A `cfg_attr` is only there if what the build leaves out is followed too.
+        let has_condition = module.attrs.iter().any(|one| is(one, "cfg_attr"));
+        let paths = module
+            .attrs
+            .iter()
+            .filter(|one| is(one, "path") || is(one, "cfg_attr"));
+        let paths: Vec<_> = paths
+            .flat_map(|one| paths_in(one.meta.to_token_stream()))
+            .collect();
         let name = module.ident.to_string();
         if module.content.is_none() {
             if !self.module(&name, &paths) {
@@ -937,14 +927,7 @@ impl<'a> Visit<'a> for Ways<'_> {
             .map(|path| self.place.of_inline_named(&name, Some(path)))
             .collect();
         // See [`Self::module`] for a `cfg_attr`.
-        let mut attributes = module.attrs.iter();
-        if places.is_empty()
-            || attributes.any(|one| {
-                one.path()
-                    .get_ident()
-                    .is_some_and(|one| is_word(one, "cfg_attr"))
-            })
-        {
+        if places.is_empty() || has_condition {
             places.push(self.place.of_inline_named(&name, None));
         }
         for place in places {
@@ -963,24 +946,18 @@ impl<'a> Visit<'a> for Ways<'_> {
                 self.is_in_rules = outer;
             }
             last => {
-                let is_known = last.is_some_and(|last| last.ident == "cfg_if") && self.knows_cfg_if;
-                if !is_known {
-                    let name = last.map(|last| TokenTree::Ident(last.ident.clone()));
-                    let words = match &name {
-                        Some(name) => Words::given(name, call.tokens.clone()),
-                        None => Words::of(call.tokens.clone()),
-                    };
-                    self.note(words, call.tokens.clone());
+                let name = last.map(|last| &last.ident);
+                match self.knows_cfg_if && name.is_some_and(|name| name == "cfg_if") {
+                    true => self.tokens(call.tokens.clone(), false),
+                    false => self.given(name, call.tokens.clone()),
                 }
-                self.tokens(call.tokens.clone(), !is_known);
             }
         }
     }
 
     /// What an attribute macro is given
     fn visit_meta_list(&mut self, list: &'a syn::MetaList) {
-        self.note(Words::of(list.tokens.clone()), list.tokens.clone());
-        self.tokens(list.tokens.clone(), true);
+        self.given(None, list.tokens.clone());
     }
 
     fn visit_item(&mut self, item: &'a syn::Item) {
