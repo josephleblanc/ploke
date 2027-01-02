@@ -411,3 +411,43 @@ function_of_the_prelude_that_a_derive_hides	door	main; start
 function_of_the_prelude_that_a_derive_hides_by_name	door	main; start
 variant_of_the_prelude_that_a_derive_hides	door	main; start
 macro_of_the_prelude_that_a_derive_hides	door	main; start
+use_hides_line	door	main; start
+use_as_hides_line	door	main; start
+use_in_a_function_hides_line	door	main; start
+use_in_a_block_around_hides_line	door	main; start
+use_of_a_parent_hides_line	door	below::run; main; start
+use_in_a_module_around_a_function_hides_line	door	below::run; below::run::deep; main; start
+use_through_our_module_hides_line	door	main; start
+use_of_what_is_passed_on_by_name_hides_line	door	main; start
+use_of_what_is_passed_on_by_a_glob_hides_line	door	main; start
+use_of_a_module_of_a_package_hides_line	door	main; start
+use_hides_println	door	main; start
+use_hides_vec	door	main; start
+use_hides_assert	door	main; start
+use_hides_matches	door	main; start
+use_hides_thread_local	door	main; start
+use_hides_compile_error	door	main; start
+use_hides_include	door	main; start
+use_hides_stringify	door	main; start
+use_hides_line_as_an_item	door	<T as std::ops::Drop>::drop; main; start
+use_hides_a_derive	door	<T as std::ops::Drop>::drop; main; start
+use_hides_a_derive_at_the_root	door	<T as std::ops::Drop>::drop; main; start
+use_hides_the_attribute_test	door	<T as std::ops::Drop>::drop; main; start
+use_hides_the_attribute_global_allocator	door	<T as std::ops::Drop>::drop; main; start
+use_hides_the_attribute_bench	door	<T as std::ops::Drop>::drop; main; start
+use_of_our_module_with_a_derive_hides_line	door	main; start
+use_of_our_module_with_a_call_hides_line	door	main; start
+use_of_our_module_with_a_attribute_hides_line	door	main; start
+use_in_a_function_of_our_module_hides_line	door	main; start
+use_of_our_module_that_passes_it_on_hides_line	door	main; start
+use_of_our_module_below_the_call_hides_an_item	door	<first::T as std::ops::Drop>::drop; main; start
+use_of_our_module_hides_a_derive	door	<T as std::ops::Drop>::drop; main; start
+use_of_our_module_hides_the_attribute_test	door	<T as std::ops::Drop>::drop; main; start
+use_hides_the_attribute_derive_from_a_module	door	<T as std::ops::Drop>::drop; main; start
+use_of_our_library_hides_line	door	main; start
+use_in_a_function_hides_a_derive	door	main; start; start::<impl std::ops::Drop for T>::drop
+use_in_a_function_hides_the_attribute_derive	door	main; start; start::<impl std::ops::Drop for T>::drop
+use_around_a_function_hides_the_attribute_derive	door	main; start; start::<impl std::ops::Drop for T>::drop
+use_of_a_package_hides_the_attribute_derive	door	<T as std::ops::Drop>::drop; main; start
+use_in_a_function_hides_a_derive_beside_its_trait	door	main; start; start::<impl std::ops::Drop for T>::drop
+use_below_the_call_hides_an_item	door	<T as std::ops::Drop>::drop; main; start

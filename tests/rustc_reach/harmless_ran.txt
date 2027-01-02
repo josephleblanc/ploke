@@ -84,3 +84,11 @@ trait_of_a_package_that_is_off	-	Cup::go; main; start
 trait_of_a_package_behind_a_cfg	-	Cup::go; main; start
 trait_of_another_module_in_a_block_beside_a_glob	-	Cup::go; main; start
 name_of_a_module_that_is_not_read_in_full	-	Cup::go; main; start
+quiet_use_of_a_type_line	-	main; start
+quiet_use_of_a_type_line_beside_a_dependency	-	main; start
+quiet_use_of_our_module_line	-	below::run; line::of; main; start
+quiet_use_of_a_known_macro_line	-	main; start
+quiet_use_of_std_env	-	main; start
+quiet_use_of_our_module_with_a_known_derive	-	main; start
+quiet_use_in_a_function_of_a_type_line	-	main; start
+quiet_use_of_a_trait_with_the_name_of_its_derive	-	main; start

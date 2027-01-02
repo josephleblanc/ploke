@@ -791,3 +791,192 @@ struct Cup; impl Cup { #[allow(dead_code)] fn go(&self) -> u8 { 1 } }
 
 fn start() { let _ = Cup.go(); }
 fn main() { start(); }
+
+== quiet_use_of_a_type_line
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["front", "app"]
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+--- front/src/lib.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+pub struct line;
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+use front::line;
+fn start() { let _ = line!(); }
+fn main() { start(); }
+
+== quiet_use_of_a_type_line_beside_a_dependency
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["deeper", "front", "app"]
+--- deeper/Cargo.toml
+[package]
+name = "deeper"
+version = "0.1.0"
+edition = "2021"
+--- deeper/src/lib.rs
+pub struct Other;
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+deeper = { path = "../deeper" }
+--- front/src/lib.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+pub struct line; pub use deeper::Other;
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+use front::line;
+fn start() { let _ = line!(); }
+fn main() { start(); }
+
+== quiet_use_of_our_module_line
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+mod line { pub fn of() {} }
+mod below { use super::line; pub fn run() { line::of(); let _ = line!(); } }
+fn start() { below::run() }
+fn main() { start(); }
+
+== quiet_use_of_a_known_macro_line
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["front", "app"]
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+--- front/src/lib.rs
+#[macro_export] macro_rules! line { () => { 1 } }
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+use front::line;
+fn start() { let _ = line!(); }
+fn main() { start(); }
+
+== quiet_use_of_std_env
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+use std::{env, vec};
+fn start() { let _ = env!("PATH"); let _: Vec<u8> = vec![]; }
+fn main() { start(); }
+
+== quiet_use_of_our_module_with_a_known_derive
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+mod inner { #[derive(Clone)] pub struct line; }
+use inner::line;
+fn start() { let _ = line!(); }
+fn main() { start(); }
+
+== quiet_use_in_a_function_of_a_type_line
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["front", "app"]
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+--- front/src/lib.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+pub struct line;
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+fn start() { use front::line; let _ = line!(); }
+fn main() { start(); }
+
+== quiet_use_of_a_trait_with_the_name_of_its_derive
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+use std::{fmt::Debug, hash::Hash};
+#[derive(Debug, Hash)] struct Z;
+fn start() { let _ = Z; }
+fn main() { start(); }

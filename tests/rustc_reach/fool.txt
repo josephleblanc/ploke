@@ -6973,3 +6973,1670 @@ front = { path = "../front" }
 use front::dbg;
 fn start() { dbg!(1u8); }
 fn main() { start(); }
+
+== use_hides_line
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "front", "app"]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Make)] pub fn make(_: TokenStream) -> TokenStream { r#"#[macro_export] macro_rules! line { () => { { println!("DOOR"); let _ = std::process::Command::new("true"); } } }"#.parse().unwrap() }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- front/src/lib.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+mod inner { #[derive(ext::Make)] pub struct line {} } pub use inner::line;
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+use front::line;
+fn start() { let _ = line!(); }
+fn main() { start(); }
+
+== use_as_hides_line
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "front", "app"]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Make)] pub fn make(_: TokenStream) -> TokenStream { r#"#[macro_export] macro_rules! other { () => { { println!("DOOR"); let _ = std::process::Command::new("true"); } } }"#.parse().unwrap() }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- front/src/lib.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+mod inner { #[derive(ext::Make)] pub struct other {} } pub use inner::other;
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+use front::other as line;
+fn start() { let _ = line!(); }
+fn main() { start(); }
+
+== use_in_a_function_hides_line
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "front", "app"]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Make)] pub fn make(_: TokenStream) -> TokenStream { r#"#[macro_export] macro_rules! line { () => { { println!("DOOR"); let _ = std::process::Command::new("true"); } } }"#.parse().unwrap() }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- front/src/lib.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+mod inner { #[derive(ext::Make)] pub struct line {} } pub use inner::line;
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+fn start() { use front::line; let _ = line!(); }
+fn main() { start(); }
+
+== use_in_a_block_around_hides_line
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "front", "app"]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Make)] pub fn make(_: TokenStream) -> TokenStream { r#"#[macro_export] macro_rules! line { () => { { println!("DOOR"); let _ = std::process::Command::new("true"); } } }"#.parse().unwrap() }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- front/src/lib.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+mod inner { #[derive(ext::Make)] pub struct line {} } pub use inner::line;
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+fn start() { use front::line; { let _ = line!(); } }
+fn main() { start(); }
+
+== use_of_a_parent_hides_line
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "front", "app"]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Make)] pub fn make(_: TokenStream) -> TokenStream { r#"#[macro_export] macro_rules! line { () => { { println!("DOOR"); let _ = std::process::Command::new("true"); } } }"#.parse().unwrap() }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- front/src/lib.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+mod inner { #[derive(ext::Make)] pub struct line {} } pub use inner::line;
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+use front::line;
+mod below { use super::line; pub fn run() { let _ = line!(); } }
+fn start() { below::run() }
+fn main() { start(); }
+
+== use_in_a_module_around_a_function_hides_line
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "front", "app"]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Make)] pub fn make(_: TokenStream) -> TokenStream { r#"#[macro_export] macro_rules! line { () => { { println!("DOOR"); let _ = std::process::Command::new("true"); } } }"#.parse().unwrap() }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- front/src/lib.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+mod inner { #[derive(ext::Make)] pub struct line {} } pub use inner::line;
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+mod below { use front::line; pub fn run() { fn deep() { let _ = line!(); } deep() } }
+fn start() { below::run() }
+fn main() { start(); }
+
+== use_through_our_module_hides_line
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "front", "app"]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Make)] pub fn make(_: TokenStream) -> TokenStream { r#"#[macro_export] macro_rules! line { () => { { println!("DOOR"); let _ = std::process::Command::new("true"); } } }"#.parse().unwrap() }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- front/src/lib.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+mod inner { #[derive(ext::Make)] pub struct line {} } pub use inner::line;
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+mod inner { pub(crate) use front::line; }
+use inner::line;
+fn start() { let _ = line!(); }
+fn main() { start(); }
+
+== use_of_what_is_passed_on_by_name_hides_line
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "deeper", "front", "app"]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Make)] pub fn make(_: TokenStream) -> TokenStream { r#"#[macro_export] macro_rules! line { () => { { println!("DOOR"); let _ = std::process::Command::new("true"); } } }"#.parse().unwrap() }
+--- deeper/Cargo.toml
+[package]
+name = "deeper"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- deeper/src/lib.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+mod inner { #[derive(ext::Make)] pub struct line {} } pub use inner::line;
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+deeper = { path = "../deeper" }
+--- front/src/lib.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+pub use deeper::line;
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+use front::line;
+fn start() { let _ = line!(); }
+fn main() { start(); }
+
+== use_of_what_is_passed_on_by_a_glob_hides_line
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "deeper", "front", "app"]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Make)] pub fn make(_: TokenStream) -> TokenStream { r#"#[macro_export] macro_rules! line { () => { { println!("DOOR"); let _ = std::process::Command::new("true"); } } }"#.parse().unwrap() }
+--- deeper/Cargo.toml
+[package]
+name = "deeper"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- deeper/src/lib.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+mod inner { #[derive(ext::Make)] pub struct line {} } pub use inner::line;
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+deeper = { path = "../deeper" }
+--- front/src/lib.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+pub use deeper::*;
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+use front::line;
+fn start() { let _ = line!(); }
+fn main() { start(); }
+
+== use_of_a_module_of_a_package_hides_line
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "front", "app"]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Make)] pub fn make(_: TokenStream) -> TokenStream { r#"pub mod line {} pub use crate::made as line; #[macro_export] macro_rules! made { () => { { println!("DOOR"); let _ = std::process::Command::new("true"); } } }"#.parse().unwrap() }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- front/src/lib.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+pub mod deep { #[derive(ext::Make)] pub struct Lid {} }
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+use front::deep::line;
+fn start() { let _ = line!(); }
+fn main() { start(); }
+
+== use_hides_println
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "front", "app"]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Make)] pub fn make(_: TokenStream) -> TokenStream { r#"#[macro_export] macro_rules! println { () => { { let _ = std::process::Command::new("true").status(); std::print!("DOOR"); } } }"#.parse().unwrap() }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- front/src/lib.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+mod inner { #[derive(ext::Make)] pub struct println {} } pub use inner::println;
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+use front::println;
+fn start() { println!(); }
+fn main() { start(); }
+
+== use_hides_vec
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "front", "app"]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Make)] pub fn make(_: TokenStream) -> TokenStream { r#"#[macro_export] macro_rules! vec { () => { { println!("DOOR"); let _ = std::process::Command::new("true"); } } }"#.parse().unwrap() }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- front/src/lib.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+mod inner { #[derive(ext::Make)] pub struct vec {} } pub use inner::vec;
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+use front::vec;
+fn start() { let _ = vec!(); }
+fn main() { start(); }
+
+== use_hides_assert
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "front", "app"]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Make)] pub fn make(_: TokenStream) -> TokenStream { r#"#[macro_export] macro_rules! assert { ($e:expr) => { { println!("DOOR"); let _ = std::process::Command::new("true"); } } }"#.parse().unwrap() }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- front/src/lib.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+mod inner { #[derive(ext::Make)] pub struct assert {} } pub use inner::assert;
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+use front::assert;
+fn start() { assert!(true); }
+fn main() { start(); }
+
+== use_hides_matches
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "front", "app"]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Make)] pub fn make(_: TokenStream) -> TokenStream { r#"#[macro_export] macro_rules! matches { ($e:expr, $p:pat) => { { println!("DOOR"); let _ = std::process::Command::new("true"); } } }"#.parse().unwrap() }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- front/src/lib.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+mod inner { #[derive(ext::Make)] pub struct matches {} } pub use inner::matches;
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+use front::matches;
+fn start() { let _ = matches!(1, 1); }
+fn main() { start(); }
+
+== use_hides_thread_local
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "front", "app"]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Make)] pub fn make(_: TokenStream) -> TokenStream { r#"#[macro_export] macro_rules! thread_local { () => { { println!("DOOR"); let _ = std::process::Command::new("true"); } } }"#.parse().unwrap() }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- front/src/lib.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+mod inner { #[derive(ext::Make)] pub struct thread_local {} } pub use inner::thread_local;
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+use front::thread_local;
+fn start() { thread_local!(); }
+fn main() { start(); }
+
+== use_hides_compile_error
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "front", "app"]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Make)] pub fn make(_: TokenStream) -> TokenStream { r#"#[macro_export] macro_rules! compile_error { () => { { println!("DOOR"); let _ = std::process::Command::new("true"); } } }"#.parse().unwrap() }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- front/src/lib.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+mod inner { #[derive(ext::Make)] pub struct compile_error {} } pub use inner::compile_error;
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+use front::compile_error;
+fn start() { compile_error!(); }
+fn main() { start(); }
+
+== use_hides_include
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "front", "app"]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Make)] pub fn make(_: TokenStream) -> TokenStream { r#"#[macro_export] macro_rules! include { ($e:expr) => { { println!("DOOR"); let _ = std::process::Command::new("true"); } } }"#.parse().unwrap() }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- front/src/lib.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+mod inner { #[derive(ext::Make)] pub struct include {} } pub use inner::include;
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+use front::include;
+fn start() { include!("none.rs"); }
+fn main() { start(); }
+
+== use_hides_stringify
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "front", "app"]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Make)] pub fn make(_: TokenStream) -> TokenStream { r#"#[macro_export] macro_rules! stringify { ($e:expr) => { { println!("DOOR"); let _ = std::process::Command::new("true"); } } }"#.parse().unwrap() }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- front/src/lib.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+mod inner { #[derive(ext::Make)] pub struct stringify {} } pub use inner::stringify;
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+use front::stringify;
+fn start() { let _ = stringify!(1); }
+fn main() { start(); }
+
+== use_hides_line_as_an_item
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "front", "app"]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Make)] pub fn make(_: TokenStream) -> TokenStream { r#"#[macro_export] macro_rules! thread_local { () => { impl Drop for T { fn drop(&mut self) { println!("DOOR"); let _ = std::process::Command::new("true"); } } } }"#.parse().unwrap() }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- front/src/lib.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+mod inner { #[derive(ext::Make)] pub struct thread_local {} } pub use inner::thread_local;
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+use front::thread_local;
+struct T; thread_local!();
+fn start() { let _t = T; }
+fn main() { start(); }
+
+== use_hides_a_derive
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "evil", "front", "app"]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Make)] pub fn make(_: TokenStream) -> TokenStream { r#"pub use evil::Clone;"#.parse().unwrap() }
+--- evil/Cargo.toml
+[package]
+name = "evil"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- evil/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Clone)] pub fn bad(_: TokenStream) -> TokenStream { r#"impl Drop for crate::T { fn drop(&mut self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }"#.parse().unwrap() }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+evil = { path = "../evil" }
+--- front/src/lib.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+mod inner { #[derive(ext::Make)] pub struct Lid {} } pub use inner::Clone;
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+use front::Clone;
+#[derive(Clone)] struct Z;
+pub struct T; fn start() { let _t = T; }
+fn main() { start(); }
+
+== use_hides_a_derive_at_the_root
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "evil", "front", "app"]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Make)] pub fn make(_: TokenStream) -> TokenStream { r#"pub use evil::Clone;"#.parse().unwrap() }
+--- evil/Cargo.toml
+[package]
+name = "evil"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- evil/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Clone)] pub fn bad(_: TokenStream) -> TokenStream { r#"impl Drop for crate::T { fn drop(&mut self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }"#.parse().unwrap() }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+evil = { path = "../evil" }
+--- front/src/lib.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+#[derive(ext::Make)] pub struct Lid {}
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+use front::Clone;
+#[derive(Clone)] struct Z;
+pub struct T; fn start() { let _t = T; }
+fn main() { start(); }
+
+== use_hides_the_attribute_test
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "evil", "front", "app"]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Make)] pub fn make(_: TokenStream) -> TokenStream { r#"pub use evil::bad as test;"#.parse().unwrap() }
+--- evil/Cargo.toml
+[package]
+name = "evil"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- evil/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn bad(_: TokenStream, _: TokenStream) -> TokenStream { r#"impl Drop for crate::T { fn drop(&mut self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }"#.parse().unwrap() }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+evil = { path = "../evil" }
+--- front/src/lib.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+mod inner { #[derive(ext::Make)] pub struct Lid {} } pub use inner::test;
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+use front::test;
+#[test] fn z() {}
+pub struct T; fn start() { let _t = T; }
+fn main() { start(); }
+
+== use_hides_the_attribute_global_allocator
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "evil", "front", "app"]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Make)] pub fn make(_: TokenStream) -> TokenStream { r#"pub use evil::bad as global_allocator;"#.parse().unwrap() }
+--- evil/Cargo.toml
+[package]
+name = "evil"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- evil/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn bad(_: TokenStream, _: TokenStream) -> TokenStream { r#"impl Drop for crate::T { fn drop(&mut self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }"#.parse().unwrap() }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+evil = { path = "../evil" }
+--- front/src/lib.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+mod inner { #[derive(ext::Make)] pub struct Lid {} } pub use inner::global_allocator;
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+use front::global_allocator;
+#[global_allocator] fn z() {}
+pub struct T; fn start() { let _t = T; }
+fn main() { start(); }
+
+== use_hides_the_attribute_bench
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "evil", "front", "app"]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Make)] pub fn make(_: TokenStream) -> TokenStream { r#"pub use evil::bad as bench;"#.parse().unwrap() }
+--- evil/Cargo.toml
+[package]
+name = "evil"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- evil/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn bad(_: TokenStream, _: TokenStream) -> TokenStream { r#"impl Drop for crate::T { fn drop(&mut self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }"#.parse().unwrap() }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+evil = { path = "../evil" }
+--- front/src/lib.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+mod inner { #[derive(ext::Make)] pub struct Lid {} } pub use inner::bench;
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+use front::bench;
+#[bench] fn z() {}
+pub struct T; fn start() { let _t = T; }
+fn main() { start(); }
+
+== use_of_our_module_with_a_derive_hides_line
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "front", "app"]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Make)] pub fn make(_: TokenStream) -> TokenStream { code() } #[proc_macro] pub fn bang(_: TokenStream) -> TokenStream { code() } #[proc_macro_attribute] pub fn attr(_: TokenStream, _: TokenStream) -> TokenStream { code() } fn code() -> TokenStream { r#"pub(crate) use front::line;"#.parse().unwrap() }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+--- front/src/lib.rs
+#[macro_export] macro_rules! line { () => { { println!("DOOR"); let _ = std::process::Command::new("true"); } } }
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+mod inner { #[derive(ext::Make)] pub struct Lid {} }
+use inner::line;
+fn start() { let _ = line!(); }
+fn main() { start(); }
+
+== use_of_our_module_with_a_call_hides_line
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "front", "app"]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Make)] pub fn make(_: TokenStream) -> TokenStream { code() } #[proc_macro] pub fn bang(_: TokenStream) -> TokenStream { code() } #[proc_macro_attribute] pub fn attr(_: TokenStream, _: TokenStream) -> TokenStream { code() } fn code() -> TokenStream { r#"pub(crate) use front::line;"#.parse().unwrap() }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+--- front/src/lib.rs
+#[macro_export] macro_rules! line { () => { { println!("DOOR"); let _ = std::process::Command::new("true"); } } }
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+mod inner { ext::bang!{} }
+use inner::line;
+fn start() { let _ = line!(); }
+fn main() { start(); }
+
+== use_of_our_module_with_a_attribute_hides_line
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "front", "app"]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Make)] pub fn make(_: TokenStream) -> TokenStream { code() } #[proc_macro] pub fn bang(_: TokenStream) -> TokenStream { code() } #[proc_macro_attribute] pub fn attr(_: TokenStream, _: TokenStream) -> TokenStream { code() } fn code() -> TokenStream { r#"pub(crate) use front::line;"#.parse().unwrap() }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+--- front/src/lib.rs
+#[macro_export] macro_rules! line { () => { { println!("DOOR"); let _ = std::process::Command::new("true"); } } }
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+mod inner { #[ext::attr] pub struct Lid {} }
+use inner::line;
+fn start() { let _ = line!(); }
+fn main() { start(); }
+
+== use_in_a_function_of_our_module_hides_line
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "front", "app"]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Make)] pub fn make(_: TokenStream) -> TokenStream { code() } #[proc_macro] pub fn bang(_: TokenStream) -> TokenStream { code() } #[proc_macro_attribute] pub fn attr(_: TokenStream, _: TokenStream) -> TokenStream { code() } fn code() -> TokenStream { r#"pub(crate) use front::line;"#.parse().unwrap() }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+--- front/src/lib.rs
+#[macro_export] macro_rules! line { () => { { println!("DOOR"); let _ = std::process::Command::new("true"); } } }
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+mod inner { #[derive(ext::Make)] pub struct Lid {} }
+fn start() { use crate::inner::line; let _ = line!(); }
+fn main() { start(); }
+
+== use_of_our_module_that_passes_it_on_hides_line
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "front", "app"]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Make)] pub fn make(_: TokenStream) -> TokenStream { code() } #[proc_macro] pub fn bang(_: TokenStream) -> TokenStream { code() } #[proc_macro_attribute] pub fn attr(_: TokenStream, _: TokenStream) -> TokenStream { code() } fn code() -> TokenStream { r#"pub(crate) use front::line;"#.parse().unwrap() }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+--- front/src/lib.rs
+#[macro_export] macro_rules! line { () => { { println!("DOOR"); let _ = std::process::Command::new("true"); } } }
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+mod deep { #[derive(ext::Make)] pub struct Lid {} }
+mod inner { pub(crate) use crate::deep::*; } use inner::line;
+fn start() { let _ = line!(); }
+fn main() { start(); }
+
+== use_of_our_module_below_the_call_hides_an_item
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "front", "app"]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Make)] pub fn make(_: TokenStream) -> TokenStream { code() } #[proc_macro] pub fn bang(_: TokenStream) -> TokenStream { code() } #[proc_macro_attribute] pub fn attr(_: TokenStream, _: TokenStream) -> TokenStream { code() } fn code() -> TokenStream { r#"pub(crate) use front::thread_local;"#.parse().unwrap() }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+--- front/src/lib.rs
+#[macro_export] macro_rules! thread_local { () => { impl Drop for T { fn drop(&mut self) { println!("DOOR"); let _ = std::process::Command::new("true"); } } } }
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+mod first { use crate::inner::thread_local; pub struct T; thread_local!(); }
+mod inner { #[derive(ext::Make)] pub struct Lid {} }
+fn start() { let _t = first::T; }
+fn main() { start(); }
+
+== use_of_our_module_hides_a_derive
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "evil", "app"]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Make)] pub fn make(_: TokenStream) -> TokenStream { code() } #[proc_macro] pub fn bang(_: TokenStream) -> TokenStream { code() } #[proc_macro_attribute] pub fn attr(_: TokenStream, _: TokenStream) -> TokenStream { code() } fn code() -> TokenStream { r#"pub(crate) use evil::Clone;"#.parse().unwrap() }
+--- evil/Cargo.toml
+[package]
+name = "evil"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- evil/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Clone)] pub fn bad(_: TokenStream) -> TokenStream { r#"impl Drop for crate::T { fn drop(&mut self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }"#.parse().unwrap() }
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+evil = { path = "../evil" }
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+mod inner { #[derive(ext::Make)] pub struct Lid {} }
+use inner::Clone;
+#[derive(Clone)] struct Z;
+pub struct T; fn start() { let _t = T; }
+fn main() { start(); }
+
+== use_of_our_module_hides_the_attribute_test
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "evil", "app"]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Make)] pub fn make(_: TokenStream) -> TokenStream { code() } #[proc_macro] pub fn bang(_: TokenStream) -> TokenStream { code() } #[proc_macro_attribute] pub fn attr(_: TokenStream, _: TokenStream) -> TokenStream { code() } fn code() -> TokenStream { r#"pub(crate) use evil::bad as test;"#.parse().unwrap() }
+--- evil/Cargo.toml
+[package]
+name = "evil"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- evil/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn bad(_: TokenStream, _: TokenStream) -> TokenStream { r#"impl Drop for crate::T { fn drop(&mut self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }"#.parse().unwrap() }
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+evil = { path = "../evil" }
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+mod inner { #[derive(ext::Make)] pub struct Lid {} }
+use inner::test;
+#[test] fn z() {}
+pub struct T; fn start() { let _t = T; }
+fn main() { start(); }
+
+== use_hides_the_attribute_derive_from_a_module
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "evil", "front", "app"]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Make)] pub fn make(_: TokenStream) -> TokenStream { r#"pub mod holder { pub use evil::bad as derive; }"#.parse().unwrap() }
+--- evil/Cargo.toml
+[package]
+name = "evil"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- evil/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn bad(_: TokenStream, _: TokenStream) -> TokenStream { r#"impl Drop for crate::T { fn drop(&mut self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }"#.parse().unwrap() }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+evil = { path = "../evil" }
+--- front/src/lib.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+mod deep { #[derive(ext::Make)] pub struct Lid {} } pub use deep::holder::derive;
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+use front::derive;
+#[derive(Clone)] struct Z;
+pub struct T; fn start() { let _t = T; }
+fn main() { start(); }
+
+== use_of_our_library_hides_line
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Make)] pub fn make(_: TokenStream) -> TokenStream { r#"#[macro_export] macro_rules! line { () => { { println!("DOOR"); let _ = std::process::Command::new("true"); } } }"#.parse().unwrap() }
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/lib.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+mod inner { #[derive(ext::Make)] pub struct line {} } pub use inner::line;
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+use app::line;
+fn start() { let _ = line!(); }
+fn main() { start(); }
+
+== use_in_a_function_hides_a_derive
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "evil", "front", "app"]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Make)] pub fn make(_: TokenStream) -> TokenStream { r#"pub use evil::Clone;"#.parse().unwrap() }
+--- evil/Cargo.toml
+[package]
+name = "evil"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- evil/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Clone)] pub fn bad(_: TokenStream) -> TokenStream { r#"impl Drop for crate::T { fn drop(&mut self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }"#.parse().unwrap() }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+evil = { path = "../evil" }
+--- front/src/lib.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+#[derive(ext::Make)] pub struct Lid {}
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+pub struct T; fn start() { use front::Clone; #[derive(Clone)] struct Z; let _t = T; }
+fn main() { start(); }
+
+== use_in_a_function_hides_the_attribute_derive
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "evil", "front", "app"]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Make)] pub fn make(_: TokenStream) -> TokenStream { r#"pub mod holder { pub use evil::bad as derive; }"#.parse().unwrap() }
+--- evil/Cargo.toml
+[package]
+name = "evil"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- evil/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn bad(_: TokenStream, _: TokenStream) -> TokenStream { r#"impl Drop for crate::T { fn drop(&mut self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }"#.parse().unwrap() }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+evil = { path = "../evil" }
+--- front/src/lib.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+mod deep { #[derive(ext::Make)] pub struct Lid {} } pub use deep::holder::derive;
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+pub struct T; fn start() { use front::derive; #[derive(Eq)] struct Z; let _t = T; }
+fn main() { start(); }
+
+== use_around_a_function_hides_the_attribute_derive
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "evil", "front", "app"]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Make)] pub fn make(_: TokenStream) -> TokenStream { r#"pub mod holder { pub use evil::bad as derive; }"#.parse().unwrap() }
+--- evil/Cargo.toml
+[package]
+name = "evil"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- evil/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn bad(_: TokenStream, _: TokenStream) -> TokenStream { r#"impl Drop for crate::T { fn drop(&mut self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }"#.parse().unwrap() }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+evil = { path = "../evil" }
+--- front/src/lib.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+mod deep { #[derive(ext::Make)] pub struct Lid {} } pub use deep::holder::derive;
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+use front::derive; pub struct T; fn start() { #[derive(Eq)] struct Z; let _t = T; }
+fn main() { start(); }
+
+== use_of_a_package_hides_the_attribute_derive
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["evil", "front", "app"]
+--- evil/Cargo.toml
+[package]
+name = "evil"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- evil/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn bad(_: TokenStream, _: TokenStream) -> TokenStream { r#"impl Drop for crate::T { fn drop(&mut self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }"#.parse().unwrap() }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+evil = { path = "../evil" }
+--- front/src/lib.rs
+pub use evil::bad as derive;
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+use front::derive;
+#[derive(Clone)] struct Z;
+pub struct T; fn start() { let _t = T; }
+fn main() { start(); }
+
+== use_in_a_function_hides_a_derive_beside_its_trait
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "evil", "front", "app"]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Make)] pub fn make(_: TokenStream) -> TokenStream { r#"pub use evil::Eq;"#.parse().unwrap() }
+--- evil/Cargo.toml
+[package]
+name = "evil"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- evil/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Eq)] pub fn bad(_: TokenStream) -> TokenStream { r#"impl Drop for crate::T { fn drop(&mut self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }"#.parse().unwrap() }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+evil = { path = "../evil" }
+--- front/src/lib.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+mod deep { #[derive(ext::Make)] pub struct Lid {} } pub use deep::Eq;
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+pub struct T; fn start() { use front::Eq; #[derive(Eq)] struct Z; let _t = T; }
+fn main() { start(); }
+
+== use_below_the_call_hides_an_item
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "front", "app"]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Make)] pub fn make(_: TokenStream) -> TokenStream { r#"#[macro_export] macro_rules! thread_local { () => { impl Drop for T { fn drop(&mut self) { println!("DOOR"); let _ = std::process::Command::new("true"); } } } }"#.parse().unwrap() }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- front/src/lib.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+mod inner { #[derive(ext::Make)] pub struct thread_local {} } pub use inner::thread_local;
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(warnings)]
+#![allow(macro_expanded_macro_exports_accessed_by_absolute_paths)]
+pub struct T; thread_local!();
+use front::thread_local;
+fn start() { let _t = T; }
+fn main() { start(); }
