@@ -1,9 +1,11 @@
 //! From types as written to [`Ty`].
 
 use std::collections::{HashMap, HashSet};
+use std::convert::Infallible;
 use std::sync::Arc;
 
 use super::{
+    args::{ConstPlace, ConstText, ParamKind, WrittenArg, angle},
     known::Known,
     lives::{Around, Lives},
     ty::{
@@ -16,10 +18,10 @@ use crate::{
     error::SynParserError,
     parser::{
         nodes::{
-            AnyNodeId, AnyTypeId, AssocTypeNode, AssocTypeNodeId, FieldNode, FieldNodeId,
-            FunctionNode, GenericParamNodeId, ImplNode, ImplNodeId, MacroCallNodeId, MethodNode,
-            OrdinaryTypeDefId, OrdinaryTypeSourceId, OrdinaryTypeTargetId, OrdinaryTypeUseId,
-            TraitNode, TraitNodeId, TraitRefId, TypeDefNode,
+            AnyNodeId, AnyTypeId, AssocTypeNode, AssocTypeNodeId, ConstNodeId, FieldNode,
+            FieldNodeId, FunctionNode, GenericParamNodeId, ImplNode, ImplNodeId, MacroCallNodeId,
+            MethodNode, OrdinaryTypeDefId, OrdinaryTypeSourceId, OrdinaryTypeTargetId,
+            OrdinaryTypeUseId, TraitNode, TraitNodeId, TraitRefId, TypeDefNode,
         },
         type_nodes::{
             AssocValue, Bound, GenericArg, GenericArgs, NamedTypeNode, Polarity, SegmentArgs,
@@ -156,6 +158,8 @@ pub(super) struct Links<'a> {
     pub(super) targets: HashMap<OrdinaryTypeSourceId, OrdinaryTypeTargetId>,
     pub(super) traits: HashMap<AnyTypeId, TraitNodeId>,
     pub(super) unlinked: HashMap<AnyTypeId, UnresolvedType>,
+    /// The `const` of the package that stands at each of these places. `None` if it is not one, or if that is not known.
+    pub(super) constants: HashMap<ConstPlace, Option<ConstNodeId>>,
     pub(super) defs: HashMap<OrdinaryTypeDefId, &'a TypeDefNode>,
     pub(super) trait_nodes: HashMap<TraitNodeId, &'a TraitNode>,
     pub(super) impl_nodes: HashMap<ImplNodeId, &'a ImplNode>,
@@ -209,6 +213,12 @@ pub(super) fn own_args(params: &[GenericParamNode]) -> Vec<Arg> {
     args.collect()
 }
 
+/// The arguments of something whose parameters are not known.
+pub(super) fn of_unknown(args: &[WrittenArg]) -> Vec<Arg> {
+    let args = args.iter().map(|arg| arg.for_param(ParamKind::Unknown));
+    args.collect()
+}
+
 fn has_lifetime(params: &[GenericParamNode]) -> bool {
     let mut kinds = params.iter().map(|param| &param.kind);
     kinds.any(|kind| matches!(kind, GenericParamKind::Lifetime { .. }))
@@ -231,25 +241,6 @@ pub(super) fn known_in(known: &HashMap<GenericParamNodeId, Arg>, leaf: Leaf<'_>)
     match leaf {
         Leaf::Param(ParamKey::Own(id)) => known.get(id).cloned(),
         _ => None,
-    }
-}
-
-fn angle(args: &[SegmentArgs]) -> impl Iterator<Item = &GenericArg> {
-    args.iter().flat_map(|of| match &of.args {
-        GenericArgs::Angle(args) => &args[..],
-        GenericArgs::Fn { .. } => &[],
-    })
-}
-
-/// The constant written as `text`: a parameter of the item, or else what is written.
-fn const_named(text: &str, place: &Place<'_>) -> Const {
-    let bare = text.trim_matches(|c: char| c == '{' || c == '}' || c.is_whitespace());
-    let found = place
-        .params()
-        .find(|param| matches!(&param.kind, GenericParamKind::Const { name, .. } if name == bare));
-    match found {
-        Some(param) => Const::Param(ParamKey::Own(param.id)),
-        None => Const::Written(text.to_string()),
     }
 }
 
@@ -443,7 +434,9 @@ impl<'a> Links<'a> {
             TypeNode::RawPointer(node) => Ty::Pointer(node.is_mutable, boxed(node.pointee)?),
             TypeNode::Slice(node) => Ty::Slice(boxed(node.element)?),
             TypeNode::Array(node) => {
-                Ty::Array(boxed(node.element)?, const_named(&node.length, place))
+                let at = ConstPlace::Argument(any, 0);
+                let length = self.const_written(&node.length, at, place).as_length();
+                Ty::Array(boxed(node.element)?, length)
             }
             TypeNode::Tuple(node) => {
                 let elements = node.elements.iter().map(|id| lower(*id));
@@ -520,7 +513,7 @@ impl<'a> Links<'a> {
                 let own = self.in_def(id)?;
                 let params = &def.generic_params;
                 let inside = own.clone().asked_for(&place.asked);
-                let args = self.args(any, params, angle(&node.args), place, &inside, None)?;
+                let args = self.args(any, params, &node.args, place, &inside, None)?;
                 let own = own.asked_for(&asked);
                 let args = by_param(params, &args);
                 let of_alias = self.lower(def.type_id, &own)?;
@@ -576,7 +569,7 @@ impl<'a> Links<'a> {
         let any = AnyTypeId::from(OrdinaryTypeUseId::from(node.id()));
         let params = params_of(self.def(id)?);
         let own = self.in_def(id)?.asked_for(&place.asked);
-        let args = self.args(any, params, angle(&node.args), place, &own, None)?;
+        let args = self.args(any, params, &node.args, place, &own, None)?;
         Ok(Ty::Item(self.known.key_of_type(id), args))
     }
 
@@ -614,6 +607,20 @@ impl<'a> Links<'a> {
         }
     }
 
+    /// The built-in type that the name leads to. `None` if it is another type, or can be one.
+    fn built_in_at(&self, any: AnyTypeId, node: &NamedTypeNode) -> Option<Ty> {
+        let missed = self.unlinked.get(&any)?;
+        let is_built_in = match (&missed.cause, &missed.outside[..]) {
+            (Cause::Builtin, _) => true,
+            // Its own path alone is left: no other package has a type of this name.
+            (Cause::MaybeBuiltin, [_]) => true,
+            _ => false,
+        };
+        let name = node.path.last().map(String::as_str);
+        let name = BUILTIN_TYPES.into_iter().find(|own| Some(*own) == name);
+        is_built_in.then(|| name.map_or(Ty::Open(Some(any.into())), Ty::Builtin))
+    }
+
     fn lower_unlinked(
         &self,
         any: AnyTypeId,
@@ -629,16 +636,8 @@ impl<'a> Links<'a> {
         let Some(missed) = self.unlinked.get(&any) else {
             return Ok(Ty::Open(Some(any.into())));
         };
-        let is_built_in = match (&missed.cause, &missed.outside[..]) {
-            (Cause::Builtin, _) => true,
-            // Its own path alone is left: no other package has a type of this name.
-            (Cause::MaybeBuiltin, [_]) => true,
-            _ => false,
-        };
-        if is_built_in {
-            let name = node.path.last().map(String::as_str);
-            let name = BUILTIN_TYPES.into_iter().find(|own| Some(*own) == name);
-            return Ok(name.map_or(Ty::Open(Some(any.into())), Ty::Builtin));
+        if let Some(ty) = self.built_in_at(any, node) {
+            return Ok(ty);
         }
         // What nobody has read comes before the other package.
         if let Cause::MaybeFromMacro { .. } = missed.cause {
@@ -650,14 +649,13 @@ impl<'a> Links<'a> {
         if node.qualifier.is_some() {
             return Ok(Ty::Open(Some(any.into())));
         }
-        let args = angle(&node.args).filter_map(|arg| self.lower_arg(arg, place).transpose());
-        let args: Vec<_> = args.collect::<Lowered<_>>()?;
+        let args = self.written_args(any, &node.args, place)?;
         if let Some(known) = self.known.type_at(path) {
-            return Ok(known.with(args).unwrap_or(Ty::Open(Some(any.into()))));
+            return Ok(known.with(&args).unwrap_or(Ty::Open(Some(any.into()))));
         }
         Ok(Ty::Outside {
             path: path.clone(),
-            args,
+            args: of_unknown(&args),
         })
     }
 
@@ -1014,31 +1012,29 @@ impl<'a> Links<'a> {
         lives: Lives,
     ) -> Lowered<(TraitRef, Vec<Goal>)> {
         let key = self.key_of(any);
-        let mut args = match &key {
-            TraitKey::Own(id) => {
-                let params = &self.trait_node(*id)?.generic_params;
-                let inside = self.in_trait(*id)?.asked_for(&place.asked);
-                self.args(any, params, angle(written), place, &inside, Some(subject))?
-            }
-            TraitKey::Std(_) | TraitKey::Outside { .. } | TraitKey::Unnamed(_) => {
-                let args = angle(written).filter_map(|arg| self.lower_arg(arg, place).transpose());
-                args.collect::<Lowered<Vec<_>>>()?
-            }
-        };
+        let mut args = self.written_args(any, written, place)?;
         let mut output = None;
         for of in written {
             if let GenericArgs::Fn { inputs, output: to } = &of.args {
                 let inputs = inputs.iter().map(|id| self.lower(*id, place));
-                args = vec![Arg::Type(Ty::Tuple(inputs.collect::<Lowered<_>>()?))];
+                let inputs = Ty::Tuple(inputs.collect::<Lowered<_>>()?);
+                args = vec![WrittenArg::of_type(inputs, any.into())];
                 output = Some(match to {
                     Some(id) => self.lower(*id, place)?,
                     None => Ty::unit(),
                 });
             }
         }
-        if let TraitKey::Std(id) = key {
-            args = self.known.trait_args(id, args, subject);
-        }
+        let args = match &key {
+            TraitKey::Own(id) => {
+                let params = &self.trait_node(*id)?.generic_params;
+                let inside = self.in_trait(*id)?.asked_for(&place.asked);
+                let (any, subject) = (Some(any), Some(subject));
+                self.with_missing(any, params, &args, &inside, subject, Missing::Default)?
+            }
+            TraitKey::Std(id) => self.known.trait_args(*id, &args, subject),
+            TraitKey::Outside { .. } | TraitKey::Unnamed(_) => of_unknown(&args),
+        };
 
         let of_trait = TraitRef { key, args, lives };
         let mut more = Vec::new();
@@ -1060,7 +1056,7 @@ impl<'a> Links<'a> {
         if let Some(output) = output {
             equal("Output", output, &mut more)?;
         }
-        for arg in angle(written) {
+        for (_, arg) in angle(written) {
             let GenericArg::Assoc {
                 name,
                 own_args,
@@ -1226,57 +1222,186 @@ impl<'a> Links<'a> {
         Ok(goals)
     }
 
+    /// The type of a const parameter, if it is written as a built-in one.
+    fn type_of_const(&self, id: OrdinaryTypeUseId) -> Lowered<Option<&'static str>> {
+        let TypeNode::Named(node) = self.node(id)? else {
+            return Ok(None);
+        };
+        let has_link = self.targets.contains_key(&node.id().into());
+        let found = match has_link || node.qualifier.is_some() {
+            true => None,
+            false => self.built_in_at(id.into(), node),
+        };
+        Ok(match found {
+            Some(Ty::Builtin(name)) => Some(name),
+            _ => None,
+        })
+    }
+
+    /// What each of these parameters takes, but the lifetimes.
+    pub(super) fn kinds_of(&self, params: &[GenericParamNode]) -> Lowered<Vec<ParamKind>> {
+        let kinds = params.iter().filter_map(|param| match &param.kind {
+            GenericParamKind::Type { .. } => Some(Ok(ParamKind::Type)),
+            GenericParamKind::Const { type_id, .. } => {
+                Some(self.type_of_const(*type_id).map(ParamKind::Const))
+            }
+            GenericParamKind::Lifetime { .. } => None,
+        });
+        kinds.collect()
+    }
+
+    /// The constant that `path` is at `at`, which is in `place`. Between its parameters and the item itself no block can stand.
+    fn const_at(&self, path: &[String], at: ConstPlace, place: &Place<'_>) -> Const {
+        let is_own = |param: &&GenericParamNode| match &param.kind {
+            GenericParamKind::Const { name, .. } => path == [name.as_str()],
+            GenericParamKind::Type { .. } | GenericParamKind::Lifetime { .. } => false,
+        };
+        if let Some(param) = place.params().find(is_own) {
+            return Const::Param(ParamKey::Own(param.id));
+        }
+        match self.constants.get(&at) {
+            Some(Some(id)) => Const::Item(*id),
+            Some(None) | None => Const::Open(Some(OpenId::Const(at))),
+        }
+    }
+
+    /// What is written there. Nobody asks for that of a default.
+    pub(super) fn const_text(&self, at: ConstPlace) -> Option<String> {
+        let (id, asked) = match at {
+            ConstPlace::Word(id) => (id, None),
+            ConstPlace::Argument(id, number) => (id, Some(number)),
+            ConstPlace::Default(_) => return None,
+        };
+        let args = match self.types.get(&id)? {
+            TypeNode::Named(node) if asked.is_none() => return Some(node.path.join("::")),
+            TypeNode::Array(node) => return Some(node.length.clone()),
+            TypeNode::Named(node) => &node.args,
+            TypeNode::TraitRef(node) => &node.args,
+            _ => return None,
+        };
+        let mut args = angle(args).filter(|(number, _)| Some(*number) == asked);
+        args.find_map(|(_, arg)| match arg {
+            GenericArg::Const(text) => Some(text.clone()),
+            _ => None,
+        })
+    }
+
+    /// What is written as `text` at `at`, which can only be a constant.
+    fn const_written(&self, text: &str, at: ConstPlace, place: &Place<'_>) -> WrittenArg {
+        let named = |path: &[String]| Ok::<_, Infallible>(self.const_at(path, at, place));
+        let Ok(written) = WrittenArg::of_text(ConstText::read(text), OpenId::Const(at), named);
+        written
+    }
+
+    /// The default of a const parameter that is written as `text`, as `inside` its item.
+    pub(super) fn const_default(
+        &self,
+        param: &GenericParamNode,
+        text: &str,
+        inside: &Place<'_>,
+    ) -> Lowered<Const> {
+        let written = self.const_written(text, ConstPlace::Default(param.id), inside);
+        Ok(match &param.kind {
+            GenericParamKind::Const { type_id, .. } => {
+                written.as_const(self.type_of_const(*type_id)?)
+            }
+            GenericParamKind::Type { .. } | GenericParamKind::Lifetime { .. } => {
+                written.as_const(None)
+            }
+        })
+    }
+
+    /// The arguments in `args`, which are those of `any`, as they are written in `place`. Without lifetimes and `Item = u8`.
+    fn written_args(
+        &self,
+        any: AnyTypeId,
+        args: &[SegmentArgs],
+        place: &Place<'a>,
+    ) -> Lowered<Vec<WrittenArg>> {
+        let mut written = Vec::new();
+        for (number, arg) in angle(args) {
+            written.push(match arg {
+                GenericArg::Type(id) => self.written_arg(*id, place)?,
+                GenericArg::Const(text) => {
+                    self.const_written(text, ConstPlace::Argument(any, number), place)
+                }
+                GenericArg::Lifetime(_) | GenericArg::Assoc { .. } => continue,
+            });
+        }
+        Ok(written)
+    }
+
+    /// The argument with the node `id`. It looks like a type.
+    fn written_arg(&self, id: OrdinaryTypeUseId, place: &Place<'a>) -> Lowered<WrittenArg> {
+        let any = AnyTypeId::from(id);
+        let at = ConstPlace::Word(any);
+        let ty = self.lower(id, place)?;
+        let mut node = self.node(id)?;
+        // With a link it is a type, and so is a path of two words (`visit_generic_arg`, `rustc_resolve/src/late.rs`).
+        if let TypeNode::Named(own) = node
+            && self.unlinked.contains_key(&any)
+            && own.qualifier.is_none()
+            && own.path.len() == 1
+            && own.args.is_empty()
+        {
+            let value = self.const_at(&own.path, at, place);
+            return Ok(WrittenArg::path(ty, value, OpenId::Const(at)));
+        }
+        while let TypeNode::Paren(own) = node {
+            node = self.node(own.inner)?;
+        }
+        Ok(match node {
+            TypeNode::Inferred(_) => WrittenArg::hole(ty, OpenId::Const(at)),
+            _ => WrittenArg::of_type(ty, OpenId::Const(at)),
+        })
+    }
+
     /// An argument for each of `params` but the lifetimes. `any` is the type or trait that has them, `inside` the place
     /// of their defaults, and `subject` what `Self` is in these.
-    fn args<'w>(
+    fn args(
         &self,
         any: AnyTypeId,
         params: &'a [GenericParamNode],
-        written: impl Iterator<Item = &'w GenericArg>,
+        written: &[SegmentArgs],
         place: &Place<'a>,
         inside: &Place<'a>,
         subject: Option<&Ty>,
     ) -> Lowered<Vec<Arg>> {
-        let written =
-            written.filter(|arg| matches!(arg, GenericArg::Type(_) | GenericArg::Const(_)));
-        let given = with_values(params).zip(written).map(|(param, arg)| {
-            let is_const = matches!(param.kind, GenericParamKind::Const { .. });
-            Ok(match arg {
-                GenericArg::Type(id) if is_const => match self.node(*id)? {
-                    TypeNode::Named(node) => {
-                        Some(Arg::Const(const_named(&node.path.join("::"), place)))
-                    }
-                    _ => None,
-                },
-                arg => self.lower_arg(arg, place)?,
-            })
-        });
-        let given = given.collect::<Lowered<Vec<_>>>()?;
-        self.with_missing(Some(any), params, given, inside, subject, Missing::Default)
+        let written = self.written_args(any, written, place)?;
+        self.with_missing(
+            Some(any),
+            params,
+            &written,
+            inside,
+            subject,
+            Missing::Default,
+        )
     }
 
-    /// `given`, and what `missing` says for the parameters after them.
+    /// `written`, and what `missing` says for the parameters after them.
     pub(super) fn with_missing(
         &self,
         any: Option<AnyTypeId>,
         params: &'a [GenericParamNode],
-        given: Vec<Option<Arg>>,
+        written: &[WrittenArg],
         inside: &Place<'a>,
         subject: Option<&Ty>,
         missing: Missing,
     ) -> Lowered<Vec<Arg>> {
-        let missing = missing.after(given.len());
-        let mut given = given.into_iter();
+        let missing = missing.after(written.len());
+        let mut written = written.iter();
         let mut known = HashMap::new();
         let mut args = Vec::new();
-        for param in with_values(params) {
-            let given = match given.next() {
-                Some(arg) => arg,
-                None if missing == Missing::Open => match param.kind {
-                    GenericParamKind::Const { .. } => {
-                        Some(Arg::Const(Const::Written("_".to_string())))
-                    }
-                    _ => None,
+        for (param, kind) in with_values(params).zip(self.kinds_of(params)?) {
+            let put = |leaf: Leaf<'_>| match leaf {
+                Leaf::Param(ParamKey::SelfOf(_)) => subject.cloned().map(Arg::Type),
+                leaf => known_in(&known, leaf),
+            };
+            let given = match written.next() {
+                Some(arg) => Some(arg.for_param(kind)),
+                None if missing == Missing::Open => match kind {
+                    ParamKind::Const(_) => Some(Arg::Const(Const::Open(None))),
+                    ParamKind::Type | ParamKind::Unknown => None,
                 },
                 None => match &param.kind {
                     GenericParamKind::Type {
@@ -1285,43 +1410,33 @@ impl<'a> Links<'a> {
                         // `struct Lamp<T, U = Vec<T>>`, `trait Add<Rhs = Self>`
                         Some(asked) => {
                             let default = self.lower(*id, &inside.clone().asked_for(&asked))?;
-                            Some(Arg::Type(default.replace(&|leaf| match leaf {
-                                Leaf::Param(ParamKey::SelfOf(_)) => subject.cloned().map(Arg::Type),
-                                leaf => known_in(&known, leaf),
-                            })))
+                            Some(Arg::Type(default.replace(&put)))
                         }
                         None => None,
                     },
-
+                    // `struct Lamp<const N: usize, const M: usize = N>`
                     GenericParamKind::Const {
                         default: Some(text),
                         ..
-                    } => Some(Arg::Const(Const::Written(text.clone()))),
-                    _ => None,
+                    } => {
+                        let default = self.const_default(param, text, inside)?;
+                        Some(Arg::Const(default.replace(&put)))
+                    }
+                    GenericParamKind::Type { default: None, .. }
+                    | GenericParamKind::Const { default: None, .. }
+                    | GenericParamKind::Lifetime { .. } => None,
                 },
             };
-            // rustc refuses the rest: too few arguments, or one of the wrong kind.
-            let arg = given.unwrap_or(Arg::Type(Ty::Open(any.map(Into::into))));
+            // rustc refuses too few arguments.
+            let arg = given.unwrap_or_else(|| match kind {
+                ParamKind::Const(_) => Arg::Const(Const::Open(Some(OpenId::Const(
+                    ConstPlace::Default(param.id),
+                )))),
+                ParamKind::Type | ParamKind::Unknown => Arg::Type(Ty::Open(any.map(Into::into))),
+            });
             known.insert(param.id, arg.clone());
             args.push(arg);
         }
         Ok(args)
-    }
-
-    /// `None` for a lifetime and for `Item = u8`.
-    fn lower_arg(&self, arg: &GenericArg, place: &Place<'a>) -> Lowered<Option<Arg>> {
-        Ok(match arg {
-            GenericArg::Type(id) => {
-                if let TypeNode::Named(node) = self.node(*id)?
-                    && let [name] = &node.path[..]
-                    && let found @ Const::Param(_) = const_named(name, place)
-                {
-                    return Ok(Some(Arg::Const(found)));
-                }
-                Some(Arg::Type(self.lower(*id, place)?))
-            }
-            GenericArg::Const(text) => Some(Arg::Const(const_named(text, place))),
-            GenericArg::Lifetime(_) | GenericArg::Assoc { .. } => None,
-        })
     }
 }

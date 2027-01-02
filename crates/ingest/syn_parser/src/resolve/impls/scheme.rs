@@ -12,7 +12,7 @@ use super::{
     ty::{self, Arg, Goal, Head, Leaf, PackageId, ParamKey, TraitKey, TraitRef, Ty},
     *,
 };
-use crate::parser::nodes::Abi;
+use crate::parser::{nodes::Abi, types::GenericParamNode};
 
 /// A function, method or const as it is declared.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -22,6 +22,8 @@ pub struct Scheme {
     /// The parameters as they stand in the types: those of the impl or trait, its own, and one for each `impl Shape` that it
     /// takes.
     pub params: Vec<Arg>,
+    /// What each of them takes.
+    pub kinds: Vec<ParamKind>,
     /// Those that `f::<..>` can write.
     pub own: Range<usize>,
     pub types: Declares,
@@ -79,13 +81,14 @@ impl Scheme {
     /// `around`: the parameters of the impl or trait. Each `impl Shape` that it takes becomes a parameter.
     fn new(
         (of, head): (SchemeOf, Head),
-        around: Vec<Arg>,
-        own: Vec<Arg>,
+        around: (Vec<Arg>, Vec<ParamKind>),
+        own: (Vec<Arg>, Vec<ParamKind>),
         mut types: Declares,
     ) -> Self {
-        let written = around.len()..around.len() + own.len();
-        let mut params = around;
+        let ((mut params, mut kinds), (own, kinds_of_own)) = (around, own);
+        let written = params.len()..params.len() + own.len();
         params.extend(own);
+        kinds.extend(kinds_of_own);
         // `x: impl Shape, y: impl Shape` are two types, and the same is written.
         let hidden = Hidden::default();
         for input in types.inputs.iter_mut().flatten() {
@@ -93,11 +96,13 @@ impl Scheme {
         }
         let count = hidden.count.get();
         params.extend((0..count).map(|var| Arg::Type(Ty::Var(var))));
+        kinds.resize(params.len(), ParamKind::Type);
         types.asks.extend(hidden.asks.into_inner());
         Self {
             of,
             head,
             params,
+            kinds,
             own: written,
             types,
             is_std: false,
@@ -239,6 +244,10 @@ impl<'a> Impls<'a> {
         Ok(Some((named, hidden)))
     }
 
+    fn with_kinds(&self, params: &[GenericParamNode]) -> Found<(Vec<Arg>, Vec<ParamKind>)> {
+        Ok((own_args(params), self.links.kinds_of(params)?))
+    }
+
     fn declared_function(&self, id: FunctionNodeId) -> Found<Scheme> {
         let node = self.function_node(id)?;
         let place = self.links.in_function(node);
@@ -266,8 +275,8 @@ impl<'a> Impls<'a> {
         };
         Ok(Scheme::new(
             (SchemeOf::Function(id), head),
-            Vec::new(),
-            own_args(&node.generic_params),
+            (Vec::new(), Vec::new()),
+            self.with_kinds(&node.generic_params)?,
             types,
         ))
     }
@@ -275,21 +284,30 @@ impl<'a> Impls<'a> {
     fn declared_item(&self, id: AssocId) -> Found<Scheme> {
         let (home, node) = self.item_node(id)?;
         let (place, own) = match node {
-            AssocNode::Method(node) => {
-                (self.in_method(home, node)?, own_args(&node.generic_params))
-            }
+            AssocNode::Method(node) => (
+                self.in_method(home, node)?,
+                self.with_kinds(&node.generic_params)?,
+            ),
             AssocNode::Const(node) => {
                 let place = self.links.in_item(self.in_home(home)?, node.id);
-                (place, Vec::new())
+                (place, (Vec::new(), Vec::new()))
             }
         };
         let mut asks = self.links.asked_in(&place)?;
         let (around, of_trait) = match home {
-            Home::Impl(id) => (self.def(ImplKey::Own(id)).params.clone(), None),
+            Home::Impl(id) => {
+                let params = &self.links.impl_nodes[&id].generic_params;
+                let (_, kinds) = self.with_kinds(params)?;
+                ((self.def(ImplKey::Own(id)).params.clone(), kinds), None)
+            }
             Home::Trait(id) => {
                 let mut params: Vec<_> = place.self_type.iter().cloned().map(Arg::Type).collect();
-                params.extend(own_args(&self.links.trait_node(id)?.generic_params));
-                (params, place.of_trait.clone())
+                let mut kinds = vec![ParamKind::Type; params.len()];
+                let (own, kinds_of_own) =
+                    self.with_kinds(&self.links.trait_node(id)?.generic_params)?;
+                params.extend(own);
+                kinds.extend(kinds_of_own);
+                ((params, kinds), place.of_trait.clone())
             }
         };
         if let (Some(own), Some(of_trait)) = (&place.self_type, &of_trait) {
@@ -337,13 +355,14 @@ impl<'a> Impls<'a> {
 
     fn declared_in_std(&self, item: StdItem) -> Scheme {
         let known = self.links.known;
-        let mut around = Vec::new();
+        let (mut around, mut kinds) = (Vec::new(), Vec::new());
         let mut asks = Vec::new();
         let (mut self_type, mut of_trait) = (None, None);
         match item {
             StdItem::OfImpl(at, _) | StdItem::ConstOfImpl(at, _) => {
                 let def = known.impl_of(at);
                 around.extend(def.params.iter().cloned());
+                kinds.extend(def.params.iter().map(ParamKind::of));
                 asks.extend(def.asks.iter().cloned());
                 self_type = Some(def.self_type.clone());
             }
@@ -358,6 +377,8 @@ impl<'a> Impls<'a> {
                 };
                 around.push(Arg::Type(own.clone()));
                 around.extend(of.args.iter().cloned());
+                kinds.push(ParamKind::Type);
+                kinds.extend(known.kinds_of_trait(id));
                 asks.push(own.clone().has(of.clone()));
                 (self_type, of_trait) = (Some(own), Some(of));
             }
@@ -391,8 +412,8 @@ impl<'a> Impls<'a> {
             is_std: item.home() == PackageId::STD,
             ..Scheme::new(
                 (SchemeOf::Std(item), head),
-                around,
-                known.params_of(item),
+                (around, kinds),
+                (known.params_of(item), known.kinds_of(item)),
                 types,
             )
         }

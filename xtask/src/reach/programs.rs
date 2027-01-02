@@ -39,7 +39,7 @@ const KNOWN_MISSED: &[(&str, &str)] = &[
 ];
 
 /// The cases, what rustc says of them, and where they are from.
-pub const FILES: [(&str, &str, &str); 16] = [
+pub const FILES: [(&str, &str, &str); 17] = [
     (
         "tests/rustc_reach/cases.txt",
         "tests/rustc_reach/ran.txt",
@@ -119,6 +119,11 @@ pub const FILES: [(&str, &str, &str); 16] = [
         "tests/rustc_reach/linker_names.txt",
         "tests/rustc_reach/linker_names_ran.txt",
         "in which a package gives the linker a name",
+    ),
+    (
+        "tests/rustc_reach/const_args.txt",
+        "tests/rustc_reach/const_args_ran.txt",
+        "where a constant in a type decides what runs",
     ),
 ];
 

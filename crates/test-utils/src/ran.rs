@@ -1226,6 +1226,18 @@ mod tests {
     }
 
     #[test]
+    fn a_length_does_not_end_a_function() {
+        let listed = "<[u8; 3] as Shape>::area; door; <(W<N>, [[u8; 2]; 3]) as Shape>::area";
+        let found = [
+            "<[u8; 3] as Shape>::area",
+            "door",
+            "<(W<N>, [[u8; 2]; 3]) as Shape>::area",
+        ];
+        assert_eq!(names_of(listed), found);
+        assert!(names_of("").is_empty());
+    }
+
+    #[test]
     fn the_forms_of_rustc() {
         assert_eq!(parts("start"), (vec![], Item::Named("start".into())));
         assert_eq!(

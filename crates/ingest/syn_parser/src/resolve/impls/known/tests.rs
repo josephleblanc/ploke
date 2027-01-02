@@ -12,9 +12,10 @@ use ploke_mbe::Edition;
 use super::super::{
     CodeOwner, Doubt, FieldLookup, Impls, Member, Method, MethodName, Operation, OutsideLinks,
     OutsideMethod, StdRecord, Ty,
+    args::{ConstText, Literal, ParamKind, WrittenArg},
     methods::{Declared, Runs},
     solve::Solver,
-    ty::{Arg, Const, PackageId, TypeKey},
+    ty::{Arg, OpenId, PackageId, TypeKey},
 };
 use super::{Home, KnownType, Record, Unfit, file::READER, known};
 use crate::resolve::type_resolution_v2::bodies::{Around, BodyReport, resolve_bodies};
@@ -769,7 +770,9 @@ fn what_is_dropped_in_each_type_of_std() {
             let params = of.params.iter().take_while(|param| param.default.is_none());
             (
                 of.path.clone(),
-                params.map(|param| param.is_const).collect(),
+                params
+                    .map(|param| matches!(param.kind, ParamKind::Const(_)))
+                    .collect(),
             )
         })
         .collect();
@@ -856,13 +859,17 @@ fn what_is_dropped_in_each_type_of_std() {
         let (mut silent, mut open, mut wrong, mut right) = (Vec::new(), Vec::new(), Vec::new(), 0);
         for ((path, params), needs_drop) in &asked {
             let args = params.iter().map(|is_const| match is_const {
-                true => Arg::Const(Const::Written("1".to_string())),
-                false => Arg::Type(lamp.clone()),
+                true => {
+                    let one = ConstText::Literal(Literal::int(false, 1));
+                    WrittenArg::of_text(one, OpenId::Unread, |_| Err(())).expect("no name")
+                }
+                false => WrittenArg::of_type(lamp.clone(), OpenId::Unread),
             });
+            let args: Vec<_> = args.collect();
             let of = record.0.std().types.iter().find(|of| {
                 of.path == *path && matches!(&of.home, Home::Public(library) if library == "std")
             });
-            let ty = of.and_then(|of| of.with(args.collect())).expect("the type");
+            let ty = of.and_then(|of| of.with(&args)).expect("the type");
             match impls.drops(&site, &ty).expect("an answer") {
                 Answer::All(runs) => match (runs.is_empty(), *needs_drop == "true") {
                     (true, true) => silent.push(&path[..]),

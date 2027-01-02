@@ -1336,8 +1336,8 @@ fn a_function_as_a_value_has_its_arguments() {
                 let args = report.types.args(report.code, id).into_iter();
                 let args = args.map(|arg| match arg {
                     Answer::All(Arg::Type(ty)) => impls[0].text(&ty),
-                    Answer::All(Arg::Const(Const::Written(text))) => text,
-                    Answer::All(Arg::Const(value)) => format!("{value:?}"),
+                    Answer::All(Arg::Const(Const::Value(value))) => value.to_string(),
+                    Answer::All(value) => format!("{value:?}"),
                     Answer::AtLeast(more) => format!("? {}", more.gaps()[0].label()),
                 });
                 let args = args.collect::<Vec<_>>().join(", ");
