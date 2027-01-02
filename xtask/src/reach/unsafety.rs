@@ -13,6 +13,7 @@ use quote::ToTokens;
 use syn::parse::Parser;
 use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
+use syn_parser::parser::code::DOLLAR_CRATE;
 use syn_parser::parser::is_standard;
 
 use super::facts::Unsafe;
@@ -185,9 +186,10 @@ impl Bare {
 /// std;` with `std::wrap!`, a dependency of ours under another name and a bare `wrap!` of ours are not, so their block is refused.
 /// The resolver of the check is not asked: this goes by the name as it is written and by what of ours can have that name
 /// ([`Outside`]). `taken` says whether an import inside the code of the piece brings a name: `use crate::mine as std;` in a body
-/// makes `std::wrap!` a macro of ours there. After a leading `::` an import of a body changes nothing.
+/// makes `std::wrap!` a macro of ours there. After a leading `::` or `$crate::` an import of a body changes nothing.
 pub fn is_outside(written: &str, outside: &Outside, taken: impl Fn(&str) -> bool) -> bool {
-    match written.strip_prefix("::") {
+    let crate_of_macro = || written.strip_prefix(DOLLAR_CRATE)?.strip_prefix("::");
+    match written.strip_prefix("::").or_else(crate_of_macro) {
         Some(rest) => first_of(rest).is_some_and(|first| outside.crates.contains(first)),
         None => match first_of(written) {
             Some(first) => outside.names.contains(first) && !taken(first),

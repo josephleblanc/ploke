@@ -43,10 +43,12 @@ use super::nodes::{
 };
 use super::visitor::{MadePlace, OpenFile, visit_made_items, with_texts};
 use crate::discovery::{CrateContext, TargetKind};
+use crate::parser::code::DOLLAR_CRATE;
 use crate::parser::code::lower::{calls_in_item, calls_without_impl};
 use crate::parser::graph::CodeGraph;
 use crate::parser::nodes::LocalStatic;
 use crate::parser::std_source::has_same_names;
+use crate::parser::types::VisibilityKind;
 use crate::resolve::ModuleTreeError;
 use crate::resolve::module_files::Place;
 use crate::resolve::module_tree::PathNormalize as _;
@@ -220,6 +222,7 @@ pub(crate) enum Step {
     Define(Definition),
     Enter(Entered),
     Use(Use),
+    Type(NamedType),
     /// Out of it. `#[macro_use]` keeps its macros in scope.
     Leave {
         keeps_macros: bool,
@@ -265,6 +268,8 @@ pub(crate) enum Hides {
     Below(Option<String>),
     /// This name in the module.
     Name(String),
+    /// The same for a type or trait, which is no macro.
+    Type(String),
     /// Every name that a glob brings into the module. For a name of the prelude, rustc refuses that:
     /// `AmbiguityKind::GlobVsOuter` and `MoreExpandedVsOuter` in rustc_resolve/src/ident.rs.
     Any,
@@ -282,6 +287,18 @@ pub(crate) enum Entered {
         is_open: bool,
     },
     Block(usize),
+}
+
+/// A struct, enum, union, type alias or trait.
+#[derive(Debug, Clone)]
+pub(crate) struct NamedType {
+    pub(crate) name: String,
+    pub(crate) visibility: VisibilityKind,
+    pub(crate) builds: Builds,
+    /// As [`Use::is_open`].
+    pub(crate) is_open: bool,
+    /// Whether a macro makes it.
+    pub(crate) is_made: bool,
 }
 
 /// A `use`, or an `extern crate`. A `use {a, b}` is one for each part.
@@ -682,8 +699,13 @@ fn names_of(
             keeps_macros: _,
         } => {
             let node = module_of(file, *index);
+            let is_made = node.span.call().is_some();
             let name = Named::module(node, module, around.and(*builds), *is_open || !is_sure);
-            vec![(name, node.span.call().is_some())]
+            let mut names = vec![(name, is_made)];
+            if let Step::Enter(_) = step {
+                names.push((Named::root(module.child(&node.name)), is_made));
+            }
+            names
         }
         Step::Use(line) => {
             let builds = around.and(line.builds);
@@ -695,6 +717,10 @@ fn names_of(
             });
             names.collect()
         }
+        Step::Type(named) => vec![(
+            Named::type_item(named, module, around, is_sure),
+            named.is_made,
+        )],
         Step::Hide { hides, is_made } => {
             let name = match hides {
                 // It can have `#[macro_export]`.
@@ -1959,7 +1985,7 @@ impl Walk {
                     self.bodies.push((body.clone(), here));
                 }
             }
-            Step::Called(_) | Step::Unread(_) => {}
+            Step::Called(_) | Step::Type(_) | Step::Unread(_) => {}
             Step::Made => {
                 self.calls.pop();
             }
@@ -1984,7 +2010,7 @@ impl Walk {
         };
         // `name!` that `#[macro_export(local_inner_macros)]` makes a call of its own crate.
         if question.home.is_some() && question.path.len() == 1 {
-            question.path.insert(0, "$crate".to_string());
+            question.path.insert(0, DOLLAR_CRATE.to_string());
         }
         let is_in_text = self.in_text(&question).is_some();
         let found = match self.look_up(&question, names, rules) {
@@ -2118,8 +2144,8 @@ impl Walk {
             if home.is_some() {
                 path.retain(|name| !name.is_empty());
                 match path.len() {
-                    1 => path.insert(0, "$crate".to_string()),
-                    _ => path[0] = "$crate".to_string(),
+                    1 => path.insert(0, DOLLAR_CRATE.to_string()),
+                    _ => path[0] = DOLLAR_CRATE.to_string(),
                 }
             }
             let inner = Question {

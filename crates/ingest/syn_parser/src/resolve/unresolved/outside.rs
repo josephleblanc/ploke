@@ -7,6 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
 use super::*;
+use crate::parser::code::Front;
 use crate::parser::expand::BUILT_IN;
 
 pub use crate::parser::expand::{Dependency, DependencyKind, PackageSource};
@@ -244,7 +245,7 @@ impl<'a> ModuleNames<'a> {
         self.outside_globs(
             place,
             &[user],
-            &mut FxHashSet::default(),
+            &mut Ways::new(FxHashSet::default()),
             &mut open,
             &mut found,
         )?;
@@ -279,20 +280,31 @@ impl<'a> ModuleNames<'a> {
         let mut place = user;
         let mut rest = path;
         let mut is_first = true;
-        if let [first, after @ ..] = rest
-            && first.is_empty()
-        {
-            place = self.at(self.tree.root());
-            rest = after;
-            if !self.tree.paths_from_root()
-                && let Some((name, inside)) = after.split_first()
-            {
-                if self.package_perhaps_there(name).is_some() {
-                    return Ok(Vec::new());
+        let (front, names) = Front::of(path);
+        match front {
+            Front::Nothing => {}
+            Front::Colons => {
+                place = self.at(self.tree.root());
+                rest = names;
+                if !self.tree.paths_from_root()
+                    && let Some((name, inside)) = names.split_first()
+                {
+                    if self.package_perhaps_there(name).is_some() {
+                        return Ok(Vec::new());
+                    }
+                    match self.crate_root(name) {
+                        Some(root) => (place, rest, is_first) = (root, inside, false),
+                        None => return Ok(vec![without_self(names)]),
+                    }
                 }
-                match self.crate_root(name) {
+            }
+            Front::Crate => {
+                let Some((name, inside)) = names.split_first() else {
+                    return Ok(Vec::new());
+                };
+                match self.library_root(name) {
                     Some(root) => (place, rest, is_first) = (root, inside, false),
-                    None => return Ok(vec![without_self(after)]),
+                    None => return Ok(vec![without_self(names)]),
                 }
             }
         }
@@ -372,8 +384,8 @@ impl<'a> ModuleNames<'a> {
             let is_package = root.is_some() || !packages.is_empty();
             if found.is_empty() && !(is_use && is_package) {
                 let mut globs = Vec::new();
-                let mut seen = FxHashSet::default();
-                if !self.outside_globs(place, &[user], &mut seen, open, &mut globs)? {
+                let mut ways = Ways::new(FxHashSet::default());
+                if !self.outside_globs(place, &[user], &mut ways, open, &mut globs)? {
                     return Ok(Vec::new());
                 }
                 found.extend(globs.into_iter().map(|mut path| {
@@ -476,10 +488,11 @@ impl<'a> ModuleNames<'a> {
         place: Place<'a>,
         user: Place<'a>,
     ) -> Result<Option<Vec<OutsidePath>>, SynParserError> {
-        let (mut seen, mut open) = (FxHashSet::default(), FxHashSet::default());
+        let mut ways = Ways::new(FxHashSet::default());
+        let mut open = FxHashSet::default();
         let mut found = Vec::new();
         let place = place.definition();
-        let is_sure = self.outside_globs(place, &[user], &mut seen, &mut open, &mut found)?;
+        let is_sure = self.outside_globs(place, &[user], &mut ways, &mut open, &mut found)?;
         Ok(is_sure.then_some(found))
     }
 
@@ -498,20 +511,22 @@ impl<'a> ModuleNames<'a> {
         &'a self,
         place: Place<'a>,
         users: &[Place<'a>],
-        seen: &mut FxHashSet<ImportNodeId>,
+        ways: &mut Ways<'a>,
         open: &mut FxHashSet<ImportNodeId>,
         found: &mut Vec<OutsidePath>,
     ) -> Result<bool, SynParserError> {
         let mut is_sure = true;
-        let inner_users = [users, &[place]].concat();
+        let inner_users = through(users, place);
         for glob in place.globs(users[0]) {
-            if open.contains(&glob) || !place.is_visible(glob.into(), users)? || !seen.insert(glob)
+            if open.contains(&glob)
+                || !place.is_visible(glob.into(), users)?
+                || !ways.enter(glob, &inner_users)
             {
                 continue;
             }
             match place.names.read_by(glob) {
                 Some(inner) => {
-                    is_sure &= self.outside_globs(inner, &inner_users, seen, open, found)?;
+                    is_sure &= self.outside_globs(inner, &inner_users, ways, open, found)?;
                 }
                 None => {
                     open.insert(glob);
@@ -522,7 +537,7 @@ impl<'a> ModuleNames<'a> {
             }
         }
         match place.outer() {
-            Some(outer) => Ok(is_sure & self.outside_globs(outer, users, seen, open, found)?),
+            Some(outer) => Ok(is_sure & self.outside_globs(outer, users, ways, open, found)?),
             None => Ok(is_sure),
         }
     }

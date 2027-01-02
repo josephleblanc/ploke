@@ -915,13 +915,13 @@ fn an_item_says_which_crate_a_macro_means() {
     ]);
     let expected = [
         // In the test
-        "Both: ::app::Bulb -> app",
-        "Both: ::tools::Bulb",
+        "Both: $crate::app::Bulb -> app",
+        "Both: $crate::tools::Bulb",
         // In the library
-        "Both: ::tools::Bulb",
+        "Both: $crate::tools::Bulb",
         "Both: crate::Bulb -> app",
-        "Desk: ::tools::Bulb",
-        "Late: ::app::Bulb -> app",
+        "Desk: $crate::tools::Bulb",
+        "Late: $crate::app::Bulb -> app",
         "Late: crate::Bulb -> app",
         "Used: One -> app",
         "Used: One -> app",
@@ -943,6 +943,51 @@ fn an_item_says_which_crate_a_macro_means() {
         .collect();
     let expected = ["::light::with", "app::own", "later", "light::lamp", "own"];
     assert_eq!(paths, names(&expected));
+}
+
+/// The text of such an item has the name of the library, which can also be that of a module.
+#[test]
+fn a_use_behind_a_script_says_which_crate_a_macro_means() {
+    let uses = [
+        ("use $crate::Tr;", vec!["$crate::tools::Tr"]),
+        (
+            "use $crate::{a::Tr, b::*};",
+            vec!["$crate::tools::a::Tr", "$crate::tools::b::*"],
+        ),
+        (
+            "use {std::fmt::Debug, $crate::Tr as _, $crate::{self as t}};",
+            vec!["std::fmt::Debug", "$crate::tools::Tr", "$crate::tools"],
+        ),
+        ("use ::tools::Tr;", vec!["::tools::Tr"]),
+        ("use tools::Tr;", vec!["tools::Tr"]),
+    ];
+    for edition in ["2015", "2021"] {
+        for (made, expected) in &uses {
+            let tools = format!(
+                "#[macro_export]\nmacro_rules! make {{ () => {{ #[cfg(loud)] {made} }} }}\n"
+            );
+            let output = output(&[
+                (
+                    "app/Cargo.toml",
+                    &format!("app {edition}\n[dependencies]\ntools = {{ path = \"../tools\" }}\n"),
+                ),
+                ("app/build.rs", "fn main() {}"),
+                (
+                    "app/src/lib.rs",
+                    "#[macro_use] extern crate tools as other;\nmod tools {}\nmake! {}\n",
+                ),
+                ("tools/Cargo.toml", "tools 2021"),
+                ("tools/src/lib.rs", &tools),
+            ]);
+            let graph = output.merged_graph.as_ref().expect("a graph");
+            let used = graph
+                .unread_items()
+                .iter()
+                .flat_map(|item| item.perhaps_used.iter().flatten());
+            let used: Vec<_> = used.map(|path| path.join("::")).collect();
+            assert_eq!(used, *expected, "{edition}, {made}");
+        }
+    }
 }
 
 /// A download does not change, but its build script can say something else in the next build. The value of the

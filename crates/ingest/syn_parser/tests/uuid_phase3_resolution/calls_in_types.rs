@@ -335,13 +335,7 @@ fn a_dependency_can_have_the_macro_of_a_type() {
             _ => None,
         });
         let names: Vec<_> = names.collect();
-        assert_eq!(names.len(), 2);
-        assert!(
-            names
-                .iter()
-                .all(|name| name.trim_start_matches("::") == "tools::Tool"),
-            "{names:?}"
-        );
+        assert_eq!(names, ["$crate::tools::Tool"; 2], "{edition}");
     }
 }
 

@@ -6,7 +6,7 @@
 //! names of those in rustc where they do the same. If anything that counts is not known, nothing is said of the closure.
 
 use super::*;
-use crate::parser::code::PathStart;
+use crate::parser::code::{Front, PathStart};
 use crate::resolve::impls::{Adjust, CodeOf, Holds, Life, PlaceKind};
 
 /// What the place where an expression stands does to its value.
@@ -615,7 +615,7 @@ impl Walk<'_, '_, '_, '_> {
     fn maybe_around(&self, id: PathId) -> Option<TypeGap> {
         let code = self.typing.code;
         let path = &code[id];
-        let (PathStart::Names, [name]) = (path.start, &path.names[..]) else {
+        let (PathStart::Names(Front::Nothing), [name]) = (path.start, &path.names[..]) else {
             return None;
         };
         let gap = match self.typing.meant.values.get(&id) {

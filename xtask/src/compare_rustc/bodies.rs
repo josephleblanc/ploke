@@ -17,6 +17,7 @@ use ploke_core::Answer;
 use syn_parser::parse_crate_with_packages;
 use syn_parser::parser::ParsedCodeGraph;
 use syn_parser::parser::bodies::{BodyOwnerId, BodyPlace, UseKind};
+use syn_parser::parser::code::Front;
 use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::{
     AnyNodeId, AsAnyNodeId, GraphNode, ItemSpan, ModuleNodeId, TypeDefNode,
@@ -478,12 +479,16 @@ fn is_text_of(text: &str, path: &[String]) -> bool {
 
     let is_name = |c: char| c.is_alphanumeric() || c == '_';
     let mut names = text.split(|c| !is_name(c)).filter(|name| !name.is_empty());
+    let path = match Front::of(path) {
+        (Front::Nothing | Front::Colons, path) => path,
+        // The text has `$crate` for the name of the library.
+        (Front::Crate, path) => path.get(1..).unwrap_or_default(),
+    };
     let is_edge = |c: Option<char>| c.is_some_and(|c| is_name(c) || "<>:$!)]}".contains(c));
     is_edge(text.chars().next())
         && is_edge(text.chars().last())
         && path
             .iter()
-            .filter(|name| !name.is_empty())
             .all(|name| names.any(|own| own == name.trim_start_matches("r#")))
 }
 

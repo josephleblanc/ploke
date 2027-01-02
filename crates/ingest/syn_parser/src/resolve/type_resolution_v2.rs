@@ -32,6 +32,7 @@ use crate::{
     error::SynParserError,
     parser::{
         ParsedCodeGraph,
+        code::Front,
         graph::{GraphAccess, GraphNode},
         nodes::{
             AnyNodeId, AnyTypeId, AsAnyNodeId, AssocConstNode, AssocConstNodeId, AssocTypeNode,
@@ -700,18 +701,23 @@ impl<'a> TypeRelationResolver<'a> {
         user: Place<'n>,
         skip: Option<ImportNodeId>,
     ) -> Result<Option<(usize, Place<'n>)>, SynParserError> {
-        let is_global = path.first().is_some_and(String::is_empty);
-        let first = usize::from(is_global);
-        if let Some(name) = path.get(first)
+        let (front, names) = Front::of(path);
+        let first = path.len() - names.len();
+        if let Some(name) = names.first()
             && !matches!(name.as_str(), "crate" | "self" | "super")
         {
-            return Ok(match self.names.first_word(user, name, is_global, skip)? {
+            return Ok(match self.names.first_word(user, name, front, skip)? {
                 FirstWord::Here(place) => Some((first, place)),
                 FirstWord::Crate(root) => Some((first + 1, root)),
                 FirstWord::Elsewhere => None,
             });
         }
-        if is_global && !self.tree.paths_from_root() {
+        let is_package = match front {
+            Front::Nothing => false,
+            Front::Colons => !self.tree.paths_from_root(),
+            Front::Crate => true,
+        };
+        if is_package {
             return Ok(None);
         }
         let mut module = user.module;

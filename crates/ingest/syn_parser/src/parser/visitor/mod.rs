@@ -39,7 +39,8 @@ mod type_processing_syn1;
 mod type_round_trip;
 mod unnamed_params;
 mod written;
-pub(in crate::parser) use code_visitor::inside;
+pub(in crate::parser) use code_visitor::{inside, type_item};
+pub(in crate::parser) use code_visitor_syn1::type_item as type_item_syn1;
 
 pub(super) use attribute_processing::state_of_standard;
 pub use code_visitor::CodeVisitor;
@@ -814,6 +815,7 @@ fn open_file_syn1(
     );
     state.new_words = new_words;
     state.decided = decided;
+    state.only_names = only_names;
     state.current_module_path = logical_module_path.clone();
     state.types.are_here = checked.has_type_calls;
 
@@ -1330,6 +1332,7 @@ fn open_file(
         file_content.as_str().into(),
     );
     state.decided = decided;
+    state.only_names = only_names;
     // Set the correct initial module path for the visitor
     state.current_module_path = logical_module_path.clone();
     // Not in a text that was rewritten: the places of the calls are not those in the file.
