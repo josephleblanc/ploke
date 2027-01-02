@@ -26,6 +26,7 @@ pub use workspace::{
 
 use crate::parser::KnownPackages;
 use crate::parser::expand::Scan;
+use crate::parser::macro_records::MacroRecords;
 use crate::parser::visitor::rustversion::Versions;
 use crate::parser::visitor::{ActiveCfg, AskedFeatures};
 use itertools::Itertools as _;
@@ -318,7 +319,13 @@ pub(crate) fn discover(
         // What the script said can stop to count while no file says something else: a file that is newer is enough.
         let script = build_script.as_ref().and_then(BuildScript::open_kind);
         let script = script.map(|kind| format!("script {kind}"));
-        let texts = texts.chain(in_build).chain([outside]).chain(script);
+        let records = MacroRecords::of(builds_in);
+        let records = records.and_then(|it| it.key_text(&format!("{crate_name} {crate_version}")));
+        let texts = texts
+            .chain(in_build)
+            .chain([outside])
+            .chain(script)
+            .chain(records);
         let inputs_hash = inputs_hash.map(|hash| texts.fold(hash, |hash, text| hash.with(&text)));
 
         // --- Combine into CrateContext (Always created, might have empty files) ---

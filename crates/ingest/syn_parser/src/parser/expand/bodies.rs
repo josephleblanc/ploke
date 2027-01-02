@@ -57,6 +57,7 @@ pub(crate) struct OpenBody {
 }
 
 /// Where a walk has found some code.
+#[derive(Clone)]
 pub(super) struct Here {
     pub(super) module: Module,
     pub(super) scope: Scope,

@@ -397,7 +397,7 @@ pub enum CallGap {
     Unreadable { package: String, error: String },
     #[error("what `#[{0}]`, an attribute of rustc, does to this is not known")]
     BuiltIn(String),
-    /// Only running it would tell what it makes, and ploke never does that.
+    /// Only running it would tell what it makes, and no record of a build says it for this call.
     #[error("the output of `{name}`, a procedural macro of the package `{package}`, is not known")]
     Procedural { package: String, name: String },
     #[error("the macro is made by a call that waits for this one")]

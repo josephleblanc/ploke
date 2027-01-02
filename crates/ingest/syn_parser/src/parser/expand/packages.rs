@@ -30,6 +30,7 @@ use crate::discovery::{
     CrateContext, DependencyMap as _, DependencySpec, library_context, workspace_folder,
 };
 use crate::error::SynParserError;
+use crate::parser::macro_records::MacroRecords;
 use crate::parser::std_source::{StdCfg, StdRecords, ToBeMade, UsedStd};
 use crate::parser::visitor::rustversion::Versions;
 use crate::parser::visitor::{AskedFeatures, read_macros};
@@ -353,7 +354,10 @@ impl Drop for Scan<'_> {
 }
 
 /// The files in a folder and below it, but for `target`. `None` if there is something else, such as a link.
-fn add_files(folder: &Path, files: &mut Vec<PathBuf>) -> std::io::Result<Option<()>> {
+pub(in crate::parser) fn add_files(
+    folder: &Path,
+    files: &mut Vec<PathBuf>,
+) -> std::io::Result<Option<()>> {
     for entry in std::fs::read_dir(folder)? {
         let entry = entry?;
         let kind = entry.file_type()?;
@@ -425,6 +429,8 @@ pub(crate) struct Packages {
     std: Option<StdCfg>,
     /// See [`Self::known_rustc`]. A build with another compiler can come between two scans.
     known_rustc: OnceLock<Option<ComparedRustc>>,
+    /// See [`Self::macro_records`].
+    macro_records: OnceLock<Option<MacroRecords>>,
 }
 
 /// Something that is different after a change.
@@ -684,12 +690,14 @@ impl Packages {
             has_absent: AtomicBool::new(false),
             std: None,
             known_rustc: OnceLock::new(),
+            macro_records: OnceLock::new(),
         }
     }
 
     /// What of this holds for a new scan. `None` if a name can lead to another package now.
     fn still_valid(mut self) -> Option<Self> {
         self.known_rustc = OnceLock::new();
+        self.macro_records = OnceLock::new();
         if *self.has_absent.get_mut() || !self.marks.iter().all(is_same) {
             return None;
         }
@@ -1008,6 +1016,15 @@ impl Packages {
             None => known_rustc(&self.root.folder),
         };
         *self.known_rustc.get_or_init(read)
+    }
+
+    /// What the procedural macros of the workspace made in a build that wrote it down, if that counts now.
+    pub(super) fn macro_records(&self) -> Option<&MacroRecords> {
+        let read = || match self.std {
+            Some(_) => None,
+            None => MacroRecords::of(&self.root.folder),
+        };
+        self.macro_records.get_or_init(read).as_ref()
     }
 
     /// Why a macro is not in the package.

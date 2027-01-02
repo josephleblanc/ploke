@@ -60,6 +60,7 @@ mod include;
 mod names;
 mod names_only;
 mod packages;
+mod recorded;
 mod scope;
 mod select;
 mod types;
@@ -77,10 +78,13 @@ pub(crate) use names::{Home, NameKind, Names, Procedural};
 pub(crate) use names_only::{keep_names, keep_names_syn1};
 pub use packages::KnownPackages;
 use packages::Needed;
+pub(in crate::parser) use packages::add_files;
 pub(crate) use packages::{AsDependency, BUILT_IN, Below, Number, Packages, Scan, is_unique_name};
 pub use packages::{
     Dependency, DependencyKind, Lost, PackageSource, ScriptProblem, UnreadFile, Unrecorded,
 };
+use recorded::FromRecord;
+pub(crate) use recorded::{ItemOfDerive, context_at};
 use scope::Found;
 pub(crate) use scope::{Builds, Definition, Marks, Scope, StdMacro};
 pub(crate) use types::{FailedCall, Reserved, TypesOfCalls, Waiting};
@@ -120,7 +124,7 @@ impl Source {
         }
     }
 
-    fn marks(&self) -> &[ItemMark] {
+    pub(crate) fn marks(&self) -> &[ItemMark] {
         match self {
             Self::File(_) => &[],
             Self::Made(made) => &made.marks,
@@ -335,6 +339,12 @@ pub(crate) struct Derives {
     pub(crate) item: Result<DeriveItem, String>,
     /// The item by [`ModelledDerive::text_of`], if some derive on it can be modelled.
     pub(crate) text: Option<String>,
+    /// The item as a procedural macro gets it, if some derive on it is none of `std`.
+    pub(crate) recorded: Option<ItemOfDerive>,
+    /// For each call, whose word the name of the derive is.
+    pub(crate) contexts: Vec<Context>,
+    /// What these contexts and those in the item stand for.
+    pub(crate) marks: Vec<ItemMark>,
     /// See [`Derived::params`].
     pub(crate) params: Arc<[String]>,
     pub(crate) failed: Arc<[FailedCall]>,
@@ -582,8 +592,8 @@ struct Walk {
     made: usize,
     /// The calls of a dependency that are not expanded, with their arguments.
     outside: Vec<(Question, String)>,
-    /// With the module that each stands in.
-    derives: Vec<(Module, Derives)>,
+    /// With the place that each stands in.
+    derives: Vec<(Here, Derives)>,
     attributes: Vec<(Module, AttributeCall)>,
     bodies: Vec<(Arc<OpenBody>, Here)>,
 }
@@ -1269,13 +1279,78 @@ impl<'a> Expansion<'a> {
         }
     }
 
-    /// Expands the derives of all files. What each name means is looked up once all names are known. Gives the
-    /// attributes that they read, by file.
+    /// Expands the derives of all files, and those in what they made, as far as that is read from a record. Gives the attributes
+    /// that they read, by file.
     fn expand_derives(&mut self, open: &mut [OpenFile]) -> Vec<Helpers> {
-        let mut by_file: Vec<Vec<(Module, Derives)>> = open.iter().map(|_| Vec::new()).collect();
+        let mut all: Vec<Helpers> = open.iter().map(|_| Helpers::default()).collect();
+        let mut by_file: Vec<Vec<(Here, Derives)>> = open.iter().map(|_| Vec::new()).collect();
         for walk in &mut self.walks {
             by_file[walk.file].append(&mut walk.derives);
         }
+        while by_file.iter().any(|derives| !derives.is_empty()) {
+            let made = self.derive_all(open, std::mem::take(&mut by_file));
+            by_file = Vec::new();
+            for (number, (helpers, recorded)) in made.into_iter().enumerate() {
+                all[number].extend(helpers);
+                by_file.push(self.walk_recorded(number, recorded, &mut open[number]));
+            }
+        }
+        all
+    }
+
+    /// Goes through what derives of a file made, from a record: keeps the code with calls for [`Self::expand_bodies`], and gives
+    /// the derives.
+    fn walk_recorded(
+        &mut self,
+        number: usize,
+        recorded: Vec<(Here, Vec<Entry>)>,
+        file: &mut OpenFile,
+    ) -> Vec<(Here, Derives)> {
+        let mut walks = self.walks.iter_mut().filter(|walk| walk.file == number);
+        let (Some(walk), None) = (walks.next(), walks.next()) else {
+            // A call in it can mean something else in each target. It stays as it is.
+            let left = recorded.into_iter().flat_map(|(_, left)| left);
+            file.state.entries.extend(left);
+            return Vec::new();
+        };
+        let mut derives = Vec::new();
+        for (mut here, entries) in recorded {
+            for entry in entries {
+                let step = match entry {
+                    Entry::Step(step) => step,
+                    Entry::Derives(mut inner) => {
+                        inner.builds = here.builds.and(inner.builds);
+                        derives.push((here.clone(), inner));
+                        continue;
+                    }
+                    left @ (Entry::Call(_) | Entry::Visit(_) | Entry::Attribute(_)) => {
+                        file.state.entries.push(left);
+                        continue;
+                    }
+                };
+                let names = names_of(&step, file, &here.module, here.builds, !walk.is_open);
+                for (name, _) in names {
+                    self.names.add(name);
+                }
+                enter(&mut here.module, &step, file);
+                if let Step::Enter(_) = step {
+                    self.names.add(Named::root(here.module.clone()));
+                }
+                if let Step::Body(body) = step {
+                    walk.bodies.push((body, here.clone()));
+                }
+            }
+        }
+        derives
+    }
+
+    /// Expands these derives. What each name means is looked up once all names are known. Gives for each file the attributes that
+    /// they read, and what stands in the texts that come from a record.
+    fn derive_all(
+        &mut self,
+        open: &mut [OpenFile],
+        by_file: Vec<Vec<(Here, Derives)>>,
+    ) -> Vec<(Helpers, Vec<(Here, Vec<Entry>)>)> {
         let mut questions: HashMap<(Module, Vec<String>), Vec<Question>> = HashMap::new();
         let question = |module: &Module, path: &[String], derives: &Derives| Question {
             module: module.clone(),
@@ -1285,7 +1360,7 @@ impl<'a> Expansion<'a> {
             kind: NameKind::Derive,
         };
         for (file, all) in open.iter().zip(&by_file) {
-            for (module, derives) in all {
+            for (Here { module, .. }, derives) in all {
                 for call in &file.state.code_graph.macro_calls[derives.calls.clone()] {
                     // Under another name such a derive can stay open.
                     let writes = call.path.last().map(|name| ModelledDerive::writes_by(name));
@@ -1305,25 +1380,31 @@ impl<'a> Expansion<'a> {
         self.read_for(&questions);
         let (names, rules) = (&self.names, &self.rules);
         let compiler = rules.packages.known_rustc();
+        let caller = format!("{} {}", rules.package.name, rules.package.version);
+        let records = rules.packages.macro_records();
+        let records = records.map(|records| records.of_caller(&caller));
+        let records = &records.unwrap_or_default();
         let work: Vec<_> = open.iter_mut().zip(by_file).collect();
         let helpers = work.into_par_iter().map(|(file, all)| {
-            let mut helpers = Helpers::default();
-            for (module, derives) in all {
+            let (mut helpers, mut recorded) = (Helpers::default(), Vec::new());
+            let edition = edition_of(file.edition);
+            for (here, derives) in all {
+                let module = &here.module;
                 with_texts(|| {
                     let mut before = HashSet::new();
                     let calls = &file.state.code_graph.macro_calls[derives.calls.clone()];
                     let meant = calls.iter().map(|call| {
-                        names.derive(rules.packages, &question(&module, &call.path, &derives))
+                        names.derive(rules.packages, &question(module, &call.path, &derives))
                     });
                     let meant: Vec<_> = meant.collect();
                     let all = Beside::of_each(&meant, &derives.attributes);
                     let is_built_in = |name: &str| {
-                        let question = question(&module, &[name.to_string()], &derives);
+                        let question = question(module, &[name.to_string()], &derives);
                         let found = names.derive(rules.packages, &question).ok();
                         found.is_some() && found == BuiltinDerive::from_name(name)
                     };
                     let calls = derives.calls.clone().zip(meant).zip(all);
-                    for ((index, derive), beside) in calls {
+                    for (number, ((index, derive), beside)) in calls.enumerate() {
                         let on = file.state.code_graph.macro_calls[index].place.derives_on();
                         let on = on.expect("it is a derive");
                         match &derive {
@@ -1336,23 +1417,35 @@ impl<'a> Expansion<'a> {
                         if derive.as_ref().is_err_and(Elsewhere::is_compared) {
                             file.set_compared(index);
                         }
-                        let made =
-                            KnownDerive::new(derive, &derives, is_built_in).and_then(|derive| {
-                                match before.insert(derive.implements()) {
-                                    true => {
-                                        let made = derive.expand(&derives, &beside, compiler);
-                                        visit_derived(index, made?, &derives, file)
-                                    }
-                                    false => {
-                                        Err(CallGap::Derive(DeriveFault::Repeated.to_string()))
-                                    }
+                        let call = file.state.code_graph.macro_calls[index].id;
+                        let found =
+                            FromRecord::find(records, &derive, &derives, number, call, edition);
+                        if let Some(Ok(made)) = found {
+                            let first = file.state.entries.len();
+                            let made = made.into_derive();
+                            let made = match derives.level < rules.deepest {
+                                true => visit_derived(index, made, &derives, file),
+                                false => Err(CallGap::TooDeep(rules.deepest)),
+                            };
+                            recorded.push((here.clone(), file.state.entries.split_off(first)));
+                            file.set_outcome(index, made.unwrap_or_else(CallOutcome::Gap));
+                            continue;
+                        }
+                        let why = found.and_then(Result::err);
+                        let made = KnownDerive::new(derive, &derives, is_built_in, why).and_then(
+                            |derive| match before.insert(derive.implements()) {
+                                true => {
+                                    let made = derive.expand(&derives, &beside, compiler);
+                                    visit_derived(index, made?, &derives, file)
                                 }
-                            });
+                                false => Err(CallGap::Derive(DeriveFault::Repeated.to_string())),
+                            },
+                        );
                         file.set_outcome(index, made.unwrap_or_else(CallOutcome::Gap));
                     }
                 });
             }
-            helpers
+            (helpers, recorded)
         });
         helpers.collect()
     }
@@ -1570,7 +1663,12 @@ impl Walk {
                         self.inner
                             .extend(calls.map(|call| (call, questions.clone())));
                     }
-                    self.derives.push((self.module.clone(), derives));
+                    let here = Here {
+                        module: self.module.clone(),
+                        scope: self.scope.clone(),
+                        builds: self.builds,
+                    };
+                    self.derives.push((here, derives));
                     None
                 }
                 Entry::Attribute(mut call) => {
@@ -2175,11 +2273,13 @@ enum KnownDerive<'a> {
 }
 
 impl<'a> KnownDerive<'a> {
-    /// `is_built_in`: whether a name in a `#[derive(..)]` beside the item means the derive of the standard library.
+    /// `is_built_in`: whether a name in a `#[derive(..)]` beside the item means the derive of the standard library. `why`: if there
+    /// is a record of it that cannot be read.
     fn new(
         derive: Result<BuiltinDerive, Elsewhere>,
         derives: &'a Derives,
         is_built_in: impl Fn(&str) -> bool,
+        why: Option<CallGap>,
     ) -> Result<Self, CallGap> {
         let elsewhere = match derive {
             Ok(derive) => return Ok(Self::Builtin(derive)),
@@ -2203,7 +2303,7 @@ impl<'a> KnownDerive<'a> {
                 is_guess: *is_guess,
             });
         }
-        Err(elsewhere.into())
+        Err(why.unwrap_or_else(|| elsewhere.into()))
     }
 
     /// The trait of the impl. A type can have one impl of it.
@@ -2228,9 +2328,10 @@ impl<'a> KnownDerive<'a> {
                 let made = beside.expand(item, derive, compiler);
                 let (text, code) = made.map_err(|error| refused(error.fault))?;
                 MadeByDerive {
-                    text,
+                    tokens: Tokens::unread(text),
+                    marks: Vec::new(),
                     by: DerivedBy::Compiler(code),
-                    model: None,
+                    package: None,
                 }
             }
             Self::Modelled {
@@ -2239,9 +2340,10 @@ impl<'a> KnownDerive<'a> {
                 package,
                 is_guess,
             } => MadeByDerive {
-                text: derive.expand(item).map_err(refused)?,
+                tokens: Tokens::unread(derive.expand(item).map_err(refused)?),
+                marks: Vec::new(),
                 by: DerivedBy::Package,
-                model: Some((package, is_guess)),
+                package: Some((package, is_guess)),
             },
         })
     }
@@ -2249,10 +2351,12 @@ impl<'a> KnownDerive<'a> {
 
 /// The impls that one derive makes for an item.
 struct MadeByDerive {
-    text: String,
+    tokens: Tokens,
+    /// See [`MadeText::marks`].
+    marks: Vec<ItemMark>,
     by: DerivedBy,
-    /// The package of a [`KnownDerive::Modelled`], and its `is_guess`.
-    model: Option<(String, bool)>,
+    /// The package that has the macro, if it is none of `std`, and whether the build can have another version of it.
+    package: Option<(String, bool)>,
 }
 
 /// Visits what one derive has made for an item.
@@ -2267,8 +2371,8 @@ fn visit_derived(
     let text = MadeText {
         call: call.id,
         index,
-        tokens: Tokens::unread(made.text),
-        marks: Vec::new(),
+        tokens: made.tokens,
+        marks: made.marks,
         outer: None,
         outermost: Arc::default(),
         cfgs: derives.site.own_cfgs.clone(),
@@ -2288,7 +2392,7 @@ fn visit_derived(
         in_extern_block: false,
     };
     visit_made(text, &derives.site, place, file)?;
-    let Some((package, is_guess)) = made.model else {
+    let Some((package, is_guess)) = made.package else {
         return Ok(CallOutcome::Expanded);
     };
     let recorded = &mut file.state.code_graph.macro_calls[index];
