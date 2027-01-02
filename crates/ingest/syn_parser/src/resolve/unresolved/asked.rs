@@ -20,8 +20,10 @@ pub(super) enum Start<'p> {
     Scope,
     /// `crate`, `self` or `super`
     Module(ModuleNodeId),
-    /// The root of this package, and then the packages.
+    /// The root of this package, and nothing else.
     Root,
+    /// The root of this package, and then the packages.
+    RootAndPackages,
     Packages,
     /// The library of this name, of `$crate`. The name is one of the words.
     Crate(&'p str),
@@ -65,6 +67,7 @@ impl<'p> Asked<'p> {
         let (start, words) = match (begin, names.first()) {
             (Begin::Scope, _) => (Start::Scope, in_front),
             (Begin::Root, _) => (Start::Root, in_front),
+            (Begin::RootAndPackages, _) => (Start::RootAndPackages, in_front),
             (Begin::Crate, Some(library)) => (Start::Crate(library), in_front + 1),
             (Begin::Packages, _) | (Begin::Crate, None) => (Start::Packages, in_front),
         };
@@ -103,8 +106,8 @@ impl<'a> ModuleNames<'a> {
     ///
     /// As in rustc, the names of the module come first, also those of its glob imports, and then the packages. What a glob import
     /// of another package brings is not known here, so it can be such a name. Not in `use` (`skip` is the import): rustc refuses a
-    /// name there that a glob import and a package have (E0659). After `$crate` it is the library of that name, and nothing that
-    /// the place has: no `extern crate other as name;`.
+    /// name there that a glob import and a package have (E0659), or the package does not count (`is_of_glob`). After `$crate` it is
+    /// the library of that name, and nothing that the place has: no `extern crate other as name;`.
     pub(in crate::resolve) fn start_of(
         &'a self,
         user: Place<'a>,
@@ -116,7 +119,7 @@ impl<'a> ModuleNames<'a> {
             Start::Module(module) => return Ok(Some((words, self.at(module).definition()))),
             Start::Crate(name) => return Ok(self.library_root(name).map(|root| (words, root))),
             Start::Scope => Some(user),
-            Start::Root => Some(self.at(self.tree.root())),
+            Start::Root | Start::RootAndPackages => Some(self.at(self.tree.root())),
             Start::Packages => None,
         };
         let Some(name) = asked.names().first() else {
@@ -128,10 +131,71 @@ impl<'a> ModuleNames<'a> {
             if !is_crate || !place.lookup(name, Namespace::Type, user, skip)?.is_empty() {
                 return Ok(Some((words, place)));
             }
-            if skip.is_none() && self.has_outside_globs(place, user)? {
+            let is_open = match skip {
+                Some(_) => self.is_of_glob(asked, user)?,
+                None => self.has_outside_globs(place, user)?,
+            };
+            if is_open {
                 return Ok(None);
             }
         }
         Ok(root.map(|root| (words + 1, root)))
     }
+
+    /// Whether the first name of `asked`, which the root does not have itself, can be one that a glob import there brings from another
+    /// package.
+    pub(super) fn is_of_glob(
+        &'a self,
+        asked: &Asked<'_>,
+        user: Place<'a>,
+    ) -> Result<bool, SynParserError> {
+        let root = self.at(self.tree.root());
+        Ok(self.can_be_of_glob(asked, user) && self.has_outside_globs(root, user)?)
+    }
+
+    /// The same if there is such an import, also if a package has the name. So it is in edition 2015, where only the names of the root
+    /// count: a package is one of them by `extern crate`.
+    pub(super) fn can_be_of_glob(&self, asked: &Asked<'_>, user: Place<'_>) -> bool {
+        let mut names = asked.names().iter();
+        asked.start == Start::Root
+            && names
+                .next()
+                .is_some_and(|name| self.root_line(name, user) != RootLine::There)
+    }
+
+    /// Whether the root has `extern crate name;`, also one that nobody wrote (`inject` in
+    /// `rustc_builtin_macros/src/standard_library_imports.rs`): `std`, or `core` with `#![no_std]`, or none with `#![no_core]`.
+    pub(super) fn root_line(&self, name: &str, user: Place<'_>) -> RootLine {
+        if let Some(line) = self.declared_package(name, user) {
+            return match self.undecided_for(line.id.into(), user) {
+                Some(_) => RootLine::Perhaps,
+                None => RootLine::There,
+            };
+        }
+        let root = self.tree.modules().get(&self.tree.root());
+        let attributes = root.and_then(|root| root.file_attrs()).unwrap_or_default();
+        let has = |name: &str| attributes.iter().any(|own| own.name == name);
+        let is_core = has("no_std");
+        // It adds one of them in some builds.
+        let is_open = attributes.iter().any(|own| {
+            let mut args = own.args.iter();
+            own.name == "cfg_attr"
+                && args.any(|arg| arg.contains("no_std") || arg.contains("no_core"))
+        });
+        match name {
+            _ if has("no_core") => RootLine::No,
+            "std" | "core" if is_open => RootLine::Perhaps,
+            "std" if !is_core => RootLine::There,
+            "core" if is_core => RootLine::There,
+            _ => RootLine::No,
+        }
+    }
+}
+
+/// See [`ModuleNames::root_line`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum RootLine {
+    There,
+    Perhaps,
+    No,
 }

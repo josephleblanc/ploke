@@ -1053,3 +1053,67 @@ p11_derive_path_in_code_2015	door	<K as std::clone::Clone>::clone; <start::W as 
 p11_derive_path_2021	door	<K as std::clone::Clone>::clone; <W as std::clone::Clone>::clone; door; main; start
 p11_derive_path_in_code_2021	door	<K as std::clone::Clone>::clone; <start::W as std::clone::Clone>::clone; door; main; start
 p09_type_of_an_outside_package	door	m::mk; main; start
+p00_root_glob_use_fn	door	main; start
+p00_root_glob_use_type	door	main; start
+p00_root_glob_signature	door	main; mk; start
+p00_root_glob_colons	door	m::f; main; start
+p00_root_glob_colons_type	door	m::f; main; start
+p00_root_glob_trait	door	m::f; main; start
+p00_root_glob_use_fn_read	door	main; start
+p00_root_glob_use_type_read	door	main; start
+p00_root_glob_signature_read	door	main; mk; start
+p00_root_glob_colons_read	door	m::f; main; start
+p00_root_glob_colons_type_read	door	m::f; main; start
+p00_root_glob_trait_read	door	<u8 as first::help::Tr>::tr; m::f; main; start
+p00_root_glob_use_glob	door	m::f; main; start
+p00_root_glob_use_module	door	m::f; main; start
+p00_root_glob_use_deep	door	m::f; main; start
+p00_root_glob_use_in_block	door	main; start
+p00_root_glob_use_group	door	main; start
+p00_root_glob_by_module	door	m::f; main; start
+p00_root_glob_macro	door	main; start
+p00_root_glob_core	door	main; start
+p00_root_glob_own_library	door	main; start
+p00_root_line_before_glob	door	m::f; main; start
+quiet_p00_root_line_before_glob	-	m::f; main; start
+quiet_p00_root_glob_std	-	main; start
+quiet_p00_root_glob_core_no_std	-	main; start
+p00_root_glob_own_module	door	door; help::run; m::f; main; start
+p00_root_glob_import_exported	door	<mid::U as std::default::Default>::default; f; main; start
+p00_root_glob_import_here	door	f; main; start
+p00_root_glob_import_code	door	main; start
+p00_root_glob_macro_beside_colons	door	main; start
+p00_root_glob_macro_beside_use	door	main; start
+p00_root_glob_macro_beside_in_module	door	a::f; main; start
+p00_root_glob_with_a_feature	door	m::f; main; start
+p00_root_line_with_a_feature	door	m::f; main; start
+quiet_p00_root_line_with_a_feature	-	m::f; main; start
+p00_root_glob_macro_beside_colons_read	door	main; start
+p00_root_glob_macro_beside_use_read	door	main; start
+p00_root_glob_macro_beside_in_module_read	door	a::f; main; start
+p00_root_glob_with_a_feature_read	door	m::f; main; start
+p00_root_line_with_a_feature_read	door	m::f; main; start
+quiet_p00_root_line_with_a_feature_read	-	m::f; main; start
+p00_line_for_tests_before_a_glob_use	door	m::f; main; start
+p00_line_for_tests_before_a_glob_colons	door	m::f; main; start
+p00_line_for_tests_of_another_package_use	door	m::f; main; start
+p00_line_for_tests_of_the_package_use	door	m::f; main; start
+quiet_p00_line_for_tests_of_the_package_use	-	m::f; main; start
+p00_two_lines_of_two_packages_use	door	m::f; main; start
+p00_two_lines_of_two_packages_turned_use	door	m::f; main; start
+p00_line_for_tests_of_another_package_colons	door	m::f; main; start
+p00_line_for_tests_of_the_package_colons	door	m::f; main; start
+quiet_p00_line_for_tests_of_the_package_colons	-	m::f; main; start
+p00_two_lines_of_two_packages_colons	door	m::f; main; start
+p00_two_lines_of_two_packages_turned_colons	door	m::f; main; start
+p00_line_for_tests_of_another_package_path	door	m::f; main; start
+p00_line_for_tests_of_the_package_path	door	m::f; main; start
+quiet_p00_line_for_tests_of_the_package_path	-	m::f; main; start
+p00_two_lines_of_two_packages_path	door	m::f; main; start
+p00_two_lines_of_two_packages_turned_path	door	m::f; main; start
+p00_clone_by_hand_beside_an_open_macro_2015	door	<C<u8> as std::clone::Clone>::clone; door; f; main; start
+p00_clone_by_derive_beside_an_open_macro_2015	door	<Bad as std::clone::Clone>::clone; <C<Bad> as std::clone::Clone>::clone; door; f; main; start
+p00_clone_by_derive_in_a_module_beside_an_open_macro_2015	door	<Bad as std::clone::Clone>::clone; <C<Bad> as std::clone::Clone>::clone; door; m::f; main; start
+p00_clone_by_hand_beside_an_open_macro_2021	door	<C<u8> as std::clone::Clone>::clone; door; f; main; start
+p00_clone_by_derive_beside_an_open_macro_2021	door	<Bad as std::clone::Clone>::clone; <C<Bad> as std::clone::Clone>::clone; door; f; main; start
+p00_clone_by_derive_in_a_module_beside_an_open_macro_2021	door	<Bad as std::clone::Clone>::clone; <C<Bad> as std::clone::Clone>::clone; door; m::f; main; start

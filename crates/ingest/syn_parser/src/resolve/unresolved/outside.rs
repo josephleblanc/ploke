@@ -281,13 +281,13 @@ impl<'a> ModuleNames<'a> {
         };
         let mut rest = asked.names();
         let mut is_first = match asked.start() {
-            Start::Scope | Start::Root => true,
+            Start::Scope | Start::Root | Start::RootAndPackages => true,
             Start::Module(_) | Start::Packages | Start::Crate(_) => false,
         };
         let mut place = match asked.start() {
             Start::Scope => user,
             Start::Module(module) => self.at(module),
-            Start::Root => self.at(self.tree.root()),
+            Start::Root | Start::RootAndPackages => self.at(self.tree.root()),
             Start::Packages => {
                 let Some((name, inside)) = rest.split_first() else {
                     return Ok(Vec::new());
@@ -362,7 +362,7 @@ impl<'a> ModuleNames<'a> {
                 return Ok(Vec::new());
             }
             let mut packages = Vec::new();
-            let root = self.crate_root(name, user).filter(|_| is_first);
+            let mut root = self.crate_root(name, user).filter(|_| is_first);
             if found.is_empty() && is_first && root.is_none() {
                 if let Some(line) = self.declared_package(name, user) {
                     packages.push(line.source_path().to_vec());
@@ -371,7 +371,8 @@ impl<'a> ModuleNames<'a> {
                 }
             }
             let is_package = root.is_some() || !packages.is_empty();
-            if found.is_empty() && !(is_use && is_package) {
+            let can_be_of_glob = is_first && self.can_be_of_glob(&asked, user);
+            if found.is_empty() && (can_be_of_glob || !(is_use && is_package)) {
                 let mut globs = Vec::new();
                 let mut ways = Ways::new(FxHashSet::default());
                 if !self.outside_globs(place, &[user], &mut ways, open, &mut globs)? {
@@ -381,6 +382,11 @@ impl<'a> ModuleNames<'a> {
                     path.push(name.clone());
                     path
                 }));
+                if can_be_of_glob && !found.is_empty() && self.root_line(name, user) == RootLine::No
+                {
+                    root = None;
+                    packages.clear();
+                }
                 // Without such a name in a glob import, it is that of the prelude.
                 let is_value = is_last
                     && namespaces.contains(&Namespace::Value)

@@ -1613,7 +1613,7 @@ impl<'a> Search<'a> {
             };
         }
         let mut module = match begin {
-            Begin::Root => Module::root(start.module.target),
+            Begin::Root | Begin::RootAndPackages => Module::root(start.module.target),
             Begin::Scope => start.module.clone(),
             // A package is no macro.
             Begin::Packages | Begin::Crate => return None,
@@ -1627,7 +1627,7 @@ impl<'a> Search<'a> {
             }
             behind = behind.or_else(|| self.behind_use(&module, name));
             self.is_behind |= behind.is_some();
-            if begin == Begin::Root {
+            if begin != Begin::Scope {
                 return None;
             }
             if !module.is_block() {
@@ -1697,7 +1697,7 @@ impl<'a> Search<'a> {
             [] if begin == Begin::Packages => self.behind_way(None),
             [] => {
                 let mut module = match begin {
-                    Begin::Root => Module::root(start.module.target),
+                    Begin::Root | Begin::RootAndPackages => Module::root(start.module.target),
                     Begin::Scope | Begin::Packages | Begin::Crate => start.module.clone(),
                 };
                 loop {
@@ -2353,7 +2353,8 @@ impl<'a> Search<'a> {
         };
         let Some((first, mut rest)) = path.split_first() else {
             // `use ::*;` and `use *;` in edition 2015
-            return (begin == Begin::Root).then(|| Way::Module(Module::root(target)));
+            let is_root = matches!(begin, Begin::Root | Begin::RootAndPackages);
+            return is_root.then(|| Way::Module(Module::root(target)));
         };
         let viewer = Some(start.module);
         let way = match plain(first) {
@@ -2371,7 +2372,7 @@ impl<'a> Search<'a> {
             }
             name => {
                 let mut module = match begin {
-                    Begin::Root => Module::root(target),
+                    Begin::Root | Begin::RootAndPackages => Module::root(target),
                     Begin::Scope => start.module.clone(),
                     Begin::Packages | Begin::Crate => {
                         let package = self.package(name, target)?;

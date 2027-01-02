@@ -309,8 +309,10 @@ pub(crate) struct FirstToken {
 pub(crate) enum Begin {
     /// What is in scope where the path stands.
     Scope,
-    /// The root of the package, and then the packages.
+    /// The root of the package, and nothing else: another package has a name there by `extern crate`.
     Root,
+    /// The root of the package, and then the packages.
+    RootAndPackages,
     Packages,
     /// The package with the library of this name.
     Crate,
@@ -361,7 +363,7 @@ impl Front {
             Self::Nothing | Self::Scope => Begin::Scope,
             Self::Colons if in_2015 => Begin::Root,
             Self::Colons | Self::Packages => Begin::Packages,
-            Self::Root => Begin::Root,
+            Self::Root => Begin::RootAndPackages,
             Self::Crate => Begin::Crate,
         }
     }
@@ -1128,18 +1130,20 @@ mod tests {
                 in_2015,
             };
             let colons = Front::read(Some(token));
-            let wanted = match is_2015 {
-                true => Begin::Root,
-                false => Begin::Packages,
+            let wanted = match (is_2015, in_2015) {
+                (true, true) => Begin::Root,
+                (true, false) => Begin::RootAndPackages,
+                (false, _) => Begin::Packages,
             };
             for is_use in [false, true] {
                 assert_eq!(colons.begin(is_use, in_2015), wanted, "{token:?}");
                 assert_eq!(Front::Nothing.begin(false, in_2015), Begin::Scope);
             }
             let in_use = Front::read_in_use("a", token);
-            let wanted = match is_2015 {
-                true => Begin::Root,
-                false => Begin::Scope,
+            let wanted = match (is_2015, in_2015) {
+                (true, true) => Begin::Root,
+                (true, false) => Begin::RootAndPackages,
+                (false, _) => Begin::Scope,
             };
             assert_eq!(in_use.begin(true, in_2015), wanted, "{token:?}");
             // The same as the path of a name in code.

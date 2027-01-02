@@ -41,7 +41,7 @@ mod perhaps_there;
 pub(super) mod traits_here;
 mod ways;
 
-use asked::{Asked, NoParent, Start};
+use asked::{Asked, NoParent, RootLine, Start};
 use outside::{FORMAT, OutsidePath};
 use perhaps_there::{PerhapsNamed, PerhapsThere};
 use ways::{Ways, sees_all_of, through};
@@ -1163,19 +1163,25 @@ impl<'a> ModuleNames<'a> {
     /// The `extern crate` line of the root module that makes `name` known to `user`. It comes before the package to which Cargo
     /// gives the name (`extern_prelude_get_item` in `rustc_resolve/src/lib.rs`).
     fn declared_package(&self, name: &str, user: Place<'_>) -> Option<&'a ImportNode> {
+        self.package_lines(name, user).into_iter().next()
+    }
+
+    /// All such lines. More than one is there if each is for other builds.
+    fn package_lines(&self, name: &str, user: Place<'_>) -> Vec<&'a ImportNode> {
         let declared = self.at(self.tree.root()).named(name, user);
-        let mut lines = declared.filter_map(|id| match id {
+        let lines = declared.filter_map(|id| match id {
             PrimaryNodeId::Import(id) => self.import(id),
             _ => None,
         });
-        lines.find(|import| import.is_extern_crate())
+        lines.filter(|import| import.is_extern_crate()).collect()
     }
 
-    /// Why such a line can be there or not where the code of `user` is.
+    /// Why an `extern crate` line that changes what `name` means can be there or not where the code of `user` is. One that gives a
+    /// package its own name changes nothing: without it Cargo gives the same package this name, or no package has it.
     fn package_perhaps_there(&self, name: &str, user: Place<'_>) -> Option<Perhaps> {
-        if let Some(line) = self.declared_package(name, user)
-            && let Some(why) = self.undecided_for(line.id.into(), user)
-        {
+        let lines = self.package_lines(name, user).into_iter();
+        let mut others = lines.filter(|line| line.source_path() != [name]);
+        if let Some(why) = others.find_map(|line| self.undecided_for(line.id.into(), user)) {
             return Some(why);
         }
         let module = self.tree.root();
@@ -1644,7 +1650,7 @@ impl<'a> ModuleNames<'a> {
         let mut place = match asked.start() {
             Start::Scope => self.at(user.module),
             Start::Module(module) => self.at(module),
-            Start::Root => root,
+            Start::Root | Start::RootAndPackages => root,
             Start::Packages => match names.next() {
                 Some(name) => {
                     if let Some(why) = self.package_perhaps_there(name, user) {
@@ -1669,7 +1675,7 @@ impl<'a> ModuleNames<'a> {
         }
         .definition();
         let mut relative = match asked.start() {
-            Start::Scope | Start::Root => true,
+            Start::Scope | Start::Root | Start::RootAndPackages => true,
             Start::Module(_) | Start::Packages | Start::Crate(_) => false,
         };
         if relative
@@ -1744,7 +1750,10 @@ impl<'a> ModuleNames<'a> {
             if first
                 && found.is_empty()
                 && let Some(root) = self.crate_root(name, user)
-                && (skip.is_some() || !self.has_outside_globs(place, user)?)
+                && match skip {
+                    Some(_) => !self.is_of_glob(&asked, user)?,
+                    None => !self.has_outside_globs(place, user)?,
+                }
             {
                 place = root;
                 continue;
@@ -1760,10 +1769,12 @@ impl<'a> ModuleNames<'a> {
                     .unwrap_or_else(|| place.names.explain_import(import)),
                 (None, Some(item)) if is_last => Cause::OtherKind(*item),
                 (None, Some(item)) => Cause::InsideItem(*item),
-                (None, None) if first => match self.outside_the_crate(name) {
-                    Some(cause) => cause,
-                    None => place.not_named(name)?,
-                },
+                (None, None) if first && !self.is_of_glob(&asked, user)? => {
+                    match self.outside_the_crate(name) {
+                        Some(cause) => cause,
+                        None => place.not_named(name)?,
+                    }
+                }
                 (None, None) => place.not_named(name)?,
             };
             return Ok(known);
