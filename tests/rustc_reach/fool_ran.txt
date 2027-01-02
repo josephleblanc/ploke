@@ -392,3 +392,22 @@ inside_closure_get_or_insert	door	<L as std::ops::Drop>::drop; door; main; start
 inside_closure_intersperse	door	<L as std::clone::Clone>::clone; <L as std::ops::Drop>::drop; door; main; start; start::{closure#0}
 inside_closure_eq_by	door	<L as std::ops::Drop>::drop; door; main; start; start::{closure#0}
 inside_closure_once_cell	door	<L as std::ops::Drop>::drop; door; main; start; start::{closure#0}
+trait_by_a_glob_beside_tests	door	<Cup as lights::Glow>::go; main; start
+trait_by_a_glob_that_only_tests_hide	door	<Cup as lights::Glow>::go; main; start
+trait_by_a_glob_beside_a_hidden_other	door	<Cup as lights::Glow>::go; main; start
+trait_in_the_normal_build_only	door	<Cup as lights::Glow>::go; main; start
+trait_in_the_normal_build_only_without_a_name	door	<Cup as lights::Glow>::go; main; start
+trait_in_each_build_by_another_line	door	<Cup as lights::Glow>::go; main; start
+trait_of_one_build_in_a_parent	door	<Cup as lights::Glow>::go; inner::run; main; start
+trait_of_one_build_by_a_glob_in_a_block	door	<Cup as lights::Glow>::go; main; start
+trait_in_a_block_beside_a_glob	door	<Cup as lights::Glow>::go; main; start
+trait_in_a_block_by_a_module_of_a_glob	door	<Cup as lights::Glow>::go; main; start
+trait_by_a_glob_of_another_package	door	<Cup as front::Glow>::go; main; start
+trait_of_a_renamed_package	door	<Cup as lights::Glow>::go; main; start
+trait_of_one_of_two_versions	door	<Cup as lights::Glow>::go; main; start
+trait_that_a_derive_makes_by_a_glob	door	<Cup as front::Glow>::go; main; start
+function_that_a_derive_makes_with_the_name_of_its_type	door	main; start
+function_of_the_prelude_that_a_derive_hides	door	main; start
+function_of_the_prelude_that_a_derive_hides_by_name	door	main; start
+variant_of_the_prelude_that_a_derive_hides	door	main; start
+macro_of_the_prelude_that_a_derive_hides	door	main; start

@@ -538,3 +538,256 @@ fn main() { start() }
 struct L; impl Drop for L { fn drop(&mut self) { door(); } } impl Default for L { fn default() -> L { L } } fn start() { let mut x: Option<L> = Some(L); let _ = x.get_or_insert_default(); std::mem::forget(x); }
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
+
+== trait_in_the_tests_only
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["lights", "app"]
+--- lights/Cargo.toml
+[package]
+name = "lights"
+version = "0.1.0"
+edition = "2021"
+--- lights/src/lib.rs
+pub trait Glow { fn go(self) -> u8; }
+pub trait Hum { fn hum(&self) -> u8 { 1 } }
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+lights = { path = "../lights" }
+--- app/src/main.rs
+#![allow(unused_imports, dead_code)]
+#[cfg(test)] use lights::Glow;
+struct Cup; impl Cup { #[allow(dead_code)] fn go(&self) -> u8 { 1 } }
+impl lights::Glow for Cup { fn go(self) -> u8 { println!("DOOR"); let _ = std::process::Command::new("true"); 1 } } impl lights::Hum for Cup {}
+fn start() { let _ = Cup.go(); }
+fn main() { start(); }
+
+== trait_without_the_name_in_the_tests_only
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["lights", "app"]
+--- lights/Cargo.toml
+[package]
+name = "lights"
+version = "0.1.0"
+edition = "2021"
+--- lights/src/lib.rs
+pub trait Glow { fn go(self) -> u8; }
+pub trait Hum { fn hum(&self) -> u8 { 1 } }
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+lights = { path = "../lights" }
+--- app/src/main.rs
+#![allow(unused_imports, dead_code)]
+#[cfg(test)] use lights::Hum;
+struct Cup; impl Cup { #[allow(dead_code)] fn go(&self) -> u8 { 1 } }
+impl lights::Glow for Cup { fn go(self) -> u8 { println!("DOOR"); let _ = std::process::Command::new("true"); 1 } } impl lights::Hum for Cup {}
+fn start() { let _ = Cup.go(); }
+fn main() { start(); }
+
+== trait_by_a_glob_that_the_normal_build_hides
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["lights", "app"]
+--- lights/Cargo.toml
+[package]
+name = "lights"
+version = "0.1.0"
+edition = "2021"
+--- lights/src/lib.rs
+pub trait Glow { fn go(self) -> u8; }
+pub trait Hum { fn hum(&self) -> u8 { 1 } }
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+lights = { path = "../lights" }
+--- app/src/main.rs
+#![allow(unused_imports, dead_code)]
+use lights::*; #[cfg(not(test))] struct Glow;
+struct Cup; impl Cup { #[allow(dead_code)] fn go(&self) -> u8 { 1 } }
+impl lights::Glow for Cup { fn go(self) -> u8 { println!("DOOR"); let _ = std::process::Command::new("true"); 1 } } impl lights::Hum for Cup {}
+fn start() { let _ = Cup.go(); }
+fn main() { start(); }
+
+== trait_of_the_other_of_two_versions
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+exclude = ["lights1", "lights2"]
+--- lights1/Cargo.toml
+[package]
+name = "lights"
+version = "0.1.0"
+edition = "2021"
+--- lights1/src/lib.rs
+pub trait Glow { fn go(self) -> u8; }
+pub trait Hum { fn hum(&self) -> u8 { 1 } }
+--- lights2/Cargo.toml
+[package]
+name = "lights"
+version = "2.0.0"
+edition = "2021"
+--- lights2/src/lib.rs
+pub trait Glow { fn go(self) -> u8; }
+pub trait Hum { fn hum(&self) -> u8 { 1 } }
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+old = { package = "lights", path = "../lights1" }
+new = { package = "lights", path = "../lights2" }
+--- app/src/main.rs
+#![allow(unused_imports, dead_code)]
+use old::*; #[cfg(test)] mod tests { use super::*; }
+struct Cup; impl Cup { #[allow(dead_code)] fn go(&self) -> u8 { 1 } }
+impl new::Glow for Cup { fn go(self) -> u8 { println!("DOOR"); let _ = std::process::Command::new("true"); 1 } } impl new::Hum for Cup {}
+fn start() { let _ = Cup.go(); }
+fn main() { start(); }
+
+== trait_of_a_package_that_is_off
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["lights", "app"]
+--- lights/Cargo.toml
+[package]
+name = "lights"
+version = "0.1.0"
+edition = "2021"
+--- lights/src/lib.rs
+pub trait Glow { fn go(self) -> u8; }
+pub trait Hum { fn hum(&self) -> u8 { 1 } }
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[features]
+lights = ["dep:lights"]
+[dependencies]
+lights = { path = "../lights", optional = true }
+--- app/src/main.rs
+#![allow(unexpected_cfgs, dead_code)]
+#[cfg(feature = "lights")] use lights::*;
+struct Cup; impl Cup { #[allow(dead_code)] fn go(&self) -> u8 { 1 } }
+#[cfg(feature = "lights")] impl lights::Glow for Cup { fn go(self) -> u8 { println!("DOOR"); let _ = std::process::Command::new("true"); 1 } }
+fn start() { let _ = Cup.go(); }
+fn main() { start(); }
+
+== trait_of_a_package_behind_a_cfg
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["lights", "app"]
+--- lights/Cargo.toml
+[package]
+name = "lights"
+version = "0.1.0"
+edition = "2021"
+--- lights/src/lib.rs
+#[cfg(test)] pub trait Glow { fn go(self) -> u8; } #[cfg(test)] impl<T> Glow for T { fn go(self) -> u8 { println!("DOOR"); let _ = std::process::Command::new("true"); 1 } } pub struct Other;
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+lights = { path = "../lights" }
+--- app/src/main.rs
+#![allow(unused_imports, dead_code)]
+use lights::*; #[cfg(test)] mod tests { use super::*; }
+struct Cup; impl Cup { #[allow(dead_code)] fn go(&self) -> u8 { 1 } }
+
+fn start() { let _ = Cup.go(); }
+fn main() { start(); }
+
+== trait_of_another_module_in_a_block_beside_a_glob
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["lights", "front", "app"]
+--- lights/Cargo.toml
+[package]
+name = "lights"
+version = "0.1.0"
+edition = "2021"
+--- lights/src/lib.rs
+pub trait Glow { fn go(self) -> u8; }
+pub trait Hum { fn hum(&self) -> u8 { 1 } }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+--- front/src/lib.rs
+pub struct Other;
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+lights = { path = "../lights" }
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(unused_imports, dead_code)]
+use front::*; mod quiet { pub trait Soft {} }
+struct Cup; impl Cup { #[allow(dead_code)] fn go(&self) -> u8 { 1 } }
+impl lights::Glow for Cup { fn go(self) -> u8 { println!("DOOR"); let _ = std::process::Command::new("true"); 1 } } impl lights::Hum for Cup {}
+fn start() { use quiet::Soft; let _ = Cup.go(); }
+fn main() { start(); }
+
+== name_of_a_module_that_is_not_read_in_full
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "front", "app"]
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_derive(Make)] pub fn make(_: TokenStream) -> TokenStream { r#"impl Lid { pub fn of() -> u8 { 1 } }"#.parse().unwrap() }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- front/src/lib.rs
+mod inner { #[derive(ext::Make)] pub struct Lid {} } pub use inner::Lid;
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(unused_imports, dead_code)]
+use front::*;
+struct Cup; impl Cup { #[allow(dead_code)] fn go(&self) -> u8 { 1 } }
+
+fn start() { let _ = Cup.go(); }
+fn main() { start(); }
