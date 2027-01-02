@@ -30,7 +30,7 @@ pub(super) fn is_path_word(name: &str) -> bool {
     matches!(name, "crate" | "self" | "super")
 }
 
-/// The names that mean something else further in, among the types.
+/// The names that mean something else in front of a glob import, among the types.
 type HiddenNames<'a> = FxHashMap<&'a str, Vec<Hidden>>;
 
 /// What is perhaps not there hides nothing.
@@ -189,18 +189,15 @@ impl<'a> ModuleNames<'a> {
         Ok(TraitsHere::of_both([normal?, test?]))
     }
 
+    /// As in rustc, nothing further in hides a trait that is further out: `traits_in_scope` in `rustc_resolve/src/lib.rs` goes
+    /// through each block and module, and never stops.
     fn traits_of(&'a self, place: Place<'a>) -> Result<TraitsHere, SynParserError> {
         let mut found = TraitsHere::default();
-        let mut hidden = HiddenNames::default();
-        let user = place;
         let mut next = Some(place);
         while let Some(place) = next {
-            let mut seen = FxHashSet::default();
+            let (hidden, mut seen) = (HiddenNames::default(), FxHashSet::default());
             place.add_traits(&[place], &hidden, &mut seen, &mut found)?;
             next = place.outer();
-            if next.is_some() {
-                place.add_own_names(user, &mut hidden)?;
-            }
         }
         found.sort();
         Ok(found)
@@ -245,7 +242,7 @@ impl<'a> Place<'a> {
         Ok(())
     }
 
-    /// `hidden` has the names that mean something else further in.
+    /// `hidden` has the names that hide those of the glob imports on the way here.
     fn add_traits(
         self,
         users: &[Place<'a>],

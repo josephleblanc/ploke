@@ -452,3 +452,15 @@ use_around_a_function_hides_the_attribute_derive	door	main; start; start::<impl 
 use_of_a_package_hides_the_attribute_derive	door	<T as std::ops::Drop>::drop; main; start
 use_in_a_function_hides_a_derive_beside_its_trait	door	main; start; start::<impl std::ops::Drop for T>::drop
 use_below_the_call_hides_an_item	door	<T as std::ops::Drop>::drop; main; start
+p01_trait_struct_inner_fn	door	<u8 as t::Shine>::shine; door; main; start; start::inner
+p01_trait_impl_in_fn	door	<u8 as t::Shine>::shine; door; main; start; start::Shine::go
+p01_trait_in_const_block	door	<u8 as t::Shine>::shine; _::<impl Z>::go; door; main; start
+p01_trait_by_glob_around	door	<u8 as t::Shine>::shine; door; main; start; start::inner
+p01_use_in_block	door	<u8 as t::Shine>::shine; door; main; start; start::inner
+p01_block_around_block	door	<u8 as t::Shine>::shine; door; main; start; start::inner
+p01_trait_of_std	door	<W as std::ops::Add<u8>>::add; door; main; start; start::inner
+p01_trait_in_block_in_front	door	<u8 as start::Shine>::shine; door; main; start; start::inner
+p01_struct_hides_glob_in_module	door	<u8 as t::Shine>::shine; door; main; start; u::go; u::go::inner
+l1_trait_beside_const	door	<u8 as m::Go>::go; door; main; start
+l1_trait_struct_same_block	door	<u8 as t::Shine>::shine; door; main; start
+l1_trait_struct_inner_block	door	<u8 as t::Shine>::shine; door; main; start

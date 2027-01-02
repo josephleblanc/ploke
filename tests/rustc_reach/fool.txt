@@ -12,6 +12,9 @@ asks it of its own graphs instead (`a_target_names_*`, `a_package_counts_only_if
 In the programs `thread_local_*` a `thread_local!` makes a name that something further out has too, and in `use_*` and
 `package_use_*` a procedural macro makes it, in the path of a `use`. rustc takes the one that the macro makes.
 
+The programs `p01_*` to `p16_*` are about what a name means. They have the numbers P1 to P16 of `design-names.md`.
+Those with `l1_` are their neighbours, which were right before too.
+
 == coercion_let
 --- src/main.rs
 struct L; impl std::ops::Deref for L { type Target = u8; fn deref(&self) -> &u8 { door(); &1 } } fn start() { let l = L; let _x: &u8 = &l; }
@@ -8646,3 +8649,119 @@ pub struct T; thread_local!();
 use front::thread_local;
 fn start() { let _t = T; }
 fn main() { start(); }
+
+== p01_trait_struct_inner_fn
+--- src/main.rs
+#![allow(warnings)]
+mod t { pub trait Shine: Sized { fn shine(self) { crate::door() } } impl Shine for u8 {} pub trait Glow { fn shine(&self) {} } impl Glow for u8 {} }
+use t::{Shine, Glow};
+fn start() { struct Shine; fn inner() { 1u8.shine() } inner() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p01_trait_impl_in_fn
+--- src/main.rs
+#![allow(warnings)]
+mod t { pub trait Shine: Sized { fn shine(self) { crate::door() } } impl Shine for u8 {} pub trait Glow { fn shine(&self) {} } impl Glow for u8 {} }
+use t::{Shine, Glow};
+fn start() { struct Shine; impl Shine { fn go(&self) { 1u8.shine() } } Shine.go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p01_trait_in_const_block
+--- src/main.rs
+#![allow(warnings)]
+mod t { pub trait Shine: Sized { fn shine(self) { crate::door() } } impl Shine for u8 {} pub trait Glow { fn shine(&self) {} } impl Glow for u8 {} }
+use t::{Shine, Glow};
+struct Z;
+const _: () = { struct Shine; impl Z { pub fn go() { 1u8.shine() } } };
+fn start() { Z::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p01_trait_by_glob_around
+--- src/main.rs
+#![allow(warnings)]
+mod t { pub trait Shine: Sized { fn shine(self) { crate::door() } } impl Shine for u8 {} pub trait Glow { fn shine(&self) {} } impl Glow for u8 {} }
+use t::*;
+fn start() { struct Shine; fn inner() { 1u8.shine() } inner() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p01_use_in_block
+--- src/main.rs
+#![allow(warnings)]
+mod t { pub trait Shine: Sized { fn shine(self) { crate::door() } } impl Shine for u8 {} pub trait Glow { fn shine(&self) {} } impl Glow for u8 {} }
+use t::{Shine, Glow};
+mod o { pub struct Shine; }
+fn start() { use crate::o::Shine; fn inner() { 1u8.shine() } inner() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p01_block_around_block
+--- src/main.rs
+#![allow(warnings)]
+mod t { pub trait Shine: Sized { fn shine(self) { crate::door() } } impl Shine for u8 {} pub trait Glow { fn shine(&self) {} } impl Glow for u8 {} }
+use t::Glow;
+fn start() { use crate::t::Shine; { struct Shine; fn inner() { 1u8.shine() } inner() } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p01_trait_of_std
+--- src/main.rs
+#![allow(warnings)]
+use std::ops::Add;
+#[derive(Clone, Copy)] struct W;
+impl Add<u8> for W { type Output = (); fn add(self, _: u8) { door() } }
+trait Soft { fn add(&self, _: u8) {} }
+impl Soft for W {}
+fn start() { struct Add; fn inner() { W.add(1) } inner() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p01_trait_in_block_in_front
+--- src/main.rs
+#![allow(warnings)]
+mod t { pub trait Shine: Sized { fn shine(self) { crate::door() } } impl Shine for u8 {} pub trait Glow { fn shine(&self) {} } impl Glow for u8 {} }
+use t::Glow;
+fn start() { trait Shine: Sized { fn shine(self) { crate::door() } } impl Shine for u8 {} fn inner() { 1u8.shine() } inner() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p01_struct_hides_glob_in_module
+--- src/main.rs
+#![allow(warnings)]
+mod t { pub trait Shine: Sized { fn shine(self) { crate::door() } } impl Shine for u8 {} pub trait Glow { fn shine(&self) {} } impl Glow for u8 {} }
+mod u { struct Glow; use crate::t::*; pub fn go() { fn inner() { 1u8.shine() } inner() } }
+fn start() { u::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== l1_trait_beside_const
+--- src/main.rs
+#![allow(warnings)]
+mod m { pub trait Go { fn go(self); } impl Go for u8 { fn go(self) { crate::door() } } }
+use m::*;
+const Go: u8 = 1;
+trait Soft { fn go(&self); } impl Soft for u8 { fn go(&self) {} }
+fn start() { 1u8.go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== l1_trait_struct_same_block
+--- src/main.rs
+#![allow(warnings)]
+mod t { pub trait Shine: Sized { fn shine(self) { crate::door() } } impl Shine for u8 {} pub trait Glow { fn shine(&self) {} } impl Glow for u8 {} }
+use t::{Shine, Glow};
+fn start() { struct Shine; 1u8.shine() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== l1_trait_struct_inner_block
+--- src/main.rs
+#![allow(warnings)]
+mod t { pub trait Shine: Sized { fn shine(self) { crate::door() } } impl Shine for u8 {} pub trait Glow { fn shine(&self) {} } impl Glow for u8 {} }
+use t::{Shine, Glow};
+fn start() { struct Shine; { 1u8.shine() } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
