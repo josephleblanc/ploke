@@ -41,7 +41,7 @@ Ask yourself: "Would a senior engineer say this is overcomplicated?" If yes, sim
 
 When editing existing code:
 - Don't "improve" adjacent code, comments, or formatting.
-- Don't refactor things that aren't broken.
+- Don't refactor things that aren't broken. Code that your change replaces is no such thing: see "Is it there already?".
 - Match existing style, even if you'd do it differently.
 - If you notice unrelated dead code, mention it - don't delete it.
 
@@ -50,6 +50,13 @@ When your changes create orphans:
 - Don't remove pre-existing dead code unless asked.
 
 The test: Every changed line should trace directly to the user's request.
+
+### Is it there already?
+
+Before you add a function or a type, search for code that already answers the same question. Search by what it reads and returns, not only by its name.
+- Say in your report what you found, and whether you extend it, replace it, or add another one, and why.
+- If you replace it, move its callers and delete it. That is part of the task and not a refactoring.
+- If it looks odd or double, look for its reason first (`git log` of the file).
 
 ## 4. Goal-Driven Execution
 
