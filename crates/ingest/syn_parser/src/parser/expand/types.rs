@@ -268,9 +268,13 @@ impl VisitorState {
         };
         let made = self.types.made.get(&index).cloned();
         let made = made.map(|made| {
+            // The places in the type are those of its own text, and that text says where a `$crate` stands.
+            let text = Source::Made(made.text.clone());
+            let source = std::mem::replace(&mut self.source, text);
             let here = std::mem::replace(&mut self.types.here, made.calls.clone());
             let start = std::mem::take(&mut self.text_start);
             let id = get_or_create_type(self, &made.read());
+            self.source = source;
             self.types.here = here;
             self.text_start = start;
             id

@@ -142,12 +142,12 @@ impl Body<'_> {
                 return Err(NotExpanded::Unsure.into());
             }
         }
-        let at_path = |path: &[String]| self.asked(path, None, kind, |found, _| Some(found));
+        let at_path = |path: &[String], home| self.asked(path, home, kind, |found, _| Some(found));
         match home {
-            Some(_) => self.asked(path, home, kind, |found, _| Some(found)),
+            Some(_) => at_path(path, home),
             None => match self.in_blocks((path, kind), here, links, &mut Vec::new(), &at_path)? {
                 Some(found) => Ok(Some(found)),
-                None => at_path(path),
+                None => at_path(path, None),
             },
         }
     }

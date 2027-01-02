@@ -1484,7 +1484,7 @@ impl<'a> Impls<'a> {
                         impls.unread.in_traits.entry(id).or_insert_with(doubt);
                     }
                     // See `traits_at`
-                    MacroCallOwner::Module(_) if item.perhaps_used().is_some() => {}
+                    MacroCallOwner::Module(_) if item.perhaps_used.is_some() => {}
                     MacroCallOwner::Module(_)
                     | MacroCallOwner::Initializer(_)
                     | MacroCallOwner::Code(_) => {

@@ -466,6 +466,52 @@ fn outside(lamp: Lamp) { lamp.area(); }
     assert_eq!(found, wanted);
 }
 
+/// Each way through glob imports can let other names through, and there are far more ways than modules.
+#[test]
+fn many_ways_through_glob_imports_come_to_an_end() {
+    let has_shine = "pub trait Shine { fn shine(&self) {} } impl Shine for crate::Lamp {}";
+    let kinds = |kind| matches!(kind, UseKind::MethodCall | UseKind::Call);
+    // Each of the modules brings the names of all others.
+    let numbers = 0..12;
+    let modules = numbers.clone().map(|number| {
+        let others = numbers.clone().filter(|other| *other != number);
+        let globs: String = others
+            .map(|other| format!("pub use super::m{other}::*; "))
+            .collect();
+        let own = if number == 11 { has_shine } else { "" };
+        format!("pub mod m{number} {{ {globs} pub fn f{number}() {{}} {own} }}\n")
+    });
+    let modules: String = modules.collect();
+    let code =
+        format!("use m0::*;\nfn go() {{ f11(); Lamp.shine(); }} pub struct Lamp;\n{modules}");
+    let found = uses_of_parsed(&parse_in("2021", &code), &code, kinds);
+    assert_eq!(
+        found,
+        ["f11 Call Function@14", "shine MethodCall Method@14"]
+    );
+
+    // Each layer doubles the ways, and each way hides other names. Of so many, not all are followed.
+    for (layers, wanted) in [(3, "Method@6"), (9, "Method@12, ? doubt")] {
+        let layer = |number: usize| {
+            let module = |name: &str| {
+                let next = number + 1;
+                let globs = match next == layers {
+                    true => "pub use crate::last::*;".to_string(),
+                    false => format!("pub use crate::a{next}::*; pub use crate::b{next}::*;"),
+                };
+                format!("pub mod {name}{number} {{ pub struct {name}{number}Own; {globs} }} ")
+            };
+            format!("{}{}\n", module("a"), module("b"))
+        };
+        let modules: String = (0..layers).map(layer).collect();
+        let code = format!(
+            "use a0::*; use b0::*;\nfn go() {{ Lamp.shine(); }} pub struct Lamp;\n{modules}pub mod last {{ {has_shine} }}\n"
+        );
+        let found = uses_of_parsed(&parse_in("2021", &code), &code, kinds);
+        assert_eq!(found, [format!("shine MethodCall {wanted}")], "{layers}");
+    }
+}
+
 /// It is known from the bound of `IntoIter` in `IntoIterator`, and then from that of `I`.
 #[test]
 fn the_items_of_a_bound_are_known() {
