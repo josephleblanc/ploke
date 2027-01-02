@@ -190,9 +190,9 @@ fn header(item: &syn::ItemImpl) -> String {
 }
 
 pub(super) fn compare(only: &[&str]) -> Result<(), XtaskError> {
-    // The library, and its tests too
+    // The library, and all other targets too: ploke reads each
     let script = WRAPPER.replace("    *\" --test \"*) exit 0;;\n", "    *\" --test \"*) ;;\n");
-    let folder = check_workspace("recorded", &script, &["--tests"])?;
+    let folder = check_workspace("recorded", &script, &["--all-targets"])?;
     let root = std::env::current_dir().map_err(|e| failed("this folder", e))?;
     let known = known_packages()?;
     let (mut wrong, mut lines) = (0, Vec::new());
