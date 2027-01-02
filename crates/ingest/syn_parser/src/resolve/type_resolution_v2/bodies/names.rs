@@ -23,8 +23,8 @@ use crate::parser::code::{
 use crate::parser::code::{
     BlockId, Expr, Import, LocalId, MacroRulesId, PathId, PathStart, TypeRef, TypeRefId,
 };
-use crate::parser::nodes::OrdinaryTypeDefId;
-use crate::resolve::unresolved::outside::OutsideGlob;
+use crate::parser::nodes::{OrdinaryTypeDefId, TraitNodeId};
+use crate::resolve::unresolved::{outside::OutsideGlob, traits_here::TraitsHere};
 
 /// What is written and not read.
 pub(super) const UNREAD: Ty = Ty::UNREAD;
@@ -251,6 +251,26 @@ pub(super) struct Scope<'w, 'r, 'a, 'g> {
     /// The traits and bounds that hold for the owner, and for the blocks in it that import something.
     around: OnceCell<Rc<CodeSite<'a>>>,
     inside: RefCell<HashMap<BlockId, Rc<CodeSite<'a>>>>,
+    /// The same for the impls in it that have no node.
+    headers: RefCell<HashMap<*const Item, Rc<CodeSite<'a>>>>,
+}
+
+/// What changes the traits in scope for the code in it.
+#[derive(Clone, Copy)]
+enum InnerSite<'g> {
+    Block(BlockId),
+    /// An impl without a node, with its trait.
+    Impl(&'g Item, Option<PathId>),
+}
+
+/// The traits that something brings into scope.
+#[derive(Default)]
+struct Brought {
+    own: Vec<TraitNodeId>,
+    /// Paths to other packages. Each may be a trait.
+    outside: Vec<OutsidePath>,
+    globs: Vec<OutsideGlob>,
+    in_one: Vec<TraitsHere>,
 }
 
 type Known<T> = Result<T, SynParserError>;
@@ -347,6 +367,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             ribs: Vec::new(),
             around: OnceCell::new(),
             inside: RefCell::default(),
+            headers: RefCell::default(),
         }
     }
 
@@ -359,6 +380,11 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         let colons = matches!(path.start, PathStart::Colons).then_some("");
         let names = path.names.iter().map(|name| self.text(*name));
         colons.into_iter().chain(names).collect()
+    }
+
+    fn names_of(&self, path: &'g Path) -> Vec<String> {
+        let names = self.written(path).into_iter();
+        names.map(str::to_string).collect()
     }
 
     // ---- Where a path ends ----
@@ -908,100 +934,157 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         })
     }
 
-    /// With the traits that the blocks up to the end of `ribs` import.
+    /// With the traits that the blocks up to the end of `ribs` import, and that of the innermost impl around.
     fn site_at(&self, ribs: &[Rib<'g>]) -> Known<Rc<CodeSite<'a>>> {
-        let has_imports = |rib: &Rib<'g>| match rib {
+        let inner_site = |rib: &Rib<'g>| match rib {
             Rib::Block(id) => {
                 let block = &self.code[*id];
-                !block.imports.is_empty() || block.number.is_some()
+                let has_more = !block.imports.is_empty() || block.number.is_some();
+                has_more.then_some(InnerSite::Block(*id))
             }
-            _ => false,
+            Rib::Header(item) => match &item.kind {
+                ItemKind::Impl { of_trait, .. } => Some(InnerSite::Impl(*item, *of_trait)),
+                _ => None,
+            },
+            _ => None,
         };
-        let Some(at) = ribs.iter().rposition(has_imports) else {
+        let mut all = ribs.iter().enumerate().rev();
+        let Some((at, inner)) = all.find_map(|(at, rib)| Some((at, inner_site(rib)?))) else {
             return self.around();
         };
-        let Rib::Block(block) = ribs[at] else {
-            return self.around();
+        let known = match inner {
+            InnerSite::Block(id) => self.inside.borrow().get(&id).cloned(),
+            InnerSite::Impl(item, _) => self
+                .headers
+                .borrow()
+                .get(&std::ptr::from_ref(item))
+                .cloned(),
         };
-        if let Some(known) = self.inside.borrow().get(&block) {
-            return Ok(known.clone());
+        if let Some(known) = known {
+            return Ok(known);
         }
         let around = self.site_at(&ribs[..at])?;
-        let (mut own, mut outside, mut globs) = (Vec::new(), Vec::new(), Vec::new());
-        let mut in_one = Vec::new();
+        let impls = self.names.impls;
+        Ok(match inner {
+            InnerSite::Block(id) => {
+                let Brought {
+                    own,
+                    outside,
+                    globs,
+                    in_one,
+                } = self.brought_by_block(id, &ribs[..=at])?;
+                let site = impls.site_with(&around, &own, &outside, &globs, &in_one);
+                let site = Rc::new(site);
+                self.inside.borrow_mut().insert(id, site.clone());
+                site
+            }
+            InnerSite::Impl(item, of_trait) => {
+                let mut found = Brought::default();
+                if let Some(of_trait) = of_trait {
+                    let of_trait = &self.code[of_trait];
+                    let path = self.names_of(of_trait);
+                    let (asked, first) = ((&path[..], Namespace::Type), of_trait.names.first());
+                    let end = self.find(&ribs[..at], asked, first.copied(), &mut Vec::new())?;
+                    self.add_brought(end, (&path, false), &mut found)?;
+                }
+                let site = impls.site_in_impl(&around, &found.own, &found.outside);
+                let site = Rc::new(site);
+                let mut headers = self.headers.borrow_mut();
+                headers.insert(std::ptr::from_ref(item), site.clone());
+                site
+            }
+        })
+    }
+
+    /// The traits that the items and `use` lines of `block`, the last of `ribs`, bring into scope.
+    fn brought_by_block(&self, block: BlockId, ribs: &[Rib<'g>]) -> Known<Brought> {
+        let mut found = Brought::default();
         if let Some(key) = self.key_of(block) {
-            own.extend(self.names.names.names.traits_of_block(key));
+            let traits = self.names.names.names.traits_of_block(key);
+            found.own.extend(traits);
         }
         for (number, import) in self.code[block].imports.iter().enumerate() {
             let path = self.path_of(import);
-            if import.brings == Brings::All
-                && let Start::Owner(path) = start_in(&ribs[..=at], &path)
+            let is_glob = import.brings == Brings::All;
+            if is_glob
+                && let Start::Owner(path) = start_in(ribs, &path)
+                && let Some(place) = self.module_named(&path)?
             {
-                if let Some(place) = self.module_named(&path)? {
-                    let here = self.names.names.names.traits_at(place)?;
-                    own.extend(here.own);
-                    outside.extend(here.outside.into_iter().map(|(_, path)| path));
-                    globs.extend(here.globs.into_iter().map(|(_, glob)| glob));
-                    // What is perhaps among its names can be any trait.
-                    globs.extend(here.perhaps.map(|_| OutsideGlob::all(path.to_vec())));
-                    in_one.extend(here.in_one.map(|some| *some));
-                    continue;
-                }
+                self.add_module(place, &path, &mut found)?;
+                continue;
             }
             let mut open = vec![(block, number)];
             let asked = (&path[..], Namespace::Type);
-            let mut ends = vec![self.find(&ribs[..=at], asked, None, &mut open)?];
-            while let Some(end) = ends.pop() {
-                match end {
-                    End::Either(all) => ends.extend(all),
-                    End::Own(Importable::Item(PrimaryNodeId::Trait(id))) => own.push(id),
-                    End::Outside(paths) => {
-                        let elsewhere = self.names.elsewhere;
-                        let meant = paths.iter().map(|path| (Some(()), path));
-                        let meant = self.names.impls.can_be_meant(meant);
-                        let paths: Vec<_> = meant.into_iter().cloned().collect();
-                        let is_glob = import.brings == Brings::All;
-                        match elsewhere.item(&paths, Namespace::Type) {
-                            Some(Importable::Item(PrimaryNodeId::Trait(id))) => own.push(id),
-                            Some(Importable::Item(PrimaryNodeId::Module(id))) if is_glob => {
-                                let more = elsewhere.traits_in(id);
-                                own.extend(more.own.into_iter().map(|(_, id)| id));
-                                outside.extend(more.outside.into_iter().map(|(_, path)| path));
-                                globs.extend(more.globs);
-                            }
-                            // It brings in no trait.
-                            Some(_) => {}
-                            None if is_glob => {
-                                globs.extend(paths.into_iter().map(OutsideGlob::all));
-                            }
-                            None => outside.extend(paths),
+            let end = self.find(ribs, asked, None, &mut open)?;
+            self.add_brought(end, (&path, is_glob), &mut found)?;
+        }
+        Ok(found)
+    }
+
+    /// The traits of a module of the package, for a `use path::*`.
+    fn add_module(&self, place: Place<'r>, path: &[String], found: &mut Brought) -> Known<()> {
+        let here = self.names.names.names.traits_at(place)?;
+        found.own.extend(here.own);
+        let outside = here.outside.into_iter().map(|(_, path)| path);
+        found.outside.extend(outside);
+        found
+            .globs
+            .extend(here.globs.into_iter().map(|(_, glob)| glob));
+        // What is perhaps among its names can be any trait.
+        let perhaps = here.perhaps.map(|_| OutsideGlob::all(path.to_vec()));
+        found.globs.extend(perhaps);
+        found.in_one.extend(here.in_one.map(|some| *some));
+        Ok(())
+    }
+
+    /// The traits that come with a `use` of `path`, which leads to `end`, or with `path::*`.
+    fn add_brought(
+        &self,
+        end: End<'g>,
+        (path, is_glob): (&[String], bool),
+        found: &mut Brought,
+    ) -> Known<()> {
+        let mut ends = vec![end];
+        while let Some(end) = ends.pop() {
+            match end {
+                End::Either(all) => ends.extend(all),
+                End::Own(Importable::Item(PrimaryNodeId::Trait(id))) => found.own.push(id),
+                End::Outside(paths) => {
+                    let elsewhere = self.names.elsewhere;
+                    let meant = paths.iter().map(|path| (Some(()), path));
+                    let meant = self.names.impls.can_be_meant(meant);
+                    let paths: Vec<_> = meant.into_iter().cloned().collect();
+                    match elsewhere.item(&paths, Namespace::Type) {
+                        Some(Importable::Item(PrimaryNodeId::Trait(id))) => found.own.push(id),
+                        Some(Importable::Item(PrimaryNodeId::Module(id))) if is_glob => {
+                            let more = elsewhere.traits_in(id);
+                            found.own.extend(more.own.into_iter().map(|(_, id)| id));
+                            let outside = more.outside.into_iter().map(|(_, path)| path);
+                            found.outside.extend(outside);
+                            found.globs.extend(more.globs);
                         }
+                        // It brings in no trait.
+                        Some(_) => {}
+                        None if is_glob => {
+                            let globs = paths.into_iter().map(OutsideGlob::all);
+                            found.globs.extend(globs);
+                        }
+                        None => found.outside.extend(paths),
                     }
-                    End::Own(Importable::Item(PrimaryNodeId::Module(id)))
-                        if import.brings == Brings::All =>
-                    {
-                        let names = &self.names.names.names;
-                        let here = names.traits_at(names.at(id).definition())?;
-                        own.extend(here.own);
-                        outside.extend(here.outside.into_iter().map(|(_, path)| path));
-                        globs.extend(here.globs.into_iter().map(|(_, glob)| glob));
-                        globs.extend(here.perhaps.map(|_| OutsideGlob::all(path.clone())));
-                        in_one.extend(here.in_one.map(|some| *some));
-                    }
-                    // It can be any trait.
-                    end @ End::Gap(_) if !end.is_nothing() => match import.brings {
-                        Brings::All => globs.push(OutsideGlob::all(path.clone())),
-                        _ => outside.push(path.clone()),
-                    },
-                    _ => {}
                 }
+                End::Own(Importable::Item(PrimaryNodeId::Module(id))) if is_glob => {
+                    let place = self.names.names.names.at(id).definition();
+                    self.add_module(place, path, found)?;
+                }
+                // It can be any trait.
+                end @ End::Gap(_) if !end.is_nothing() => match is_glob {
+                    true => found.globs.push(OutsideGlob::all(path.to_vec())),
+                    false => found.outside.push(path.to_vec()),
+                },
+                _ => {}
             }
         }
-        let impls = self.names.impls;
-        let site = impls.site_with(&around, &own, &outside, &globs, &in_one);
-        let site = Rc::new(site);
-        self.inside.borrow_mut().insert(block, site.clone());
-        Ok(site)
+        Ok(())
     }
 
     // ---- Types ----
@@ -1233,11 +1316,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
 
     /// The trait that the first `count` names of `path` are.
     fn trait_at(&self, path: &'g Path, count: usize, subject: &Ty) -> Known<Option<TraitRef>> {
-        let names: Vec<_> = self
-            .written(path)
-            .iter()
-            .map(|name| name.to_string())
-            .collect();
+        let names = self.names_of(path);
         let more = path.names.len() - count;
         let names = &names[..names.len() - more];
         let args = path.args.iter().flatten();
@@ -1355,11 +1434,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
     }
 
     fn end_of(&self, path: &'g Path, namespace: Namespace) -> Known<End<'g>> {
-        let names: Vec<_> = self
-            .written(path)
-            .iter()
-            .map(|name| name.to_string())
-            .collect();
+        let names = self.names_of(path);
         let first = path.names.first().copied();
         let end = self.find(&self.ribs, (&names, namespace), first, &mut Vec::new())?;
         let can_be_built_in = names.len() > 1 || namespace == Namespace::Type;

@@ -464,3 +464,19 @@ p01_struct_hides_glob_in_module	door	<u8 as t::Shine>::shine; door; main; start;
 l1_trait_beside_const	door	<u8 as m::Go>::go; door; main; start
 l1_trait_struct_same_block	door	<u8 as t::Shine>::shine; door; main; start
 l1_trait_struct_inner_block	door	<u8 as t::Shine>::shine; door; main; start
+p02_trait_of_impl_inner_fn	door	<X as m::Shape>::a; <X as m::Shape>::a::inner; <u8 as m::Shape>::b; door; main; start
+p02_trait_of_impl_closure_inner	door	<X as m::Shape>::a; <X as m::Shape>::a::outer; <X as m::Shape>::a::outer::inner; <u8 as m::Shape>::b; door; main; start
+p02_trait_of_impl_in_inner_trait	door	<X as m::Shape>::a; <u8 as <X as m::Shape>::a::L>::go; <u8 as m::Shape>::b; door; main; start
+p02_impl_by_macro_in_fn	door	<u8 as m::Shape>::b; door; main; start; start::<impl m::Shape for X>::a
+p02_impl_in_mod_in_fn	door	<start::i::Y as m::Shape>::a; <u8 as m::Shape>::b; door; main; start
+p02_fn_in_impl_in_mod_in_fn	door	<start::i::Y as m::Shape>::a; <start::i::Y as m::Shape>::a::inner; <u8 as m::Shape>::b; door; main; start
+p02_plain_impl_by_macro_in_trait_impl	door	<X as m::Shape>::a; <X as m::Shape>::a::Y::go; <u8 as m::Soft>::b; door; main; start
+p02_plain_impl_in_mod_in_trait_impl	door	<X as m::Shape>::a; <X as m::Shape>::a::i::Y::go; <u8 as m::Soft>::b; door; main; start
+p02_fn_in_mod_in_trait_impl	door	<X as m::Shape>::a; <X as m::Shape>::a::i::go; <u8 as m::Shape>::b; door; main; start
+p02_const_in_method	door	<X as m::Shape>::a; <X as m::Shape>::a::F::inner; <u8 as m::Shape>::b; door; main; start
+p02_const_of_impl	door	<X as m::Shape>::F::inner; <u8 as m::Shape>::b; door; main; start
+p02_trait_impl_in_trait_impl	door	<<X as m::Shape>::a::Y as m::Hard>::c; <<X as m::Shape>::a::Y as m::Hard>::c::inner; <X as m::Shape>::a; <u8 as m::Hard>::b; door; main; start
+p02_trait_of_std	door	<V as std::io::Write>::flush; <W as std::io::Write>::write; <W as std::io::Write>::write::inner; door; main; start
+p02_method_of_trait_in_trait_impl	door	<X as m::Shape>::a; <X as m::Shape>::a::L::go::inner; <u8 as <X as m::Shape>::a::L>::go; <u8 as m::Shape>::b; door; main; start
+l1_trait_of_impl_body	door	<X as m::Shape>::a; <u8 as m::Shape>::b; door; main; start
+l1_trait_of_impl_not_in_inner_impl	door	<X as m::Shape>::a; <X as m::Shape>::a::Y::go; <u8 as m::Soft>::b; door; main; start

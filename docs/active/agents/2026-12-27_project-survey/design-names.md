@@ -124,7 +124,6 @@ A small model of these modules was compiled: outside of `names`, a call of the s
 
 | # | Program | What ploke does | Step |
 |---|---|---|---|
-| P2 | `impl m::Shape for X { fn a(self) { fn inner() { 1u8.b() } inner() } }`, where only `m::Shape::b` opens the door and `use m::Soft` has another `b`; also in `trait L { fn go() { 1u8.b() } }` in the method | `Shape` is not in scope in `inner` | L1 |
 | P3 | `fn start() { use crate::m::*; 1u8.shine() }`, where `m` has a *private* trait with a harmless `shine` | Takes the private one | L1 |
 | P4 | `use crate::v::*; use crate::m::thing::{self}; thing()` in a function, `m` has a module and a fn `thing`; also `{self as other}`, and `use crate::m::thing::self;` | Takes the fn | L1 |
 | P5, P6 | `mod a { use crate::x::m; pub(crate) use crate::y::*; }`, elsewhere `use crate::a::*; use crate::c::*; m! {}`. Each `m!` makes a `fn go`, that of `c` opens the door. P6: `b::m! {}`, and `a` has a private import `b`, `mod b` or `struct b` | Takes that of `y` | L1 |
@@ -160,7 +159,6 @@ Each leaves ploke working and is one branch. Names after "gone" may not be in th
 - *Fails first:* P12, P13, P14. *Must not change:* several `pub use` lines of one name in `within` (each has its own namespace); `link_code`, which asks one path at a time; the tests `links_between_packages`, `types_between_packages` and `impls_between_packages` of `ploke-db`. New doubts are right only beside something unread: compare the causes in `outside_gap` and `body_outside` for our own workspace. How many there are was not counted. A door behind such a name is then "can't tell" and no longer found, as `Found` there is items or a gap; both are refused.
 
 **L1. Repair what stays anyway.** Six repairs, a commit each.
-- *Traits, P2:* `Impls::site` (`impls/methods.rs`) adds the trait of the `impl` around also for code of items inside of a method, by rule 6.
 - *Globs in code, P3 and P15:* `site_at` asks a new `traits_through(place, asker, hidden)` in place of `traits_at(place)`. It is `add_traits` for that module, with the function as the one that looks, and with the types, traits and modules that the block has itself: items with and without a node, and what its `use` lines bring by name. If the block only *perhaps* has the name, the trait goes to `TraitsHere::perhaps`.
 - *Ways through globs, P16:* `seen` in `lookup_once` and `add_traits` holds the imports on the way from the asker to here, and is taken back on return. It only stops circles. If that is too slow: remember each glob with the innermost module around all that look through it, as `pub(in m)` asks no more than that (a guess).
 - *`self`, P4:* `Import` in code says "only the type", as `ImportNode::is_self_import` does. `imports()` (`code/lower.rs`) sets it with and without braces and with `as`; `in_ribs` skips such an import for values and macros. *Macros, P5 and P6:* in `macro_in` and `module_in` (`expand/names.rs`) a name that the asker may not see stops the globs, and is "not yet" while files are being read. For `macro_in` only if it leads to a macro, for `module_in` only to a module or type. `Contents` has no types yet: it gets their names.

@@ -8765,3 +8765,181 @@ use t::{Shine, Glow};
 fn start() { struct Shine; { 1u8.shine() } }
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
+
+== p02_trait_of_impl_inner_fn
+--- src/main.rs
+#![allow(warnings)]
+mod m { pub trait Shape: Sized { fn a(self); fn b(self) {} } pub trait Soft { fn b(&self) {} } impl Soft for u8 {} impl Shape for u8 { fn a(self) {} fn b(self) { crate::door() } } }
+use m::Soft;
+struct X;
+impl m::Shape for X { fn a(self) { fn inner() { 1u8.b() } inner() } }
+fn start() { use m::Shape; X.a() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p02_trait_of_impl_closure_inner
+--- src/main.rs
+#![allow(warnings)]
+mod m { pub trait Shape: Sized { fn a(self); fn b(self) { crate::door() } } pub trait Soft { fn b(&self) {  } } impl Soft for u8 {} impl Shape for u8 { fn a(self) {} } }
+use m::Soft;
+struct X;
+impl m::Shape for X { fn a(self) { { fn outer() { fn inner() { 1u8.b() } inner() } outer() } } }
+fn start() { m::Shape::a(X) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p02_trait_of_impl_in_inner_trait
+--- src/main.rs
+#![allow(warnings)]
+mod m { pub trait Shape: Sized { fn a(self); fn b(self) { crate::door() } } pub trait Soft { fn b(&self) {  } } impl Soft for u8 {} impl Shape for u8 { fn a(self) {} } }
+use m::Soft;
+struct X;
+impl m::Shape for X { fn a(self) { trait L { fn go() { 1u8.b() } } impl L for u8 {} <u8 as L>::go() } }
+fn start() { m::Shape::a(X) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p02_impl_by_macro_in_fn
+--- src/main.rs
+#![allow(warnings)]
+mod m { pub trait Shape: Sized { fn a(self); fn b(self) { crate::door() } } pub trait Soft { fn b(&self) {} } impl Soft for u8 {} impl Shape for u8 { fn a(self) {} } }
+use m::Soft;
+struct X;
+macro_rules! mk { () => { impl m::Shape for X { fn a(self) { 1u8.b() } } } }
+fn start() { mk!(); m::Shape::a(X) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p02_impl_in_mod_in_fn
+--- src/main.rs
+#![allow(warnings)]
+mod m { pub trait Shape: Sized { fn a(self); fn b(self) { crate::door() } } pub trait Soft { fn b(&self) {} } impl Soft for u8 {} impl Shape for u8 { fn a(self) {} } }
+use m::Soft;
+struct X;
+fn start() { mod i { pub struct Y; impl crate::m::Shape for Y { fn a(self) { use crate::m::Soft; 1u8.b() } } } m::Shape::a(i::Y) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p02_fn_in_impl_in_mod_in_fn
+--- src/main.rs
+#![allow(warnings)]
+mod m { pub trait Shape: Sized { fn a(self); fn b(self) { crate::door() } } pub trait Soft { fn b(&self) {} } impl Soft for u8 {} impl Shape for u8 { fn a(self) {} } }
+use m::Soft;
+struct X;
+fn start() { mod i { pub struct Y; impl crate::m::Shape for Y { fn a(self) { use crate::m::Soft; fn inner() { 1u8.b() } inner() } } } m::Shape::a(i::Y) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p02_plain_impl_by_macro_in_trait_impl
+--- src/main.rs
+#![allow(warnings)]
+mod m { pub trait Shape: Sized { fn a(self); fn b(self) {} } pub trait Soft { fn b(&self) { crate::door() } } impl Soft for u8 {} impl Shape for u8 { fn a(self) {} } }
+use m::Soft;
+struct X;
+macro_rules! mk { ($y:ident) => { impl $y { fn go() { 1u8.b() } } } }
+impl m::Shape for X { fn a(self) { struct Y; mk!(Y); Y::go() } }
+fn start() { m::Shape::a(X) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p02_plain_impl_in_mod_in_trait_impl
+--- src/main.rs
+#![allow(warnings)]
+mod m { pub trait Shape: Sized { fn a(self); fn b(self) {} } pub trait Soft { fn b(&self) { crate::door() } } impl Soft for u8 {} impl Shape for u8 { fn a(self) {} } }
+use m::Soft;
+struct X;
+impl m::Shape for X { fn a(self) { mod i { use crate::m::Soft; pub struct Y; impl Y { pub fn go() { 1u8.b() } } } i::Y::go() } }
+fn start() { m::Shape::a(X) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p02_fn_in_mod_in_trait_impl
+--- src/main.rs
+#![allow(warnings)]
+mod m { pub trait Shape: Sized { fn a(self); fn b(self) { crate::door() } } pub trait Soft { fn b(&self) {} } impl Soft for u8 {} impl Shape for u8 { fn a(self) {} } }
+use m::Soft;
+struct X;
+impl m::Shape for X { fn a(self) { mod i { use crate::m::Soft; pub fn go() { 1u8.b() } } i::go() } }
+fn start() { m::Shape::a(X) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p02_const_in_method
+--- src/main.rs
+#![allow(warnings)]
+mod m { pub trait Shape: Sized { fn a(self); fn b(self) { crate::door() } } pub trait Soft { fn b(&self) {} } impl Soft for u8 {} impl Shape for u8 { fn a(self) {} } }
+use m::Soft;
+struct X;
+impl m::Shape for X { fn a(self) { const F: fn() = { fn inner() { 1u8.b() } inner }; F() } }
+fn start() { m::Shape::a(X) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p02_const_of_impl
+--- src/main.rs
+#![allow(warnings)]
+mod m { pub trait Shape: Sized { const F: fn(); fn b(self) { crate::door() } } pub trait Soft { fn b(&self) {} } impl Soft for u8 {} impl Shape for u8 { const F: fn() = crate::none; } }
+use m::Soft;
+fn none() {}
+struct X;
+impl m::Shape for X { const F: fn() = { fn inner() { 1u8.b() } inner }; }
+fn start() { (<X as m::Shape>::F)() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p02_trait_impl_in_trait_impl
+--- src/main.rs
+#![allow(warnings)]
+mod m { pub trait Shape: Sized { fn a(self); fn b(self) {} } pub trait Hard: Sized { fn c(self); fn b(self) { crate::door() } } pub trait Soft { fn b(&self) {} } impl Soft for u8 {} impl Shape for u8 { fn a(self) {} } impl Hard for u8 { fn c(self) {} } }
+use m::Soft;
+struct X;
+impl m::Shape for X { fn a(self) { struct Y; impl m::Hard for Y { fn c(self) { fn inner() { 1u8.b() } inner() } } m::Hard::c(Y) } }
+fn start() { m::Shape::a(X) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p02_trait_of_std
+--- src/main.rs
+#![allow(warnings)]
+struct W;
+impl std::io::Write for W { fn write(&mut self, _: &[u8]) -> std::io::Result<usize> { fn inner() { let _ = V.flush(); } inner(); Ok(0) } fn flush(&mut self) -> std::io::Result<()> { Ok(()) } }
+struct V;
+impl std::io::Write for V { fn write(&mut self, _: &[u8]) -> std::io::Result<usize> { Ok(0) } fn flush(&mut self) -> std::io::Result<()> { door(); Ok(()) } }
+trait Soft { fn flush(self); }
+impl Soft for &&mut V { fn flush(self) {} }
+fn start() { let _ = std::io::Write::write(&mut W, b""); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p02_method_of_trait_in_trait_impl
+--- src/main.rs
+#![allow(warnings)]
+mod m { pub trait Shape: Sized { fn a(self); fn b(self) { crate::door() } } pub trait Soft { fn b(&self) {} } impl Soft for u8 {} impl Shape for u8 { fn a(self) {} } }
+use m::Soft;
+struct X;
+impl m::Shape for X { fn a(self) { trait L { fn go() { fn inner() { 1u8.b() } inner() } } impl L for u8 {} <u8 as L>::go() } }
+fn start() { m::Shape::a(X) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== l1_trait_of_impl_body
+--- src/main.rs
+#![allow(warnings)]
+mod m { pub trait Shape: Sized { fn a(self); fn b(self) {} } pub trait Soft { fn b(&self) {} } impl Soft for u8 {} impl Shape for u8 { fn a(self) {} fn b(self) { crate::door() } } }
+use m::Soft;
+struct X;
+impl m::Shape for X { fn a(self) { 1u8.b() } }
+fn start() { use m::Shape; X.a() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== l1_trait_of_impl_not_in_inner_impl
+--- src/main.rs
+#![allow(warnings)]
+mod m { pub trait Shape: Sized { fn a(self); fn b(self) {  } } pub trait Soft { fn b(&self) { crate::door() } } impl Soft for u8 {} impl Shape for u8 { fn a(self) {} } }
+use m::Soft;
+struct X;
+impl m::Shape for X { fn a(self) { struct Y; impl Y { fn go() { 1u8.b() } } Y::go() } }
+fn start() { m::Shape::a(X) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
