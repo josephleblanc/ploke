@@ -1515,16 +1515,18 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         Ok(found)
     }
 
-    /// `N` in `Lamp<N>` reads like a type, and only the parameter of `Lamp` says what it is.
+    /// `N` in `Lamp<N>` reads like a type, and only the parameter of `Lamp` says what it is. A path of two words is a type.
     fn type_or_constant(&self, id: TypeRefId) -> Known<WrittenArg> {
         let ty = self.type_of(id)?;
         let place = OpenId::InCode(CodePlace::Type(id));
         Ok(match &self.code[id] {
             TypeRef::Infer => WrittenArg::hole(ty, place),
-            TypeRef::Path(path) => match self.constant_of(&self.code[*path], place)? {
-                Some(value) => WrittenArg::path(ty, value, place),
-                None => WrittenArg::of_type(ty, place),
-            },
+            TypeRef::Path(path) if self.code[*path].names.len() == 1 => {
+                match self.constant_of(&self.code[*path], place)? {
+                    Some(value) => WrittenArg::path(ty, value, place),
+                    None => WrittenArg::of_type(ty, place),
+                }
+            }
             _ => WrittenArg::of_type(ty, place),
         })
     }

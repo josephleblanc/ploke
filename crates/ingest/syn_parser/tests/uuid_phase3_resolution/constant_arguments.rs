@@ -1,6 +1,8 @@
 //! A constant as an argument of a type: section 12 of `design-outside-signatures.md`. rustc is asked the same.
 
-use super::impls_of_type::compare_with_reasons;
+use syn_parser::resolve::impls::{Arg, Ty};
+
+use super::impls_of_type::{compare_with_reasons, impls, item, parse};
 
 const LIB: &str = "#![allow(overflowing_literals)]
 pub trait Tr {} pub trait Of<const N: usize> {}
@@ -182,4 +184,33 @@ fn a_text_with_a_macro_is_never_the_same() {
         "A<{ { let n = line!(); n as usize } }>: Row<A<{ { let n = line!(); n as usize } }>>",
     ];
     compare_with_reasons(&lib, &asked.map(|asked| (asked, CONSTANTS)));
+}
+
+/// If nobody has read the package of the type, one word can be a constant, unless it is a type of ours. A path of two words
+/// is a type for rustc (`visit_generic_arg`, `rustc_resolve/src/late.rs`).
+#[test]
+fn only_one_word_can_be_a_constant() {
+    for (argument, is_type) in [
+        ("Lamp", true),
+        ("http::uri::Uri", true),
+        ("Vec<u8>", true),
+        ("&'static Uri", true),
+        ("Uri", false),
+    ] {
+        let lib =
+            format!("use http::Uri; pub struct Lamp; pub type Asked = http::Request<{argument}>;");
+        let (graph, trees) = parse(&lib);
+        let asked = impls(&graph, &trees)
+            .type_of(item(&graph, "Asked"))
+            .expect("type");
+        let Ty::Outside { args, .. } = &asked else {
+            panic!("{argument}: {asked:?}");
+        };
+        let found = match &args[..] {
+            [Arg::Type(_)] => true,
+            [Arg::Open(Some(_))] => false,
+            other => panic!("{argument}: {other:?}"),
+        };
+        assert_eq!(found, is_type, "{argument}");
+    }
 }

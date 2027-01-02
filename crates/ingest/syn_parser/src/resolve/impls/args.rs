@@ -276,7 +276,7 @@ impl WrittenArg {
         Self { form, place }
     }
 
-    /// A path without arguments.
+    /// One word without arguments.
     pub(crate) fn path(ty: Ty, value: Const, place: OpenId) -> Self {
         let form = Form::Path(ty, value);
         Self { form, place }

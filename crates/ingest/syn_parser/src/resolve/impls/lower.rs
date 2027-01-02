@@ -1337,10 +1337,11 @@ impl<'a> Links<'a> {
         let at = ConstPlace::Word(any);
         let ty = self.lower(id, place)?;
         let mut node = self.node(id)?;
-        // With a link it is a type.
+        // With a link it is a type, and so is a path of two words (`visit_generic_arg`, `rustc_resolve/src/late.rs`).
         if let TypeNode::Named(own) = node
             && self.unlinked.contains_key(&any)
             && own.qualifier.is_none()
+            && own.path.len() == 1
             && own.args.is_empty()
         {
             let value = self.const_at(&own.path, at, place);

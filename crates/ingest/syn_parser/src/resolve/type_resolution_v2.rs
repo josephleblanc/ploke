@@ -2275,6 +2275,7 @@ impl<'a> TypeTreeRelationIter<'a, '_> {
         };
         if let TypeNode::Named(node) = resolver.type_node(source)?
             && node.qualifier.is_none()
+            && node.path.len() == 1
             && node.args.is_empty()
             && !matches!(missed.cause, Cause::Builtin)
         {

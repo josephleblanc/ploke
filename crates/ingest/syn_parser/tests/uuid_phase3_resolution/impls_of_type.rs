@@ -35,7 +35,7 @@ pub(super) fn parse_files(
 }
 
 /// The item `name`, also if it is an alias.
-fn item(graph: &ParsedCodeGraph, name: &str) -> OrdinaryTypeDefId {
+pub(super) fn item(graph: &ParsedCodeGraph, name: &str) -> OrdinaryTypeDefId {
     let mut items = graph.defined_types().iter().filter_map(|node| match node {
         TypeDefNode::Struct(node) if node.name == name => Some(OrdinaryTypeDefId::from(node.id)),
         TypeDefNode::TypeAlias(node) if node.name == name => Some(node.id.into()),
