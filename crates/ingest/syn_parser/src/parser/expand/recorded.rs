@@ -189,7 +189,8 @@ pub(super) struct FromRecord {
 impl FromRecord {
     /// For the derive with this number among those of an item. `None` if nothing is recorded for it.
     ///
-    /// A record counts for one version of the package, and only if it is the one of the build.
+    /// A record counts for one version of the package. If it is not known which one the build has, the record says it, if it has
+    /// the macro of one alone.
     pub(super) fn find(
         records: &CallerRecords,
         meant: &Result<BuiltinDerive, Elsewhere>,
@@ -201,7 +202,7 @@ impl FromRecord {
         let Err(Elsewhere::Procedural {
             package,
             name,
-            is_guess: false,
+            is_guess,
             helpers: _,
             is_compared: _,
         }) = meant
@@ -215,7 +216,12 @@ impl FromRecord {
         let caller = own.map_or(file, |own| marks[own].edition);
         Some(
             match records.find(RecordedKind::Derive, package, name, &[&item]) {
-                Recorded::Once(record, edition) => {
+                Recorded::Once { is_only: false, .. } if *is_guess => return None,
+                Recorded::Once {
+                    call: record,
+                    edition,
+                    is_only: _,
+                } => {
                     let edition = edition_of(edition);
                     let mut marks = marks.clone();
                     marks.push(ItemMark { call, edition });

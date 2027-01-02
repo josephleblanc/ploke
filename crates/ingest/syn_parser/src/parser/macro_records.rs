@@ -7,6 +7,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::io;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use cargo_toml::Edition;
@@ -236,10 +237,8 @@ pub(crate) enum RecordedKind {
 
 impl RecordedKind {
     /// As the recorder writes it.
-    fn text(self) -> &'static str {
-        match self {
-            Self::Derive => "derive",
-        }
+    fn read(text: &str) -> Option<Self> {
+        (text == "derive").then_some(Self::Derive)
     }
 }
 
@@ -247,16 +246,30 @@ impl RecordedKind {
 #[derive(Debug, Default)]
 pub(crate) struct CallerRecords {
     text: String,
-    /// By the line that names the macro and the hash of [`RecordedCall::key`].
-    places: HashMap<(String, FileHash), Vec<std::ops::Range<usize>>>,
+    /// By the macro and the hash of [`RecordedCall::key`].
+    places: Places,
     editions: HashMap<String, Edition>,
+}
+
+/// Where a call is in the text.
+#[derive(Debug)]
+struct Place {
+    /// The package that has the macro, by name and version.
+    package: String,
+    bytes: Range<usize>,
 }
 
 /// What the records say of a call.
 #[derive(Debug)]
 pub(crate) enum Recorded {
-    /// With the edition of the macro.
-    Once(RecordedCall, Edition),
+    Once {
+        call: RecordedCall,
+        /// That of the macro.
+        edition: Edition,
+        /// Whether no other package, and no other version of this one, has a macro of this name that got the same input. Then it is
+        /// the one that was called, whoever asks.
+        is_only: bool,
+    },
     /// The same input, and more than one output.
     Differs,
     /// The macro was not asked this, or what it was asked does not count any more.
@@ -269,28 +282,9 @@ const END: &str = "\nEND\n";
 impl CallerRecords {
     /// A file that is not as the recorder writes it has no records.
     fn read(text: String, macros: &BTreeMap<String, MacroSource>) -> Self {
-        let mut places: HashMap<_, Vec<_>> = HashMap::new();
-        let mut at = 0;
-        while at < text.len() {
-            let rest = &text[at..];
-            let Some((head, length)) = rest.split_once('\n').zip(rest.find(END)) else {
-                return Self::default();
-            };
-            let Some(name) = head.0.strip_prefix(CALL) else {
-                return Self::default();
-            };
-            let range = at + head.0.len() + 1..at + length;
-            at += length + END.len();
-            let Ok(call) = RecordedCall::read(text[range.clone()].lines()) else {
-                return Self::default();
-            };
-            let package = name.split('\t').next().unwrap_or_default();
-            if macros.contains_key(package) {
-                let key = FileHash::from_bytes(call.key().as_bytes());
-                let same = places.entry((name.to_string(), key)).or_default();
-                same.push(range);
-            }
-        }
+        let Some(places) = places_in(&text) else {
+            return Self::default();
+        };
         let editions = macros.iter();
         let editions = editions.map(|(name, source)| (name.clone(), source.edition));
         Self {
@@ -309,21 +303,103 @@ impl CallerRecords {
         inputs: &[&Tokens],
     ) -> Recorded {
         let key = key_of(inputs);
-        let place = (
-            format!("{package}\t{}\t{name}", kind.text()),
-            FileHash::from_bytes(key.as_bytes()),
-        );
-        let same = self.places.get(&place).into_iter().flatten();
-        let mut same = same.map(|range| {
-            let call = RecordedCall::read(self.text[range.clone()].lines());
-            call.expect("it was read before")
-        });
-        let Some(first) = same.next().filter(|first| first.key() == key) else {
+        let asked = (kind, name.to_string(), FileHash::from_bytes(key.as_bytes()));
+        let (Some(same), Some(edition)) = (self.places.get(&asked), self.editions.get(package))
+        else {
             return Recorded::Nothing;
         };
-        match same.all(|other| other == first) {
-            true => Recorded::Once(first, self.editions[package]),
+        let (own, others): (Vec<_>, Vec<_>) = same.iter().partition(|it| it.package == package);
+        let mut own = own.into_iter().map(|place| {
+            let call = RecordedCall::read(self.text[place.bytes.clone()].lines());
+            call.expect("it was read before")
+        });
+        let Some(first) = own.next().filter(|first| first.key() == key) else {
+            return Recorded::Nothing;
+        };
+        match own.all(|other| other == first) {
+            true => Recorded::Once {
+                call: first,
+                edition: *edition,
+                is_only: others.is_empty(),
+            },
             false => Recorded::Differs,
         }
+    }
+}
+
+type Places = HashMap<(RecordedKind, String, FileHash), Vec<Place>>;
+
+fn places_in(text: &str) -> Option<Places> {
+    let mut places = Places::new();
+    let mut at = 0;
+    while at < text.len() {
+        let rest = &text[at..];
+        let (head, _) = rest.split_once('\n')?;
+        let length = rest.find(END)?;
+        let words: Vec<_> = head.strip_prefix(CALL)?.split('\t').collect();
+        let [package, kind, name] = words[..] else {
+            return None;
+        };
+        let bytes = at + head.len() + 1..at + length;
+        at += length + END.len();
+        let call = RecordedCall::read(text[bytes.clone()].lines()).ok()?;
+        if let Some(kind) = RecordedKind::read(kind) {
+            let key = FileHash::from_bytes(call.key().as_bytes());
+            let same = places.entry((kind, name.to_string(), key)).or_default();
+            same.push(Place {
+                package: package.to_string(),
+                bytes,
+            });
+        }
+    }
+    Some(places)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What is said of `Make` of `package` with the input `a`: what it made, and whether only this package was asked.
+    fn said(calls: &[[&str; 3]], package: &str) -> String {
+        let calls = calls.iter().map(|[package, name, lines]| {
+            format!("CALL\t{package}\tderive\t{name}\n{lines}\nEND\n")
+        });
+        let known = ["make 1.0.0", "make 2.0.0"].map(|name| {
+            let source = MacroSource::download(Edition::E2021);
+            (name.to_string(), source)
+        });
+        let records = CallerRecords::read(calls.collect(), &BTreeMap::from(known));
+        let input = Tokens::made("a").expect("a token");
+        match records.find(RecordedKind::Derive, package, "Make", &[&input]) {
+            Recorded::Once { call, is_only, .. } => {
+                let made = call.answer(&[&input], Default::default(), Default::default());
+                format!("{} {is_only}", made.expect("tokens").text())
+            }
+            Recorded::Differs => "differs".to_string(),
+            Recorded::Nothing => "nothing".to_string(),
+        }
+    }
+
+    #[test]
+    fn a_record_answers_for_one_macro_and_one_input() {
+        let one = ["make 1.0.0", "Make", "IN\ni a\nOUT\nc i x"];
+        let other = ["make 2.0.0", "Make", "IN\ni a\nOUT\nc i y"];
+        let first = "make 1.0.0";
+        assert_eq!(said(&[one], first), "x true");
+        assert_eq!(said(&[one, one], first), "x true");
+        // Who is not sure of the version takes none then.
+        assert_eq!(said(&[one, other], first), "x false");
+        assert_eq!(said(&[other], first), "nothing");
+        let second = ["make 1.0.0", "Make", "IN\ni a\nOUT\nc i z"];
+        assert_eq!(said(&[one, second], first), "differs");
+        let name = ["make 1.0.0", "Other", "IN\ni a\nOUT\nc i x"];
+        let input = ["make 1.0.0", "Make", "IN\ni b\nOUT\nc i x"];
+        assert_eq!(said(&[name, input], first), "nothing");
+        // Its source has changed, so it is not among those that are known.
+        let gone = ["make 3.0.0", "Make", "IN\ni a\nOUT\nc i x"];
+        assert_eq!(said(&[gone], "make 3.0.0"), "nothing");
+        // One call that nobody wrote, and the file says nothing any more.
+        let wrong = ["make 1.0.0", "Make", "IN\ni a\nOUT\ni x"];
+        assert_eq!(said(&[one, wrong], first), "nothing");
     }
 }
