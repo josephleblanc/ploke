@@ -89,7 +89,6 @@ impl<'a> Impls<'a> {
         let mut ran = Ran::default();
         let (mut kept, mut given_away) = (Vec::new(), Vec::new());
         let mut seen = HashSet::new();
-        let is_known = |arg: &StepArg| !matches!(arg, StepArg::Is(arg) if has_vars(arg));
         let given = given.into_iter().map(|arg| arg.filter(is_known));
         let mut next = vec![(item, given.collect::<Given>())];
         while let Some((item, given)) = next.pop() {
@@ -125,31 +124,33 @@ impl<'a> Impls<'a> {
             }
             let asked = |ty: &Ty| asked(&scheme.params, &given, ty);
             for step in steps {
+                let is_given = matches!(step, Step::DropGiven(_));
                 match step {
                     Step::Call(item, args) => {
-                        let args = args.iter().map(|arg| match arg {
-                            StepArg::Is(Arg::Type(ty)) => asked(ty),
-                            StepArg::Is(Arg::Const(value)) => {
-                                asked_const(&scheme.params, &given, value)
-                            }
-                            StepArg::Function => Some(StepArg::Function),
-                        });
+                        let args = args
+                            .iter()
+                            .map(|arg| asked_arg(&scheme.params, &given, arg));
                         next.push((*item, args.collect()));
                     }
                     Step::Value(ty) => match asked(ty) {
                         // Its code counts where it stands or is named.
-                        Some(StepArg::Function) => {}
-                        Some(StepArg::Is(Arg::Type(ty))) if is_function(&ty) => {}
+                        Some(StepArg::Function | StepArg::Closure(_)) => {}
+                        Some(StepArg::Is(Arg::Type(ty))) if is_code(&ty) => {}
                         _ => return Ok(None),
                     },
-                    Step::Drop(ty) | Step::DropGiven(ty) => match asked(ty) {
-                        Some(StepArg::Function) => {}
-                        Some(StepArg::Is(Arg::Type(ty))) => match step {
-                            Step::Drop(_) => kept.push(ty),
-                            _ => given_away.push(ty),
-                        },
-                        _ => return Ok(None),
-                    },
+                    Step::Drop(ty) | Step::DropGiven(ty) => {
+                        // A function holds nothing. A closure drops what it holds, and a type is dropped as itself.
+                        let types = match asked(ty) {
+                            Some(StepArg::Function) => Vec::new(),
+                            Some(StepArg::Closure(held)) => StepArg::held_types(&held),
+                            Some(StepArg::Is(Arg::Type(ty))) => vec![ty],
+                            _ => return Ok(None),
+                        };
+                        match is_given {
+                            true => given_away.extend(types),
+                            false => kept.extend(types),
+                        }
+                    }
                 }
             }
         }
@@ -188,7 +189,8 @@ impl<'a> Impls<'a> {
         };
         let is_known = |arg: &Option<StepArg>| match arg {
             Some(StepArg::Is(arg)) => Some(arg.clone()),
-            Some(StepArg::Function) | None => None,
+            // A closure is no type that a trait could be for: its code counts where it stands.
+            Some(StepArg::Function | StepArg::Closure(_)) | None => None,
         };
         let of_trait: Option<Vec<_>> = of_trait.iter().map(is_known).collect();
         let Some((Arg::Type(subject), args)) = of_trait
@@ -342,15 +344,43 @@ fn add(methods: &mut Vec<Method>, method: Method) {
     }
 }
 
+/// The argument `arg` of a step, for who uses the function with `given`. `None` if it has a part that is not known.
+fn asked_arg(params: &[Arg], given: &Given, arg: &StepArg) -> Option<StepArg> {
+    Some(match arg {
+        StepArg::Is(Arg::Type(ty)) => asked(params, given, ty)?,
+        StepArg::Is(Arg::Const(value)) => asked_const(params, given, value)?,
+        StepArg::Function => StepArg::Function,
+        StepArg::Closure(held) => {
+            let parts = held.iter().map(|part| asked_arg(params, given, part));
+            StepArg::Closure(parts.collect::<Option<_>>()?)
+        }
+    })
+}
+
 /// The type `ty` of a step, for who uses the function with `given`. `None` if it has a part that is not known.
 fn asked(params: &[Arg], given: &Given, ty: &Ty) -> Option<StepArg> {
-    let mut params_of = params.iter();
-    if let Some(at) = params_of.position(|own| matches!(own, Arg::Type(own) if own == ty)) {
+    if let Some(at) = params
+        .iter()
+        .position(|own| matches!(own, Arg::Type(own) if own == ty))
+    {
         return given[at].clone();
     }
+    asked_ty(params, given, ty).map(|ty| StepArg::Is(Arg::Type(ty)))
+}
+
+fn asked_ty(params: &[Arg], given: &Given, ty: &Ty) -> Option<Ty> {
     let is_lost = Cell::new(false);
     let ty = ty.replace(&|leaf| put_in(params, given, &leaf, &is_lost));
-    (!is_lost.get()).then_some(StepArg::Is(Arg::Type(ty)))
+    (!is_lost.get()).then_some(ty)
+}
+
+/// Whether all the parts of the argument are known, so that the question has an answer.
+fn is_known(arg: &StepArg) -> bool {
+    match arg {
+        StepArg::Is(arg) => !has_vars(arg),
+        StepArg::Function => true,
+        StepArg::Closure(held) => held.iter().all(is_known),
+    }
 }
 
 fn asked_const(params: &[Arg], given: &Given, value: &Const) -> Option<StepArg> {
@@ -364,6 +394,9 @@ fn put_in(params: &[Arg], given: &Given, leaf: &Leaf<'_>, is_lost: &Cell<bool>) 
     let of = (params.chunks(1)).position(|own| put_for(own, own, leaf).is_some())?;
     match &given[of] {
         Some(StepArg::Is(value)) => Some(value.clone()),
+        // A closure inside a type is dropped as what it holds, and nothing else can be asked of it there: who calls it
+        // finds a tuple, which is no function (`Step::Value`), and so the call stays open.
+        Some(StepArg::Closure(held)) => Some(Arg::Type(Ty::Tuple(StepArg::held_types(held)))),
         Some(StepArg::Function) | None => {
             is_lost.set(true);
             None
@@ -378,10 +411,11 @@ fn has_vars(arg: &Arg) -> bool {
     }
 }
 
-/// Whether a value of this type is a function or closure of this package, or a reference to one.
-fn is_function(ty: &Ty) -> bool {
+/// Whether a value of this type is a function or closure of this package, or a reference to one: its code counts where it
+/// stands.
+fn is_code(ty: &Ty) -> bool {
     match ty {
-        Ty::Reference(_, inner) => is_function(inner),
+        Ty::Reference(_, inner) => is_code(inner),
         Ty::Code(own) => matches!(own.id.of, CodeOf::Closure | CodeOf::Function { .. }),
         _ => false,
     }

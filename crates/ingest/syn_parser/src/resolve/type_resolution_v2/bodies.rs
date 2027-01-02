@@ -40,7 +40,7 @@ use elsewhere::Elsewhere;
 use names::{Names, Site, Values};
 pub use std_runs::StdRuns;
 pub(in crate::resolve) use steps::CodeStep;
-pub use types::{CodeTypes, HandedOver, Rule, Rules, TypeGap, ValueCall};
+pub use types::{CodeTypes, HandedOver, Rule, Rules, TypeGap, Unknown, ValueCall};
 
 /// What the code of one owner names.
 #[derive(Debug, Clone)]

@@ -19,7 +19,7 @@ use syn_parser::resolve::type_resolution_v2::bodies::{
 };
 use syn_parser::{ParseWorkspaceConfig, ParsedCrate, parse_workspace_with_packages};
 
-use super::Types;
+use super::{Causes, Told, Types};
 use crate::XtaskError;
 use crate::compare_rustc::failed;
 use crate::scripts::Scripts;
@@ -49,7 +49,11 @@ pub(super) struct Calls {
 }
 
 impl Calls {
-    fn of(packages: &[ParsedCrate]) -> Result<Self, XtaskError> {
+    fn of(
+        packages: &[ParsedCrate],
+        root: &Path,
+        mut told: Option<(&mut Causes, &mut Causes)>,
+    ) -> Result<Self, XtaskError> {
         let mut calls = Self::default();
         for package in packages {
             let output = &package.parser_output;
@@ -58,13 +62,25 @@ impl Calls {
             let graph = graph.ok_or_else(|| failed(name, "no graph"))?;
             let found = resolve_types_and_bodies(graph, &output.module_trees);
             let (_, code) = found.map_err(|e| failed(name, e))?;
-            calls.add(&code, graph, name);
+            let mut told = told
+                .as_mut()
+                .map(|(calls, erased)| Told::new(root, graph, &output.module_trees, calls, erased));
+            calls.add(&code, graph, name, told.as_mut());
         }
         Ok(calls)
     }
 
-    pub(super) fn add(&mut self, code: &CodeReport<'_>, graph: &ParsedCodeGraph, package: &str) {
+    pub(super) fn add(
+        &mut self,
+        code: &CodeReport<'_>,
+        graph: &ParsedCodeGraph,
+        package: &str,
+        told: Option<&mut Told<'_>>,
+    ) {
         code.bodies.iter().for_each(|body| self.types.add(body));
+        if let Some(told) = told {
+            code.bodies.iter().for_each(|body| told.add(package, body));
+        }
         for body in &code.bodies {
             for (_, types) in body.types.erased() {
                 match types.map(|types| types.to) {
@@ -190,12 +206,12 @@ pub(super) fn print(counts: &BTreeMap<String, usize>) {
     }
 }
 
-pub fn run(dir: &str) -> Result<(), XtaskError> {
+pub fn run(dir: &str, causes: bool) -> Result<(), XtaskError> {
     let root = Path::new(dir).canonicalize().map_err(|e| failed(dir, e))?;
     let config = ParseWorkspaceConfig::default();
     let parsed = parse_workspace_with_packages(&root, &config, known_packages()?);
     let mut parsed = parsed.map_err(|e| failed(dir, e))?;
-    let before = Calls::of(&parsed.crates)?;
+    let before = Calls::of(&parsed.crates, &root, None)?;
 
     let start = Instant::now();
     let packages = KnownPackages::default();
@@ -292,6 +308,14 @@ pub fn run(dir: &str) -> Result<(), XtaskError> {
     }
 
     before.print("without the records");
-    Calls::of(&parsed.crates)?.print("with them");
+    // Where each type that is not known was born, if that is asked for.
+    let (mut open, mut erased) = (Causes::default(), Causes::default());
+    let told = causes.then_some((&mut open, &mut erased));
+    let after = Calls::of(&parsed.crates, &root, told)?;
+    after.print("with them");
+    if causes {
+        open.print("open `x.name()` by root cause, with the records");
+        erased.print("conversions and calls of a value whose type is not known, by root cause, with the records");
+    }
     Ok(())
 }

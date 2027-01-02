@@ -389,3 +389,7 @@ thread_local_by_a_use_before_a_glob	door	door; first; low::FOO::__rust_std_inter
 quiet_thread_local_by_a_use_before_a_glob	-	low::FOO::__rust_std_internal_init_fn; low::FOO::{constant#0}::{closure#1}; low::FOO::{constant#0}::{closure#1}::{closure#0}; main; start; start::{closure#0}
 use_of_a_function_beside_a_module_that_a_macro_makes	door	door; low::Foo::go; main; start
 package_use_of_a_struct_beside_a_function_that_a_macro_makes	door	main; start
+inside_closure_get_or_insert	door	<L as std::ops::Drop>::drop; door; main; start
+inside_closure_intersperse	door	<L as std::clone::Clone>::clone; <L as std::ops::Drop>::drop; door; main; start; start::{closure#0}
+inside_closure_eq_by	door	<L as std::ops::Drop>::drop; door; main; start; start::{closure#0}
+inside_closure_once_cell	door	<L as std::ops::Drop>::drop; door; main; start; start::{closure#0}

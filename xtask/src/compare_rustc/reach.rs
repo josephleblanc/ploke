@@ -115,6 +115,8 @@ pub fn record_file(cases: &str, ran_file: &str) -> Result<(), XtaskError> {
             }),
         };
         let ran = if ran { "door" } else { "-" };
+        // The next run starts anew, and together they are more than 10 GB.
+        std::fs::remove_dir_all(folder.join("target")).map_err(|e| failed(name, e))?;
         writeln!(text, "{name}\t{ran}\t{}", functions.join("; ")).expect("write to a string");
     }
     std::fs::write(ran_file, text).map_err(|e| failed(ran_file, e))

@@ -1,20 +1,34 @@
-//! What has to hold for the record of the real `std` of the installed rustc.
+//! What has to hold for the record of the real `std` of the installed rustc. [`WHOLE`] is that record as ploke and
+//! `with-std` keep it: from the cache of the user, and made from the source, the component `rust-src`, if it is not there.
+//! So each test here runs in the suite, and fails and says so when the component is missing.
 
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 use quote::ToTokens;
 
-use super::super::super::ty::{Goal, TraitKey, TypeKey};
-use super::super::{Code, Known, flat, known};
+use super::super::super::ty::{Arg, Goal, TraitKey, TypeKey};
+use super::super::{Code, Known, Step, StepArg, flat, known};
 use super::*;
 use crate::parser::bodies::UseKind;
+use crate::parser::std_source::StdRecords;
 use crate::resolve::{
     impls::impls_of_trees,
     type_resolution_v2::bodies::{How, Lead, LeadTo, resolve_types_and_bodies},
 };
 
-pub(in crate::resolve) static WHOLE: LazyLock<Arc<StdRecord>> =
-    LazyLock::new(|| record_of(&whole()));
+pub(in crate::resolve) static WHOLE: LazyLock<Arc<StdRecord>> = LazyLock::new(|| {
+    let records =
+        StdRecords::of_user().expect("`HOME` or `XDG_CACHE_HOME` says where the records are");
+    let rustc = Path::new("rustc");
+    let version = StdVersion::ask(rustc, None).expect("rustc says its version");
+    let folder = records.folder().to_path_buf();
+    let library = std::env::var_os("PLOKE_RUST_LIBRARY").map(PathBuf::from);
+    let read = || StdSource::of_toolchain(rustc, &version, library);
+    let record = StdRecord::load_or_make(&folder, &version, read)
+        .unwrap_or_else(|error| panic!("no record of `std`: {error}"));
+    Arc::new(record)
+});
 
 /// What stays open in the signatures of 1.101, how often, and why. Each place gives an open answer.
 ///
@@ -53,7 +67,6 @@ const MAY_STAY_OPEN: [(&str, usize); 24] = [
 
 /// Something new here is a new gap, and something less makes the list shorter. Somebody has to look at both.
 #[test]
-#[ignore = "needs the component `rust-src` of the toolchain"]
 fn only_what_is_listed_stays_open() {
     let open = WHOLE.open().iter().map(|(what, n)| (what.as_str(), *n));
     assert_eq!(open.collect::<Vec<_>>(), MAY_STAY_OPEN);
@@ -66,7 +79,6 @@ fn path_in_std(path: &str) -> Vec<String> {
 
 /// The rules compare paths of `std` with texts. One that is not in the record is a rule that never applies.
 #[test]
-#[ignore = "needs the component `rust-src` of the toolchain"]
 fn each_path_in_the_rules_is_in_the_record() {
     fn add(tokens: proc_macro2::TokenStream, found: &mut Vec<String>) {
         for token in tokens {
@@ -164,7 +176,6 @@ fn with_std(item: &impl ToTokens) -> String {
 
 /// `std_items.rs` was written by hand. Each trait, type, method, impl and associated type in it has to be in the source, too.
 #[test]
-#[ignore = "needs the component `rust-src` of the toolchain"]
 fn each_line_of_the_list_follows_from_the_source() {
     let record = &WHOLE.0;
     let mut faults = Vec::new();
@@ -329,7 +340,6 @@ fn impls_by_type(of: &Known) -> BTreeMap<(&str, &str), usize> {
 /// Where the source has one impl, that one is meant, and says what is not known yet. Written once for each number, as in
 /// `Range<u8>` and `Range<u16>`, several could be, and a number in the code would fall back to `i32`.
 #[test]
-#[ignore = "needs the component `rust-src` of the toolchain"]
 fn the_list_has_no_impl_in_more_pieces_than_the_source() {
     let whole = impls_by_type(&WHOLE.0);
     let mut listed = impls_by_type(known());
@@ -399,7 +409,6 @@ fn with_param(text: &str) -> String {
 
 /// The types of the names in code. What a closure captures is still open.
 #[test]
-#[ignore = "needs the component `rust-src` of the toolchain"]
 fn names_in_code_have_the_types_of_the_record() {
     let folder = tempfile::tempdir().expect("a folder");
     std::fs::create_dir(folder.path().join("src")).expect("a folder");
@@ -531,7 +540,6 @@ fn quiet() -> BTreeMap<(String, String), Vec<&'static str>> {
 /// Each group of types, and what runs nothing for it. What is missing calls something: an intrinsic for `cmp` of a number, the
 /// `Hasher` for `hash`, or `std` for `cmp` of a `bool`.
 #[test]
-#[ignore = "needs the component `rust-src` of the toolchain"]
 fn what_scalars_run_is_read_from_their_code() {
     let mut groups: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for ((of_trait, ty), names) in quiet() {
@@ -561,7 +569,6 @@ fn what_scalars_run_is_read_from_their_code() {
 
 /// rustc makes the code for all of these in one package. If one of them called or dropped something, that would be there too.
 #[test]
-#[ignore = "needs the component `rust-src` of the toolchain"]
 fn rustc_makes_nothing_else_for_what_runs_nothing() {
     let quiet = quiet();
     let mut names = Vec::new();
@@ -618,7 +625,6 @@ fn rustc_makes_nothing_else_for_what_runs_nothing() {
 
 /// What each use of a trait leads to: `quiet` if its code runs nothing else.
 #[test]
-#[ignore = "needs the component `rust-src` of the toolchain"]
 fn code_that_runs_only_what_scalars_have_is_known() {
     let quiet = [
         ("fn a(x: &u8) { x.clone(); }", "clone::Clone::clone"),
@@ -781,4 +787,199 @@ fn leads_with_std(code: &str) -> Vec<String> {
         open => format!("{open:?}"),
     })
     .collect()
+}
+
+/// What the closures in the steps of `std` hold, each kind with how many there are. A closure drops what it holds, wherever
+/// it is dropped, so a closure of `std` that holds a `T` by value asks our call for the drop of that `T`: `tests/closures.rs`
+/// has each side, with a `std` of a few items. In 1.101 every closure that is read holds a reference at most, which drops
+/// nothing. The functions whose closure holds a `T` by value, such as `Option::get_or_insert` and `Iterator::eq_by`, are not
+/// read: for an `unsafe` block, or a function inside of their code. Something here that holds more is a new case to judge.
+#[test]
+fn a_closure_in_the_steps_of_std_holds_a_reference_at_most() {
+    let mut closures: BTreeMap<String, (Vec<String>, Vec<String>)> = BTreeMap::new();
+    with_code(("2021", &WHOLE), "", &[], |impls, _, _| {
+        let record = impls.links.known;
+        let text = |ty: &Ty| impls.text(ty);
+        fn shown(text: &dyn Fn(&Ty) -> String, arg: &StepArg) -> String {
+            match arg {
+                StepArg::Is(Arg::Type(ty)) => text(ty),
+                StepArg::Is(Arg::Const(value)) => format!("{value:?}"),
+                StepArg::Function => "fn".to_string(),
+                StepArg::Closure(held) => format!(
+                    "closure([{}])",
+                    held.iter()
+                        .map(|arg| shown(text, arg))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            }
+        }
+        let mut add = |key: String, steps: &[Step]| {
+            for step in steps {
+                let Step::Call(_, args) = step else { continue };
+                for arg in args {
+                    let StepArg::Closure(held) = arg else {
+                        continue;
+                    };
+                    let by_value: Vec<String> = StepArg::held_types(held)
+                        .iter()
+                        .filter(|ty| !matches!(ty, Ty::Reference(..)))
+                        .map(|ty| format!("Drop({})", text(ty)))
+                        .collect();
+                    let entry = closures.entry(key.clone()).or_default();
+                    entry.0.push(shown(&text, arg));
+                    entry.1.extend(by_value);
+                }
+            }
+        };
+        for (def, items) in record.std().impls.iter().zip(record.std().items.iter()) {
+            for own in items.methods.iter() {
+                if let Code::Steps(steps) = &own.code {
+                    add(format!("{}::{}", text(&def.self_type), own.name), steps);
+                }
+            }
+        }
+        for (_, path, own) in record.std().functions.iter() {
+            if let Code::Steps(steps) = &own.code {
+                add(path.clone(), steps);
+            }
+        }
+    });
+    // The rule: what is held by value is dropped somewhere, and is asked of our call.
+    let by_value: Vec<String> = closures
+        .iter()
+        .filter(|(_, (_, by_value))| !by_value.is_empty())
+        .map(|(key, (_, by_value))| format!("{key}: {}", by_value.join(", ")))
+        .collect();
+    assert!(by_value.is_empty(), "{by_value:#?}");
+    // What 1.101 has. Something new here is a new case, and something less makes the list shorter.
+    let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
+    for shown in closures.values().flat_map(|(own, _)| own.iter()) {
+        *kinds.entry(shown.clone()).or_default() += 1;
+    }
+    assert_eq!(
+        kinds,
+        [
+            ("closure([])".to_string(), 28),
+            ("closure([&char])".to_string(), 2),
+            ("closure([&mut F])".to_string(), 14),
+            ("closure([&mut std::fmt::Formatter])".to_string(), 3),
+            ("closure([&mut &[u8]])".to_string(), 1),
+            (
+                "closure([&core::slice::iter::GenericSplitN<I>])".to_string(),
+                1
+            ),
+        ]
+        .into_iter()
+        .collect()
+    );
+}
+
+/// What a function of `std` says of a struct of `std` with a `T` in it, of a function handed on by name, and of the functions
+/// with an `unsafe` block. A struct is dropped as its `T`, a question to our call; a function named as a value holds nothing
+/// (`StepArg::Function`); what is not read makes the call stay open.
+#[test]
+fn a_struct_of_std_with_a_t_is_dropped_as_that_t() {
+    /// The keys asked: the type of the impl, two colons, and the name of the method.
+    const ASKED: [&str; 10] = [
+        "std::option::Option<T>::map",
+        "std::option::Option<T>::and",
+        "std::result::Result<T, E>::ok",
+        "std::option::Option<&T>::cloned",
+        "std::option::Option<T>::as_deref",
+        "std::result::Result<&T, E>::cloned",
+        "std::option::Option<T>::get_or_insert",
+        "std::option::Option<T>::insert",
+        "std::option::Option<T>::take",
+        "std::option::Option<T>::replace",
+    ];
+    let mut found: BTreeMap<&str, Option<String>> = ASKED.iter().map(|key| (*key, None)).collect();
+    with_code(("2021", &WHOLE), "", &[], |impls, _, _| {
+        let record = impls.links.known;
+        let text = |ty: &Ty| impls.text(ty);
+        fn shown_arg(text: &dyn Fn(&Ty) -> String, arg: &StepArg) -> String {
+            match arg {
+                StepArg::Is(Arg::Type(ty)) => text(ty),
+                StepArg::Is(Arg::Const(value)) => format!("{value:?}"),
+                StepArg::Function => "fn".to_string(),
+                StepArg::Closure(held) => format!(
+                    "closure([{}])",
+                    held.iter()
+                        .map(|arg| shown_arg(text, arg))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            }
+        }
+        for (def, items) in record.std().impls.iter().zip(record.std().items.iter()) {
+            for own in items.methods.iter() {
+                let key = format!("{}::{}", text(&def.self_type), own.name);
+                let Some(asked) = found.get_mut(key.as_str()) else {
+                    continue;
+                };
+                let Code::Steps(steps) = &own.code else {
+                    continue;
+                };
+                let mut lines: Vec<String> = steps
+                    .iter()
+                    .map(|step| match step {
+                        Step::Call(item, args) => format!(
+                            "Call({}, [{}])",
+                            record.text_of_item(*item, &text),
+                            args.iter()
+                                .map(|arg| shown_arg(&text, arg))
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        ),
+                        Step::Value(ty) => format!("Value({})", text(ty)),
+                        Step::Drop(ty) => format!("Drop({})", text(ty)),
+                        Step::DropGiven(ty) => format!("DropGiven({})", text(ty)),
+                    })
+                    .collect();
+                lines.sort();
+                *asked = Some(lines.join(" | "));
+            }
+        }
+    });
+    // `Some(x)` with a `T` of ours in it: whoever gets it drops that `T`.
+    assert_eq!(
+        found["std::option::Option<T>::map"].as_deref(),
+        Some(
+            "Drop(F) | Drop(U) | Drop(std::option::Option<T>) | DropGiven(std::option::Option<U>) | Value(F)"
+        )
+    );
+    assert_eq!(
+        found["std::option::Option<T>::and"].as_deref(),
+        Some(
+            "Drop(std::option::Option<T>) | Drop(std::option::Option<U>) | DropGiven(std::option::Option<U>)"
+        )
+    );
+    assert_eq!(
+        found["std::result::Result<T, E>::ok"].as_deref(),
+        Some("Drop(std::result::Result<T, E>) | DropGiven(std::option::Option<T>)")
+    );
+    // A function handed on by name holds nothing: `map(T::clone)`, `map(Deref::deref)`.
+    assert_eq!(
+        found["std::option::Option<&T>::cloned"].as_deref(),
+        Some(
+            "Call(<std::option::Option<T>>::map, [&T, T, fn]) | Call(clone::Clone::clone, [T]) | DropGiven(std::option::Option<T>)"
+        )
+    );
+    assert_eq!(
+        found["std::option::Option<T>::as_deref"].as_deref(),
+        Some(
+            "Call(<std::option::Option<T>>::as_ref, [T]) | Call(<std::option::Option<T>>::map, [&T, &<T as std::ops::Deref>::Target, fn]) | Call(ops::Deref::deref, [T])"
+        )
+    );
+    // A closure that holds nothing.
+    assert_eq!(
+        found["std::result::Result<&T, E>::cloned"].as_deref(),
+        Some(
+            "Call(<std::result::Result<T, E>>::map, [&T, E, T, closure([])]) | Call(clone::Clone::clone, [T]) | Drop(std::result::Result<&T, E>) | DropGiven(T) | DropGiven(std::result::Result<T, E>)"
+        )
+    );
+    // Not read, for an `unsafe` block: the call stays open (`tests/steps.rs`, `OPEN`).
+    for key in &ASKED[6..] {
+        assert_eq!(found[*key], None, "{key}");
+    }
 }

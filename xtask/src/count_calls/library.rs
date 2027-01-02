@@ -45,7 +45,7 @@ pub fn run(judge: bool) -> Result<(), XtaskError> {
         let found = resolve_types_and_bodies(graph, &output.module_trees);
         let (_, code) = found.map_err(|e| failed(name, e))?;
         let mut calls = Calls::default();
-        calls.add(&code, graph, name);
+        calls.add(&code, graph, name, None);
         calls.print(&format!("in `{name}`"));
 
         let mut macros: BTreeMap<String, usize> = BTreeMap::new();

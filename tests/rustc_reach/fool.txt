@@ -6333,3 +6333,29 @@ proc-macro = true
 --- make/src/lib.rs
 use proc_macro::TokenStream;
 #[proc_macro] pub fn made(_: TokenStream) -> TokenStream { "#[allow(non_snake_case)] pub fn Foo(_: u8) { crate::door() }".parse().unwrap() }
+
+== inside_closure_get_or_insert
+--- src/main.rs
+struct L; impl Drop for L { fn drop(&mut self) { door(); } } fn start() { let mut x: Option<L> = Some(L); let _ = x.get_or_insert(L); std::mem::forget(x); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== inside_closure_intersperse
+--- src/main.rs
+#![feature(iter_intersperse)]
+#[derive(Clone)] struct L; impl Drop for L { fn drop(&mut self) { door(); } } fn start() { let v: Vec<(L, u8)> = Vec::new(); let _ = v.into_iter().intersperse((L, 1u8)).fold(0, |a, x: (L, u8)| a); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== inside_closure_eq_by
+--- src/main.rs
+#![feature(iter_order_by)]
+struct L; impl Drop for L { fn drop(&mut self) { door(); } } fn start() { let g = L; let f = move |_: u8, _: u8| -> bool { let _ = &g; true }; let _ = std::iter::empty::<u8>().eq_by(std::iter::empty::<u8>(), f); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== inside_closure_once_cell
+--- src/main.rs
+struct L; impl Drop for L { fn drop(&mut self) { door(); } } fn start() { let cell = std::cell::OnceCell::new(); cell.set(1u8).ok(); let g = L; let _ = cell.get_or_init(move || { let _ = &g; 2u8 }); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
