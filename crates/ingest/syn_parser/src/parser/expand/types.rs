@@ -57,10 +57,10 @@ pub(crate) struct Reserved {
 }
 
 /// The calls in the types of a text, by the byte where the first name of each starts.
-type CallsHere = HashMap<usize, CallHere>;
+pub(super) type CallsHere = HashMap<usize, CallHere>;
 
 #[derive(Debug, Clone)]
-struct CallHere {
+pub(super) struct CallHere {
     /// Its place in `CodeGraph::macro_calls`.
     index: usize,
     range: Range<usize>,
@@ -76,9 +76,9 @@ pub(crate) struct FailedCall {
 }
 
 #[derive(Debug)]
-struct MadeType {
-    text: Arc<MadeText>,
-    calls: CallsHere,
+pub(super) struct MadeType {
+    pub(super) text: Arc<MadeText>,
+    pub(super) calls: CallsHere,
 }
 
 impl MadeType {
@@ -107,7 +107,7 @@ pub(crate) struct TypesOfCalls {
     pub(crate) are_here: bool,
     /// The const or static whose type is read. It is not a scope for its type.
     pub(crate) of_value: Option<PrimaryNodeId>,
-    here: CallsHere,
+    pub(super) here: CallsHere,
     /// By the place of the call in `CodeGraph::macro_calls`.
     made: HashMap<usize, Arc<MadeType>>,
 }
@@ -116,6 +116,12 @@ impl TypesOfCalls {
     /// Whether the item that is visited has some.
     pub(crate) fn has_some(&self) -> bool {
         !self.here.is_empty()
+    }
+
+    /// What those of `calls` have made that are expanded.
+    pub(super) fn made_by(&self, calls: &CallsHere) -> impl Iterator<Item = &MadeType> {
+        let made = calls.values().filter_map(|call| self.made.get(&call.index));
+        made.map(|made| &**made)
     }
 }
 

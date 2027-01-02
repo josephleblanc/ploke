@@ -517,6 +517,10 @@ fn derived_impls_share_the_types_that_mean_the_same() {
         let graph = parse(edition, &[("lib.rs", lib)]).expect("parses");
         let uses = uses_in_impls(&graph);
         let expected = [
+            // `$crate` in rustc: `std_path` in `rustc_expand/src/build.rs`.
+            ("$crate::core::clone::Clone", 2),
+            ("$crate::core::cmp::PartialEq", 2),
+            ("$crate::core::hash::Hash", 2),
             // `T` belongs to one impl, so each has its own `B<T>`.
             ("&Self", 1),
             ("&Self", 1),
@@ -525,9 +529,6 @@ fn derived_impls_share_the_types_that_mean_the_same() {
             // `__H` belongs to one method.
             ("&__H", 1),
             ("&__H", 1),
-            ("::core::clone::Clone", 2),
-            ("::core::cmp::PartialEq", 2),
-            ("::core::hash::Hash", 2),
             ("A", 2),
             ("B<T>", 1),
             ("B<T>", 1),
@@ -549,13 +550,13 @@ fn a_parameter_of_a_modelled_derive_belongs_to_its_impl() {
         #[derive(Serialize, Deserialize)] struct G<T> { all: nowhere!(T), one: T }\n";
     let uses = uses_in_impls(&with_known_packages(lib));
     let expected = [
+        ("$crate::serde::Deserialize", 1),
+        ("$crate::serde::Deserialize", 1),
+        ("$crate::serde::Deserialize", 1),
+        ("$crate::serde::Serialize", 3),
         ("&Self", 1),
         ("&Self", 1),
         ("&Self", 1),
-        ("::serde::Deserialize", 1),
-        ("::serde::Deserialize", 1),
-        ("::serde::Deserialize", 1),
-        ("::serde::Serialize", 3),
         ("A", 2),
         ("B", 2),
         ("G<T>", 1),

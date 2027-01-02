@@ -18,8 +18,7 @@ use super::types::{CodeStart, ItemAt, Named, OfItem, TypeGap};
 use super::*;
 use crate::parser::bodies::BlockKey;
 use crate::parser::code::{
-    self, Args, Brings, Code, DOLLAR_CRATE, Expanded, ExprId, Front, Item, ItemKind, Literal, Name,
-    Path,
+    self, Args, Brings, Code, Expanded, ExprId, Front, Item, ItemKind, Literal, Name, Path,
 };
 use crate::parser::code::{
     BlockId, Expr, Import, LocalId, MacroRulesId, PathId, PathStart, TypeRef, TypeRefId,
@@ -406,7 +405,8 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         open: &mut Vec<(BlockId, usize)>,
     ) -> Known<End<'g>> {
         let is_name = match &path[0][..] {
-            "" | "crate" | "super" | DOLLAR_CRATE => false,
+            "crate" | "super" => false,
+            word if Front::of_word(word) != Front::Nothing => false,
             "self" => path.len() == 1 && namespace == Namespace::Value,
             _ => true,
         };
@@ -700,15 +700,10 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
     fn path_of(&self, import: &Import) -> Vec<String> {
         let names = import.path.iter().map(|name| self.text(*name).to_string());
         let mut path: Vec<_> = names.collect();
-        let is_keyword =
-            matches!(&path[..], [first, ..] if matches!(&first[..], "crate" | "self" | "super"));
         // In edition 2015 it starts at the root of the package.
-        let front = match import.front {
-            Front::Nothing if self.names.names.tree.paths_from_root() && !is_keyword => {
-                Front::Colons
-            }
-            front => front,
-        };
+        let in_2015 = self.names.names.tree.paths_from_root();
+        let first = path.first().map(String::as_str);
+        let front = import.front.outside_of_use(first, in_2015);
         path.splice(0..0, front.words());
         path
     }
@@ -717,7 +712,8 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
     fn module_named(&self, modules: &[String]) -> Known<Option<Place<'r>>> {
         let names = self.names.names;
         let user = self.site.user;
-        let start = match names.start_of_path(modules, user, None)? {
+        let asked = names.asked(user, modules, false)?;
+        let start = match names.names.start_of(user, &asked, None)? {
             Some(start) => Some(start),
             None => self.library_at_start(modules)?.map(|root| (1, root)),
         };
@@ -740,7 +736,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         let Some(name) = path.first() else {
             return Ok(None);
         };
-        let Some(root) = names.crate_root(name) else {
+        let Some(root) = names.crate_root(name, user) else {
             return Ok(None);
         };
         let globs = names.brought_from_outside(user, user)?;
@@ -824,7 +820,9 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             return Ok(self.one_of(ends).expect("it has an item"));
         }
         // `::name` is another package, and so is the name after `$crate`.
-        if let (Front::Colons | Front::Crate, []) = Front::of(of) {
+        if let (front, []) = Front::of(of)
+            && front != Front::Nothing
+        {
             return self.outside(path, namespace, self.explain(path, namespace)?);
         }
         Ok(match self.in_modules(of, Namespace::Type)? {

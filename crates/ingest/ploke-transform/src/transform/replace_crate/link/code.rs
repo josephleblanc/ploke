@@ -4,7 +4,7 @@ use super::*;
 use crate::schema::body_uses::{GapCause, Limit, METHOD_CALL, Meant, TARGET_TABLES, is_of_std};
 use std::collections::HashSet;
 use syn_parser::parser::bodies::UseKind;
-use syn_parser::parser::code::DOLLAR_CRATE;
+use syn_parser::parser::code::Front;
 use syn_parser::resolve::impls::{is_beside_type, is_in_std_trait, items_of_std_traits};
 
 impl Offers {
@@ -278,7 +278,7 @@ impl OpenCode {
     ) {
         let is_named = matches!(limit, Limit::SameName | Limit::Renamed);
         // The words of a `Front` are no names.
-        let is_name = |name: &&str| !matches!(*name, "" | DOLLAR_CRATE);
+        let is_name = |name: &&str| Front::of_word(name) == Front::Nothing;
         for name in path.into_iter().filter(|name| is_named && is_name(name)) {
             let name = match kind == UseKind::MethodCall.as_str() {
                 true => format!("{METHOD_CALL}{name}"),

@@ -21,6 +21,15 @@ use crate::derive::read::{IsActive, error_at, syntax};
 use crate::derive::{DeriveError, DeriveInput};
 use crate::error::DeriveFault;
 
+/// How a derive starts the paths that it writes itself, where the text of this crate has `::name`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PathsOfDerive {
+    /// `$crate`, or a name for the crate that no module and no other `extern crate` can change.
+    Crate,
+    /// `::name` of an edition after 2015.
+    Packages,
+}
+
 /// A derive whose rules are known, by the package that has the macro.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModelledDerive {
@@ -151,6 +160,19 @@ impl ModelledDerive {
             // It makes an impl without a trait.
             Self::NodeInfo => "GenerateNodeInfo",
             Self::CozoRow => "::core::convert::TryFrom<::ploke_db::QueryResult>",
+        }
+    }
+
+    /// What its own paths with `::` in front mean.
+    pub fn paths(self) -> PathsOfDerive {
+        match self {
+            // `extern crate serde as _serde;`, and all others from there
+            Self::Serialize | Self::Deserialize => PathsOfDerive::Crate,
+            Self::ErrorOne
+            | Self::ErrorTwo
+            | Self::ExpectedData
+            | Self::NodeInfo
+            | Self::CozoRow => PathsOfDerive::Packages,
         }
     }
 

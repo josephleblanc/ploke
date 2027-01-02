@@ -395,6 +395,7 @@ pub(super) mod typed_tests {
             lib,
             Arc::new(cfg.expect("known target")),
             "".into(),
+            false,
         );
         let module_any = state.generate_synthetic_node_id("crate", ItemKind::Module, None);
         let module_id: ModuleNodeId = module_any.try_into().expect("module id");

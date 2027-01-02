@@ -263,8 +263,17 @@ pub struct Path {
 
 /// The word in front of a path that starts with `$crate`, in each list of names. The library of that package comes after it.
 pub const DOLLAR_CRATE: &str = "$crate";
+/// The words of [`Front::Root`], [`Front::Packages`] and [`Front::Scope`]. No name can be one of these.
+const ROOT: &str = "$root";
+const PACKAGES: &str = "$packages";
+const SCOPE: &str = "$scope";
 
 /// What stands in front of the first name of a path.
+///
+/// Where `::a`, and `a` in a `use`, start to be looked up depends on the edition of the `::`, or of the `a` if there is none
+/// (`build_reduced_graph_for_use_tree` and `resolve_path_with_ribs` in `rustc_resolve`). That is the edition of who wrote it. If
+/// a macro did, of a package whose edition says another thing than that of the package where the path stands, one of the last
+/// three is in front. So [`Self::Nothing`] and [`Self::Colons`] always mean what they mean in the edition of this package.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Front {
     /// `a::b`, and `$crate::b` of the crate where it stands, which is `crate::b`.
@@ -275,34 +284,117 @@ pub enum Front {
     /// this name here: a module, a glob import, or `extern crate other as a;` (`resolve_crate_root` in
     /// `rustc_resolve/src/lib.rs`).
     Crate,
+    /// `::a::b` or `use a::b;` of edition 2015 in a later package: the root of this package, and then the packages.
+    Root,
+    /// `::a::b` of a later edition in a package of 2015: only packages.
+    Packages,
+    /// `use a::b;` of a later edition in a package of 2015: what the place of the `use` has in scope.
+    Scope,
+}
+
+/// What is known of the token with which a path starts: its `::`, or the first name of a `use` without one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct FirstToken {
+    /// Whether it is a `$crate` of another crate, or of this one. Its text is `::` and the name of the library, or `crate`
+    /// (`Tokens::with_crate_names`).
+    pub(crate) is_crate: bool,
+    /// Whether who wrote it has edition 2015.
+    pub(crate) is_2015: bool,
+    /// Whether the package has it where the path stands.
+    pub(crate) in_2015: bool,
+}
+
+/// Where the first name of a path is looked up, if it is not `crate`, `self` or `super`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Begin {
+    /// What is in scope where the path stands.
+    Scope,
+    /// The root of the package, and then the packages.
+    Root,
+    Packages,
+    /// The package with the library of this name.
+    Crate,
 }
 
 impl Front {
-    /// What the text of a path has in front of its names. `is_crate`: whether a `$crate` starts there. Its text is `::` and the
-    /// name of the library, or `crate` (`Tokens::with_crate_names`).
-    pub(crate) fn read(has_colons: bool, is_crate: bool) -> Self {
-        match (has_colons, is_crate) {
-            (false, _) => Self::Nothing,
-            (true, true) => Self::Crate,
-            (true, false) => Self::Colons,
+    /// Of a path whose text has a `::` in front, if there is one.
+    pub(crate) fn read(colons: Option<FirstToken>) -> Self {
+        let Some(FirstToken {
+            is_crate,
+            is_2015,
+            in_2015,
+        }) = colons
+        else {
+            return Self::Nothing;
+        };
+        match (is_crate, is_2015, in_2015) {
+            (true, _, _) => Self::Crate,
+            (false, true, false) => Self::Root,
+            (false, false, true) => Self::Packages,
+            (false, true, true) | (false, false, false) => Self::Colons,
         }
     }
 
     /// The same for a `use` without `::`, or for a part of `use {$crate::a, b::c}`, where the text has the name of the library
     /// alone: `syn` takes no `::` there.
-    pub(crate) fn read_in_use(first: &str, is_crate: bool) -> Self {
-        match is_crate && first != "crate" {
-            true => Self::Crate,
-            false => Self::Nothing,
+    pub(crate) fn read_in_use(first: &str, token: FirstToken) -> Self {
+        if is_path_word(first) {
+            return Self::Nothing;
+        }
+        let FirstToken {
+            is_crate,
+            is_2015,
+            in_2015,
+        } = token;
+        match (is_crate, is_2015, in_2015) {
+            (true, _, _) => Self::Crate,
+            (false, true, false) => Self::Root,
+            (false, false, true) => Self::Scope,
+            (false, true, true) | (false, false, false) => Self::Nothing,
+        }
+    }
+
+    /// `in_2015`: whether the package has edition 2015.
+    pub(crate) fn begin(self, is_use: bool, in_2015: bool) -> Begin {
+        match self {
+            Self::Nothing if is_use && in_2015 => Begin::Root,
+            Self::Nothing | Self::Scope => Begin::Scope,
+            Self::Colons if in_2015 => Begin::Root,
+            Self::Colons | Self::Packages => Begin::Packages,
+            Self::Root => Begin::Root,
+            Self::Crate => Begin::Crate,
+        }
+    }
+
+    /// What the path of a `use` whose first name is `first` has in front if it stands in code without the `use`.
+    pub(crate) fn outside_of_use(self, first: Option<&str>, in_2015: bool) -> Self {
+        match self {
+            Self::Nothing if in_2015 && !first.is_some_and(is_path_word) => Self::Colons,
+            Self::Scope => Self::Nothing,
+            Self::Nothing | Self::Colons | Self::Crate | Self::Root | Self::Packages => self,
         }
     }
 
     /// And the names behind it.
     pub fn of(path: &[String]) -> (Self, &[String]) {
-        match path {
-            [first, names @ ..] if first.is_empty() => (Self::Colons, names),
-            [first, names @ ..] if first == DOLLAR_CRATE => (Self::Crate, names),
-            _ => (Self::Nothing, path),
+        let front = path
+            .first()
+            .map_or(Self::Nothing, |first| Self::of_word(first));
+        match front {
+            Self::Nothing => (front, path),
+            _ => (front, &path[1..]),
+        }
+    }
+
+    /// [`Self::Nothing`] for a name.
+    pub fn of_word(word: &str) -> Self {
+        match word {
+            "" => Self::Colons,
+            DOLLAR_CRATE => Self::Crate,
+            ROOT => Self::Root,
+            PACKAGES => Self::Packages,
+            SCOPE => Self::Scope,
+            _ => Self::Nothing,
         }
     }
 
@@ -311,6 +403,9 @@ impl Front {
             Self::Nothing => None,
             Self::Colons => Some(""),
             Self::Crate => Some(DOLLAR_CRATE),
+            Self::Root => Some(ROOT),
+            Self::Packages => Some(PACKAGES),
+            Self::Scope => Some(SCOPE),
         }
     }
 
@@ -318,6 +413,11 @@ impl Front {
     pub fn words(self) -> Vec<String> {
         self.word().into_iter().map(str::to_string).collect()
     }
+}
+
+/// Whether a path that starts with this word starts in a module of its package, in each edition.
+pub(crate) fn is_path_word(name: &str) -> bool {
+    matches!(name, "crate" | "self" | "super")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1011,4 +1111,74 @@ struct Counts {
     blocks: usize,
     paths: usize,
     macro_calls: usize,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Rule 4 of `design-names.md`: the edition of the token says where a path starts (`resolve_path_with_ribs` and
+    /// `build_reduced_graph_for_use_tree` in `rustc_resolve`), and the package gives what "its root" is.
+    #[test]
+    fn a_path_starts_as_the_edition_of_its_first_token_says() {
+        for (is_2015, in_2015) in [(true, true), (true, false), (false, true), (false, false)] {
+            let token = FirstToken {
+                is_crate: false,
+                is_2015,
+                in_2015,
+            };
+            let colons = Front::read(Some(token));
+            let wanted = match is_2015 {
+                true => Begin::Root,
+                false => Begin::Packages,
+            };
+            for is_use in [false, true] {
+                assert_eq!(colons.begin(is_use, in_2015), wanted, "{token:?}");
+                assert_eq!(Front::Nothing.begin(false, in_2015), Begin::Scope);
+            }
+            let in_use = Front::read_in_use("a", token);
+            let wanted = match is_2015 {
+                true => Begin::Root,
+                false => Begin::Scope,
+            };
+            assert_eq!(in_use.begin(true, in_2015), wanted, "{token:?}");
+            // The same as the path of a name in code.
+            let in_code = in_use.outside_of_use(Some("a"), in_2015);
+            assert_eq!(in_code.begin(false, in_2015), wanted, "{token:?}");
+            // Only what differs from the package has a word of its own.
+            let has_word = |front: Front| front.word().is_some_and(|word| !word.is_empty());
+            assert_eq!(has_word(colons), is_2015 != in_2015);
+            assert_eq!(has_word(in_use), is_2015 != in_2015);
+            for keyword in ["crate", "self", "super"] {
+                assert_eq!(Front::read_in_use(keyword, token), Front::Nothing);
+                let in_code = Front::Nothing.outside_of_use(Some(keyword), in_2015);
+                assert_eq!(in_code, Front::Nothing);
+            }
+            let of_crate = FirstToken {
+                is_crate: true,
+                ..token
+            };
+            for front in [
+                Front::read(Some(of_crate)),
+                Front::read_in_use("a", of_crate),
+            ] {
+                assert_eq!(front.begin(true, in_2015), Begin::Crate, "{token:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_word_of_each_front_is_read_again() {
+        for front in [
+            Front::Nothing,
+            Front::Colons,
+            Front::Crate,
+            Front::Root,
+            Front::Packages,
+            Front::Scope,
+        ] {
+            let path = [&front.words()[..], &["a".to_string()]].concat();
+            assert_eq!(Front::of(&path), (front, &["a".to_string()][..]));
+        }
+    }
 }

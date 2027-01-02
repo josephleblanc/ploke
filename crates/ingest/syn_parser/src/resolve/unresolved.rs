@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::discovery::TargetKind;
 use crate::error::SynParserError;
-use crate::parser::code::Front;
+use crate::parser::code::{Front, is_path_word};
 use crate::parser::{
     ParsedCodeGraph,
     bodies::BlockKey,
@@ -19,10 +19,10 @@ use crate::parser::{
     nodes::{
         AnyNodeId, AnyTypeId, AsAnyNodeId, AssocTypeNodeId, Attribute, CallGap, CallOutcome,
         CallPlace, EnumNode, EnumNodeId, FieldNode, GenericParamNodeId, GenericParamOwnerId,
-        ImplNode, ImplNodeId, ImportKind, ImportNode, ImportNodeId, InitializerId, ItemSpan,
-        MacroCallNodeId, MacroCallOwner, MacroKind, MacroNode, MacroNodeId, MacroTypeId,
-        ModuleKind, ModuleNodeId, OrdinaryTypeSourceId, PrimaryNodeId, StructNode, TraitNode,
-        TraitNodeId, TraitRefId, TypeDefNode, UnreadCause, UnreadItem, VariantNode, VariantNodeId,
+        ImplNode, ImplNodeId, ImportNode, ImportNodeId, InitializerId, ItemSpan, MacroCallNodeId,
+        MacroCallOwner, MacroKind, MacroNode, MacroNodeId, MacroTypeId, ModuleKind, ModuleNodeId,
+        OrdinaryTypeSourceId, PrimaryNodeId, StructNode, TraitNode, TraitNodeId, TraitRefId,
+        TypeDefNode, UnreadCause, UnreadItem, VariantNode, VariantNodeId,
     },
     relations::SyntacticRelation,
     types::{GenericParamNode, TypeNode, VisibilityKind, WherePredicate},
@@ -35,11 +35,13 @@ use super::{
     switched_off::{not_for_others, switched_off, undecided},
 };
 
+pub(super) mod asked;
 pub mod outside;
 mod perhaps_there;
 pub(super) mod traits_here;
 mod ways;
 
+use asked::{Asked, NoParent, Start};
 use outside::{FORMAT, OutsidePath};
 use perhaps_there::{PerhapsNamed, PerhapsThere};
 use ways::{Ways, sees_all_of, through};
@@ -1148,25 +1150,34 @@ impl<'a> ModuleNames<'a> {
 
     /// The root of the crate that `name` stands for, if it is this one or the library of the package.
     /// `extern crate` in the root module makes a name known in the whole crate.
-    pub(super) fn crate_root(&'a self, name: &str) -> Option<Place<'a>> {
-        if self.package_perhaps_there(name).is_some() {
+    pub(super) fn crate_root(&'a self, name: &str, user: Place<'a>) -> Option<Place<'a>> {
+        if self.package_perhaps_there(name, user).is_some() {
             return None;
         }
-        let root = self.at(self.tree.root());
-        let mut declared = root.named(name, root).filter_map(|id| match id {
-            PrimaryNodeId::Import(id) => self.import(id),
-            _ => None,
-        });
-        let declared = declared.find(|import| matches!(import.kind, ImportKind::ExternCrate(_)));
-        match declared {
+        match self.declared_package(name, user) {
             Some(import) => self.root_of_extern_crate(import),
             None => self.library_root(name),
         }
     }
 
-    /// Why an `extern crate` line without a node can make `name` known in the whole crate. Such a line comes before the package
-    /// that has the name (`extern_prelude_get_item` in `rustc_resolve/src/lib.rs`).
-    fn package_perhaps_there(&self, name: &str) -> Option<Perhaps> {
+    /// The `extern crate` line of the root module that makes `name` known to `user`. It comes before the package to which Cargo
+    /// gives the name (`extern_prelude_get_item` in `rustc_resolve/src/lib.rs`).
+    fn declared_package(&self, name: &str, user: Place<'_>) -> Option<&'a ImportNode> {
+        let declared = self.at(self.tree.root()).named(name, user);
+        let mut lines = declared.filter_map(|id| match id {
+            PrimaryNodeId::Import(id) => self.import(id),
+            _ => None,
+        });
+        lines.find(|import| import.is_extern_crate())
+    }
+
+    /// Why such a line can be there or not where the code of `user` is.
+    fn package_perhaps_there(&self, name: &str, user: Place<'_>) -> Option<Perhaps> {
+        if let Some(line) = self.declared_package(name, user)
+            && let Some(why) = self.undecided_for(line.id.into(), user)
+        {
+            return Some(why);
+        }
         let module = self.tree.root();
         let mut all = self.index.perhaps_there.get(&Scope::Module(module))?.iter();
         let own = all.find(|own| own.is_package && own.can_be(name, Namespace::Type))?;
@@ -1185,41 +1196,6 @@ impl<'a> ModuleNames<'a> {
     fn library_root(&'a self, name: &str) -> Option<Place<'a>> {
         let library = self.library?;
         (self.index.own_library.as_deref() == Some(name)).then(|| library.at(library.tree.root()))
-    }
-
-    /// What `name`, the first word of a path in `user`, stands for, with this in front.
-    ///
-    /// As in rustc, the names of the module come first, also those of its glob imports, and then the packages. After `::` it is
-    /// a package, in edition 2015 first a name of the root. What a glob import of another package brings is not known here, so it
-    /// can be such a name. Not in `use` (`skip` is the import): rustc refuses a name there that a glob import and a package have
-    /// (E0659). After `$crate` it is the library of that name, and nothing that the place has: no `extern crate other as name;`.
-    pub(super) fn first_word(
-        &'a self,
-        user: Place<'a>,
-        name: &str,
-        front: Front,
-        skip: Option<ImportNodeId>,
-    ) -> Result<FirstWord<'a>, SynParserError> {
-        let place = match front {
-            Front::Nothing => Some(user),
-            Front::Colons if self.tree.paths_from_root() => Some(self.at(self.tree.root())),
-            Front::Colons => None,
-            Front::Crate => {
-                let root = self.library_root(name);
-                return Ok(root.map_or(FirstWord::Elsewhere, FirstWord::Crate));
-            }
-        };
-        let root = self.crate_root(name);
-        if let Some(place) = place {
-            let is_crate = root.is_some() || self.is_crate_name(name);
-            if !is_crate || !place.lookup(name, Namespace::Type, user, skip)?.is_empty() {
-                return Ok(FirstWord::Here(place));
-            }
-            if skip.is_none() && self.has_outside_globs(place, user)? {
-                return Ok(FirstWord::Elsewhere);
-            }
-        }
-        Ok(root.map_or(FirstWord::Elsewhere, FirstWord::Crate))
     }
 
     /// What an import was linked to.
@@ -1659,61 +1635,53 @@ impl<'a> ModuleNames<'a> {
             Some(_) => user.asking(AskedBy::Use),
             None => user,
         };
-        let mut place = self.at(user.module).definition();
-        let (front, names) = Front::of(path);
-        let mut names = names.iter().map(String::as_str).peekable();
-        if let Some(name) = names.peek()
-            && let Some(why) = self.package_perhaps_there(name)
-            && match front {
-                Front::Nothing => place.named(name, user).next().is_none(),
-                Front::Colons => true,
-                Front::Crate => false,
-            }
+        let asked = match Asked::new(user, path, skip.is_some()) {
+            Ok(asked) => asked,
+            Err(NoParent(module)) => return Ok(Cause::NotFound { module }),
+        };
+        let root = self.at(self.tree.root());
+        let mut names = asked.names().iter().map(String::as_str).peekable();
+        let mut place = match asked.start() {
+            Start::Scope => self.at(user.module),
+            Start::Module(module) => self.at(module),
+            Start::Root => root,
+            Start::Packages => match names.next() {
+                Some(name) => {
+                    if let Some(why) = self.package_perhaps_there(name, user) {
+                        return Ok(why.cause());
+                    }
+                    match self.crate_root(name, user) {
+                        Some(own) => own,
+                        None => {
+                            let line = self.declared_package(name, user);
+                            let package = line.and_then(|line| line.source_path().first());
+                            let package = package.map_or(name, String::as_str);
+                            return Ok(Cause::OtherCrate(package.to_string()));
+                        }
+                    }
+                }
+                None => root,
+            },
+            Start::Crate(name) => match self.library_root(name) {
+                Some(own) => own,
+                None => return Ok(Cause::OtherCrate(name.to_string())),
+            },
+        }
+        .definition();
+        let mut relative = match asked.start() {
+            Start::Scope | Start::Root => true,
+            Start::Module(_) | Start::Packages | Start::Crate(_) => false,
+        };
+        if relative
+            && let Some(name) = names.peek()
+            && let Some(why) = self.package_perhaps_there(name, user)
+            && place.named(name, user).next().is_none()
         {
             return Ok(why.cause());
         }
-        let mut relative = true;
-        match front {
-            Front::Nothing => {}
-            Front::Colons => {
-                // `::name` is another crate, except that in edition 2015 it may also be an item of this one.
-                place = self.at(self.tree.root());
-                if !self.tree.paths_from_root()
-                    && let Some(name) = names.next()
-                {
-                    match self.crate_root(name) {
-                        Some(root) => place = root,
-                        None => return Ok(Cause::OtherCrate(name.to_string())),
-                    }
-                }
-            }
-            Front::Crate => {
-                relative = false;
-                if let Some(name) = names.next() {
-                    match self.library_root(name) {
-                        Some(root) => place = root,
-                        None => return Ok(Cause::OtherCrate(name.to_string())),
-                    }
-                }
-            }
-        }
-        while let Some(keyword) = names.next_if(|name| matches!(*name, "crate" | "self" | "super"))
+        if asked.start() == Start::Scope
+            && let Some(name) = names.peek()
         {
-            relative = false;
-            place = match keyword {
-                "crate" => self.at(self.tree.root()),
-                "super" => match self.tree.get_parent_module_id(place.module) {
-                    Some(parent) => self.at(parent).definition(),
-                    None => {
-                        return Ok(Cause::NotFound {
-                            module: place.module,
-                        });
-                    }
-                },
-                _ => place,
-            };
-        }
-        if relative && let Some(name) = names.peek() {
             // The nearest block that has the name comes first, as in `Self::lookup_beside`.
             let mut inner = Place {
                 block: user.block,
@@ -1732,7 +1700,7 @@ impl<'a> ModuleNames<'a> {
 
         while let Some(name) = names.next() {
             let first = std::mem::take(&mut relative);
-            let user = user.at_name(path.len() - names.len() - 1);
+            let user = asked.user_at(user, path.len() - names.len() - 1);
             let found: Vec<_> = place
                 .named(name, user)
                 .filter(|id| skip.is_none_or(|skip| *id != PrimaryNodeId::Import(skip)))
@@ -1775,7 +1743,7 @@ impl<'a> ModuleNames<'a> {
             }
             if first
                 && found.is_empty()
-                && let Some(root) = self.crate_root(name)
+                && let Some(root) = self.crate_root(name, user)
                 && (skip.is_some() || !self.has_outside_globs(place, user)?)
             {
                 place = root;
@@ -1841,8 +1809,10 @@ impl<'a> ModuleNames<'a> {
         }
         let (front, names) = Front::of(import.source_path());
         let is_package = |name: &String| match front {
-            Front::Nothing | Front::Colons => import.is_extern_crate() || self.is_crate_name(name),
-            Front::Crate => true,
+            Front::Nothing | Front::Colons | Front::Root | Front::Scope => {
+                import.is_extern_crate() || self.is_crate_name(name)
+            }
+            Front::Crate | Front::Packages => true,
         };
         match names.first() {
             Some(root) if is_package(root) => Cause::OtherCrate(root.clone()),
@@ -1894,16 +1864,6 @@ pub(super) fn has_own_names(id: PrimaryNodeId) -> bool {
         id,
         PrimaryNodeId::Module(_) | PrimaryNodeId::Enum(_) | PrimaryNodeId::Trait(_)
     )
-}
-
-/// Where a path starts to be looked up. See [`ModuleNames::first_word`].
-pub(super) enum FirstWord<'a> {
-    /// Its first word is a name in this place, or nothing that is known.
-    Here(Place<'a>),
-    /// The first word is a crate of this package, with this root.
-    Crate(Place<'a>),
-    /// The first word leads to another package, or can.
-    Elsewhere,
 }
 
 /// A module as one target sees it. A file can belong to two targets, so the module alone does not say in
@@ -2393,17 +2353,6 @@ impl<'a> Place<'a> {
         }
     }
 
-    /// For the name at this place in the path that is written here. It makes a difference in a `use`. In edition 2015 each name is
-    /// one of a module, also the first.
-    pub(super) fn at_name(self, index: usize) -> Self {
-        match self.asked_by() {
-            AskedBy::Use if index > 0 || self.names.tree.paths_from_root() => {
-                self.asking(AskedBy::UseInside)
-            }
-            _ => self,
-        }
-    }
-
     /// Why nobody knows what the first name of `path`, the path of a type, stands for here. [`ModuleNames::explain`] does not look
     /// at the blocks around, nor at what hides the name of a glob import.
     pub(super) fn doubt_about_start(
@@ -2412,7 +2361,7 @@ impl<'a> Place<'a> {
     ) -> Result<Option<Cause>, SynParserError> {
         let Some(name) = path
             .first()
-            .filter(|name| !traits_here::is_path_word(name) && *name != "Self")
+            .filter(|name| !is_path_word(name) && *name != "Self")
         else {
             return Ok(None);
         };

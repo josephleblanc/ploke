@@ -236,7 +236,15 @@ fn lowered(text: &str, cfg: &ActiveCfg) -> Option<Code> {
 
     let owner = FunctionNodeId::new_test(ploke_core::NodeId::Synthetic(Uuid::nil()));
     let inputs = &code.sig.inputs;
-    let (code, ..) = Lowering::function(owner.into(), 0, cfg, inputs, &code.block, None, false);
+    let (code, ..) = Lowering::function(
+        owner.into(),
+        0,
+        (cfg, false),
+        inputs,
+        &code.block,
+        None,
+        false,
+    );
     Some(code)
 }
 

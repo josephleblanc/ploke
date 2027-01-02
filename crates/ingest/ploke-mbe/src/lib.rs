@@ -23,7 +23,7 @@ pub use derive::{
 pub use error::{DefinitionError, DeriveFault, ExpandError};
 pub use fragment::{Edition, Fragment, is_reserved};
 pub use known::{KnownMacro, is_same_with};
-pub use modelled::ModelledDerive;
+pub use modelled::{ModelledDerive, PathsOfDerive};
 pub use recorded::{RecordError, RecordFault, RecordedCall, key_of};
 pub use rules::{Rules, Toolchain};
 pub use standard::{

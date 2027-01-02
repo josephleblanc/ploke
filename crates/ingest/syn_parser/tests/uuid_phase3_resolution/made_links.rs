@@ -33,11 +33,8 @@ fn links(files: &[(&str, &str)]) -> BTreeSet<String> {
         let macros = graph.macros().iter().filter(|node| node.id.as_any() == id);
         let docs = docs.or_else(|| macros.last().and_then(|node| node.docstring.clone()));
         docs.map(|docs| docs.trim().to_string()).unwrap_or_else(|| {
-            graph
-                .find_node_unique(id)
-                .expect("an item")
-                .name()
-                .to_string()
+            let node = graph.find_node_unique(id);
+            node.map_or("no item", |node| node.name()).to_string()
         })
     };
     let mut found = BTreeSet::new();
@@ -267,6 +264,99 @@ fn dollar_crate_in_each_item_is_the_library() {
             let ends = |end: &str| found.iter().filter(|line| line.ends_with(end)).count();
             assert_ne!(ends("-> library"), 0, "{edition}, {kind}: {found:?}");
             assert_eq!(ends("-> test"), 0, "{edition}, {kind}: {found:?}");
+        }
+    }
+}
+
+/// The items that a macro of one edition makes in a package of another one, if it gets `given`. `app` has a module `quiet` in its root,
+/// and depends on a package of that name.
+fn links_over_editions(app: &str, tools: &str, items: &str, given: &str) -> BTreeSet<String> {
+    let needs =
+        "[dependencies]\ntools = { path = \"../tools\" }\nquiet = { path = \"../quiet\" }\n";
+    let of = |name: &str, edition: &str| manifest(name, "").replace("2021", edition);
+    let text =
+        format!("#[macro_export]\nmacro_rules! make {{ ($($given:tt)*) => {{ {items} }} }}\n");
+    let lib = format!(
+        "#[macro_use] extern crate tools;\n\
+         pub mod quiet {{\n/// own\npub struct Thing; }}\npub mod inner {{ make! {{ {given} }} }}\n"
+    );
+    links(&[
+        ("app/Cargo.toml", &(of("app", app) + needs)),
+        ("app/src/lib.rs", &lib),
+        ("tools/Cargo.toml", &of("tools", tools)),
+        ("tools/src/lib.rs", &text),
+        ("quiet/Cargo.toml", &of("quiet", "2021")),
+        ("quiet/src/lib.rs", "pub struct Thing;\n"),
+    ])
+}
+
+/// Each item that can have a path after `::`, or one of a `use`. What starts it has the edition of the macro: in 2015 the root of the
+/// package comes first, later there are only packages. rustc ran the same as programs, `p07_*` to `p09_*` in
+/// tests/rustc_reach/fool.txt.
+#[test]
+fn a_path_starts_as_the_edition_of_its_macro_says() {
+    let kinds = [
+        "pub fn f(_: ::quiet::Thing) {}",
+        "pub fn f() -> Option<::quiet::Thing> { None }",
+        "pub struct Made { pub field: [::quiet::Thing; 1] }",
+        "pub type Made = ::quiet::Thing;",
+        "pub const C: &'static [::quiet::Thing] = &[];",
+        "pub trait Has { type Of; } impl Has for u8 { type Of = ::quiet::Thing; }",
+        "pub struct Made; impl From<::quiet::Thing> for Made { fn from(_: ::quiet::Thing) -> Self { Made } }",
+        "use ::quiet::Thing; pub fn f(_: Thing) {}",
+        "use quiet::Thing; pub fn f(_: Thing) {}",
+        "use quiet::Thing as Other; pub fn f(_: Other) {}",
+        "use quiet::*; pub fn f(_: Thing) {}",
+        "use quiet::{self}; pub fn f(_: quiet::Thing) {}",
+        "use quiet as q; pub fn f(_: q::Thing) {}",
+        "use ::{quiet as q}; pub fn f(_: q::Thing) {}",
+        "use {std::fmt, quiet::{Thing as Other}}; pub fn f(_: Other, _: &fmt::Debug) {}",
+        // The impl of a derive repeats the paths of its item.
+        "#[derive(Clone)] pub struct Made<X: Into<::quiet::Thing>>(X);",
+        "#[derive(Clone)] pub struct Made<X>(X) where X: Into<::quiet::Thing>;",
+        "#[derive(Clone)] pub struct Made<X: Iterator<Item = ::quiet::Thing>>(X::Item);",
+    ];
+    for (app, tools) in [
+        ("2021", "2015"),
+        ("2015", "2021"),
+        ("2018", "2015"),
+        ("2015", "2024"),
+    ] {
+        for kind in kinds {
+            let found = links_over_editions(app, tools, kind, "");
+            let all: Vec<_> = found
+                .iter()
+                .filter(|line| line.contains("quiet") || line.contains("Thing"))
+                .collect();
+            let own = all.iter().filter(|line| line.ends_with("-> own")).count();
+            assert!(!all.is_empty(), "{app}, {tools}, {kind}: {found:?}");
+            if tools == "2015" {
+                let is_good =
+                    |line: &&&String| line.ends_with("-> own") || line.ends_with("quiet -> quiet");
+                assert!(
+                    all.iter().all(|line| is_good(&line)),
+                    "{app}, {tools}, {kind}: {found:?}"
+                );
+            } else {
+                assert_eq!(own, 0, "{app}, {tools}, {kind}: {found:?}");
+            }
+        }
+    }
+}
+
+/// In one item the same words can come from the macro and from its caller. Its derives do not say which is which.
+#[test]
+fn a_derive_is_refused_if_a_path_has_two_meanings() {
+    let items = "#[derive(Clone)] pub struct Made<X: Into<::quiet::Thing> + Into<$($given)*>>(X);";
+    for (app, tools) in [("2021", "2015"), ("2015", "2021")] {
+        for (given, impls) in [
+            ("::quiet::Thing", 0),
+            ("::quiet", 0),
+            ("super::quiet::Thing", 1),
+        ] {
+            let found = links_over_editions(app, tools, items, given);
+            let made = found.iter().filter(|line| line.contains("Clone")).count();
+            assert_eq!(made, impls, "{app}, {tools}, {given}: {found:?}");
         }
     }
 }
