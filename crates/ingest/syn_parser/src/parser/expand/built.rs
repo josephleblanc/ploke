@@ -99,12 +99,16 @@ struct Given {
     /// Whether a macro can lead to a file with it alone: with `include`, with `mod` without what belongs to it, or with a module
     /// and a `path = ..`.
     leads: bool,
+    /// Whether one of these words can be kept for another call: a `mod` that is more than `Token![mod]`.
+    can_be_kept: bool,
     /// A `mod name;` or a `mod name { .. }`. It leads to another file if the macro can write it anew ([`Leads::rewrites`]).
     has_module: bool,
     /// Files elsewhere, by a path from the file with the call.
     files: Vec<PathBuf>,
     /// Whether there is a path out of the folder, or a part of one, that is no file from there.
     has_way_out: bool,
+    /// Whether one of the files is outside of the folder and can lead to another: nobody follows it from there.
+    leads_on: bool,
     /// Whether the same macro gets one of the words.
     leads_out: bool,
 }
@@ -222,16 +226,10 @@ impl Job<'_> {
             // What could not be followed can be a file that the script writes. What it sets is open for each `cfg` by itself.
             package.unfollowed.push(Unfollowed::Anywhere(why));
         }
-        // Nobody follows such a file from there.
-        let leads_on = |path: &PathBuf| {
-            let text = std::fs::read(path).unwrap_or_default();
-            let text = String::from_utf8_lossy(&text);
-            !path.starts_with(folder) && (can_lead_away(&text) || text.contains("mod"))
-        };
         let has_way_out = leads.has_way_out
             || given.leads_out
-            || given.has_way_out && leads.to >= To::InPackage
-            || given.files.iter().any(leads_on);
+            || (given.has_way_out || given.leads_on) && leads.to >= To::InPackage
+            || leads.makes_macro && (given.can_be_kept && given.has_way_out || given.leads_on);
         if leads.to == To::Anywhere || is_open && has_way_out {
             let why = "a macro can lead to a file that is not in the package with the call";
             package
@@ -814,7 +812,10 @@ impl Ways<'_> {
                 TokenTree::Group(group) => {
                     let is_called = at > 1 && is(at - 1, '!') && is_name(at - 2);
                     if is_called && !is_given {
-                        self.note(group.stream());
+                        self.note(
+                            Words::given(&tokens[at - 2], group.stream()),
+                            group.stream(),
+                        );
                     }
                     self.tokens(group.stream(), is_given || is_called);
                     match at > 0 && (is(at - 1, '#') || is(at - 1, '!')) {
@@ -849,39 +850,44 @@ impl Ways<'_> {
     }
 
     /// What one macro is given.
-    fn note(&mut self, tokens: TokenStream) {
-        let words = Words::of(tokens.clone());
-        self.given.leads |=
-            words.has_include || words.has_mod || words.has_module && words.has_path;
+    fn note(&mut self, words: Words, tokens: TokenStream) {
+        let can_lead = words.has_include || words.has_mod || words.has_module && words.has_path;
+        self.given.leads |= can_lead || words.has_keyword;
+        self.given.can_be_kept |= can_lead;
         self.given.has_module |= words.has_module;
         let mut texts = Vec::new();
         texts_in(tokens, &mut texts);
-        let (is_way_out, files) = texts
-            .iter()
-            .map(|text| self.path(text))
-            .fold((false, Vec::new()), |(is_out, files), (one, more)| {
-                (is_out || one, [files, more].concat())
-            });
-        self.given.files.extend(files);
-        self.given.has_way_out |= is_way_out;
+        let mut is_way_out = false;
+        for text in &texts {
+            let files = self.files(text);
+            let is_unknown = files.is_empty() && has_way_out(text);
+            let leads_on = files.iter().any(|path| self.leads_on(path));
+            self.given.has_way_out |= is_unknown;
+            self.given.leads_on |= leads_on;
+            is_way_out |= is_unknown || leads_on;
+            self.given.files.extend(files);
+        }
         self.given.leads_out |= is_way_out && words != Words::default();
     }
 
-    /// What a macro can take a text for: a path out of the folder, or a part of one, of which nobody knows the file, and the files
-    /// that it can mean.
-    fn path(&self, text: &str) -> (bool, Vec<PathBuf>) {
+    /// The files that a macro can mean by a text, if it is a path out of the folder or a part of one.
+    fn files(&self, text: &str) -> Vec<PathBuf> {
         let inner = text.trim_start_matches('/');
         // What stands behind `env!("CARGO_MANIFEST_DIR")` starts with a `/` too.
-        let found = match has_way_out(text) || inner != text {
-            true => [
-                self.file.with_file_name(text),
-                self.context.root_path.join(inner),
-            ],
-            false => return (false, Vec::new()),
-        };
+        if !has_way_out(text) && inner == text {
+            return Vec::new();
+        }
+        let root = &self.context.root_path;
+        let found = [self.file.with_file_name(text), root.join(inner)];
         let found = found.iter().map(|path| path.normalize());
-        let found: Vec<_> = found.filter(|path| path.is_file()).collect();
-        (found.is_empty() && has_way_out(text), found)
+        found.filter(|path| path.is_file()).collect()
+    }
+
+    /// Whether the file is outside of the folder and can lead to another. Nobody follows it from there.
+    fn leads_on(&self, path: &Path) -> bool {
+        let text = std::fs::read(path).unwrap_or_default();
+        let text = String::from_utf8_lossy(&text);
+        !path.starts_with(&self.context.root_path) && (can_lead_away(&text) || text.contains("mod"))
     }
 }
 
@@ -959,7 +965,12 @@ impl<'a> Visit<'a> for Ways<'_> {
             last => {
                 let is_known = last.is_some_and(|last| last.ident == "cfg_if") && self.knows_cfg_if;
                 if !is_known {
-                    self.note(call.tokens.clone());
+                    let name = last.map(|last| TokenTree::Ident(last.ident.clone()));
+                    let words = match &name {
+                        Some(name) => Words::given(name, call.tokens.clone()),
+                        None => Words::of(call.tokens.clone()),
+                    };
+                    self.note(words, call.tokens.clone());
                 }
                 self.tokens(call.tokens.clone(), !is_known);
             }
@@ -968,7 +979,7 @@ impl<'a> Visit<'a> for Ways<'_> {
 
     /// What an attribute macro is given
     fn visit_meta_list(&mut self, list: &'a syn::MetaList) {
-        self.note(list.tokens.clone());
+        self.note(Words::of(list.tokens.clone()), list.tokens.clone());
         self.tokens(list.tokens.clone(), true);
     }
 

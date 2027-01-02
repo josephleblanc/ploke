@@ -694,7 +694,7 @@ mod tests {
     }
 
     /// What each program of `linker_names.txt` has to say, by package, word and name: a verdict alone could come from another gap.
-    const NAMED: [(&str, &[&str]); 114] = [
+    const NAMED: [(&str, &[&str]); 119] = [
         (
             "bottom_calloc_asked_by_c",
             &["`app` gives calloc by `no_mangle` (src/main.rs:3)"],
@@ -979,6 +979,38 @@ mod tests {
         (
             "linker_macro_joins_the_name",
             &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
+            "linker_macro_keeps_a_module",
+            &[
+                "`app` can give one: memcpy by `no_mangle` in `near/extra.rs`, of which nobody knows",
+                "`far` can give one: a macro can lead to a file that is not in the package with the call",
+            ],
+        ),
+        (
+            "linker_macro_keeps_a_module_inside",
+            &[
+                "`app` can give one: memcpy by `no_mangle` in `near/extra.rs`, of which nobody knows",
+                "`far` can give one: a macro can lead to a file that is not in the package with the call",
+            ],
+        ),
+        (
+            "linker_macro_keeps_include",
+            &[
+                "`far` can give one: a macro can lead to a file that is not in the package with the call",
+            ],
+        ),
+        (
+            "linker_macro_keeps_include_and_mark",
+            &[
+                "`far` can give one: a macro can lead to a file that is not in the package with the call",
+            ],
+        ),
+        (
+            "linker_macro_keeps_rules",
+            &[
+                "`far` can give one: a macro can lead to a file that is not in the package with the call",
+            ],
         ),
         (
             "linker_macro_left_out_elsewhere",

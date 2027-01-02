@@ -20,6 +20,8 @@ pub(super) struct Leads {
     pub(super) gives_module: bool,
     /// Whether a text in them is a path out of the package with the call. It counts if anything leads to a file.
     pub(super) has_way_out: bool,
+    /// Whether they write a macro: it can keep the word that one call gives it, and get the path in another.
+    pub(super) makes_macro: bool,
 }
 
 /// Where the files are that a macro can lead to. The later one counts if there are several.
@@ -77,6 +79,7 @@ impl Leads {
             rewrites: self.rewrites || other.rewrites,
             gives_module: self.gives_module || other.gives_module,
             has_way_out: self.has_way_out || other.has_way_out,
+            makes_macro: self.makes_macro || other.makes_macro,
         }
     }
 
@@ -100,6 +103,7 @@ impl Leads {
             Of::Code => Self {
                 gives_module: false,
                 has_way_out: false,
+                makes_macro: false,
                 ..found
             },
             Of::Itself | Of::Others => found,
@@ -134,15 +138,15 @@ impl Leads {
                 }
                 // `Token![mod]` is a type of `syn`, and no line comes from it.
                 TokenTree::Group(word)
-                    if tokens.is_call(at)
-                        && tokens.is_word(at - 2, "Token")
-                        && word.stream().into_iter().count() == 1 =>
+                    if tokens.is_call(at) && is_keyword(&tokens.0[at - 2], word.stream()) =>
                 {
                     Self::default()
                 }
                 TokenTree::Group(group) => {
                     let counts = is_made || is_exported || of == Of::Itself;
-                    let inside = match (around, tokens.defined_at(at, counts)) {
+                    let defined = tokens.defined_at(at, counts);
+                    let makes_macro = is_made && defined.is_some();
+                    let inside = match (around, defined) {
                         (Around::Given, _) => Around::Given,
                         (_, Some(inside)) => inside,
                         (Around::Rules, None) => Around::Macro,
@@ -171,12 +175,15 @@ impl Leads {
                         _ => None,
                     };
                     let inner = inner.as_ref().unwrap_or(branches);
-                    Self::in_tokens(group.stream(), of, inside, inner).with(Self::from(
-                        match is_other {
-                            true => To::InPackage,
-                            false => To::Nowhere,
-                        },
-                    ))
+                    let to = match is_other {
+                        true => To::InPackage,
+                        false => To::Nowhere,
+                    };
+                    Self::in_tokens(group.stream(), of, inside, inner).with(Self {
+                        to,
+                        makes_macro,
+                        ..Self::default()
+                    })
                 }
                 TokenTree::Ident(word) if is(word, "include") && !tokens.is_gap(at) => {
                     match tokens.0.get(at + 2) {
@@ -363,6 +370,11 @@ fn puts_in(rules: TokenStream) -> bool {
     })
 }
 
+/// Whether a macro of this name that gets these tokens is `Token![mod]`, with one word.
+fn is_keyword(name: &TokenTree, given: TokenStream) -> bool {
+    matches!(name, TokenTree::Ident(name) if is(name, "Token")) && given.into_iter().count() == 1
+}
+
 /// Whether a text is a path with a `..`, or a part of one.
 pub(super) fn has_way_out(text: &str) -> bool {
     text.split('/').any(|part| part == "..")
@@ -376,11 +388,22 @@ pub(super) struct Words {
     pub(super) has_module: bool,
     /// The word `mod` without the rest
     pub(super) has_mod: bool,
+    /// `Token![mod]`, which is a type of `syn` if no macro takes it apart
+    pub(super) has_keyword: bool,
     /// `path = ..`
     pub(super) has_path: bool,
 }
 
 impl Words {
+    /// In what the macro of this name is given.
+    pub(super) fn given(name: &TokenTree, tokens: TokenStream) -> Self {
+        let mut words = Self::of(tokens.clone());
+        if is_keyword(name, tokens) {
+            words.has_keyword = std::mem::take(&mut words.has_mod);
+        }
+        words
+    }
+
     pub(super) fn of(tokens: TokenStream) -> Self {
         let tokens: Vec<_> = tokens.into_iter().collect();
         let tokens = Tokens(&tokens);
@@ -388,10 +411,14 @@ impl Words {
         for (at, token) in tokens.0.iter().enumerate() {
             match token {
                 TokenTree::Group(group) => {
-                    let inner = Self::of(group.stream());
+                    let inner = match tokens.is_call(at) {
+                        true => Self::given(&tokens.0[at - 2], group.stream()),
+                        false => Self::of(group.stream()),
+                    };
                     words.has_include |= inner.has_include;
                     words.has_module |= inner.has_module;
                     words.has_mod |= inner.has_mod;
+                    words.has_keyword |= inner.has_keyword;
                     words.has_path |= inner.has_path;
                 }
                 TokenTree::Ident(_) if tokens.is_gap(at) => {}
@@ -682,6 +709,7 @@ mod tests {
         rewrites: false,
         gives_module: false,
         has_way_out: false,
+        makes_macro: false,
     };
     const REWRITES: Leads = Leads {
         rewrites: true,
@@ -704,7 +732,7 @@ mod tests {
     /// Each text is the body of a macro.
     #[test]
     fn a_macro_leads_to_what_it_names() {
-        let cases: [(&str, Leads); 36] = [
+        let cases: [(&str, Leads); 37] = [
             ("include!(\"b.rs\");", To::InPackage.into()),
             ("$crate::include!(\"b.rs\");", To::InPackage.into()),
             ("::std::include!($n);", To::InPackage.into()),
@@ -773,6 +801,13 @@ mod tests {
                 },
             ),
             ("type A = Token![mod];", Leads::default()),
+            (
+                "macro_rules! $n { ($f:expr) => { $m!($f); } }",
+                Leads {
+                    makes_macro: true,
+                    ..NOTHING
+                },
+            ),
             ("$($mod:tt)* => { $($mod)* }", Leads::default()),
             (
                 "#[doc = \" mod b; include!(c)\"] fn f(path: u8) {}",
@@ -874,6 +909,10 @@ mod tests {
             has_mod: true,
             ..none()
         };
+        let keyword = Words {
+            has_keyword: true,
+            ..none()
+        };
         let whole = Words {
             has_module: true,
             ..none()
@@ -892,6 +931,8 @@ mod tests {
             ("mod b", &lone),
             ("mod b, {}", &lone),
             ("mod $b;", &lone),
+            ("Token![mod b]", &lone),
+            ("pub a: Token![mod], b: u8", &keyword),
             ("{ mod b; }", &whole),
             ("mod b {}", &whole),
             ("path = \"b.rs\"", &path),

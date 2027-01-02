@@ -114,3 +114,8 @@ linker_macro_gets_folder_and_file	door	main; start
 linker_macro_gets_path_from_another	door	main; start
 quiet_linker_macro_passes_a_module_on	-	main; start
 quiet_linker_macro_gets_a_path_of_names	-	main; start
+linker_macro_keeps_include	door	main; start
+linker_macro_keeps_include_and_mark	door	main; start
+linker_macro_keeps_rules	door	main; start
+linker_macro_keeps_a_module	door	main; start
+linker_macro_keeps_a_module_inside	door	main; start
