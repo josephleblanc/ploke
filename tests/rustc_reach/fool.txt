@@ -14482,3 +14482,1146 @@ mod i { use crate::i::x::x; pub use crate::y::*; }
 fn start() { i::x::m!() }
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
+
+== p11_type_call_param
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate old as elder;
+mod old { #[derive(Default)] pub struct T; impl T { pub fn run(&self) {} pub fn new() -> T { T } } }
+fn f(t: ty!()) { t.run() }
+fn start() { f(::elder::T) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) { door() } pub fn new() -> T { door(); T } }
+#[macro_export] macro_rules! ty { () => { $crate::T } }
+
+== p11_type_call_return
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate old as elder;
+mod old { #[derive(Default)] pub struct T; impl T { pub fn run(&self) {} pub fn new() -> T { T } } }
+fn f() -> ty!() { ::elder::T::new() }
+fn start() { f().run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) { door() } pub fn new() -> T { T } }
+#[macro_export] macro_rules! ty { () => { $crate::T } }
+
+== p11_type_call_field
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate old as elder;
+mod old { #[derive(Default)] pub struct T; impl T { pub fn run(&self) {} pub fn new() -> T { T } } }
+struct W { t: ty!() }
+fn start() { W { t: ::elder::T }.t.run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) { door() } pub fn new() -> T { door(); T } }
+#[macro_export] macro_rules! ty { () => { $crate::T } }
+
+== p11_type_call_tuple_field
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate old as elder;
+mod old { #[derive(Default)] pub struct T; impl T { pub fn run(&self) {} pub fn new() -> T { T } } }
+struct W(ty!());
+fn start() { W(::elder::T).0.run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) { door() } pub fn new() -> T { door(); T } }
+#[macro_export] macro_rules! ty { () => { $crate::T } }
+
+== p11_type_call_variant
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate old as elder;
+mod old { #[derive(Default)] pub struct T; impl T { pub fn run(&self) {} pub fn new() -> T { T } } }
+enum W { A(ty!()) }
+fn start() { match W::A(::elder::T) { W::A(t) => t.run() } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) { door() } pub fn new() -> T { door(); T } }
+#[macro_export] macro_rules! ty { () => { $crate::T } }
+
+== p11_type_call_alias
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate old as elder;
+mod old { #[derive(Default)] pub struct T; impl T { pub fn run(&self) {} pub fn new() -> T { T } } }
+type A = ty!();
+fn f(t: A) { t.run() }
+fn start() { f(::elder::T) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) { door() } pub fn new() -> T { door(); T } }
+#[macro_export] macro_rules! ty { () => { $crate::T } }
+
+== p11_type_call_const
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate old as elder;
+mod old { #[derive(Default)] pub struct T; impl T { pub fn run(&self) {} pub fn new() -> T { T } } }
+const C: ty!() = ::elder::T;
+fn start() { C.run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) { door() } pub fn new() -> T { door(); T } }
+#[macro_export] macro_rules! ty { () => { $crate::T } }
+
+== p11_type_call_static
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate old as elder;
+mod old { #[derive(Default)] pub struct T; impl T { pub fn run(&self) {} pub fn new() -> T { T } } }
+static C: ty!() = ::elder::T;
+fn start() { C.run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) { door() } pub fn new() -> T { door(); T } }
+#[macro_export] macro_rules! ty { () => { $crate::T } }
+
+== p11_type_call_inside_type
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate old as elder;
+mod old { #[derive(Default)] pub struct T; impl T { pub fn run(&self) {} pub fn new() -> T { T } } }
+fn f(t: &[Option<ty!()>; 1]) { for x in t.iter() { x.as_ref().unwrap().run() } }
+fn start() { f(&[Some(::elder::T)]) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) { door() } pub fn new() -> T { door(); T } }
+#[macro_export] macro_rules! ty { () => { $crate::T } }
+
+== p11_type_call_inside_made_type
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate old as elder;
+mod old { #[derive(Default)] pub struct T; impl T { pub fn run(&self) {} pub fn new() -> T { T } } }
+fn f(t: ty!()) { t.0.run() }
+fn start() { f((::elder::T, 1)) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) { door() } pub fn new() -> T { door(); T } }
+#[macro_export] macro_rules! ty { () => { ($crate::T, u8) } }
+
+== p11_type_call_call_in_made_type
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate old as elder;
+mod old { #[derive(Default)] pub struct T; impl T { pub fn run(&self) {} pub fn new() -> T { T } } }
+fn f(t: ty!()) { t.run() }
+fn start() { f(::elder::T) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) { door() } pub fn new() -> T { door(); T } }
+#[macro_export] macro_rules! ty { () => { $crate::ty2!() } }
+#[macro_export] macro_rules! ty2 { () => { $crate::T } }
+
+== p11_type_call_in_made_item
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate old as elder;
+mod old { #[derive(Default)] pub struct T; impl T { pub fn run(&self) {} pub fn new() -> T { T } } }
+mod i { mk! {} }
+fn start() { i::f(::elder::T) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) { door() } pub fn new() -> T { door(); T } }
+#[macro_export] macro_rules! ty { () => { $crate::T } }
+#[macro_export] macro_rules! mk { () => { pub fn f(t: $crate::ty!()) { t.run() } } }
+
+== p11_type_call_after_long_item
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate old as elder;
+mod old { #[derive(Default)] pub struct T; impl T { pub fn run(&self) {} pub fn new() -> T { T } } }
+mod i { mk! {} }
+fn start() { i::f(::elder::T, ::elder::T) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) { door() } pub fn new() -> T { door(); T } }
+#[macro_export] macro_rules! ty { () => { $crate::T } }
+#[macro_export] macro_rules! mk { () => { pub fn f(t: $crate::T, u: $crate::ty!()) { u.run() } } }
+
+== p11_type_call_handed_on
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate old as elder;
+mod old { #[derive(Default)] pub struct T; impl T { pub fn run(&self) {} pub fn new() -> T { T } } }
+mod i { mk! {} }
+fn start() { i::f(::elder::T) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) { door() } pub fn new() -> T { door(); T } }
+#[macro_export] macro_rules! ty { ($t:ty) => { $t } }
+#[macro_export] macro_rules! mk { () => { pub fn f(t: $crate::ty!($crate::T)) { t.run() } } }
+
+== p11_type_call_handed_on_by_caller
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate old as elder;
+mod old { #[derive(Default)] pub struct T; impl T { pub fn run(&self) {} pub fn new() -> T { T } } }
+mod i { mk! {} }
+fn start() { i::f(::elder::T) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) { door() } pub fn new() -> T { door(); T } }
+#[macro_export] macro_rules! ty { ($($t:tt)*) => { $($t)* } }
+#[macro_export] macro_rules! mk { () => { pub fn f(t: $crate::ty!($crate::T)) { t.run() } } }
+
+== p11_type_call_trait_argument
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate old as elder;
+mod old { #[derive(Default)] pub struct T; impl T { pub fn run(&self) {} pub fn new() -> T { T } } }
+trait Get<X> { fn get(&self, x: X); }
+struct L;
+impl Get<ty!()> for L { fn get(&self, x: ty!()) { x.run() } }
+fn start() { L.get(::elder::T) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) { door() } pub fn new() -> T { door(); T } }
+#[macro_export] macro_rules! ty { () => { $crate::T } }
+
+== p11_type_call_self_type
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate old as elder;
+mod old { #[derive(Default)] pub struct T; impl T { pub fn run(&self) {} pub fn new() -> T { T } } }
+trait Go { fn go(&self); }
+impl Go for ty!() { fn go(&self) { self.run() } }
+fn start() { ::elder::T.go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) { door() } pub fn new() -> T { door(); T } }
+#[macro_export] macro_rules! ty { () => { $crate::T } }
+
+== p11_type_call_own_impl_hides
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate old as elder;
+mod old { #[derive(Default)] pub struct T; impl T { pub fn run(&self) {} pub fn new() -> T { T } } }
+trait Go { fn go(&self) { ::door() } }
+impl Go for ty!() {}
+impl Go for old::T { fn go(&self) {} }
+fn start() { ::elder::T.go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) { () } pub fn new() -> T { (); T } }
+#[macro_export] macro_rules! ty { () => { $crate::T } }
+
+== p11_type_call_assoc_type
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate old as elder;
+mod old { #[derive(Default)] pub struct T; impl T { pub fn run(&self) {} pub fn new() -> T { T } } }
+trait Has { type Of; fn of() -> Self::Of; }
+struct L;
+impl Has for L { type Of = ty!(); fn of() -> ::elder::T { ::elder::T } }
+fn start() { L::of().run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) { door() } pub fn new() -> T { door(); T } }
+#[macro_export] macro_rules! ty { () => { $crate::T } }
+
+== p11_type_call_param_default
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate old as elder;
+mod old { #[derive(Default)] pub struct T; impl T { pub fn run(&self) {} pub fn new() -> T { T } } }
+struct W<X = ty!()>(X);
+fn f(w: W) { w.0.run() }
+fn start() { f(W(::elder::T)) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) { door() } pub fn new() -> T { door(); T } }
+#[macro_export] macro_rules! ty { () => { $crate::T } }
+
+== p11_type_call_bound_argument
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate old as elder;
+mod old { #[derive(Default)] pub struct T; impl T { pub fn run(&self) {} pub fn new() -> T { T } } }
+fn f<X: Into<ty!()>>(x: X) { x.into().run() }
+fn start() { f(::elder::T) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) { door() } pub fn new() -> T { door(); T } }
+#[macro_export] macro_rules! ty { () => { $crate::T } }
+
+== p11_type_call_where_type
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate old as elder;
+mod old { #[derive(Default)] pub struct T; impl T { pub fn run(&self) {} pub fn new() -> T { T } } }
+trait Go { fn go(&self); }
+impl Go for ::elder::T { fn go(&self) { self.run() } }
+fn f(t: ty!()) where ty!(): Go { t.go() }
+fn start() { f(::elder::T) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) { door() } pub fn new() -> T { door(); T } }
+#[macro_export] macro_rules! ty { () => { $crate::T } }
+
+== p11_type_call_dyn_argument
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate old as elder;
+mod old { #[derive(Default)] pub struct T; impl T { pub fn run(&self) {} pub fn new() -> T { T } } }
+fn f(g: &Fn(ty!())) { g(::elder::T) }
+fn start() { f(&|t| t.run()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) { door() } pub fn new() -> T { door(); T } }
+#[macro_export] macro_rules! ty { () => { $crate::T } }
+
+== p11_type_call_qualified
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate old as elder;
+mod old { pub struct T; impl T { pub fn run(&self) {} pub fn new() -> T { T } } pub trait Tr { type Out; } impl<X> Tr for X { type Out = T; } }
+fn f(t: ty!(u8)) { t.run() }
+fn start() { f(::elder::T) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+pub struct T; impl T { pub fn run(&self) { door() } pub fn new() -> T { T } }
+pub trait Tr { type Out; }
+impl<X> Tr for X { type Out = T; }
+#[macro_export] macro_rules! ty { ($t:ty) => { <$t as $crate::Tr>::Out } }
+
+== p11_type_call_qualified_nested
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate old as elder;
+mod old { pub struct T; impl T { pub fn run(&self) {} pub fn new() -> T { T } } pub trait Tr { type Out; } impl<X> Tr for X { type Out = T; } }
+fn f(t: ty!(ty!(u8))) { t.run() }
+fn start() { f(::elder::T) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+pub struct T; impl T { pub fn run(&self) { door() } pub fn new() -> T { T } }
+pub trait Tr { type Out; }
+impl<X> Tr for X { type Out = T; }
+#[macro_export] macro_rules! ty { ($t:ty) => { <$t as $crate::Tr>::Out } }
+
+== p11_type_call_array_length
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate old as elder;
+mod old { #[derive(Default)] pub struct T; impl T { pub fn run(&self) {} pub fn new() -> T { T } } pub const N: usize = 2; }
+const fn n() -> usize { 1 }
+fn f(t: ty!()) { t[0].run() }
+fn start() { f([::elder::T]) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) { door() } pub fn new() -> T { door(); T } }
+pub const N: usize = 1;
+#[macro_export] macro_rules! ty { () => { [$crate::T; $crate::N] } }
+
+== p11_type_call_in_let
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate old as elder;
+mod old { #[derive(Default)] pub struct T; impl T { pub fn run(&self) {} pub fn new() -> T { T } } }
+
+fn start() { let t: ty!() = ::elder::T; t.run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) { door() } pub fn new() -> T { door(); T } }
+#[macro_export] macro_rules! ty { () => { $crate::T } }
+
+== p11_type_call_in_turbofish
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate old as elder;
+mod old { #[derive(Default)] pub struct T; impl T { pub fn run(&self) {} pub fn new() -> T { T } } }
+fn mk<X: Default>() -> X { X::default() }
+fn start() { mk::<ty!()>().run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) { door() } pub fn new() -> T { door(); T } }
+#[macro_export] macro_rules! ty { () => { $crate::T } }
+
+== p11_type_call_in_closure
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate old as elder;
+mod old { #[derive(Default)] pub struct T; impl T { pub fn run(&self) {} pub fn new() -> T { T } } }
+
+fn start() { let f = |t: ty!()| t.run(); f(::elder::T) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) { door() } pub fn new() -> T { door(); T } }
+#[macro_export] macro_rules! ty { () => { $crate::T } }
+
+== p11_type_call_in_item_in_code
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate old as elder;
+mod old { #[derive(Default)] pub struct T; impl T { pub fn run(&self) {} pub fn new() -> T { T } } }
+
+fn start() { fn f(t: ty!()) { t.run() } f(::elder::T) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) { door() } pub fn new() -> T { door(); T } }
+#[macro_export] macro_rules! ty { () => { $crate::T } }
+
+== p11_type_call_extern_fn_pointer
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate old as elder;
+mod old { #[derive(Default)] pub struct T; impl T { pub fn run(&self) {} pub fn new() -> T { T } } }
+fn f(g: fn(ty!())) { g(::elder::T) }
+fn h(t: ::elder::T) { t.run() }
+fn start() { f(h) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) { door() } pub fn new() -> T { door(); T } }
+#[macro_export] macro_rules! ty { () => { $crate::T } }
+
+== p11_type_call_edition_2021
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+mod other { #[derive(Default)] pub struct T; impl T { pub fn run(&self) {} pub fn new() -> T { T } } }
+fn f(t: old::ty!()) { t.run() }
+fn start() { f(::old::T) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) { door() } pub fn new() -> T { door(); T } }
+#[macro_export] macro_rules! ty { () => { $crate::T } }
+
+== p11_type_call_edition_2021_own_mod
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+mod old { #[derive(Default)] pub struct T; impl T { pub fn run(&self) {} pub fn new() -> T { T } } }
+fn f(t: ::old::ty!()) { t.run() }
+fn start() { f(::old::T) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) { door() } pub fn new() -> T { door(); T } }
+#[macro_export] macro_rules! ty { () => { $crate::T } }
+
+== p11_type_call_derive_field
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate old as elder;
+mod old { pub struct K; impl Clone for K { fn clone(&self) -> K { K } } pub trait Has { type Of; } impl Has for u8 { type Of = K; } }
+mod i { mk! {} }
+fn start() { let _ = i::W(::elder::K).clone(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+pub struct K; impl Clone for K { fn clone(&self) -> K { door(); K } }
+pub trait Has { type Of; }
+impl Has for u8 { type Of = K; }
+#[macro_export] macro_rules! mk { () => { #[derive(Clone)] pub struct W(pub $crate::K); } }
+
+== p11_type_call_derive_field_call
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate old as elder;
+mod old { pub struct K; impl Clone for K { fn clone(&self) -> K { K } } pub trait Has { type Of; } impl Has for u8 { type Of = K; } }
+#[derive(Clone)] pub struct W(pub ty!());
+fn start() { let _ = W(::elder::K).clone(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+pub struct K; impl Clone for K { fn clone(&self) -> K { door(); K } }
+pub trait Has { type Of; }
+impl Has for u8 { type Of = K; }
+#[macro_export] macro_rules! ty { () => { $crate::K } }
+
+== p11_type_call_derive_bound
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+#[macro_use] extern crate old as elder;
+mod old { pub struct K; impl Clone for K { fn clone(&self) -> K { K } } pub trait Has { type Of; } impl Has for u8 { type Of = K; } }
+mod i { mk! {} }
+fn start() { let _ = i::W::<u8>(::elder::K).clone(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+pub struct K; impl Clone for K { fn clone(&self) -> K { door(); K } }
+pub trait Has { type Of; }
+impl Has for u8 { type Of = K; }
+#[macro_export] macro_rules! mk { () => { #[derive(Clone)] pub struct W<X: $crate::Has>(pub X::Of); } }

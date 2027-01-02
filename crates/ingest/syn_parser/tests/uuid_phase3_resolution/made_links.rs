@@ -244,11 +244,17 @@ fn dollar_crate_in_each_item_is_the_library() {
         "use $crate::{t as u}; pub fn f(_: u::Thing) {}",
         "use {$crate as c}; pub fn f(_: c::t::Thing) {}",
         "use {std::fmt, $crate::t::{Thing as Other}}; pub fn f(_: Other, _: &fmt::Debug) {}",
+        // What a macro in the place of a type makes has a text of its own.
+        "pub fn f(_: $crate::ty!()) {}",
+        "pub struct Made { pub field: Option<$crate::ty!()> }",
+        "pub type Made = $crate::ty!($crate::ty!());",
+        "pub fn f(_: $crate::ty!($crate::t::Thing)) {}",
     ];
     for edition in ["2015", "2021"] {
         for kind in kinds {
             let lib = format!(
-                "pub mod t {{\n/// library\npub struct Thing; }}\n#[macro_export]\nmacro_rules! make {{ () => {{ {kind} }} }}\n"
+                "pub mod t {{\n/// library\npub struct Thing; }}\n#[macro_export]\nmacro_rules! make {{ () => {{ {kind} }} }}\n\
+                 #[macro_export]\nmacro_rules! ty {{ () => {{ $crate::t::Thing }}; ($t:ty) => {{ $t }} }}\n"
             );
             let test = "#[macro_use] extern crate app as other;\n\
                 pub mod app { pub mod t {\n/// test\npub struct Thing; } }\nmod inner { make! {} }\n";

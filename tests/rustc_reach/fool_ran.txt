@@ -740,3 +740,39 @@ p05_own_name_from_outside	door	door; main; start
 p05_own_name_glob_glob	door	door; main; start
 p05_own_name_derive_beside	door	door; main; start
 p05_own_name_whole_path	door	door; main; start
+p11_type_call_param	door	f; main; start
+p11_type_call_return	door	f; main; start
+p11_type_call_field	door	main; start
+p11_type_call_tuple_field	door	main; start
+p11_type_call_variant	door	main; start
+p11_type_call_alias	door	f; main; start
+p11_type_call_const	door	main; start
+p11_type_call_static	door	main; start
+p11_type_call_inside_type	door	f; main; start
+p11_type_call_inside_made_type	door	f; main; start
+p11_type_call_call_in_made_type	door	f; main; start
+p11_type_call_in_made_item	door	i::f; main; start
+p11_type_call_after_long_item	door	i::f; main; start
+p11_type_call_handed_on	door	i::f; main; start
+p11_type_call_handed_on_by_caller	door	i::f; main; start
+p11_type_call_trait_argument	door	<L as Get<elder::T>>::get; main; start
+p11_type_call_self_type	door	<elder::T as Go>::go; main; start
+p11_type_call_own_impl_hides	door	<elder::T as Go>::go; door; main; start
+p11_type_call_assoc_type	door	<L as Has>::of; main; start
+p11_type_call_param_default	door	f; main; start
+p11_type_call_bound_argument	door	<elder::T as std::convert::From<elder::T>>::from; <elder::T as std::convert::Into<elder::T>>::into; f::<elder::T>; main; start
+p11_type_call_where_type	door	<elder::T as Go>::go; f; main; start
+p11_type_call_dyn_argument	door	f; main; start; start::{closure#0}
+p11_type_call_qualified	door	f; main; start
+p11_type_call_qualified_nested	door	f; main; start
+p11_type_call_array_length	door	f; main; start
+p11_type_call_in_let	door	main; start
+p11_type_call_in_turbofish	door	<elder::T as std::default::Default>::default; main; mk::<elder::T>; start
+p11_type_call_in_closure	door	main; start; start::{closure#0}
+p11_type_call_in_item_in_code	door	main; start; start::f
+p11_type_call_extern_fn_pointer	door	f; h; main; start
+p11_type_call_edition_2021	door	f; main; start
+p11_type_call_edition_2021_own_mod	door	f; main; start
+p11_type_call_derive_field	door	<i::W as std::clone::Clone>::clone; main; start
+p11_type_call_derive_field_call	door	<W as std::clone::Clone>::clone; main; start
+p11_type_call_derive_bound	door	<i::W<u8> as std::clone::Clone>::clone; main; start
