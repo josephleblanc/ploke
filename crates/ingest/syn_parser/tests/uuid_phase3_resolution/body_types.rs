@@ -352,6 +352,27 @@ let i: &[_; LEN] = all; let j = i[0]; // j: u8",
     );
 }
 
+/// The constant of an alias whose arguments are left out is an unknown like a type.
+#[test]
+fn a_constant_that_is_left_out_follows_from_the_rest() {
+    check_in(
+        &format!(
+            "{ITEMS}pub struct Of<I, X>(pub I, pub X); impl<I, X> Of<I, X> {{ pub fn new(i: I, x: X) -> Self {{ Of(i, x) }} }}
+pub type Row<I, const K: usize> = Of<I, [usize; K]>;
+pub type Many<I, X> = Of<I, [X; 1]>;
+pub fn made<T, const N: usize>(x: T) -> [T; N] {{ loop {{}} }}
+pub fn go<const K: usize>(own: [usize; 3], any: [usize; K])"
+        ),
+        "\
+let a = Row::new(1u8, own); // a: Of<u8, [usize; 3]>
+let b = Row::new(1u8, any); let g = b.1[0]; // g: usize
+let c: Row<u8, 4> = Row::new(1u8, made(1)); // c: Of<u8, [usize; 4]>
+let d = Row::new(1u8, made(1)); // d: Of<u8, [usize; 5]>
+let e: &Of<u8, [usize; 5]> = &d;
+let f = Many::new(1u8, [1u16]); // f: Of<u8, [u16; 1]>",
+    );
+}
+
 /// A `!` that is pushed says nothing of the elements, whatever says it later: rule R2 of `design-inference.md`.
 #[test]
 fn a_value_that_never_comes_says_nothing() {

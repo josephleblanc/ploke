@@ -14,7 +14,7 @@ use super::{
     ImplDef, ImplKey, Impls, VarKind, counts,
     lives::Lives,
     ty::{
-        Arg, AssocOf, CallKind, CodeOf, CodeTy, Const, Doubt, Goal, Leaf, OpaqueId, OpenId,
+        Arg, AssocOf, CallKind, CodeOf, CodeTy, Const, Doubt, Goal, Hole, Leaf, OpaqueId, OpenId,
         ParamKey, PutIn, TraitKey, TraitRef, Ty, TypeKey,
     },
 };
@@ -383,34 +383,44 @@ impl<'s, 'a> Solver<'s, 'a> {
         }
     }
 
-    /// `ty` with an unknown for each argument in it that is `_` or not written.
+    /// `ty` with an unknown for each `_` in it, and for each argument that is not written. Not for `ty` itself.
     pub(super) fn open_as_vars(&mut self, ty: &Ty) -> Ty {
-        let mut ty = ty.clone();
-        if let Ty::Item(_, args) | Ty::Outside { args, .. } = &mut ty {
-            let new = args.iter().map(|arg| match arg {
-                Arg::Type(Ty::Open(None | Some(OpenId::Written(AnyTypeId::Inferred(_))))) => {
-                    self.new_var_for(arg)
-                }
-                Arg::Const(Const::Open(None)) => self.new_var_for(arg),
-                Arg::Type(ty) => Arg::Type(self.open_as_vars(ty)),
-                Arg::Const(_) | Arg::Open(_) => arg.clone(),
-            });
-            *args = new.collect();
+        match ty {
+            Ty::Open(_) => ty.clone(),
+            ty => self.open_inside(ty),
         }
-        ty
     }
 
     /// [`Self::open_as_vars`] for the arguments of a trait.
     pub(super) fn open_trait_as_vars(&mut self, of: &TraitRef) -> TraitRef {
         let args = of.args.iter().map(|arg| match arg {
-            Arg::Type(Ty::Open(None | Some(OpenId::Written(AnyTypeId::Inferred(_))))) => {
-                self.new_var_for(arg)
+            Arg::Type(ty) => Arg::Type(self.open_inside(ty)),
+            Arg::Const(value) => {
+                let var = self.var_for(Hole::Const(value));
+                var.unwrap_or_else(|| arg.clone())
             }
-            Arg::Const(Const::Open(None)) => self.new_var_for(arg),
-            Arg::Type(ty) => Arg::Type(self.open_as_vars(ty)),
-            Arg::Const(_) | Arg::Open(_) => arg.clone(),
+            Arg::Open(_) => arg.clone(),
         });
         of.with_args(args.collect())
+    }
+
+    fn open_inside(&mut self, ty: &Ty) -> Ty {
+        let own = RefCell::new(self);
+        ty.put_in(&|hole| own.borrow_mut().var_for(hole))
+    }
+
+    fn var_for(&mut self, hole: Hole<'_>) -> Option<Arg> {
+        match hole {
+            Hole::Type(ty @ Ty::Open(None | Some(OpenId::Written(AnyTypeId::Inferred(_))))) => {
+                Some(self.new_var_for(&Arg::Type(ty.clone())))
+            }
+            Hole::Const(value @ Const::Open(None)) => {
+                Some(self.new_var_for(&Arg::Const(value.clone())))
+            }
+            // `<_ as Shape>::Unit` stays as it is.
+            Hole::Type(ty @ Ty::Assoc(_)) => Some(Arg::Type(ty.clone())),
+            Hole::Type(_) | Hole::Const(_) => None,
+        }
     }
 
     /// What holds where it is asked.
