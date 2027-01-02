@@ -899,7 +899,6 @@ async fn no_link_leads_to_a_removed_member() {
     let before = self::outcomes(&db);
     let artifact = db.export_namespace(core).expect("exported");
     db.remove_namespace(core).await.expect("removed");
-    assert_ways_back(&db);
 
     let outcomes = outcomes(&db);
     let lamp = |kind: &str| {
@@ -907,15 +906,30 @@ async fn no_link_leads_to_a_removed_member() {
         ("core_lib::light::Lamp".to_string(), kind.to_string(), gap)
     };
     assert!(outcomes.contains(&lamp("Import")) && outcomes.contains(&lamp("Ordinary")));
-    let alias = (
-        "renamed::Alias".into(),
-        "Ordinary".into(),
-        "type_alias crate::Alias".into(),
+    // No link is left. `use core_lib::prelude::*` in `app` is asked before the packages, and what it brings is not known
+    // now, so each name is a doubt that names a package that is not stored.
+    let is_gap = |end: &str| end.starts_with("NotStored ") || end.starts_with("MaybeFromGlob ");
+    assert!(
+        outcomes.iter().all(|(_, _, end)| is_gap(end)),
+        "{outcomes:#?}"
     );
-    assert!(outcomes.contains(&alias), "the other member is still there");
+    let stored = places(&db);
+    assert!(
+        stored
+            .values()
+            .any(|place| place == "type_alias crate::Alias"),
+        "the other member is still there"
+    );
+    // Nothing reaches an item, so there is no way back to the user.
+    let ways = |script: &str| db.raw_query(script).expect("rows").rows.len();
+    let ways_back = "?[target_id, source_id] := *outside_link { source_id, target_id @ 'NOW' }
+        ?[target_id, source_id] := *outside_gap { source_id, reached_id: target_id @ 'NOW' }, target_id != null
+        ?[target_id, source_id] := *outside_user { target_id, source_id @ 'NOW' }";
+    assert_eq!(ways(ways_back), 0);
 
     db.import_namespace(&artifact).await.expect("imported");
     assert_eq!(self::outcomes(&db), before, "the links are back");
+    assert_ways_back(&db);
 }
 
 #[tokio::test]

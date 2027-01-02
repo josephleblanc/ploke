@@ -229,6 +229,10 @@ fn link_crate(
     }
     for (source, (kind, paths)) in sources {
         let wanted = Wanted::of(&kind)?;
+        let rival = match wanted {
+            Wanted::Anything => Rival::Refused,
+            Wanted::Type | Wanted::Trait => Rival::Open,
+        };
         let way_back = |item| vec![uuid_value(user), uuid_value(item), uuid_value(source)];
         let mut lookup = Lookup {
             db,
@@ -240,7 +244,7 @@ fn link_crate(
         let is_built_in = |path: &Vec<String>| in_built_in(path).is_some();
         let found = match paths.iter().any(is_built_in) {
             true => lookup.in_place_of_built_in(user, &paths)?,
-            false => lookup.first_of(user, &paths)?,
+            false => lookup.first_of(user, &paths, rival)?,
         };
         match found.and_then(|found| wanted.keep(found)) {
             Ok(found) => {
@@ -804,11 +808,81 @@ impl Gap {
 
 type Found = Result<BTreeSet<Item>, Gap>;
 
+/// Whether nothing can have the name at this path. Then another meaning of the same name is the right one.
+fn is_nowhere(gap: &Gap) -> bool {
+    match gap {
+        Gap::NotExported(_) | Gap::OtherKind(_) => true,
+        // A type gets the name from a trait. A trait has it or not.
+        Gap::OfTrait(item) => item.table == "trait",
+        Gap::StandardLibrary(_)
+        | Gap::NotStored(_)
+        | Gap::NoLibrary(_)
+        | Gap::MaybeFromGlob(_)
+        | Gap::MaybeFromFeature(_)
+        | Gap::MaybeFromMacro(_)
+        | Gap::MaybeHidden(_)
+        | Gap::InsideItem(_)
+        | Gap::Ambiguous
+        | Gap::Circle(_) => false,
+    }
+}
+
+/// Whether a path of a name that leads to no item makes the items of another path doubtful.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Rival {
+    /// It can have the name too. What a glob import of the module brings comes before a package, the prelude and a built-in
+    /// type (`Scope::ModuleGlobs` before `Scope::ExternPreludeItems`, `Scope::StdLibPrelude` and `Scope::BuiltinTypes`,
+    /// `rustc_resolve/src/ident.rs`), so the items are not certain to be meant.
+    Open,
+    /// rustc refuses the program if it has the name: an import whose first word a glob import and an outer scope both have
+    /// (E0659, `maybe_push_ambiguity` in the same file), and a name that two glob imports of one module bring (E0659,
+    /// `record_use` in `rustc_resolve/src/lib.rs`). So the items are right, or the program does not compile.
+    Refused,
+}
+
 /// `["str", "len"]` in `std::primitive::str::len`, which is meant if no glob import brings in a `str` that has a `len`.
 fn in_built_in(path: &[String]) -> Option<&[String]> {
     match path {
         [std, primitive, names @ ..] if std == "std" && primitive == "primitive" => Some(names),
         _ => None,
+    }
+}
+
+/// The gap that counts when no path leads to an item: the one that names what can still have the name.
+fn among(mut gaps: Vec<Gap>) -> Gap {
+    // Where it is surely not, it needs no reason, if it can be elsewhere.
+    let not_exported = |gap: &Gap| matches!(gap, Gap::NotExported(_));
+    if !gaps.iter().all(not_exported) {
+        gaps.retain(|gap| !not_exported(gap));
+    }
+    if let [gap] = &gaps[..] {
+        return gap.clone();
+    }
+    // Several glob imports: a package that is not stored may have the name.
+    let missing = gaps.iter().find_map(|gap| match gap {
+        Gap::NotStored(package) | Gap::MaybeFromGlob(package) => Some(package.clone()),
+        _ => None,
+    });
+    if let Some(missing) = missing {
+        return Gap::MaybeFromGlob(missing);
+    }
+    // rustc does not call a name missing either while a macro there is open. It is of `std` or not there only if no
+    // other place can have it.
+    let rank = |gap: &Gap| match gap {
+        Gap::MaybeFromMacro(_) => 0,
+        Gap::MaybeFromFeature(_) => 1,
+        Gap::StandardLibrary(_) => 2,
+        _ => 3,
+    };
+    let of_std = gaps.iter().filter_map(|gap| match gap {
+        Gap::StandardLibrary(paths) => Some(paths),
+        _ => None,
+    });
+    let of_std: BTreeSet<_> = of_std.flatten().cloned().collect();
+    let first = gaps.into_iter().min_by_key(rank);
+    match first {
+        Some(Gap::StandardLibrary(_)) => Gap::StandardLibrary(of_std),
+        first => first.unwrap_or(Gap::Ambiguous),
     }
 }
 
@@ -868,14 +942,22 @@ impl Lookup<'_> {
         }
         let found = match possible.is_empty() {
             true => Err(Gap::StandardLibrary(BTreeSet::new())),
-            false => self.first_of(user, &possible)?,
+            // Two glob imports with a type of that name: rustc refuses the program (E0659).
+            false => self.first_of(user, &possible, Rival::Refused)?,
         };
         self.names.spaces = spaces;
         Ok(found)
     }
 
-    /// What the first of `paths` that leads somewhere gives. If several do, they have to agree.
-    fn first_of(&mut self, user: Uuid, paths: &[Vec<String>]) -> Result<Found, TransformError> {
+    /// What the first of `paths` that leads somewhere gives. If several do, they have to agree. A path that leads to no item
+    /// makes the items doubtful, unless nothing can be there ([`is_nowhere`]) or rustc refuses the program if something can
+    /// ([`Rival::Refused`]).
+    fn first_of(
+        &mut self,
+        user: Uuid,
+        paths: &[Vec<String>],
+        rival: Rival,
+    ) -> Result<Found, TransformError> {
         let mut found: Option<BTreeSet<Item>> = None;
         let mut gaps = Vec::new();
         for path in paths {
@@ -887,43 +969,20 @@ impl Lookup<'_> {
                 Err(gap) => gaps.push(gap),
             }
         }
-        if let Some(found) = found {
-            return Ok(Ok(found));
-        }
-        // Where it is surely not, it needs no reason, if it can be elsewhere.
-        let is_nowhere = |gap: &Gap| matches!(gap, Gap::NotExported(_));
-        if !gaps.iter().all(is_nowhere) {
+        if let Some(items) = found {
+            // A gap counts also beside the items, unless nothing can be there. Only an import keeps them: rustc refuses it if
+            // the other path has the name too.
             gaps.retain(|gap| !is_nowhere(gap));
+            if rival == Rival::Refused || gaps.is_empty() {
+                return Ok(Ok(items));
+            }
+            // `StandardLibrary` would make the items certain to be of `std`, which the gap denies.
+            return Ok(Err(match among(gaps) {
+                Gap::StandardLibrary(_) => Gap::Ambiguous,
+                gap => gap,
+            }));
         }
-        if let [gap] = &gaps[..] {
-            return Ok(Err(gap.clone()));
-        }
-        // Several glob imports: a package that is not stored may have the name.
-        let missing = gaps.iter().find_map(|gap| match gap {
-            Gap::NotStored(package) | Gap::MaybeFromGlob(package) => Some(package.clone()),
-            _ => None,
-        });
-        if let Some(missing) = missing {
-            return Ok(Err(Gap::MaybeFromGlob(missing)));
-        }
-        // rustc does not call a name missing either while a macro there is open. It is of `std` or not there only if no
-        // other place can have it.
-        let rank = |gap: &Gap| match gap {
-            Gap::MaybeFromMacro(_) => 0,
-            Gap::MaybeFromFeature(_) => 1,
-            Gap::StandardLibrary(_) => 2,
-            _ => 3,
-        };
-        let of_std = gaps.iter().filter_map(|gap| match gap {
-            Gap::StandardLibrary(paths) => Some(paths),
-            _ => None,
-        });
-        let of_std: BTreeSet<_> = of_std.flatten().cloned().collect();
-        let first = gaps.into_iter().min_by_key(rank);
-        Ok(Err(match first {
-            Some(Gap::StandardLibrary(_)) => Gap::StandardLibrary(of_std),
-            first => first.unwrap_or(Gap::Ambiguous),
-        }))
+        Ok(Err(among(gaps)))
     }
 
     /// The items at `path`, which is written in the crate `user`.
@@ -1110,12 +1169,14 @@ impl Lookup<'_> {
         let globs = globs.collect_vec();
         let mut of_std = None;
         if !globs.is_empty() {
-            match self.first_of(package, &globs)? {
+            match self.first_of(package, &globs, Rival::Open)? {
                 Err(Gap::NotStored(missing) | Gap::MaybeFromGlob(missing)) => {
                     return Ok(Err(Gap::MaybeFromGlob(missing)));
                 }
                 Err(Gap::NotExported(_)) => {}
                 Err(Gap::StandardLibrary(paths)) => of_std = Some(paths),
+                // What a macro call made is a name of the module itself, and comes before its glob imports.
+                Ok(_) if has_macros => {}
                 found => return Ok(found),
             }
         }

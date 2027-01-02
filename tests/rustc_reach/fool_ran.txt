@@ -452,3 +452,25 @@ use_around_a_function_hides_the_attribute_derive	door	main; start; start::<impl 
 use_of_a_package_hides_the_attribute_derive	door	<T as std::ops::Drop>::drop; main; start
 use_in_a_function_hides_a_derive_beside_its_trait	door	main; start; start::<impl std::ops::Drop for T>::drop
 use_below_the_call_hides_an_item	door	<T as std::ops::Drop>::drop; main; start
+p12_sig_type_inner_unread	door	i::f; main; start
+p12_sig_trait_ref_unread	door	i::f::<u8>; main; start
+p12_sig_field_unread	door	<i::P as std::default::Default>::default; main; start
+p12_impl_header_dot_unread	door	<i::Y as first::help::Tr>::run; i::g::<i::Y>; main; start
+p12_sig_return_unread	door	i::f; main; start
+p12_type_alias_unread	door	i::g; main; start
+p12_member_renamed_unread	door	i::f; main; start
+p12_glob_in_block_unread	door	main; start
+l0_prelude_glob_unread	door	i::f; main; start
+l0_prelude_glob_read	door	first::Option::<u8>::new; first::Option::<u8>::unwrap; i::f; main; start
+l0_sig_type_inner_read	door	<first::help::T as std::default::Default>::default; i::f; main; start
+l0_sig_trait_ref_read	door	<u8 as first::help::Tr>::run; i::f::<u8>; main; start
+l0_sig_field_read	door	<first::help::T as std::default::Default>::default; <i::P as std::default::Default>::default; main; start
+l0_impl_header_dot_read	door	<i::Y as first::help::Tr>::run; i::g::<i::Y>; main; start
+p13_two_globs_fn_unread	door	main; start
+p13_two_globs_type_unread	door	f; main; start
+p13_two_globs_crate_type_unread	door	main; start
+l0_two_globs_fn_read	door	main; start
+l0_two_globs_crate_type_read	door	main; start
+p14_made_item_hides_glob_fn	door	main; start
+p14_made_item_hides_glob_type	door	f; main; start
+l0_made_other_item_beside_glob_fn	door	main; start

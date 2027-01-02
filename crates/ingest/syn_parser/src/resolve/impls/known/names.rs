@@ -100,10 +100,10 @@ impl Named {
 /// The paths that are being followed. A `pub use` can lead back to itself through a glob import.
 type Open = Vec<(ModuleNodeId, String)>;
 
-/// What is at a path.
+/// What is at a path, and whether it can be more. Made only in this file, so that nobody who asks loses the doubt.
 #[derive(Default)]
-struct Found {
-    named: Vec<Named>,
+pub(super) struct Found {
+    pub(super) named: Vec<Named>,
     /// Whether it can be more than that.
     is_open: bool,
 }
@@ -168,17 +168,21 @@ impl<'e> Shelf<'e> {
         shelf
     }
 
-    /// All that `path` means. Nothing if a name in it is not known.
-    pub(super) fn at(&self, path: &[String]) -> Vec<Named> {
-        let found = self.follow(path, &mut Open::new()).named;
+    /// All that `path` means, and whether it can be more.
+    pub(super) fn at(&self, path: &[String]) -> Found {
+        let found = self.follow(path, &mut Open::new());
         // ploke calls each name of a prelude this way, also one that came with a later edition. The three packages are all
         // of the latest one.
-        if let ([library, prelude, version, name], true) = (path, found.is_empty())
+        if let ([library, prelude, version, name], true) = (path, found.named.is_empty())
             && prelude == "prelude"
             && version == "v1"
         {
             let path = [library, prelude, LAST_PRELUDE, name].map(str::to_string);
-            return self.follow(&path, &mut Open::new()).named;
+            let last = self.follow(&path, &mut Open::new());
+            return Found {
+                named: last.named,
+                is_open: found.is_open || last.is_open,
+            };
         }
         found
     }
@@ -194,7 +198,13 @@ impl<'e> Shelf<'e> {
         let mut found = Found::all(vec![Named::Type((*root).into())]);
         for name in names {
             let place = found.named.iter().copied().find(|named| named.is_place());
-            found = place.map_or_else(Found::unknown, |place| self.inside(place, name, open));
+            found = match place {
+                Some(place) => self.inside(place, name, open),
+                // Nothing is here, so nothing is further along the path either. It stays what it was: nothing for sure, or
+                // not known.
+                None if found.named.is_empty() => found,
+                None => Found::unknown(),
+            };
         }
         found
     }
@@ -322,7 +332,7 @@ impl<'e> Shelf<'e> {
         let Some((_, around)) = path.split_last() else {
             return false;
         };
-        let named = self.at(around);
+        let named = self.at(around).named;
         if named.is_empty() {
             // Nothing is in a module that is not there.
             return around.len() > 1 && self.has_no_type(around);
@@ -333,7 +343,7 @@ impl<'e> Shelf<'e> {
         });
         // `use core::*` also brings the module `u8`, and the type `u8` is meant all the same.
         let is_module = |named: &Named| matches!(named, Named::Type(PrimaryNodeId::Module(_)));
-        let found = self.at(path).into_iter();
+        let found = self.at(path).named.into_iter();
         let mut found = found.filter(|named| named.space() == Namespace::Type);
         is_known && found.all(|named| is_module(&named))
     }
@@ -421,11 +431,17 @@ impl<'e> Shelf<'e> {
             if others.peek().is_some() && others.all(|path| self.has_no_type(path)) {
                 links.of_std.insert(source);
             }
-            // Several paths of one name come from glob imports, and only one of these has it.
-            let found = paths.into_iter().map(|path| self.at(path));
-            let mut found: Vec<_> = found.filter(|found| !found.is_empty()).collect();
+            // Several paths of one name come from glob imports, and only one of these has it. A path that can have more
+            // makes the items doubtful, as a name that a macro call made comes before what a glob import brings.
+            let found: Vec<_> = paths.iter().map(|path| self.at(path)).collect();
+            let is_open = found.iter().any(|found| found.is_open);
+            let mut found: Vec<_> = found
+                .into_iter()
+                .filter(|found| !found.named.is_empty())
+                .map(|found| found.named)
+                .collect();
             found.dedup();
-            if let [found] = &found[..] {
+            if !is_open && let [found] = &found[..] {
                 let ids = found.iter().filter_map(|named| named.id());
                 let ids = ids.map(|id| id.uuid());
                 links.items.insert(source, ids.collect());

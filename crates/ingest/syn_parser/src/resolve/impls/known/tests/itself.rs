@@ -143,6 +143,31 @@ fn a_parameter_has_the_constants_of_its_trait() {
     );
 }
 
+/// A name of a module comes before the same one of its glob imports, and where that name leads is not known here (it is
+/// not in the record). So the record of `std` does not link such a name to the item that a glob import brings there
+/// (`non_glob_decl` is asked before `glob_decl` in `resolve_ident_in_local_module_non_globs_unadjusted`,
+/// `rustc_resolve/src/ident.rs`).
+#[test]
+fn a_name_with_an_open_path_is_not_linked_to_the_item_of_a_glob_import() {
+    let shelf = |more: &str| {
+        calls_in(
+            1,
+            &format!(
+                "pub mod shelf {{ {more} pub use core::option::*; pub fn go(x: Option<u8>) -> u8 {{ x.unwrap() }} }}"
+            ),
+        )
+    };
+    assert_eq!(shelf(""), ["unwrap: One std::option::Option::unwrap"]);
+    let open = shelf("pub use core::gone::Option;");
+    assert_eq!(
+        open,
+        [
+            "unwrap: AtLeast(AtLeast { found: [Lead { how: One, to: Outside([\"std\", \"option\", \"Option\", \"unwrap\"]) }], \
+          gaps: [Doubt(\"which type? core::gone::Option\"), Doubt(\"type core::gone::Option\")] })"
+        ]
+    );
+}
+
 /// What stays open in `std` is a closed list, and none of it gives a type a method.
 #[test]
 fn a_derive_that_only_the_compiler_has_hides_no_method() {
