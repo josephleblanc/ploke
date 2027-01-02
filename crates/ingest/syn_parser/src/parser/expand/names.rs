@@ -1830,6 +1830,17 @@ impl<'a> Search<'a> {
                 continue;
             }
             let import = &*entry.value;
+            // What a line means does not hang on the line itself (`ignore_import` in rustc_resolve/src/ident.rs): the first `x`
+            // of `use x::x;` can come by a glob beside it. While another one is looked for that hangs on it, it has no answer.
+            let is_it = |line: &Line| line.import == import && line.name == name;
+            let mut lines = self.trail.lines.iter();
+            if let Some(at) = lines.position(is_it) {
+                if at + 1 < self.trail.lines.len() {
+                    let why = self.behind_line(&import.path, BRINGS_MODULE, Elsewhere::NotAsked);
+                    perhaps = perhaps.or(Some(why));
+                }
+                continue;
+            }
             let found = self.follow(entry, home, name, false, Some(home));
             let why = match (found, &import.kind) {
                 (_, Leaf::ExternCrate | Leaf::OnlyModule)
@@ -1841,13 +1852,22 @@ impl<'a> Search<'a> {
                 (Some(Meaning::Way(Way::Closed(why))), _) => Some(why),
                 // Of a dependency, not every call is expanded that makes a type.
                 _ if self.names.as_dependency.is_some() => Some(Elsewhere::NotAsked),
+                _ if self.takes_for_hidden => Some(Elsewhere::NotAsked),
                 _ => {
                     let start = Start {
                         module: home,
                         home: import.home,
                         is_use: true,
                     };
-                    self.behind_path(start, &import.path, &mut Vec::new())
+                    self.trail.lines.push(Line {
+                        import,
+                        name: name.to_string(),
+                        is_macro: false,
+                        viewer: None,
+                    });
+                    let why = self.behind_path(start, &import.path, &mut Vec::new());
+                    self.trail.lines.pop();
+                    why
                 }
             };
             let why = why.map(|why| self.behind_line(&import.path, BRINGS_MODULE, why));

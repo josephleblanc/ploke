@@ -14291,3 +14291,194 @@ impl Drop for V { fn drop(&mut self) { door() } } pub struct V;
 fn start() { let w = W(1); let _v = V; let x = w; let y = w; }
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
+
+== p05_own_name_fn
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+mod y { pub mod x { pub fn x() { crate::door() } } pub fn o() {} }
+use x::x;
+use y::*;
+macro_rules! go { () => { x::x() } }
+fn start() { x() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p05_own_name_call
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+mod y { pub mod x { macro_rules! m_ { () => { crate::door() } } pub(crate) use m_ as m; pub fn x() {} } }
+use x::x;
+use y::*;
+fn start() { x(); x::m!() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p05_own_name_macro
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+mod y { pub mod x { macro_rules! x_ { () => { crate::door() } } pub(crate) use x_ as x; } }
+use x::x;
+use y::*;
+fn start() { x!() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p05_own_name_const
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+mod y { pub mod x { macro_rules! m_ { () => { crate::door() } } pub(crate) use m_ as m; pub const x: u8 = 1; } }
+use x::x;
+use y::*;
+fn start() { x::m!() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p05_own_name_in_mod
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+mod y { pub mod x { macro_rules! m_ { () => { crate::door() } } pub(crate) use m_ as m; pub fn x() {} } }
+mod i { use x::x; use crate::y::*; pub fn go() { x(); x::m!() } }
+fn start() { i::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p05_own_name_braces
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+mod y { pub mod x { macro_rules! m_ { () => { crate::door() } } pub(crate) use m_ as m; pub fn x() {} } }
+use {x::x, y::*};
+fn start() { x::m!() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p05_own_name_two
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+mod y { pub mod x { macro_rules! m_ { () => { crate::door() } } pub(crate) use m_ as m; pub fn x() {} } }
+use x::{x, x as z};
+use y::*;
+fn start() { x::m!() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p05_own_name_2015
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+mod y { pub mod x { #[macro_export] macro_rules! q { () => { ::door() } } pub fn x() {} } }
+use y::x::x;
+use y::*;
+fn start() { q!() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p05_own_name_from_outside
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+mod y { pub mod x { macro_rules! m_ { () => { crate::door() } } pub(crate) use m_ as m; pub fn x() {} } }
+mod i { use x::x; pub use crate::y::*; }
+fn start() { i::x::m!() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p05_own_name_glob_glob
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+mod y { pub mod x { macro_rules! m_ { () => { crate::door() } } pub(crate) use m_ as m; pub fn x() {} } }
+mod k { pub use crate::y::*; }
+use x::x;
+use k::*;
+fn start() { x::m!() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p05_own_name_derive_beside
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+mod y { pub mod x { macro_rules! m_ { () => { crate::door() } } pub(crate) use m_ as m; pub fn x() {} pub use std::clone::Clone as D;  struct S; } }
+use x::x;
+use y::*;
+#[derive(x::D)] struct R;
+fn start() { x::m!() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p05_own_name_whole_path
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[workspace]
+--- src/main.rs
+#![allow(warnings)]
+mod y { pub mod x { macro_rules! m_ { () => { crate::door() } } pub(crate) use m_ as m; pub fn x() {} } }
+mod i { use crate::i::x::x; pub use crate::y::*; }
+fn start() { i::x::m!() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }

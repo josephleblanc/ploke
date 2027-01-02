@@ -728,3 +728,15 @@ p11_derive_hash_method	door	<K as std::hash::Hash>::hash::<std::hash::DefaultHas
 p11_derive_ord_operator	door	<K as std::cmp::PartialOrd>::partial_cmp; <W as std::cmp::PartialOrd>::lt; <W as std::cmp::PartialOrd>::partial_cmp; door; main; start
 p11_derive_in_fn	door	<start::K as std::clone::Clone>::clone; <start::W as std::clone::Clone>::clone; door; main; start
 p11_derive_copy	door	<V as std::ops::Drop>::drop; door; main; start
+p05_own_name_fn	door	door; main; start; y::x::x
+p05_own_name_call	door	door; main; start; y::x::x
+p05_own_name_macro	door	door; main; start
+p05_own_name_const	door	door; main; start
+p05_own_name_in_mod	door	door; i::go; main; start; y::x::x
+p05_own_name_braces	door	door; main; start
+p05_own_name_two	door	door; main; start
+p05_own_name_2015	door	door; main; start
+p05_own_name_from_outside	door	door; main; start
+p05_own_name_glob_glob	door	door; main; start
+p05_own_name_derive_beside	door	door; main; start
+p05_own_name_whole_path	door	door; main; start
