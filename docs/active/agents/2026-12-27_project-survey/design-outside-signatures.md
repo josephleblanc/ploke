@@ -311,64 +311,80 @@ fn start() { let x: A<MAX> = A; (&x).go() }       // ran: rustc opens the door, 
 **How Rust defines it.** Reference, *Generic parameters*: a const argument is a block, one word, a literal with or without `-`, or `_` (`items.generics.const.argument`, `.inferred`). A word that could be both is a type (`.type-ambiguity`).
 **rustc** decides by the name: a type if there is one, else a constant (`visit_generic_arg`, `rustc_resolve/src/late.rs`; `lower_generic_arg`, `rustc_ast_lowering/src/lib.rs`). Afterwards the kind has to be that of the parameter, or it is error E0747 (`lower_generic_args`, `hir_ty_lowering/generics.rs`). Constants are evaluated (`try_evaluate_const`), then compared by value (`structurally_relate_consts`, `rustc_type_ir/src/relate.rs`).
 **rust-analyzer** decides by the parameter: a path or `_` for a const parameter is a constant (`type_looks_like_const`, `hir-ty/src/lower/path.rs`).
-**The two never differ in code that compiles.** Ran, each is an error: `A<K>` with a type *and* a constant `K`, with an alias `K`, with a module of that name, with a macro that makes such a type, `A<Self::N>`, `A<(K)>`, `A<m!()>`; and `W<K>` for `struct W<T>` with only a constant `K`. So the parameter is enough, and no name has to be looked up. Only if the parameter is not known is there something to decide, and then ploke does not decide.
+**The two never differ in code that compiles.** Ran, each is an error: `A<K>` with a type *and* a constant `K`, with an alias `K`, with a module of that name, with a macro that makes such a type, `A<Self::N>`, `A<(K)>`, `A<m!()>`; and `W<K>` for `struct W<T>` with only a constant `K`. So the parameter is enough for the *kind*. Only if the parameter is not known is there something to decide, and then ploke does not decide. *Which* constant a word is, its name says: in rustc an item of a block is nearer than a parameter of the function, for the whole block, also if it stands further down (`resolve_ident_in_lexical_scope`, `rustc_resolve/src/ident.rs`).
 
 ### The rule
-1. **The parameter says what an argument is.** For a type parameter, a word is a type, also if a const parameter has the same name. For a const parameter, a word or path is a constant, and `_` is an open constant. If the parameter is not known (the item was not found, its package has no record), the argument is open: it can be either.
-2. **A constant is one of four things:** a const parameter; an unknown that the code around says (`_`); a *value*; or *open*, with the place where it is written. A word is the const parameter of that name if the values in scope have one nearest, else open. Paths, sums, blocks with more than a literal, associated constants and calls are open.
-3. **A value is a literal that fits the type of the parameter:** integer, `bool`, `char` or `b'a'`, also in `{ }`. `8`, `0x8`, `8usize` and `0_8` are one value, and so are `-0` and `0`. If the type is not a written built-in one, or the literal does not fit, it is open: a lint refuses `A<255>` for an `i8`, but where that is allowed it is `-1` (ran). For `usize` and `isize`, "fits" means 32 bits.
-4. **"Different" needs two values, or a const parameter of the code around against a value or another such parameter.** "The same" needs equal values, the same parameter or the same place. Everything else is a doubt (`Doubt::Consts`). Two arguments of different kinds are a doubt as well, never "different": in code that compiles this means that ploke misread one.
+1. **The parameter says what an argument is.** For a type parameter, a word is a type, also if a const parameter has the same name. For a const parameter, a word or path is a constant, and `_`, also as `(_)`, is an unknown constant. Every other form there (`&u8`, a macro) is open. If the parameter is not known (the item was not found, its package has no record), the argument is open: it can be either.
+2. **A constant is one of five things:** a const parameter; an unknown that the code around says; a *value* (rule 3); a `const` item of our own crate; or *open*, with the place where it is written. Which one a word or path is, the one lookup of names says, asked for a **value**: [design-names.md](design-names.md), "Which item", rules 1, 3 and 8. So the nearest wins, and behind a scope that is not fully read the word is open. Open are also a `const` of any other crate (packages, members, `std`), a name with two items, associated constants, sums and calls. Braces around one word, path or literal change nothing: `{ N }` is `N` (Reference, `items.generics.const.standalone`).
+3. **A value is a literal:** integer, `bool`, `char` or `b'a'`. `8`, `0x8`, `8usize` and `0_8` are one value, and so are `-0` and `0`. Two equal literals are the same whatever the type is. Two unequal ones are "different" only if both fit the type of the parameter, and that is written as a built-in one: a lint refuses `A<255>` for an `i8`, but where that is allowed it is `-1` (ran). For `usize` and `isize`, "fits" means 32 bits.
+4. **"Different"** needs two such values, or a const parameter *that the code around declares* against a value or another such parameter. The parameter of a *header* that is compared with a type (of an impl, a bound, a called function) is an unknown and takes any constant (`fit`, `with_vars`, `declared`). **"The same"** needs equal values, the same parameter, the same item or the same place. **Everything else is a doubt** (`Doubt::Consts`), also two arguments of different kinds: in code that compiles this means that ploke misread one.
+5. **Rule 4 holds wherever something is tried,** in impls and in bodies. Only where rustc demands that two types are equal (`equal` in `infer.rs`) does a doubt count as "the same", since the code compiles.
 
-| | `A<8>` | `A<9>` | `A<MAX>` | `A<LEN>` | `A<N>`, `N` of the function around |
-|---|---|---|---|---|---|
-| `A<8>` | same | different | doubt | doubt | different |
-| `A<MAX>`, another place | doubt | doubt | doubt | doubt | doubt |
+| | `A<8>` | `A<9>` | `A<MAX>` | `A<LEN>` | `A<N>`, `N` of the function around | `A<N>`, `N` of an impl's header |
+|---|---|---|---|---|---|---|
+| `A<8>` | same | different | doubt | doubt | different | fits, `N` is 8 |
+| `A<MAX>`, our own item, another place | doubt | doubt | same | doubt | doubt | fits |
+| `A<MAX>` of another crate, another place | doubt | doubt | doubt | doubt | doubt | fits |
 
 ### What is wrong today
-126 small programs in two batches, of which rustc opens the door in 124. **18 of these are "clear" in ploke.** 31 more as controls, where nothing but the constant can make a doubt: `8`, `0x8`, `8usize`, `{ 8 }` and `-1` are compared rightly.
+318 small programs: 126 for the first version of this section, 110 of the review, 82 for the answers to it. rustc opens the door in 298. **51 of these are "clear" in ploke.** Compared rightly are `8`, `0x8`, `8usize`, `{ 8 }` and `-1`, where nothing but the constant can make a doubt.
 
-| Fault | Where | Programs (`impl G1 for A<8>` and `(&x).go()` as above, if nothing else is said) |
+| Cause | Where | "Clear" (`impl G1 for A<8>` and `(&x).go()` as above, if nothing else is said) |
 |---|---|---|
-| **a.** A word of another package is taken for a type and is "different". 7 programs | `constant_named`, `bodies/names.rs`: it accepts only constants of our own | `A<MAX>` by `use` or `use held::*`; `held::B<MAX>`; `mk::<MAX>()`; `O.mk::<MAX>()`; an alias `L<MAX>`; a closure's `\|x: A<MAX>\|` |
-| **b.** `_` is taken for an unknown *type*. 2 | `arguments`, same file; `unify_args`, `solve.rs` | `A::<_>::go()` with `impl A<8> { fn go() }` beside a trait with `go`; `mk::<_>([0; 8])` |
-| **c.** A type with the name of a const parameter is taken for it. 2 | `lower_arg`, `impls/lower.rs`; also read in `param_named`, `bodies/names.rs` | `struct N {} impl<const N: usize> G1 for (W<N>, [u8; N])`, in our code and in a package |
-| **d.** `-0` and `0`, `255` and `-1` are "different". 3 | `Const::value`, `ty.rs`: compares digits | `impl G1 for I<-0>`, `let x: I<0>`, and the other way round; `I<-1>` and `I<255>` for `i8` |
-| **e.** An unknown constant loses its number: it is the text `_`. 3 | `Types::tree`, `table.rs`, used by `fields_with`, `bodies/types.rs` (read, not traced) | `struct R<const N: usize>([u8; N]); impl Deref for R<8> { type Target = R<9>; .. }`, `let x = R([0u8; 8]); let y: &R<9> = &x;`. By reading, ploke then takes `x` for an `R<9>`; it sees no `deref`. With `x: R<8>` written, it does |
-| **f.** The same text counts as the same constant. 1 | `turned_to`, `types/unwritten.rs`: `from != to` | `a::mk() -> A<MAX>` with `a::MAX = 8`, `b::take(_: &A<MAX>)` with `b::MAX = 9`, and a `Deref` from `A<8>` to `A<9>`: `b::take(&a::mk())` |
+| **a.** In a body, a constant that is not of our own crate is taken for a type and is "different" | `constant_named`, `bodies/names.rs`, accepts only `End::Own` | 10: `MAX` of a package, a member or `std`, by `use` or `use held::*`; in `held::B<MAX>`, `mk::<MAX>()`, `O.mk::<MAX>()`, an alias, the type of a closure's parameter |
+| **b.** In a body, `_` is always an unknown *type* | `arguments`, same file; `unify_args`, `solve.rs` | 3: `A::<_>::go()` and `A::<(_)>::go()` with `impl A<8> { fn go() }` beside a trait with `go`; `mk::<_>([0; 8])` |
+| **c.** In a signature, a word with the name of a const parameter is that parameter, also where a type is needed | `lower_arg`, `impls/lower.rs` | 6: `struct N {} impl<const N: usize> G1 for (W<N>, [u8; N])`, with any name or struct, in a function, in a package |
+| **d.** Digits are compared, not values | `Const::value`, `ty.rs` | 14: `-0` and `0`, also in braces; `255` and `-1` for `i8`, `256` and `0` for `u8`, in hex, in a body, with `type U = i8` |
+| **e.** The unknown of a built type is not the one in its fields | `fields_with`, `bodies/types.rs`, by `Types::tree`, `table.rs` | 8: `struct R<const N: usize>([u8; N]); impl Deref for R<8> { type Target = R<9>; .. }`, `let x = R([0u8; 8]); let y: &R<9> = &x;`; also with a named field, in an enum, through `take(&x)` or a second `let` |
+| **f.** The same text counts as the same constant | `turned_to`, `types/unwritten.rs`: `from != to` | 1: `a::mk() -> A<MAX>` with `a::MAX = 8`, `b::take(_: &A<MAX>)` with `b::MAX = 9`, and a `Deref` from `A<8>` to `A<9>`: `b::take(&a::mk())` |
+| **g.** In a body, a const parameter wins over a nearer constant | `constant_named` asks for a *type* first, and `param_named` (same file) answers that with a const parameter | 9: `fn f<const N: usize>() { const N: usize = 9; let x: A<N> = A; .. }` with `impl G1 for A<9>` and `f::<8>()`; also with the `const` further down, in an outer block, by `use` or from a macro; in `mk::<N>()`, a closure, an inner function |
 
-`unify_consts` in `solve.rs` is right: text without a value is a doubt there, `format!("{id:?}")` too. "Another text" becomes "another type" around it: where the constant is no `Const` (a, b, c), is read wrongly (d), or is compared with `==` (e, f). `unify_consts` in `infer.rs` takes two constants without a value as equal. Nine programs with a `Deref` were all "can't tell", since `turned_to` asks `solve.rs` again. So it stays.
+**How e happens** (read). `constructor` makes `R<_>` of `R(..)`, and `fresh_part` makes an unknown `k` of that. `fields_with` asks for the fields of the type *without* its numbers, so the field is `[u8; j]` with a new `j`. `[0u8; 8]` says `j`, nobody says `k`, and `&R<9> = &x` makes `k` a 9 without a `deref`. In rustc `j` and `k` are one.
+
+**A wrong conclusion that a doubt hides.** `unify_consts` in `infer.rs` calls an open constant "the same" as any other, and then *learns from the rest of the type*:
+
+```rust
+struct P<const N: usize, T>(T);   impl G1 for i32 { .. }   impl<T> Deref for P<8, T> { type Target = P<9, u8>; .. }
+const MAX: usize = 8;
+fn start() { let x: P<MAX, _> = P(1); let y: &P<9, u8> = &x; let v = x.0; (&v).go() }   // ran: the door, `v` is an `i32`
+```
+
+ploke takes `v` for a `u8` and does not name `G1::go` among what `start` can reach; with `P<MAX, i32>` written, it does. `start` is "can't tell" only because `turned_to` asks `solve.rs` about the `deref`. In 26 programs of this kind that doubt was always there. But it is another question's answer and no protection, hence rule 5. `unify_consts` in `solve.rs` is right about open constants.
 
 ### Form
 ```rust
-pub enum Const { Param(ParamKey), Var(u32), Value(ConstValue), Open(Option<OpenId>) }   // as `Ty`. `None` is `_`
-pub struct ConstValue(..);           // private. Only `ConstValue::read(literal, type of the parameter)` makes one
+pub enum Const { Param(ParamKey), Var(u32), Value(ConstValue), Item(ConstNodeId), Open(Option<OpenId>) }   // `None` is `_`
+pub struct ConstValue(..);           // private: the value, and whether it fits. Only `ConstValue::read(literal, type of the parameter)`
+impl ConstValue { fn compare(&self, other: &Self) -> Option<bool> }                     // rule 3, once. `None`: a doubt
 pub enum Arg { Type(Ty), Const(Const), Open(Option<OpenId>) }                           // `Open`: the kind is not known
 pub struct WrittenArg<'w>(..);       // private. What is written. Only `for_param` makes an `Arg` of it
 impl WrittenArg<'_> { fn for_param(self, kind: ParamKind, lower: &dyn LowerArg) -> Arg }    // rule 1, once
 pub enum ParamKind { Type, Const(Option<&'static str>), Unknown }                       // a const with its built-in type
 ```
 
+- **`lower`** has the scope. `for_param` asks it for a type, or for the value that a word or path leads to. In a body that is `end_of(path, Namespace::Value)`, which walks the blocks (`in_ribs`) and then asks `in_modules`, later `meaning` (L5b). In a signature it is the parameters of the item and of the impl around, between which no block can stand, and then `Place`. No second lookup is written.
 - **`==` may be used on a `Const`** only because an open one names its place. `OpenId` gets a case for "argument number n of this type"; a default has the place of its parameter; in a body it is the number of an unknown that is withheld, as for types. Two places with one text are then not equal. `OpenId::Unread` names no place, so no constant may have it.
 - **No text inside.** The words stay beside the cause, for messages and for the fingerprint of a record (`design-package-records.md`, "A const in a type"). In the record each open constant has a number of its own, as open types do.
-- **Who calls `for_param`:** own types, aliases and traits (`Links::args`); types and traits of packages and `std` (`lower_unlinked`, `trait_args`, `KnownType::with`); code (`item_type`, `outside_type`, `own_trait`, `outside_trait`, and `declared` for functions and methods, where the kind is known only once the method is); defaults of parameters, in our code and in records. The length of an array is a const of type `usize`, and goes the same way without the first question.
+- **Who calls `for_param`:** own types, aliases and traits (`Links::args`); types and traits of packages and `std` (`lower_unlinked`, `trait_args`, `KnownType::with`); code (`item_type`, `outside_type`, `own_trait`, `outside_trait`, and `declared` for functions and methods, where the kind is known only once the method is); defaults of parameters, in our code and in records. The length of an array is a const of type `usize`, and goes the same way without the first question: rustc reads `[u8; N]` as a value.
 - **In:** the written argument, the parameter, the scope. **Out:** an `Arg` of the right kind. **After an edit:** nothing new, as it is a part of reading signatures and bodies. All records are made again once, since the reader is another one.
 
-**What goes away:** `Const::Written`; `Const::value`; the text `"_"` as a constant (`lower.rs`, `known.rs`, `ty.rs`, `solve.rs`, `table.rs`, `types.rs`, `infer.rs`); both `format!("{id:?}")` (`names.rs`, `types.rs`); `constant_named`; the kind test and `const_named` in `Links::args` and `lower_arg`; the `unwrap_or(args)` in `Known::trait_args`; `_ => false` in `unify_args`. `lower_args` in `known.rs` (the list inside of ploke) drops const arguments without a word and uses `for_param` too.
+**What goes away:** `Const::Written`; `Const::value`; the text `"_"` as a constant (`lower.rs`, `known.rs`, `ty.rs`, `solve.rs`, `table.rs`, `types.rs`, `infer.rs`); both `format!("{id:?}")` (`names.rs`, `types.rs`); `constant_named` and `constant` (`names.rs`); the answer with a const parameter to the question for a type in `param_named` (`names.rs`); `const_named` (`lower.rs`) and the kind tests in `Links::args` and `lower_arg`; the `unwrap_or(args)` in `Known::trait_args`; `_ => false` in `unify_args`. `lower_args` in `known.rs` (the list inside of ploke) drops const arguments without a word and uses `for_param` too.
 
 ### Steps
 | | Step | Fails first | Must not change |
 |---|---|---|---|
-| 1 | `Const` with values and places. First, as step 2 makes more constants | d, e, f | The controls. `impl G1 for A<MAX>` against `A<8>`, `A<{ 4 + 4 }>`, `A<{ O::N }>`, two constants of one name in two modules or two functions: "can't tell" |
-| 2 | `WrittenArg::for_param`, in all places above | a, b, c. Then, in a package, `impl From<Own> for ArrayString<MAX>`: 3 of 7 calls such as `PathBuf::from("x")` are open today, and 0 if it says `ArrayString<8>` (counted on 2 January, in the study of open calls) | A value of type `ArrayString<8>` against that impl: a doubt |
-| 3 | Measure: `count-calls --packages --causes` and `check-reach --pieces` before and after | | Each piece that turns "clear" is looked at. `compare-rustc --types`, `--impls`, `--methods`, `--bodies`: 0 wrong |
+| 1 | The fields of a type keep its unknowns: `fields_with` asks with the numbers, as goals do (`numbered_goal`). The solver in `fields_of_own` (`values.rs`) counts from 0, so it has to be given them (`add_vars`) | e | `R::<8>(..)`, `let x: R<8>`, `R(mk())` where only later code says the length |
+| 2 | `Const`, `ConstValue` and `WrittenArg::for_param`, in all places above. **One piece:** a value in a body needs the type of the parameter, and only `for_param` has it there. Without the type, either the programs of d that do not fit stay "clear", or any two unequal literals in a body are a doubt | a, b, c, d, f, g. Then, in a package, `impl From<Own> for ArrayString<MAX>`: 3 of 7 calls such as `PathBuf::from("x")` are open today, and 0 if it says `ArrayString<8>` (counted on 2 January, in the study of open calls) | The controls. A value of type `ArrayString<8>` against that impl, `A<{ 4 + 4 }>`, `A<{ O::N }>`, two constants of one name in two modules or functions: a doubt. One own `const` in two signatures, or in a signature and a body: "clear", as today. Impls over a const parameter: found, or a doubt where there is one today |
+| 3 | Rule 5: a doubt in `try_unify` and `tried`. After step 2, as before it each own constant would be a doubt here | The program with `P` has to name `G1::go` | As in step 2. `[u8; LEN]` given to a `&[u8; LEN]`: "clear" |
+| 4 | Measure: `count-calls --packages --causes` and `check-reach --pieces` before and after 1, 2 and 3 | | Each piece that turns "clear" is looked at. `compare-rustc --types`, `--impls`, `--methods`, `--bodies`: 0 wrong |
 
-The programs go into `tests/rustc_reach/` as a file of their own with step 1; rustc says again what they run.
+The programs go into `tests/rustc_reach/` as a file of their own, those of a step with that step; rustc says again what they run.
 
-**What could become wrongly "clear":** an impl that was "for any type" is now for one type, so its doubt goes at all other types. That is right only if everything else in its header is known: a second argument that is open has to stay open by itself. A constant that an attribute macro, a `cfg` or a build script changes is no risk, as no constant is evaluated.
+**What could become wrongly "clear":** an impl that was "for any type" is now for one type, so its doubt goes at all other types. That is right only if everything else in its header is known: a second argument that is open has to stay open by itself. A constant that an attribute macro, a `cfg` or a build script changes is no risk, as no constant is evaluated. "The same item" is right because both words stand in one crate and are always compiled together; if a `cfg` leaves two items, the name is open (rule 2).
 
-**Not now:** reading `const MAX: usize = 8;` as the value 8, and "the same item, so the same value". Both would close more, and need `cfg`, attribute macros and both builds of a package. Nobody has counted what they bring.
-**Lost:** *ask the name first, as rustc.* It needs a lookup for each word, gives a doubt behind each unread macro, and says nothing more in code that compiles. *Take each word as both, and let the comparison decide.* Each comparison would need the rule, and "different" would again be said in many places.
-**Cost:** no lookup and one more number for each open constant: not measurable (a guess). **For the owner:** nothing.
+**Not now:** reading `const MAX: usize = 8;` as the value 8, which needs `cfg`, attribute macros and both builds of a package. And "the same item" for a `const` of another crate: a path there is only names (`OutsidePath`), and two versions of a package can have the same. The cost is a doubt where one such constant stands in two places and the type has a `Deref` that could fit. Nobody has counted either.
+**Lost:** *ask the name for the kind, as rustc.* It gives a doubt about the kind behind each unread macro, and says nothing more in code that compiles. *Every named constant by its place.* Simpler, but then one own `const` in two signatures is a doubt: five programs that are rightly "clear" today would not be. *Take each word as both, and let the comparison decide.* Each comparison would need the rule, and "different" would again be said in many places.
+**Cost:** one lookup for each word or path that is given to a const parameter, and one more number for each open constant: not measurable (a guess). **For the owner:** nothing.
 
 ## Review
 
@@ -390,3 +406,19 @@ The programs go into `tests/rustc_reach/` as a file of their own with step 1; ru
 | Departures "change" | Changed: test and normal build, key in the row, two kinds of source | 5 |
 | Departure "loads what the member reaches", unclear | Decided by the example of finding 9: as rustc | 5 |
 | Departures "keep" | Kept. The peak of the one process is measured for the standard library only | 6 |
+
+[Review of 2 January 2027](reviews/design-outside-signatures-constants.md), of section 12. I ran all its programs again, with rustc and with `check-reach`: each answer is as the review says.
+
+| Finding | Answer | Where in 12 |
+|---|---|---|
+| 1 An item of a block is nearer than the parameter | Right for constants, and wider: six more programs are "clear". For types partly: that is rustc's rule, but ploke keeps it. In six programs (`type T = K;`, `use self::K as T;` or `struct T;` in `fn f<T>()`, also further down, in an outer block or used in a closure) it finds the door of the nearer type | Rule 2; g |
+| 2 More forms of a to f | Right. The table now names causes. New besides: d through `type U = i8`, e in an enum | Table of causes |
+| 3 The second half of e | Right (read). It is the whole cause: with one unknown, the number is kept too | "How e happens"; step 1 |
+| 4 The parameter of a header | Right. ploke does it so today | Rule 4 |
+| 5 Step 1 cannot be built alone | Right. One piece, and e before it, which needs none of it | Steps |
+| 6 Equal literals of an unknown type | Right. But "different" does need the type: with `type U = i8`, `-1` and `255` are "clear" today | Rule 3 |
+| 7 `{ N }`, and forms that are none | Right | Rules 1, 2 |
+| 8 Place or item | The item for our own `const`, as rule 2 looks it up anyway. The place for other crates | Rule 2; "Not now" |
+| 9 The tool | Right, all three. They are faults of `check-reach --programs` and no part of this section | |
+| 10 `OpenId::Unread` is the same as itself | Agreed, no wrong answer in the four programs. No constant may have it all the same | Form |
+| Contradiction: "the same" in `infer.rs` | Right, and it matters: it makes a wrong type, which only another doubt hides | Rule 5; step 3 |
