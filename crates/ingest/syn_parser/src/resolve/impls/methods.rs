@@ -866,12 +866,37 @@ impl<'a> Impls<'a> {
     fn add_here(&self, site: &mut CodeSite<'a>, here: &TraitsHere) {
         let known = self.links.known;
         let own = here.own.iter().map(|id| known.key_of_trait(*id));
-        self.add_to_site(
-            site,
-            own,
-            here.outside.iter().map(|(_, path)| path),
-            here.globs.iter().map(|(_, glob)| glob),
-        );
+        let outside = here.outside.iter();
+        let outside = self.can_be_meant(outside.map(|(import, path)| (*import, path)));
+        let globs: Vec<_> = here.globs.iter().collect();
+        let paths = globs.iter().map(|(import, glob)| (*import, &glob.path));
+        let paths = self.can_be_meant(paths);
+        let globs = globs.iter().map(|(_, glob)| glob);
+        let globs = globs.filter(|glob| paths.contains(&&glob.path));
+        self.add_to_site(site, own, outside.into_iter(), globs);
+    }
+
+    /// `paths` without those that a `use` does not mean. It has several if its first name can be that of a package, and something
+    /// that `use other::*` brings. rustc takes the one that is there, and refuses the code if both are: `visit_scopes` in
+    /// `rustc_resolve/src/ident.rs`, E0659. So a path at which a package that is read has nothing is not meant, as long as the same
+    /// `use` has another one.
+    pub(in crate::resolve) fn can_be_meant<'p, K: PartialEq>(
+        &self,
+        paths: impl Iterator<Item = (Option<K>, &'p Vec<String>)>,
+    ) -> Vec<&'p Vec<String>> {
+        let known = self.links.known;
+        let paths: Vec<_> = paths.collect();
+        // `None` is a `use` that is not in the graph, and two of those are not one.
+        let has_other = |import: &K| {
+            let mut all = paths.iter();
+            all.any(|(own, path)| own.as_ref() == Some(import) && !known.is_absent(path))
+        };
+        let is_meant = |(import, path): &&(Option<K>, &Vec<String>)| {
+            let has_other = import.as_ref().is_some_and(has_other);
+            !has_other || !known.is_absent(path)
+        };
+        let meant = paths.iter().filter(is_meant);
+        meant.map(|(_, path)| *path).collect()
     }
 
     fn arguments_of(&self, owner: CodeOwner, place: &Place<'a>) -> Found<Vec<OpaqueId>> {

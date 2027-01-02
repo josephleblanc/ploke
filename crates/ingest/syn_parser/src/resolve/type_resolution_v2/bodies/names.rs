@@ -957,6 +957,9 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                     End::Own(Importable::Item(PrimaryNodeId::Trait(id))) => own.push(id),
                     End::Outside(paths) => {
                         let elsewhere = self.names.elsewhere;
+                        let meant = paths.iter().map(|path| (Some(()), path));
+                        let meant = self.names.impls.can_be_meant(meant);
+                        let paths: Vec<_> = meant.into_iter().cloned().collect();
                         let is_glob = import.brings == Brings::All;
                         match elsewhere.item(&paths, Namespace::Type) {
                             Some(Importable::Item(PrimaryNodeId::Trait(id))) => own.push(id),

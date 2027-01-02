@@ -345,6 +345,45 @@ fn called(packages: &[Package<'_>], manifest: &str, text: &str) -> &'static str 
     }
 }
 
+// The first name of a path in a block can come from a glob import of the module (`visit_scopes` in `rustc_resolve/src/ident.rs`
+// asks the module and its glob imports before the packages). A package that is read in full and has no such name is out.
+#[test]
+fn a_use_in_a_block_beside_a_glob_import() {
+    let packages = [
+        ("lights", "", LIGHTS),
+        (
+            "front",
+            ON_LIGHTS,
+            "pub struct Other; pub mod deep { pub use lights::Glow; }",
+        ),
+        ("murky", "[dependencies]\ngone = \"1\"\n", "gone::make!();"),
+    ];
+    let manifest = format!(
+        "{ON_LIGHTS}front = {{ path = \"../front\" }}\nmurky = {{ path = \"../murky\" }}\n"
+    );
+    for (around, within, answer) in [
+        ("use front::*;", "use lights::Glow;", "trait"),
+        ("use front::*;", "use lights::Hum;", "type"),
+        ("use front::*;", "use lights::*;", "trait"),
+        ("use front::*;", "use deep::Glow;", "trait"),
+        ("use front::*;", "use quiet::Soft;", "type"),
+        ("use front::*;", "use crate::quiet::Soft;", "type"),
+        // No package has it.
+        ("use front::*;", "use nowhere::Soft;", "?"),
+        // `murky` can have a module `lights` or `quiet`, and a trait for all types.
+        ("use murky::*;", "use lights::Hum;", "?"),
+        ("", "use lights::Hum;", "type"),
+    ] {
+        let text = format!(
+            "{around} {CUP} mod quiet {{ pub trait Soft {{}} }}
+            impl lights::Glow for Cup {{ fn go(self) -> u16 {{ 1 }} }} impl lights::Hum for Cup {{}}
+            fn ask() {{ {within} let own = crate::Cup; own.go(); }}"
+        );
+        let found = called(&packages, &manifest, &text);
+        assert_eq!(found, answer, "{around} {within}");
+    }
+}
+
 // A block takes what a module has in one build only, and the trait counts for its own methods.
 #[test]
 fn a_glob_import_in_a_block_of_a_module_with_a_trait_of_one_build() {
@@ -366,5 +405,43 @@ fn a_glob_import_in_a_block_of_a_module_with_a_trait_of_one_build() {
         );
         let found = called(&packages, &manifest, &text);
         assert_eq!(found, answer, "{names}");
+    }
+}
+
+// Stays open: two doubts about paths of the package itself. rustc takes the method of the type in each.
+#[test]
+fn paths_of_the_package_that_are_still_a_doubt() {
+    let packages = [(
+        "front",
+        "",
+        "#[macro_export] macro_rules! error { () => {} }",
+    )];
+    let manifest = "[dependencies]\nfront = { path = \"../front\" }\n";
+    let deep = "mod deep { pub fn make() {} pub trait Soft {} }";
+    for (around, within, answer) in [
+        (deep, "use crate::deep::make;", "type"),
+        (deep, "use crate::deep::Soft;", "type"),
+        // `make` is known as a function, and the `use` in front of it is taken for one that can lead to a type too
+        // (`Cause::ThroughImport`).
+        ("pub use deep::make;", "use crate::make;", "?"),
+        ("pub use deep::Soft;", "use crate::Soft;", "type"),
+    ] {
+        let text = format!(
+            "{CUP} {around} {} fn ask() {{ {within} let own = crate::Cup; own.go(); }}",
+            if around == deep { "" } else { deep }
+        );
+        let found = called(&packages, manifest, &text);
+        assert_eq!(found, answer, "{around} {within}");
+    }
+    // `error` is the macro of `front` and the module of this package, and only the second has something inside.
+    for (import, answer) in [
+        ("", "u8"),
+        ("use front::error;", "? methods of super::error::Soft"),
+    ] {
+        let text = format!(
+            "mod error {{ pub trait Soft {{}} }}
+            mod inner {{ use super::*; {import} {CUP} mod more {{ use super::*; use super::error::Soft; fn ask(x: Cup) {{}} }} }}"
+        );
+        check(&packages, manifest, &text, &[("ask", answer)]);
     }
 }
