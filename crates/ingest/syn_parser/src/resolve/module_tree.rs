@@ -1077,7 +1077,7 @@ impl ModuleTree {
     }
 
     /// The module and those around it, from the inside to the root.
-    fn with_parents(&self, module: ModuleNodeId) -> Vec<ModuleNodeId> {
+    pub(super) fn with_parents(&self, module: ModuleNodeId) -> Vec<ModuleNodeId> {
         std::iter::successors(Some(module), |module| self.get_parent_module_id(*module)).collect()
     }
 

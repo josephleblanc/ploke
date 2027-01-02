@@ -37,8 +37,11 @@ use super::{
 pub mod outside;
 mod perhaps_there;
 pub(super) mod traits_here;
+mod ways;
+
 use outside::{FORMAT, OutsidePath};
 use perhaps_there::{PerhapsNamed, PerhapsThere};
+use ways::{Ways, sees_all_of, through};
 
 const MAX_IMPORT_CHAIN_DEPTH: usize = 100;
 
@@ -2159,10 +2162,10 @@ impl<'a> Place<'a> {
         user: Place<'a>,
         open: &FxHashSet<ImportNodeId>,
     ) -> Result<Vec<Binding<'a>>, SynParserError> {
-        let mut seen = open.clone();
+        let mut ways = Ways::new(open.clone());
         let mut place = self;
         loop {
-            let found = place.lookup_once(name, namespace, &[user], &mut seen)?;
+            let found = place.lookup_once(name, namespace, &[user], &mut ways)?;
             if found.is_empty()
                 && let Some(key) = place.block
                 && self.names.can_be_made(key, name)
@@ -2176,19 +2179,18 @@ impl<'a> Place<'a> {
         }
     }
 
-    /// `users` are the module that names something and those whose glob imports lead here. `seen` has the
-    /// imports that do not count: glob imports can go in a circle.
+    /// `users` are the module that names something and those whose glob imports lead here: see [`ways`].
     fn lookup_once(
         self,
         name: &str,
         namespace: Namespace,
         users: &[Place<'a>],
-        seen: &mut FxHashSet<ImportNodeId>,
+        ways: &mut Ways<'a>,
     ) -> Result<Vec<Binding<'a>>, SynParserError> {
         let mut found: Vec<Binding<'a>> = Vec::new();
         let mut has_own = false;
         for id in self.named(name, users[0]) {
-            if matches!(id, PrimaryNodeId::Import(id) if seen.contains(&id)) {
+            if matches!(id, PrimaryNodeId::Import(id) if ways.open.contains(&id)) {
                 continue;
             }
             if let Some(binding) = self.names.binding(id, namespace, users[0], 0)? {
@@ -2214,16 +2216,16 @@ impl<'a> Place<'a> {
         }
         // An import by name, of which only the package that it leads to could say whether it has this kind of name
         let by_name = found.len();
-        let inner_users = [users, &[self]].concat();
+        let inner_users = through(users, self);
         let mut more = None;
         for glob in self.globs(users[0]) {
-            if !self.is_visible(glob.into(), users)? || !seen.insert(glob) {
+            if !self.is_visible(glob.into(), users)? || !ways.enter(glob, &inner_users) {
                 continue;
             }
             let why = self.names.undecided_glob(glob, users[0]);
             let through: Vec<_> = match (self.names.read_by(glob), why) {
                 (_, Some(why)) if !why.why.needs_name() => vec![Binding::if_there(why)],
-                (Some(place), _) => place.lookup_once(name, namespace, &inner_users, seen)?,
+                (Some(place), _) => place.lookup_once(name, namespace, &inner_users, ways)?,
                 (None, _) => {
                     let mut through = Vec::new();
                     for variant in self.names.variants_through(glob, name, namespace) {

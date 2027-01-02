@@ -518,3 +518,12 @@ l1_private_ctor_in_block	door	Lamp; door; main; start
 l1_private_ctor_glob_in_block	door	Lamp; door; main; start
 l1_private_fn_glob_in_block	door	door; main; run; start
 l1_private_fn_stops_globs_in_block	door	door; main; run; start
+p16_glob_twice_visible_once_pkg	door	door; main; p::user::run; p::z::quiet::run; start
+p16_glob_twice_visible_once	door	door; main; p::user::run; p::z::Box::new; start
+p16_trait_two_ways	door	<u8 as z::p::Own>::shine; door; main; start; z::user::go
+p16_trait_hidden_one_way	door	<u8 as p::Own>::shine; door; main; start
+p16_outside_glob_two_ways	door	main; start; z::user::go
+p16_outside_glob_one_way	door	main; start; z::user::go
+l1_glob_twice_hidden_once	door	door; main; start; z::Box::new
+l1_glob_twice_visible_first_pkg	door	door; main; p::user::run; p::z::quiet::run; start
+l1_glob_once_visible_pkg	door	door; main; p::user::run; p::z::quiet::run; start

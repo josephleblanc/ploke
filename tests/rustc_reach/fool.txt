@@ -9331,3 +9331,222 @@ fn run() { door() }
 fn start() { use crate::a::*; run(); }
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
+
+== p16_glob_twice_visible_once_pkg
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old", "quiet"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+old = { path = "../old" }
+quiet = { path = "../quiet" }
+--- app/src/main.rs
+mod p { pub mod h { pub(crate) use super::z::*; } pub mod z { pub(in crate::p) mod quiet { pub fn run() { crate::door() } } }
+pub mod b { pub(crate) use super::h::*; }
+pub mod user { use crate::a::*; use super::b::*; pub fn run() { quiet::run() } } }
+mod a { pub(crate) use crate::p::h::*; }
+fn start() { p::user::run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+
+--- quiet/Cargo.toml
+[package]
+name = "quiet"
+version = "0.1.0"
+edition = "2021"
+--- quiet/src/lib.rs
+pub fn run() {}
+
+== p16_glob_twice_visible_once
+--- src/main.rs
+#![allow(warnings)]
+mod p { pub mod h { pub(crate) use super::z::*; } pub mod z { pub(in crate::p) struct Box; impl Box { pub(crate) fn new(_: u8) { crate::door() } } }
+pub mod b { pub(crate) use super::h::*; }
+pub mod user { use crate::a::*; use super::b::*; pub fn run() { Box::new(1); } } }
+mod a { pub(crate) use crate::p::h::*; }
+fn start() { p::user::run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p16_trait_two_ways
+--- src/main.rs
+#![allow(warnings)]
+mod z { pub mod p { pub(in crate::z) trait Own: Sized { fn shine(self); } impl Own for u8 { fn shine(self) { crate::door() } } pub trait Soft { fn shine(&self) {} } impl Soft for u8 {} } pub mod c { pub(crate) use super::p::*; } pub mod b { pub(crate) use super::c::*; } pub mod user { use crate::a::*; use super::b::*; pub fn go() { 1u8.shine() } } }
+mod a { pub(crate) use crate::z::c::*; }
+fn start() { z::user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p16_trait_hidden_one_way
+--- src/main.rs
+#![allow(warnings)]
+mod p { pub trait Own: Sized { fn shine(self); } impl Own for u8 { fn shine(self) { crate::door() } } pub trait Soft { fn shine(&self) {} } impl Soft for u8 {} }
+mod c { pub use crate::p::*; }
+mod a { struct Own; pub use crate::c::*; }
+mod b { pub use crate::c::*; }
+use a::*; use b::*;
+fn start() { 1u8.shine() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p16_outside_glob_two_ways
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "quiet", "deep"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+quiet = { path = "../quiet" }
+deep = { path = "../deep" }
+--- app/src/main.rs
+#![allow(warnings)]
+mod z { pub mod p { pub(in crate::z) use deep::*; } pub mod c { pub(crate) use super::p::*; } pub mod b { pub(crate) use super::c::*; } pub mod user { use crate::a::*; use super::b::*; pub fn go() { quiet::run() } } }
+mod a { pub(crate) use crate::z::c::*; }
+fn start() { z::user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- quiet/Cargo.toml
+[package]
+name = "quiet"
+version = "0.1.0"
+edition = "2021"
+--- quiet/src/lib.rs
+pub fn run() {}
+--- deep/Cargo.toml
+[package]
+name = "deep"
+version = "0.1.0"
+edition = "2021"
+--- deep/src/lib.rs
+pub mod quiet { pub fn run() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+
+== p16_outside_glob_one_way
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "quiet", "deep"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+quiet = { path = "../quiet" }
+deep = { path = "../deep" }
+--- app/src/main.rs
+#![allow(warnings)]
+mod z { pub mod p { pub(in crate::z) use deep::*; } pub mod c { pub(crate) use super::p::*; } pub mod b { pub(crate) use super::c::*; } pub mod user { use super::b::*; pub fn go() { quiet::run() } } }
+fn start() { z::user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- quiet/Cargo.toml
+[package]
+name = "quiet"
+version = "0.1.0"
+edition = "2021"
+--- quiet/src/lib.rs
+pub fn run() {}
+--- deep/Cargo.toml
+[package]
+name = "deep"
+version = "0.1.0"
+edition = "2021"
+--- deep/src/lib.rs
+pub mod quiet { pub fn run() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+
+== l1_glob_twice_hidden_once
+--- src/main.rs
+#![allow(warnings)]
+mod z { pub struct Box; impl Box { pub fn new(_: u8) { crate::door() } } }
+mod h { pub use crate::z::*; }
+mod a { struct Box; pub use crate::h::*; }
+mod b { pub use crate::h::*; }
+use a::*; use b::*;
+fn start() { Box::new(1); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== l1_glob_twice_visible_first_pkg
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old", "quiet"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+old = { path = "../old" }
+quiet = { path = "../quiet" }
+--- app/src/main.rs
+mod p { pub mod h { pub(crate) use super::z::*; } pub mod z { pub(in crate::p) mod quiet { pub fn run() { crate::door() } } }
+pub mod b { pub(crate) use super::h::*; }
+pub mod user { use super::b::*; use crate::a::*; pub fn run() { quiet::run() } } }
+mod a { pub(crate) use crate::p::h::*; }
+fn start() { p::user::run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+
+--- quiet/Cargo.toml
+[package]
+name = "quiet"
+version = "0.1.0"
+edition = "2021"
+--- quiet/src/lib.rs
+pub fn run() {}
+
+== l1_glob_once_visible_pkg
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old", "quiet"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+old = { path = "../old" }
+quiet = { path = "../quiet" }
+--- app/src/main.rs
+mod p { pub mod h { pub(crate) use super::z::*; } pub mod z { pub(in crate::p) mod quiet { pub fn run() { crate::door() } } }
+pub mod user { use super::h::*; pub fn run() { quiet::run() } } }
+fn start() { p::user::run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+
+--- quiet/Cargo.toml
+[package]
+name = "quiet"
+version = "0.1.0"
+edition = "2021"
+--- quiet/src/lib.rs
+pub fn run() {}

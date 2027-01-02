@@ -244,7 +244,7 @@ impl<'a> ModuleNames<'a> {
         self.outside_globs(
             place,
             &[user],
-            &mut FxHashSet::default(),
+            &mut Ways::new(FxHashSet::default()),
             &mut open,
             &mut found,
         )?;
@@ -372,8 +372,8 @@ impl<'a> ModuleNames<'a> {
             let is_package = root.is_some() || !packages.is_empty();
             if found.is_empty() && !(is_use && is_package) {
                 let mut globs = Vec::new();
-                let mut seen = FxHashSet::default();
-                if !self.outside_globs(place, &[user], &mut seen, open, &mut globs)? {
+                let mut ways = Ways::new(FxHashSet::default());
+                if !self.outside_globs(place, &[user], &mut ways, open, &mut globs)? {
                     return Ok(Vec::new());
                 }
                 found.extend(globs.into_iter().map(|mut path| {
@@ -476,10 +476,11 @@ impl<'a> ModuleNames<'a> {
         place: Place<'a>,
         user: Place<'a>,
     ) -> Result<Option<Vec<OutsidePath>>, SynParserError> {
-        let (mut seen, mut open) = (FxHashSet::default(), FxHashSet::default());
+        let mut ways = Ways::new(FxHashSet::default());
+        let mut open = FxHashSet::default();
         let mut found = Vec::new();
         let place = place.definition();
-        let is_sure = self.outside_globs(place, &[user], &mut seen, &mut open, &mut found)?;
+        let is_sure = self.outside_globs(place, &[user], &mut ways, &mut open, &mut found)?;
         Ok(is_sure.then_some(found))
     }
 
@@ -498,20 +499,22 @@ impl<'a> ModuleNames<'a> {
         &'a self,
         place: Place<'a>,
         users: &[Place<'a>],
-        seen: &mut FxHashSet<ImportNodeId>,
+        ways: &mut Ways<'a>,
         open: &mut FxHashSet<ImportNodeId>,
         found: &mut Vec<OutsidePath>,
     ) -> Result<bool, SynParserError> {
         let mut is_sure = true;
-        let inner_users = [users, &[place]].concat();
+        let inner_users = through(users, place);
         for glob in place.globs(users[0]) {
-            if open.contains(&glob) || !place.is_visible(glob.into(), users)? || !seen.insert(glob)
+            if open.contains(&glob)
+                || !place.is_visible(glob.into(), users)?
+                || !ways.enter(glob, &inner_users)
             {
                 continue;
             }
             match place.names.read_by(glob) {
                 Some(inner) => {
-                    is_sure &= self.outside_globs(inner, &inner_users, seen, open, found)?;
+                    is_sure &= self.outside_globs(inner, &inner_users, ways, open, found)?;
                 }
                 None => {
                     open.insert(glob);
@@ -522,7 +525,7 @@ impl<'a> ModuleNames<'a> {
             }
         }
         match place.outer() {
-            Some(outer) => Ok(is_sure & self.outside_globs(outer, users, seen, open, found)?),
+            Some(outer) => Ok(is_sure & self.outside_globs(outer, users, ways, open, found)?),
             None => Ok(is_sure),
         }
     }

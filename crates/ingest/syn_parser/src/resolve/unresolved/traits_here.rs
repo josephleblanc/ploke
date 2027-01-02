@@ -5,6 +5,7 @@ use super::{
     *,
 };
 use crate::parser::nodes::TraitNodeId;
+use std::{collections::VecDeque, rc::Rc};
 
 /// An import, if it is in the graph, and a path in another package that it can mean, from the name of that package on.
 type OutsideImport = (Option<ImportNodeId>, Vec<String>);
@@ -41,6 +42,31 @@ fn is_hidden(names: &HiddenNames<'_>, name: &str) -> Option<bool> {
     }
     all.any(|hidden| *hidden != Hidden::Unsure).then_some(true)
 }
+
+/// A module whose names come through, and by which glob imports.
+#[derive(Clone)]
+struct Way<'a> {
+    place: Place<'a>,
+    /// See [`ways`].
+    users: Vec<Place<'a>>,
+    /// The names that hide those of the glob imports on the way.
+    hidden: Rc<HiddenNames<'a>>,
+}
+
+impl Way<'_> {
+    /// Whether all that comes through by the other way comes through by this one.
+    fn lets_through(&self, other: &Self) -> bool {
+        let is_hidden = |(name, all): (&&str, &Vec<Hidden>)| {
+            let known = other.hidden.get(name);
+            known.is_some_and(|known| all.iter().all(|hidden| known.contains(hidden)))
+        };
+        sees_all_of(&self.users, &other.users) && self.hidden.iter().all(is_hidden)
+    }
+}
+
+/// How many ways by one glob import are followed if each can let something through that those before it do not. Their number can
+/// double with each module. With more of them, the traits there are a doubt.
+const MAX_WAYS: usize = 32;
 
 /// The names that a block of code has itself, among the types. As in a module, they stand in front of those that its
 /// `use path::*` lines bring.
@@ -92,10 +118,10 @@ impl Split<GlobHere> {
     fn of_globs(one: Vec<GlobHere>, mut other: Vec<GlobHere>) -> Self {
         let (mut both, mut some) = (Vec::new(), Vec::new());
         for (id, glob) in one {
-            let same = other
-                .iter()
-                .position(|(own, of)| *own == id && of.path == glob.path);
-            let Some(at) = same else {
+            // One line can be there several times, by several ways that each leave out other names.
+            let is_line = |(own, of): &GlobHere| *own == id && of.path == glob.path;
+            let same = other.iter().position(|(own, of)| *own == id && *of == glob);
+            let Some(at) = same.or_else(|| other.iter().position(is_line)) else {
                 some.push((id, glob));
                 continue;
             };
@@ -147,6 +173,16 @@ impl TraitsHere {
         for more in self.in_one.iter_mut().chain(&mut self.perhaps) {
             more.sort();
         }
+    }
+
+    /// For one build. What is there for certain, by one way, is not perhaps there by another one.
+    fn finish(&mut self) {
+        if let Some(perhaps) = &mut self.perhaps {
+            perhaps.own.retain(|id| !self.own.contains(id));
+            perhaps.outside.retain(|line| !self.outside.contains(line));
+        }
+        self.perhaps.take_if(|perhaps| perhaps.is_empty());
+        self.sort();
     }
 
     /// What both have, and what only one has in `in_one`.
@@ -215,8 +251,8 @@ impl<'a> ModuleNames<'a> {
         }
         let through = |asker: Place<'a>| {
             let mut found = TraitsHere::default();
-            place.add_traits(&[asker], &hidden, &mut FxHashSet::default(), &mut found)?;
-            found.sort();
+            place.add_traits(asker, &hidden, &mut found)?;
+            found.finish();
             Ok(found)
         };
         let builds = asker.builds();
@@ -272,11 +308,10 @@ impl<'a> ModuleNames<'a> {
         let mut found = TraitsHere::default();
         let mut next = Some(place);
         while let Some(place) = next {
-            let (hidden, mut seen) = (HiddenNames::default(), FxHashSet::default());
-            place.add_traits(&[place], &hidden, &mut seen, &mut found)?;
+            place.add_traits(place, &HiddenNames::default(), &mut found)?;
             next = place.outer();
         }
-        found.sort();
+        found.finish();
         Ok(found)
     }
 
@@ -319,14 +354,46 @@ impl<'a> Place<'a> {
         Ok(())
     }
 
-    /// `hidden` has the names that hide those of the glob imports on the way here.
+    /// The traits that `asker` gets here, also by the glob imports here. `hidden` has the names that hide them.
     fn add_traits(
         self,
-        users: &[Place<'a>],
+        asker: Place<'a>,
         hidden: &HiddenNames<'a>,
-        seen: &mut FxHashSet<ImportNodeId>,
         found: &mut TraitsHere,
     ) -> Result<(), SynParserError> {
+        let mut seen: FxHashMap<ImportNodeId, Vec<Way<'a>>> = FxHashMap::default();
+        // The shortest ways come first: the longer ones hide more.
+        let mut next = VecDeque::from([Way {
+            place: self,
+            users: vec![asker],
+            hidden: Rc::new(hidden.clone()),
+        }]);
+        while let Some(way) = next.pop_front() {
+            for (glob, inner) in way.place.add_traits_of(&way, found)? {
+                let seen = seen.entry(glob).or_default();
+                if seen.iter().any(|known| known.lets_through(&inner)) {
+                    continue;
+                }
+                if seen.len() == MAX_WAYS {
+                    let any = OutsideGlob::all(Vec::new());
+                    found.perhaps().globs.push((Some(glob), any));
+                    continue;
+                }
+                seen.push(inner.clone());
+                next.push_back(inner);
+            }
+        }
+        Ok(())
+    }
+
+    /// Those that are here itself, and where the glob imports lead on to.
+    fn add_traits_of(
+        self,
+        way: &Way<'a>,
+        found: &mut TraitsHere,
+    ) -> Result<Vec<(ImportNodeId, Way<'a>)>, SynParserError> {
+        let (users, hidden) = (&way.users[..], &*way.hidden);
+        let mut next = Vec::new();
         let own = self.all_named(users[0]);
         for (name, ids) in own {
             let is_sure = match is_hidden(hidden, name) {
@@ -370,10 +437,11 @@ impl<'a> Place<'a> {
         self.add_perhaps_used(found)?;
         let mut globs = self.globs(users[0]).peekable();
         if globs.peek().is_none() {
-            return Ok(());
+            return Ok(next);
         }
         let mut inner_hidden = hidden.clone();
         self.add_own_names(users[0], &mut inner_hidden)?;
+        let inner_hidden = Rc::new(inner_hidden);
         let outside = |path: Vec<String>| {
             let without = inner_hidden.iter().flat_map(|(name, all)| {
                 let all = all.iter().cloned();
@@ -384,9 +452,9 @@ impl<'a> Place<'a> {
             without.dedup();
             OutsideGlob { path, without }
         };
-        let inner_users = [users, &[self]].concat();
+        let inner_users = through(users, self);
         for glob in globs {
-            if !self.is_visible(glob.into(), users)? || !seen.insert(glob) {
+            if !self.is_visible(glob.into(), users)? {
                 continue;
             }
             match self.names.read_by(glob) {
@@ -395,7 +463,14 @@ impl<'a> Place<'a> {
                     let path = path.map(|(id, path)| (id, outside(path)));
                     found.perhaps().globs.extend(path);
                 }
-                Some(inner) => inner.add_traits(&inner_users, &inner_hidden, seen, found)?,
+                Some(place) => next.push((
+                    glob,
+                    Way {
+                        place,
+                        users: inner_users.clone(),
+                        hidden: inner_hidden.clone(),
+                    },
+                )),
                 None => {
                     let ends = self.names.ends_of_import(glob)?.into_iter();
                     let globs = ends.map(|path| (Some(glob), outside(path)));
@@ -403,7 +478,7 @@ impl<'a> Place<'a> {
                 }
             }
         }
-        Ok(())
+        Ok(next)
     }
 
     /// The traits of each `use` that is not in the graph, and is perhaps in the code.
