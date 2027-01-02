@@ -776,3 +776,28 @@ p11_type_call_edition_2021_own_mod	door	f; main; start
 p11_type_call_derive_field	door	<i::W as std::clone::Clone>::clone; main; start
 p11_type_call_derive_field_call	door	<W as std::clone::Clone>::clone; main; start
 p11_type_call_derive_bound	door	<i::W<u8> as std::clone::Clone>::clone; main; start
+p18_fn	door	<u8 as m::Shine>::b; door; main; start
+p18_const	door	<u8 as m::Shine>::b; door; main; start
+p18_static	door	<u8 as m::Shine>::b; door; main; start
+p18_macro	door	<u8 as m::Shine>::b; door; main; start
+p18_variant_of_struct	door	<u8 as m::Shine>::b; door; main; start
+p18_renamed_fn	door	<u8 as m::Shine>::b; door; main; start
+p18_std_fn	door	<u8 as m::Shine>::b; door; main; start
+p18_std_macro	door	<u8 as m::Shine>::b; door; main; start
+p18_private_use_in_glob	door	<u8 as m::Shine>::b; door; main; start
+p18_pub_use_in_glob	door	<u8 as m::Shine>::b; door; main; start
+p18_in_inner_mod	door	<u8 as m::Shine>::b; door; i::go; main; start
+p18_in_block	door	<u8 as m::Shine>::b; door; main; start
+p18_glob_in_block_use_in_mod	door	<u8 as m::Shine>::b; door; main; start
+p18_glob_of_module_in_block	door	<u8 as m::Shine>::b; door; main; start
+p18_trait_in_member	door	<u8 as old::t::Shine>::b; main; start
+p18_trait_in_member_same_glob	door	<u8 as old::Shine>::b; main; start
+p18_trait_in_member_in_block	door	<u8 as old::Shine>::b; main; start
+p18_own_import_twice	door	<u8 as m::Shine>::b; door; main; start
+p18_right_type	-	<u8 as q::Soft>::b; main; start
+p18_right_trait	-	<u8 as q::Soft>::b; main; start
+p18_right_module	-	<u8 as q::Soft>::b; main; start
+p18_right_alias	-	<u8 as q::Soft>::b; main; start
+p18_right_fn_and_type	-	<u8 as q::Soft>::b; main; start
+p02_static_in_method	door	<X as m::Shape>::a; <X as m::Shape>::a::F::inner; <u8 as m::Shape>::b; door; main; start
+p02_static_in_method_closure	door	<X as m::Shape>::a; <X as m::Shape>::a::F::{closure#0}; <u8 as m::Shape>::b; door; main; start

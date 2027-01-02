@@ -35,13 +35,18 @@ pub(super) fn is_path_word(name: &str) -> bool {
 /// The names that mean something else in front of a glob import, among the types.
 type HiddenNames<'a> = FxHashMap<&'a str, Vec<Hidden>>;
 
-/// `None` if it is not known.
+/// `None` if it is not known. What `use other::Glow;` brings can be a function, a const or a macro, and then the trait `Glow` of a
+/// glob import is in scope beside it: `best_decl` in `rustc_resolve/src/imports.rs` has one answer for each namespace.
 fn is_hidden(names: &HiddenNames<'_>, name: &str) -> Option<bool> {
-    let mut all = names.get(name).into_iter().flatten().peekable();
-    if all.peek().is_none() {
-        return Some(false);
+    let mut is_known = true;
+    for hidden in names.get(name).into_iter().flatten() {
+        match hidden {
+            Hidden::In(Namespace::Type) => return Some(true),
+            Hidden::In(Namespace::Value | Namespace::Macro) => {}
+            Hidden::Outside(_) | Hidden::Unsure => is_known = false,
+        }
     }
-    all.any(|hidden| *hidden != Hidden::Unsure).then_some(true)
+    is_known.then_some(false)
 }
 
 /// A module whose names come through, and by which glob imports.

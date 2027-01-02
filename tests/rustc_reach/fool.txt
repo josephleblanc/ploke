@@ -15625,3 +15625,764 @@ pub struct K; impl Clone for K { fn clone(&self) -> K { door(); K } }
 pub trait Has { type Of; }
 impl Has for u8 { type Of = K; }
 #[macro_export] macro_rules! mk { () => { #[derive(Clone)] pub struct W<X: $crate::Has>(pub X::Of); } }
+
+== p18_fn
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+mod m { pub trait Shine: Sized { fn b(self) { crate::door() } } impl Shine for u8 {} }
+mod q { pub trait Soft { fn b(&self) {} } impl Soft for u8 {} }
+use q::Soft;
+use old::Shine;
+use m::*;
+fn start() { 1u8.b() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[allow(non_snake_case)] pub fn Shine() {}
+
+== p18_const
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+mod m { pub trait Shine: Sized { fn b(self) { crate::door() } } impl Shine for u8 {} }
+mod q { pub trait Soft { fn b(&self) {} } impl Soft for u8 {} }
+use q::Soft;
+use old::Shine;
+use m::*;
+fn start() { 1u8.b() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+pub const Shine: u8 = 1;
+
+== p18_static
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+mod m { pub trait Shine: Sized { fn b(self) { crate::door() } } impl Shine for u8 {} }
+mod q { pub trait Soft { fn b(&self) {} } impl Soft for u8 {} }
+use q::Soft;
+use old::Shine;
+use m::*;
+fn start() { 1u8.b() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+pub static Shine: u8 = 1;
+
+== p18_macro
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+mod m { pub trait Shine: Sized { fn b(self) { crate::door() } } impl Shine for u8 {} }
+mod q { pub trait Soft { fn b(&self) {} } impl Soft for u8 {} }
+use q::Soft;
+use old::Shine;
+use m::*;
+fn start() { 1u8.b() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[macro_export] macro_rules! Shine { () => {} }
+
+== p18_variant_of_struct
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+mod m { pub trait Shine: Sized { fn b(self) { crate::door() } } impl Shine for u8 {} }
+mod q { pub trait Soft { fn b(&self) {} } impl Soft for u8 {} }
+use q::Soft;
+use old::Shine;
+use m::*;
+fn start() { 1u8.b() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+pub enum E { Other }
+#[allow(non_snake_case)] pub fn Shine() {}
+
+== p18_renamed_fn
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+mod m { pub trait Shine: Sized { fn b(self) { crate::door() } } impl Shine for u8 {} }
+mod q { pub trait Soft { fn b(&self) {} } impl Soft for u8 {} }
+use q::Soft;
+use old::shine as Shine;
+use m::*;
+fn start() { 1u8.b() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+pub fn shine() {}
+
+== p18_std_fn
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+mod m { pub trait Shine: Sized { fn b(self) { crate::door() } } impl Shine for u8 {} }
+mod q { pub trait Soft { fn b(&self) {} } impl Soft for u8 {} }
+use q::Soft;
+use std::mem::swap as Shine;
+use m::*;
+fn start() { 1u8.b() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[allow(non_snake_case)] pub fn Shine() {}
+
+== p18_std_macro
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+mod m { pub trait Shine: Sized { fn b(self) { crate::door() } } impl Shine for u8 {} }
+mod q { pub trait Soft { fn b(&self) {} } impl Soft for u8 {} }
+use q::Soft;
+use std::format as Shine;
+use m::*;
+fn start() { 1u8.b() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[allow(non_snake_case)] pub fn Shine() {}
+
+== p18_private_use_in_glob
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+mod m { pub trait Shine: Sized { fn b(self) { crate::door() } } impl Shine for u8 {} }
+mod q { pub trait Soft { fn b(&self) {} } impl Soft for u8 {} }
+use q::Soft;
+mod i { use old::Shine; pub use crate::m::*; }
+use i::*;
+fn start() { 1u8.b() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[allow(non_snake_case)] pub fn Shine() {}
+
+== p18_pub_use_in_glob
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+mod m { pub trait Shine: Sized { fn b(self) { crate::door() } } impl Shine for u8 {} }
+mod q { pub trait Soft { fn b(&self) {} } impl Soft for u8 {} }
+use q::Soft;
+mod i { pub use old::Shine; pub use crate::m::*; }
+use i::*;
+fn start() { 1u8.b() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[allow(non_snake_case)] pub fn Shine() {}
+
+== p18_in_inner_mod
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+mod m { pub trait Shine: Sized { fn b(self) { crate::door() } } impl Shine for u8 {} }
+mod q { pub trait Soft { fn b(&self) {} } impl Soft for u8 {} }
+use q::Soft;
+mod i { use old::Shine; use crate::m::*; use crate::q::Soft; pub fn go() { 1u8.b() } }
+
+fn start() { i::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[allow(non_snake_case)] pub fn Shine() {}
+
+== p18_in_block
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+mod m { pub trait Shine: Sized { fn b(self) { crate::door() } } impl Shine for u8 {} }
+mod q { pub trait Soft { fn b(&self) {} } impl Soft for u8 {} }
+use q::Soft;
+
+fn start() { use old::Shine; use m::*; 1u8.b() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[allow(non_snake_case)] pub fn Shine() {}
+
+== p18_glob_in_block_use_in_mod
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+mod m { pub trait Shine: Sized { fn b(self) { crate::door() } } impl Shine for u8 {} }
+mod q { pub trait Soft { fn b(&self) {} } impl Soft for u8 {} }
+use q::Soft;
+use old::Shine;
+fn start() { use m::*; 1u8.b() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[allow(non_snake_case)] pub fn Shine() {}
+
+== p18_glob_of_module_in_block
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+mod m { pub trait Shine: Sized { fn b(self) { crate::door() } } impl Shine for u8 {} }
+mod q { pub trait Soft { fn b(&self) {} } impl Soft for u8 {} }
+use q::Soft;
+mod i { pub use old::Shine; pub use crate::m::*; }
+
+fn start() { use i::*; 1u8.b() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[allow(non_snake_case)] pub fn Shine() {}
+
+== p18_trait_in_member
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+mod q { pub trait Soft { fn b(&self) {} } impl Soft for u8 {} }
+use q::Soft;
+use old::held::Shine;
+use old::t::*;
+fn start() { 1u8.b() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+pub mod held { #[allow(non_snake_case)] pub fn Shine() {} }
+pub mod t { pub trait Shine: Sized { fn b(self) { crate::door() } } impl Shine for u8 {} }
+
+== p18_trait_in_member_same_glob
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+mod q { pub trait Soft { fn b(&self) {} } impl Soft for u8 {} }
+use q::Soft;
+use old::held::Shine;
+use old::*;
+fn start() { 1u8.b() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+pub mod held { #[allow(non_snake_case)] pub fn Shine() {} }
+pub trait Shine: Sized { fn b(self) { crate::door() } }
+impl Shine for u8 {}
+
+== p18_trait_in_member_in_block
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+mod q { pub trait Soft { fn b(&self) {} } impl Soft for u8 {} }
+use q::Soft;
+
+fn start() { use old::held::Shine; use old::*; 1u8.b() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+ pub mod held { #[allow(non_snake_case)] pub fn Shine() {} }
+pub trait Shine: Sized { fn b(self) { crate::door() } }
+impl Shine for u8 {}
+
+== p18_own_import_twice
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+mod m { pub trait Shine: Sized { fn b(self) { crate::door() } } impl Shine for u8 {} }
+mod q { pub trait Soft { fn b(&self) {} } impl Soft for u8 {} }
+use q::Soft;
+mod k { pub use crate::m::Shine; }
+use old::Shine;
+use m::*;
+use k::*;
+fn start() { 1u8.b() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[allow(non_snake_case)] pub fn Shine() {}
+
+== p18_right_type
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+mod m { pub trait Shine: Sized { fn b(self) { crate::door() } } impl Shine for u8 {} }
+mod q { pub trait Soft { fn b(&self) {} } impl Soft for u8 {} }
+use q::Soft;
+use old::Shine;
+use m::*;
+fn start() { 1u8.b() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+pub struct Shine { a: u8 }
+
+== p18_right_trait
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+mod m { pub trait Shine: Sized { fn b(self) { crate::door() } } impl Shine for u8 {} }
+mod q { pub trait Soft { fn b(&self) {} } impl Soft for u8 {} }
+use q::Soft;
+use old::Shine;
+use m::*;
+fn start() { 1u8.b() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+pub trait Shine {}
+
+== p18_right_module
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+mod m { pub trait Shine: Sized { fn b(self) { crate::door() } } impl Shine for u8 {} }
+mod q { pub trait Soft { fn b(&self) {} } impl Soft for u8 {} }
+use q::Soft;
+use old::Shine;
+use m::*;
+fn start() { 1u8.b() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+pub mod Shine {}
+
+== p18_right_alias
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+mod m { pub trait Shine: Sized { fn b(self) { crate::door() } } impl Shine for u8 {} }
+mod q { pub trait Soft { fn b(&self) {} } impl Soft for u8 {} }
+use q::Soft;
+use old::Shine;
+use m::*;
+fn start() { 1u8.b() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+pub type Shine = u8;
+
+== p18_right_fn_and_type
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+old = { path = "../old" }
+--- app/src/main.rs
+#![allow(warnings)]
+mod m { pub trait Shine: Sized { fn b(self) { crate::door() } } impl Shine for u8 {} }
+mod q { pub trait Soft { fn b(&self) {} } impl Soft for u8 {} }
+use q::Soft;
+use old::Shine;
+use m::*;
+fn start() { 1u8.b() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[allow(non_snake_case)] pub fn Shine() {}
+pub struct Shine { a: u8 }
+
+== p02_static_in_method
+--- src/main.rs
+#![allow(warnings)]
+mod m { pub trait Shape: Sized { fn a(self); fn b(self) { crate::door() } } pub trait Soft { fn b(&self) {} } impl Soft for u8 {} impl Shape for u8 { fn a(self) {} } }
+use m::Soft;
+struct X;
+impl m::Shape for X { fn a(self) { static F: fn() = { fn inner() { 1u8.b() } inner }; F() } }
+fn start() { m::Shape::a(X) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p02_static_in_method_closure
+--- src/main.rs
+#![allow(warnings)]
+mod m { pub trait Shape: Sized { fn a(self); fn b(self) { crate::door() } } pub trait Soft { fn b(&self) {} } impl Soft for u8 {} impl Shape for u8 { fn a(self) {} } }
+use m::Soft;
+struct X;
+impl m::Shape for X { fn a(self) { static F: fn() = || 1u8.b(); F() } }
+fn start() { m::Shape::a(X) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
