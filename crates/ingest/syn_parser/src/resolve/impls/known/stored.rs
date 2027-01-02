@@ -13,12 +13,13 @@ use std::{
 use super::{
     super::{
         ImplDef, ImplKey,
+        args::{ConstPlace, ConstValue, Literal, ParamKind},
         in_code::{Header, Of},
         lives::Lives,
         lower::internal,
         ty::{
-            Arg, AssocOf, CodeTy, Const, Doubt, Goal, OpaqueId, OpenId, PackageId, ParamKey, StdId,
-            TraitKey, TraitRef, Ty, TypeKey,
+            Arg, AssocOf, CodePlace, CodeTy, Const, Doubt, Goal, OpaqueId, OpenId, PackageId,
+            ParamKey, StdId, TraitKey, TraitRef, Ty, TypeKey,
         },
     },
     AssocType, Code, Field, Gap, Home, Index, Items, Known, KnownConst, KnownFn, KnownTrait,
@@ -28,8 +29,8 @@ use super::{
 use crate::{
     error::SynParserError,
     parser::nodes::{
-        AnyNodeId, AnyTypeId, GenericParamNodeId, ImplNodeId, MacroCallNodeId, OrdinaryTypeDefId,
-        TraitNodeId,
+        AnyNodeId, AnyTypeId, ConstNodeId, GenericParamNodeId, ImplNodeId, MacroCallNodeId,
+        OrdinaryTypeDefId, TraitNodeId,
     },
     resolve::unresolved::{BUILTIN_TYPES, Importable},
 };
@@ -536,6 +537,26 @@ impl Stored for usize {
     }
 }
 
+impl Stored for u128 {
+    fn put(&self, to: &mut Out) {
+        to.bytes.extend(self.to_le_bytes());
+    }
+
+    fn take(from: &mut In<'_>) -> Self {
+        Self::from_le_bytes(std::array::from_fn(|_| from.byte()))
+    }
+}
+
+impl Stored for char {
+    fn put(&self, to: &mut Out) {
+        u32::from(*self).put(to);
+    }
+
+    fn take(from: &mut In<'_>) -> Self {
+        Self::from_u32(Stored::take(from)).expect("it was one")
+    }
+}
+
 impl Stored for String {
     fn put(&self, to: &mut Out) {
         to.name(self);
@@ -707,7 +728,10 @@ macro_rules! never_stored {
 never_stored!(
     AnyNodeId,
     AnyTypeId,
+    CodePlace,
     CodeTy,
+    ConstNodeId,
+    ConstPlace,
     GenericParamNodeId,
     ImplNodeId,
     MacroCallNodeId,
@@ -872,6 +896,14 @@ impl Stored for OpenId {
                 to.bytes.push(4);
                 id.put(to);
             }
+            Self::Const(at) => {
+                to.bytes.push(5);
+                at.put(to);
+            }
+            Self::InCode(at) => {
+                to.bytes.push(6);
+                at.put(to);
+            }
         }
     }
 
@@ -882,13 +914,15 @@ impl Stored for OpenId {
             2 => Self::Std(Stored::take(from)),
             3 => Self::Unread,
             4 => Self::Macro(Stored::take(from)),
+            5 => Self::Const(Stored::take(from)),
+            6 => Self::InCode(Stored::take(from)),
             tag => panic!("{tag} is no open type"),
         }
     }
 }
 stored!(enum OpaqueId { 0 = Written(id), 1 = Async(id), 2 = Std(number) });
 stored!(enum ImplKey { 0 = Own(id), 1 = Std(number) });
-stored!(enum Gap { 0 = Name(name, why), 1 = Macro(name), 2 = Form });
+stored!(enum Gap { 0 = Name(name, why), 1 = Macro(name), 2 = Form, 3 = Value });
 stored!(enum Ty {
     0 = Item(key, args),
     1 = Param(key),
@@ -910,14 +944,17 @@ stored!(enum Ty {
 });
 stored!(struct AssocOf { subject, of_trait, name });
 
-stored!(enum Arg { 0 = Type(ty), 1 = Const(value) });
-stored!(enum Const { 0 = Param(key), 1 = Var(number), 2 = Written(text), 3 = Open(id) });
+stored!(enum Arg { 0 = Type(ty), 1 = Const(value), 2 = Open(id) });
+stored!(enum Const { 0 = Param(key), 1 = Var(number), 2 = Value(value), 3 = Open(id), 4 = Item(id) });
+stored!(struct ConstValue { value, fits });
+stored!(enum Literal { 0 = Int { is_negative, size }, 1 = Bool(value), 2 = Char(value) });
+stored!(enum ParamKind { 0 = Type, 1 = Const(of), 2 = Unknown });
 stored!(enum Goal { 0 = Has(ty, of_trait), 1 = Equal(of, ty), 2 = Unknown(doubt) });
 stored!(enum Home { 0 = Public(library), 1 = Private(library) });
 stored!(enum Code { 0 = NotRead, 1 = None, 2 = Steps(steps) });
 stored!(enum Step { 0 = Call(item, args), 1 = Value(ty), 2 = Drop(ty), 3 = DropGiven(ty) });
 stored!(enum StepArg { 0 = Is(arg), 1 = Function, 2 = Closure(held) });
-stored!(struct Param { key, is_const, default });
+stored!(struct Param { key, kind, default });
 stored!(struct Field { variant, name, ty, is_public });
 stored!(struct AssocType { bounds, default });
 stored!(struct KnownConst { name, ty, feature, is_public, has_value });

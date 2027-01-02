@@ -714,7 +714,7 @@ impl<'a, 'g> Walk<'_, '_, 'a, 'g> {
             Expr::Tuple(parts) | Expr::Array(parts) => self.all(parts, Self::expr),
             Expr::Repeat { value, len } => {
                 self.expr(*value)?;
-                self.meant.lengths.insert(*len, self.scope.constant(*len)?);
+                self.meant.lengths.insert(*len, self.scope.length(*len)?);
                 self.expr(*len)
             }
             Expr::Range { start, end, .. } => {

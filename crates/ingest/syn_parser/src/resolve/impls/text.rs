@@ -142,9 +142,9 @@ impl Text<'_> {
     fn value(&self, value: &Const) -> String {
         match value {
             Const::Param(key) => self.param(key),
-            Const::Var(_) | Const::Open(_) => "_".to_string(),
+            Const::Var(_) | Const::Open(_) | Const::Item(_) => "_".to_string(),
             // An expression can have names that mean nothing outside of its item.
-            Const::Written(_) => value.value().unwrap_or_else(|| "_".to_string()),
+            Const::Value(value) => value.to_string(),
         }
     }
 
@@ -152,6 +152,7 @@ impl Text<'_> {
         let args = args.iter().map(|arg| match arg {
             Arg::Type(ty) => self.ty(ty),
             Arg::Const(value) => self.value(value),
+            Arg::Open(_) => "_".to_string(),
         });
         args.collect()
     }

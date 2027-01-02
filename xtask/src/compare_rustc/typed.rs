@@ -289,6 +289,7 @@ impl<'i, 'a> Names<'i, 'a> {
         let args = args.iter().map(|arg| match arg {
             Arg::Type(ty) => self.shape(ty),
             Arg::Const(value) => self.value(value),
+            Arg::Open(_) => Shape::Hole,
         });
         args.collect()
     }
@@ -296,17 +297,9 @@ impl<'i, 'a> Names<'i, 'a> {
     fn value(&self, value: &Const) -> Shape {
         match value {
             Const::Param(key) => Shape::Named(self.param(key), Vec::new()),
-            Const::Var(_) | Const::Open(_) => Shape::Hole,
-            Const::Written(text) => {
-                let digits: String = text.chars().filter(|c| *c != '_').collect();
-                let end = digits
-                    .find(|c: char| !c.is_ascii_digit())
-                    .unwrap_or(digits.len());
-                match digits[..end].is_empty() || digits.starts_with("0x") {
-                    true => Shape::Hole,
-                    false => Shape::Named(digits[..end].to_string(), Vec::new()),
-                }
-            }
+            // rustc gives the value of a `const`, which ploke does not know.
+            Const::Var(_) | Const::Open(_) | Const::Item(_) => Shape::Hole,
+            Const::Value(value) => Shape::Named(value.to_string(), Vec::new()),
         }
     }
 

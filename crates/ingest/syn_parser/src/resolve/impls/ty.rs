@@ -2,9 +2,19 @@
 
 use std::cell::Cell;
 
-use super::{in_code::Within, known::StdItem, lives::Lives, lower::IfThere};
-use crate::parser::nodes::{
-    AnyNodeId, AnyTypeId, GenericParamNodeId, MacroCallNodeId, OrdinaryTypeDefId, TraitNodeId,
+use super::{
+    args::{ConstPlace, ConstValue},
+    in_code::Within,
+    known::StdItem,
+    lives::Lives,
+    lower::IfThere,
+};
+use crate::parser::{
+    code::{ExprId, PatId, TypeRefId},
+    nodes::{
+        AnyNodeId, AnyTypeId, ConstNodeId, GenericParamNodeId, MacroCallNodeId, OrdinaryTypeDefId,
+        TraitNodeId,
+    },
 };
 
 /// A package of which ploke has a record. The number holds for one run only.
@@ -341,6 +351,19 @@ pub enum OpenId {
     Unread,
     /// What an item says that this attribute macro gets.
     Macro(MacroCallNodeId),
+    /// A constant in a signature.
+    Const(ConstPlace),
+    /// A constant in the code of a body, or an argument there that can be one.
+    InCode(CodePlace),
+}
+
+/// A place in the code of one body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CodePlace {
+    Type(TypeRefId),
+    Value(ExprId),
+    /// How long `rest` is in this `[first, rest @ ..]`.
+    Rest(PatId),
 }
 
 impl From<AnyTypeId> for OpenId {
@@ -380,15 +403,19 @@ pub struct TraitRef {
 pub enum Arg {
     Type(Ty),
     Const(Const),
+    /// Nobody here knows whether it is a type or a constant, as the item that has the parameter is not known.
+    Open(Option<OpenId>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Const {
     Param(ParamKey),
     Var(u32),
-    /// A number, a name or an expression.
-    Written(String),
-    /// Nobody here knows it. As for [`Ty::Open`], it is a `_` without an ID.
+    Value(ConstValue),
+    /// A `const` of the package itself. Two of them can have the same value.
+    Item(ConstNodeId),
+    /// Nobody here knows it. As for [`Ty::Open`], it is a `_` without an ID. Any other has the place where it is written, so
+    /// that `==` holds for the same one only.
     Open(Option<OpenId>),
 }
 
@@ -410,6 +437,8 @@ pub enum Doubt {
     Type(Option<OpenId>),
     /// Whether two constants are the same.
     Consts(Const, Const),
+    /// One of two arguments is a type and the other a constant, or nobody knows what it is.
+    Kinds,
     /// Whether two types of other packages are the same: `std::io::Error` can also be called `IoError` elsewhere.
     Paths(Vec<String>, Vec<String>),
     /// Which impls another package has for this trait.
@@ -509,7 +538,7 @@ impl Ty {
     pub(super) fn consts(&self) -> Vec<&Const> {
         fn of_args(args: &[Arg]) -> impl Iterator<Item = &Const> {
             args.iter().filter_map(|arg| match arg {
-                Arg::Type(_) => None,
+                Arg::Type(_) | Arg::Open(_) => None,
                 Arg::Const(value) => Some(value),
             })
         }
@@ -722,11 +751,12 @@ impl Ty {
         Self::Tuple(Vec::new())
     }
 
-    /// Whether `is` holds for a type in this one, or for this one.
+    /// Whether `is` holds for a type in this one, or for this one. An [`Arg::Open`] can be a type, and counts as an open one.
     pub(crate) fn any(&self, is: &mut dyn FnMut(&Ty) -> bool) -> bool {
         fn in_args(args: &[Arg], is: &mut dyn FnMut(&Ty) -> bool) -> bool {
             args.iter().any(|arg| match arg {
                 Arg::Type(ty) => ty.any(is),
+                Arg::Open(id) => is(&Ty::Open(*id)),
                 Arg::Const(_) => false,
             })
         }
@@ -804,6 +834,10 @@ impl Parts<'_> {
         let args = args.iter().map(|arg| match arg {
             Arg::Type(ty) => Arg::Type((self.ty)(ty)),
             Arg::Const(value) => Arg::Const((self.value)(value)),
+            Arg::Open(id) => match (self.ty)(&Ty::Open(*id)) {
+                Ty::Open(id) => Arg::Open(id),
+                ty => Arg::Type(ty),
+            },
         });
         args.collect()
     }
@@ -823,33 +857,21 @@ impl Const {
         }
     }
 
+    /// Whether only the code of one body knows which constant it is.
+    pub(super) fn is_in_code(&self) -> bool {
+        matches!(self, Self::Open(Some(OpenId::Code(_) | OpenId::InCode(_))))
+    }
+
     pub(super) fn replace(&self, put: PutIn<'_>) -> Const {
         let known = match self {
             Const::Param(key) => put(Leaf::Param(key)),
             Const::Var(var) => put(Leaf::ConstVar(*var)),
-            Const::Written(_) | Const::Open(_) => None,
+            Const::Value(_) | Const::Item(_) | Const::Open(_) => None,
         };
         match known {
             Some(Arg::Const(known)) => known,
             _ => self.clone(),
         }
-    }
-
-    /// The value, if it is written as such. `None` for a name or an expression.
-    pub fn value(&self) -> Option<String> {
-        let Const::Written(text) = self else {
-            return None;
-        };
-        let text = text.trim();
-        let inner = text
-            .strip_prefix('{')
-            .and_then(|text| text.strip_suffix('}'));
-        let text = inner.unwrap_or(text).trim();
-        if matches!(text, "true" | "false") {
-            return Some(text.to_string());
-        }
-        let number: syn::LitInt = syn::parse_str(text).ok()?;
-        Some(number.base10_digits().to_string())
     }
 }
 
@@ -858,6 +880,7 @@ impl Arg {
         match self {
             Arg::Type(ty) => Arg::Type(ty.replace(put)),
             Arg::Const(value) => Arg::Const(value.replace(put)),
+            Arg::Open(_) => self.clone(),
         }
     }
 }
@@ -884,6 +907,7 @@ impl TraitRef {
     pub(super) fn any(&self, is: &mut dyn FnMut(&Ty) -> bool) -> bool {
         self.args.iter().any(|arg| match arg {
             Arg::Type(ty) => ty.any(is),
+            Arg::Open(id) => is(&Ty::Open(*id)),
             Arg::Const(_) => false,
         })
     }
@@ -891,7 +915,7 @@ impl TraitRef {
     pub(super) fn count_with_lives(&self) -> usize {
         let types = self.args.iter().map(|arg| match arg {
             Arg::Type(ty) => ty.count_with_lives(),
-            Arg::Const(_) => 0,
+            Arg::Const(_) | Arg::Open(_) => 0,
         });
         types.sum()
     }

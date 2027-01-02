@@ -527,10 +527,10 @@ impl<'a> Impls<'a> {
     fn trait_for(&self, path: &str, other: Option<&Ty>, subject: &Ty) -> TraitRef {
         let known = self.links.known;
         let id = known.trait_named(path);
-        let args = other.cloned().map(Arg::Type).into_iter().collect();
+        let args = other.cloned().into_iter().collect();
         TraitRef {
             key: TraitKey::Std(id),
-            args: known.trait_args(id, args, subject),
+            args: known.trait_args_of(id, args, subject),
             lives: Lives::NONE,
         }
     }

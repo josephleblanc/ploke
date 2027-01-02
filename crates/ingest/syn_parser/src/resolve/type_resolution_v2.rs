@@ -24,7 +24,8 @@
 //! source. Internal contradictions are returned as [`SynParserError`]; external
 //! or currently unsupported targets are listed as [`UnresolvedType`], with the cause.
 
-use itertools::{Either, Itertools};
+use cargo_toml::Edition;
+use itertools::Itertools;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -42,17 +43,18 @@ use crate::{
             TraitRefId, TraitTypeTargetId, TypeGenericParamNodeId, TypeSourceId, VariantNode,
         },
         relations::{SyntacticRelation, TypeRelation},
-        type_nodes::{Bound, NamedTypeNode, SegmentArgs, types_in},
+        type_nodes::{Bound, GenericArg, NamedTypeNode, SegmentArgs, types_in},
         types::{GenericParamKind, GenericParamNode, TypeNode, WherePredicate},
     },
 };
 
 use super::{
     RelationIndexer,
+    impls::{ConstPlace, ConstText, angle},
     module_tree::ModuleTree,
     unresolved::{
-        BUILTIN_TYPES, Binding, Cause, FirstWord, GraphIndex, Importable, ModuleNames, Namespace,
-        Namespaces, Place, Targets, UnresolvedType, UnresolvedTypeSource, has_own_names,
+        AskedBy, BUILTIN_TYPES, Binding, Cause, FirstWord, GraphIndex, Importable, ModuleNames,
+        Namespace, Namespaces, Place, Targets, UnresolvedType, UnresolvedTypeSource, has_own_names,
         outside::{Exports, OutsidePath},
         traits_here::TraitsHere,
     },
@@ -72,6 +74,8 @@ pub struct TypeRelationReport {
     pub relations: Vec<TypeRelation>,
     /// The type and trait paths without a relation.
     pub unresolved: Vec<UnresolvedType>,
+    /// The constants that are named as arguments and as lengths, each with the `const` of this package that it surely is.
+    pub constants: Vec<(ConstPlace, Option<ConstNodeId>)>,
     pub summary: TypeRelationSummary,
 }
 
@@ -86,12 +90,14 @@ pub struct TypeRelationSummary {
 pub enum TypeUse {
     Linked(TypeRelation),
     Unresolved(UnresolvedType),
+    /// See [`TypeRelationReport::constants`].
+    Constant(ConstPlace, Option<ConstNodeId>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct TypeUseSite {
+struct TypeUseSite<'a> {
     context: ResolutionContext,
-    source: TypeWorkItem,
+    source: TypeWorkItem<'a>,
 }
 
 /// What a name in the middle of a path stands for.
@@ -170,9 +176,15 @@ impl From<StaticNodeId> for TypeResolutionScopeOwnerId {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum TypeWorkItem {
+enum TypeWorkItem<'a> {
     Ordinary(OrdinaryTypeUseId),
+    /// An argument that looks like a type. A word can also be a constant.
+    Argument(OrdinaryTypeUseId),
     Trait(TraitRefId),
+    /// What is written as a constant.
+    Constant(ConstPlace, &'a str),
+    /// The path that can be a constant.
+    Word(ConstPlace, &'a [String]),
 }
 
 /// V2 resolver that treats `ModuleTree` as the indexed topology and constructs
@@ -216,15 +228,20 @@ impl<'a> TypeRelationResolver<'a> {
         let uses = self
             .type_uses()
             .collect::<Result<Vec<_>, SynParserError>>()?;
-        let (mut relations, mut unresolved): (Vec<_>, Vec<_>) =
-            uses.into_iter().partition_map(|found| match found {
-                TypeUse::Linked(relation) => Either::Left(relation),
-                TypeUse::Unresolved(unresolved) => Either::Right(unresolved),
-            });
+        let (mut relations, mut unresolved, mut constants) = (Vec::new(), Vec::new(), Vec::new());
+        for found in uses {
+            match found {
+                TypeUse::Linked(relation) => relations.push(relation),
+                TypeUse::Unresolved(missed) => unresolved.push(missed),
+                TypeUse::Constant(at, id) => constants.push((at, id)),
+            }
+        }
         relations.sort_unstable();
         relations.dedup();
         unresolved.sort_by_key(|unresolved| unresolved.source);
         unresolved.dedup();
+        constants.sort_unstable();
+        constants.dedup();
 
         Ok(TypeRelationReport {
             summary: TypeRelationSummary {
@@ -232,6 +249,7 @@ impl<'a> TypeRelationResolver<'a> {
             },
             relations,
             unresolved,
+            constants,
         })
     }
 
@@ -574,6 +592,40 @@ impl<'a> TypeRelationResolver<'a> {
             Some((place, name, user)) => self.resolve_target(place, name, user, &mut prove_target),
             None => Ok(None),
         }
+    }
+
+    /// The `const` of this package that `path` surely is, where types of `context` name it. Not a const parameter: who asks looks
+    /// at these first.
+    fn const_named(
+        &self,
+        context: ResolutionContext,
+        path: &[String],
+    ) -> Result<Option<ConstNodeId>, SynParserError> {
+        if !self.knows_own_consts() {
+            return Ok(None);
+        }
+        let Some((place, name, user)) = self.end_of_path(context, path)? else {
+            return Ok(None);
+        };
+        let user = user.asking(AskedBy::Code);
+        let found = place.lookup(name, Namespace::Value, user, None)?;
+        Ok(match &found[..] {
+            [only] if !only.is_open() && only.doubt().is_none() => match only.items[..] {
+                [(_, Importable::Item(PrimaryNodeId::Const(id)))] => Some(id),
+                _ => None,
+            },
+            _ => None,
+        })
+    }
+
+    /// Whether a name that leads to a `const` of this package surely means that one. Where a word is of edition 2015, `held` in
+    /// `use held::MAX;` is a module of this package, and in a later one it can be a package. So each word needs its own edition
+    /// for that, and ploke takes the one of the target (step L2b of `design-names.md`).
+    pub(super) fn knows_own_consts(&self) -> bool {
+        let is_old = |tree: &ModuleTree| tree.edition() == Edition::E2015;
+        !is_old(self.tree)
+            && !self.library.is_some_and(|library| is_old(library.tree))
+            && !self.index.has_foreign_use
     }
 
     /// The place where the last name of `path` is to be looked up, that name, and the place that names it.
@@ -1380,6 +1432,7 @@ struct GenericBoundIterState {
     param_idx: usize,
     bound_idx: usize,
     yielded_value_type: bool,
+    yielded_default: bool,
 }
 
 impl GenericBoundIterState {
@@ -1388,6 +1441,7 @@ impl GenericBoundIterState {
             param_idx: 0,
             bound_idx: 0,
             yielded_value_type: false,
+            yielded_default: false,
         }
     }
 }
@@ -1573,8 +1627,8 @@ impl<'a> DirectTypeUseIter<'a> {
     }
 }
 
-impl Iterator for DirectTypeUseIter<'_> {
-    type Item = TypeUseSite;
+impl<'a> Iterator for DirectTypeUseIter<'a> {
+    type Item = TypeUseSite<'a>;
 
     fn next(&mut self) -> Option<Self::Item> {
         match self {
@@ -1822,15 +1876,15 @@ impl Iterator for DirectTypeUseIter<'_> {
     }
 }
 
-fn next_callable_type_use(
+fn next_callable_type_use<'a>(
     resolution_context_owner: GenericParamOwnerId,
     module: Option<ModuleNodeId>,
-    generic_params: &[GenericParamNode],
-    where_predicates: &[WherePredicate],
-    parameters: &[crate::parser::nodes::ParamData],
+    generic_params: &'a [GenericParamNode],
+    where_predicates: &'a [WherePredicate],
+    parameters: &'a [crate::parser::nodes::ParamData],
     return_type: Option<OrdinaryTypeUseId>,
     state: &mut MethodIterState,
-) -> Option<TypeUseSite> {
+) -> Option<TypeUseSite<'a>> {
     if let Some(site) = next_generic_bound_type_use(
         resolution_context_owner,
         module,
@@ -1870,13 +1924,13 @@ fn next_callable_type_use(
     None
 }
 
-fn next_associated_type_use(
+fn next_associated_type_use<'a>(
     module: Option<ModuleNodeId>,
-    methods: &[MethodNode],
-    consts: &[AssocConstNode],
-    types: &[AssocTypeNode],
+    methods: &'a [MethodNode],
+    consts: &'a [AssocConstNode],
+    types: &'a [AssocTypeNode],
     state: &mut AssociatedIterState,
-) -> Option<TypeUseSite> {
+) -> Option<TypeUseSite<'a>> {
     while let Some(method) = methods.get(state.methods) {
         if let Some(site) = next_callable_type_use(
             GenericParamOwnerId::from(method.id),
@@ -1915,12 +1969,12 @@ fn next_associated_type_use(
     None
 }
 
-fn next_where_predicate_type_use(
+fn next_where_predicate_type_use<'a>(
     resolution_context_owner: GenericParamOwnerId,
     module: Option<ModuleNodeId>,
-    where_predicates: &[WherePredicate],
+    where_predicates: &'a [WherePredicate],
     state: &mut WherePredicateIterState,
-) -> Option<TypeUseSite> {
+) -> Option<TypeUseSite<'a>> {
     loop {
         let WherePredicate::Type(predicate) = where_predicates.get(state.predicate_idx)? else {
             state.predicate_idx += 1;
@@ -1948,12 +2002,12 @@ fn next_where_predicate_type_use(
     }
 }
 
-fn next_generic_bound_type_use(
+fn next_generic_bound_type_use<'a>(
     resolution_context_owner: GenericParamOwnerId,
     module: Option<ModuleNodeId>,
-    generic_params: &[GenericParamNode],
+    generic_params: &'a [GenericParamNode],
     state: &mut GenericBoundIterState,
-) -> Option<TypeUseSite> {
+) -> Option<TypeUseSite<'a>> {
     loop {
         let param = generic_params.get(state.param_idx)?;
         match &param.kind {
@@ -1979,7 +2033,21 @@ fn next_generic_bound_type_use(
                     }
                 }
             }
-            GenericParamKind::Const { type_id, .. } => {
+            GenericParamKind::Const {
+                type_id, default, ..
+            } => {
+                if !state.yielded_default {
+                    state.yielded_default = true;
+                    if let Some(text) = default {
+                        return Some(TypeUseSite {
+                            context: ResolutionContext {
+                                resolution_context_owner: resolution_context_owner.into(),
+                                containing_module: module,
+                            },
+                            source: TypeWorkItem::Constant(ConstPlace::Default(param.id), text),
+                        });
+                    }
+                }
                 if !state.yielded_value_type {
                     state.yielded_value_type = true;
                     return Some(ordinary_type_use_site(
@@ -1994,6 +2062,7 @@ fn next_generic_bound_type_use(
         state.param_idx += 1;
         state.bound_idx = 0;
         state.yielded_value_type = false;
+        state.yielded_default = false;
     }
 }
 
@@ -2001,7 +2070,7 @@ fn ordinary_type_use_site(
     resolution_context_owner: TypeResolutionScopeOwnerId,
     containing_module: Option<ModuleNodeId>,
     source: OrdinaryTypeUseId,
-) -> TypeUseSite {
+) -> TypeUseSite<'static> {
     TypeUseSite {
         context: ResolutionContext {
             resolution_context_owner,
@@ -2015,7 +2084,7 @@ fn trait_type_use_site(
     resolution_context_owner: TypeResolutionScopeOwnerId,
     containing_module: Option<ModuleNodeId>,
     source: TraitRefId,
-) -> TypeUseSite {
+) -> TypeUseSite<'static> {
     TypeUseSite {
         context: ResolutionContext {
             resolution_context_owner,
@@ -2033,14 +2102,14 @@ fn is_self(path: &[String]) -> bool {
 struct TypeTreeRelationIter<'a, 'resolver> {
     resolver: &'resolver TypeRelationResolver<'a>,
     context: ResolutionContext,
-    stack: [Option<TypeWorkItem>; MAX_TYPE_TREE_STACK],
+    stack: [Option<TypeWorkItem<'a>>; MAX_TYPE_TREE_STACK],
     len: usize,
     steps: usize,
     terminal_error: Option<SynParserError>,
 }
 
 impl<'a, 'resolver> TypeTreeRelationIter<'a, 'resolver> {
-    fn new(resolver: &'resolver TypeRelationResolver<'a>, site: TypeUseSite) -> Self {
+    fn new(resolver: &'resolver TypeRelationResolver<'a>, site: TypeUseSite<'a>) -> Self {
         let mut iter = Self {
             resolver,
             context: site.context,
@@ -2053,7 +2122,7 @@ impl<'a, 'resolver> TypeTreeRelationIter<'a, 'resolver> {
         iter
     }
 
-    fn push(&mut self, work_item: TypeWorkItem) {
+    fn push(&mut self, work_item: TypeWorkItem<'a>) {
         if self.len >= MAX_TYPE_TREE_STACK {
             self.terminal_error = Some(SynParserError::InternalState(format!(
                 "type resolution exceeded type-tree stack limit of {MAX_TYPE_TREE_STACK}"
@@ -2064,7 +2133,7 @@ impl<'a, 'resolver> TypeTreeRelationIter<'a, 'resolver> {
         self.len += 1;
     }
 
-    fn pop(&mut self) -> Option<TypeWorkItem> {
+    fn pop(&mut self) -> Option<TypeWorkItem<'a>> {
         if self.len == 0 {
             return None;
         }
@@ -2078,9 +2147,18 @@ impl<'a, 'resolver> TypeTreeRelationIter<'a, 'resolver> {
         }
     }
 
-    fn push_argument_types_rev(&mut self, args: &[SegmentArgs]) {
+    /// `args` are those of `of`.
+    fn push_arguments_rev(&mut self, of: AnyTypeId, args: &'a [SegmentArgs]) {
+        for (number, arg) in angle(args) {
+            if let GenericArg::Const(text) = arg {
+                self.push(TypeWorkItem::Constant(
+                    ConstPlace::Argument(of, number),
+                    text,
+                ));
+            }
+        }
         for id in types_in(args).rev() {
-            self.push(TypeWorkItem::Ordinary(id));
+            self.push(TypeWorkItem::Argument(id));
         }
     }
 
@@ -2097,7 +2175,7 @@ impl<'a, 'resolver> TypeTreeRelationIter<'a, 'resolver> {
     ) -> Result<Option<TypeUse>, SynParserError> {
         match resolver.type_node(source)? {
             TypeNode::Named(node) => {
-                self.push_argument_types_rev(&node.args);
+                self.push_arguments_rev(source.into(), &node.args);
                 if let Some(qualifier) = &node.qualifier {
                     if let Some(of_trait) = qualifier.of_trait {
                         self.push(TypeWorkItem::Trait(of_trait));
@@ -2115,6 +2193,8 @@ impl<'a, 'resolver> TypeTreeRelationIter<'a, 'resolver> {
                 Ok(None)
             }
             TypeNode::Array(node) => {
+                let length = ConstPlace::Argument(source.into(), 0);
+                self.push(TypeWorkItem::Constant(length, &node.length));
                 self.push(TypeWorkItem::Ordinary(node.element));
                 Ok(None)
             }
@@ -2165,13 +2245,44 @@ impl<'a, 'resolver> TypeTreeRelationIter<'a, 'resolver> {
     ) -> Result<Option<TypeUse>, SynParserError> {
         match resolver.type_node(source)? {
             TypeNode::TraitRef(node) => {
-                self.push_argument_types_rev(&node.args);
+                self.push_arguments_rev(source.into(), &node.args);
                 resolver.trait_type_use(self.context, node.id(), &node.path)
             }
             _ => Err(SynParserError::InternalState(format!(
                 "trait type-use work item resolved to non-trait-source node {source}"
             ))),
         }
+    }
+}
+
+impl<'a> TypeTreeRelationIter<'a, '_> {
+    /// The constant that the argument `source` can be. `found` is what it is as a type.
+    fn push_word(
+        &mut self,
+        resolver: &TypeRelationResolver<'a>,
+        source: OrdinaryTypeUseId,
+        found: Option<&TypeUse>,
+    ) -> Result<(), SynParserError> {
+        // rustc takes it for a type if there is one.
+        let Some(TypeUse::Unresolved(missed)) = found else {
+            return Ok(());
+        };
+        if let TypeNode::Named(node) = resolver.type_node(source)?
+            && node.qualifier.is_none()
+            && node.args.is_empty()
+            && !matches!(missed.cause, Cause::Builtin)
+        {
+            self.push(TypeWorkItem::Word(
+                ConstPlace::Word(source.into()),
+                &node.path,
+            ));
+        }
+        Ok(())
+    }
+
+    fn constant(&self, at: ConstPlace, path: &[String]) -> Result<Option<TypeUse>, SynParserError> {
+        let found = self.resolver.const_named(self.context, path)?;
+        Ok(Some(TypeUse::Constant(at, found)))
     }
 }
 
@@ -2194,6 +2305,22 @@ impl Iterator for TypeTreeRelationIter<'_, '_> {
 
             let result = match work_item {
                 TypeWorkItem::Ordinary(source) => self.visit_ordinary(resolver, source),
+                TypeWorkItem::Argument(source) => {
+                    let found = self.visit_ordinary(resolver, source);
+                    let word = match &found {
+                        Ok(found) => self.push_word(resolver, source, found.as_ref()),
+                        Err(_) => Ok(()),
+                    };
+                    word.and(found)
+                }
+                TypeWorkItem::Word(at, path) => self.constant(at, path),
+                TypeWorkItem::Constant(at, text) => match ConstText::read(text) {
+                    ConstText::Path(path) => self.constant(at, &path),
+                    ConstText::Hole
+                    | ConstText::Literal(_)
+                    | ConstText::Other
+                    | ConstText::Changing => Ok(None),
+                },
                 TypeWorkItem::Trait(source) => self.visit_trait(resolver, source),
             };
             if let Some(err) = self.terminal_error.take() {

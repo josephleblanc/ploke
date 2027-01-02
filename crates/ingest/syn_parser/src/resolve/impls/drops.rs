@@ -102,7 +102,7 @@ impl<'a> Impls<'a> {
                 | Ty::Reference(..)
                 | Ty::Pointer(..)
                 | Ty::Function { .. } => {}
-                Ty::Array(_, Const::Written(length)) if length == "0" => {}
+                Ty::Array(_, Const::Value(length)) if length.is_zero() => {}
                 Ty::Array(inner, _) | Ty::Slice(inner) => next.push((**inner).clone()),
                 Ty::Tuple(parts) => next.extend(parts.iter().cloned()),
                 // What an `async` block keeps while it waits is a value in the code of its owner, which has it in its own list.
@@ -254,6 +254,7 @@ impl<'a> Impls<'a> {
                 next.append(&mut running.made);
                 next.extend(args.iter().filter_map(|arg| match arg {
                     Arg::Type(ty) => Some(ty.clone()),
+                    Arg::Open(id) => Some(Ty::Open(*id)),
                     Arg::Const(_) => None,
                 }));
             }

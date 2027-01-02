@@ -400,6 +400,11 @@ impl<'a> Typing<'_, 'a, '_> {
                 let new = self.fresh_part(Hole::Const(value), gap);
                 new.unwrap_or_else(|| arg.clone())
             }
+            // What stands for a type and a constant is a type that nobody chooses.
+            Arg::Open(id) => {
+                let id = id.unwrap_or(OpenId::Unread);
+                Arg::Type(self.fresh(&Ty::Open(Some(id)), gap))
+            }
         }
     }
 
@@ -437,13 +442,19 @@ impl<'a> Typing<'_, 'a, '_> {
                 let number = self.add_by(VarKind::Const, gap);
                 Some(Arg::Const(Const::of_code(number)))
             }
-            Hole::Const(Const::Open(Some(_))) => {
+            Hole::Const(Const::Open(Some(OpenId::Unread))) => {
                 let number = self.add_withheld(VarKind::Const, TypeGap::Written);
                 Some(Arg::Const(Const::of_code(number)))
             }
-            Hole::Type(_) | Hole::Const(Const::Param(_) | Const::Var(_) | Const::Written(_)) => {
-                None
-            }
+            // One with a place is only the same as itself.
+            Hole::Const(
+                Const::Open(Some(_))
+                | Const::Param(_)
+                | Const::Var(_)
+                | Const::Value(_)
+                | Const::Item(_),
+            )
+            | Hole::Type(_) => None,
         }
     }
 
@@ -451,10 +462,10 @@ impl<'a> Typing<'_, 'a, '_> {
     fn declared<'t>(
         &mut self,
         scheme: &Scheme,
-        written: impl Iterator<Item = (usize, &'t Arg)>,
+        written: impl Iterator<Item = (usize, &'t WrittenArg)>,
     ) -> (Declares, Vec<Arg>) {
         let values = scheme.params.iter().map(|param| match param {
-            Arg::Type(_) => {
+            Arg::Type(_) | Arg::Open(_) => {
                 let number = self.add_unknown(VarKind::Any, TypeGap::Later);
                 Arg::Type(Ty::Open(Some(OpenId::Code(number))))
             }
@@ -465,7 +476,7 @@ impl<'a> Typing<'_, 'a, '_> {
         });
         let mut values: Vec<_> = values.collect();
         for (at, arg) in written {
-            values[at] = self.fresh_arg(arg, &TypeGap::Later);
+            values[at] = self.fresh_arg(&arg.for_param(scheme.kinds[at]), &TypeGap::Later);
         }
         let mut found = scheme.with(&values);
         for goal in &found.asks {
@@ -482,6 +493,7 @@ impl<'a> Typing<'_, 'a, '_> {
                             let number = value.number_in_code();
                             self.withhold_all(number.as_slice(), &gap);
                         }
+                        Arg::Open(_) => {}
                     }
                 }
             }
@@ -666,27 +678,29 @@ impl<'a> Typing<'_, 'a, '_> {
             return Same::Yes;
         }
         let (own, other) = (self.table.length(a), self.table.length(b));
-        match (own.number_in_code(), other.number_in_code()) {
-            (Some(own), Some(other)) => {
-                let (left, gone, at) = match self.unknowns.withheld_by(own) {
-                    Some(_) => (own, other, a),
-                    None => (other, own, b),
-                };
-                self.touch_as(left, gone);
-                self.set(gone, Part::Const(at));
+        let (number, other_number) = (own.number_in_code(), other.number_in_code());
+        // What is withheld learns nothing. Else it would be equal to what it is only compared with.
+        let is_open = |number: &u32| self.unknowns.withheld_by(*number).is_none();
+        match (number.filter(is_open), other_number.filter(is_open)) {
+            (Some(gone), _) => {
+                if let Some(left) = other_number {
+                    self.touch_as(left, gone);
+                }
+                self.set(gone, Part::Const(b));
                 Same::Yes
             }
-            (Some(number), None) => {
-                self.set(number, Part::Const(b));
-                Same::Yes
-            }
-            (None, Some(number)) => {
-                self.set(number, Part::Const(a));
+            (None, Some(gone)) => {
+                if let Some(left) = number {
+                    self.touch_as(left, gone);
+                }
+                self.set(gone, Part::Const(a));
                 Same::Yes
             }
             // Of an expression nobody knows the value, and these are equal for rustc.
-            (None, None) => match (own.value(), other.value()) {
-                (Some(own), Some(other)) if own != other => Same::No,
+            (None, None) => match (own, other) {
+                (Const::Value(own), Const::Value(other)) if own.compare(other) == Some(false) => {
+                    Same::No
+                }
                 _ => Same::Yes,
             },
         }
@@ -1324,6 +1338,7 @@ impl<'a> Typing<'_, 'a, '_> {
                     let value = self.table.add_const(&value);
                     let _ = self.unify_consts(own, value);
                 }
+                Arg::Open(_) => {}
             }
         }
         Ok(Some(reply.holds))
@@ -1471,6 +1486,7 @@ impl<'a> Typing<'_, 'a, '_> {
                 Some(known) => known,
                 None => Arg::Const(value.clone()),
             },
+            Arg::Open(_) => own.into_inner().0.fresh_arg(value, &TypeGap::Written),
         }
     }
 
@@ -1507,7 +1523,7 @@ impl<'a> Typing<'_, 'a, '_> {
         &mut self,
         of: TyAt,
         name: MethodName<'_>,
-        args: &[Arg],
+        args: &[WrittenArg],
     ) -> Found<(Answer<Candidates, Doubt>, Option<Callee>)> {
         let (tree, mut question) = self.question(of);
         let of = (&tree, &question.vars[..]);
@@ -1546,7 +1562,7 @@ impl<'a> Typing<'_, 'a, '_> {
     fn callee<'t>(
         &mut self,
         scheme: &Scheme,
-        written: impl Iterator<Item = (usize, &'t Arg)>,
+        written: impl Iterator<Item = (usize, &'t WrittenArg)>,
         on: Option<(Ty, Vec<Arg>)>,
         is_path: bool,
     ) -> Callee {
@@ -1585,6 +1601,7 @@ impl<'a> Typing<'_, 'a, '_> {
         let args = values.iter().map(|arg| match arg {
             Arg::Type(ty) => Part::Type(self.keyed(ty)),
             Arg::Const(value) => Part::Const(self.table.add_const(value)),
+            Arg::Open(id) => Part::Type(self.keyed(&Ty::Open(*id))),
         });
         Callee {
             args: args.collect(),

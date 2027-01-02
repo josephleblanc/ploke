@@ -2,7 +2,7 @@
 
 use super::{
     lives::Lives,
-    lower::{by_param, known_in},
+    lower::{by_param, known_in, of_unknown},
     methods::Meant,
     *,
 };
@@ -49,7 +49,7 @@ impl<'a> Impls<'a> {
     pub fn item_type(
         &self,
         id: OrdinaryTypeDefId,
-        args: Vec<Arg>,
+        args: &[WrittenArg],
         missing: Missing,
     ) -> Result<Ty, SynParserError> {
         let node = self.links.def(id)?;
@@ -57,7 +57,6 @@ impl<'a> Impls<'a> {
             return Ok(Ty::UNREAD);
         }
         let inside = self.links.in_def(id)?;
-        let args = args.into_iter().map(Some).collect();
         let params = params_of(node);
         let links = &self.links;
         let args = links.with_missing(None, params, args, &inside, None, missing)?;
@@ -76,12 +75,12 @@ impl<'a> Impls<'a> {
     }
 
     /// The type of another package at `path`.
-    pub fn outside_type(&self, path: &[String], args: Vec<Arg>, missing: Missing) -> Ty {
+    pub fn outside_type(&self, path: &[String], args: &[WrittenArg], missing: Missing) -> Ty {
         match self.links.known.type_at(path) {
             Some(known) => known.with_missing(args, missing).unwrap_or(Ty::UNREAD),
             None => Ty::Outside {
                 path: path.to_vec(),
-                args,
+                args: of_unknown(args),
             },
         }
     }
@@ -90,12 +89,11 @@ impl<'a> Impls<'a> {
     pub fn own_trait(
         &self,
         id: TraitNodeId,
-        args: Vec<Arg>,
+        args: &[WrittenArg],
         subject: &Ty,
     ) -> Result<TraitRef, SynParserError> {
         let params = &self.links.trait_node(id)?.generic_params;
         let inside = self.links.in_trait(id)?;
-        let args = args.into_iter().map(Some).collect();
         let subject = Some(subject);
         let missing = Missing::Default;
         let links = &self.links;
@@ -108,7 +106,7 @@ impl<'a> Impls<'a> {
     }
 
     /// The trait of another package at `path`.
-    pub fn outside_trait(&self, path: &[String], args: Vec<Arg>, subject: &Ty) -> TraitRef {
+    pub fn outside_trait(&self, path: &[String], args: &[WrittenArg], subject: &Ty) -> TraitRef {
         match self.links.known.trait_at(path) {
             Some(id) => TraitRef {
                 key: self.links.known.trait_key(id),
@@ -119,7 +117,7 @@ impl<'a> Impls<'a> {
                 key: TraitKey::Outside {
                     path: path.to_vec(),
                 },
-                args,
+                args: of_unknown(args),
                 lives: Lives::NONE,
             },
         }

@@ -303,11 +303,11 @@ pub(super) fn is_same_everywhere(ty: &Ty) -> bool {
     !ty.any(&mut |part| {
         matches!(
             part,
-            Ty::Param(_) | Ty::Assoc(_) | Ty::Var(_) | Ty::Open(Some(OpenId::Code(_)))
-        ) || part
-            .consts()
-            .iter()
-            .any(|value| value.number_in_code().is_some())
+            Ty::Param(_)
+                | Ty::Assoc(_)
+                | Ty::Var(_)
+                | Ty::Open(Some(OpenId::Code(_) | OpenId::InCode(_)))
+        ) || part.consts().iter().any(|value| value.is_in_code())
     })
 }
 
@@ -361,7 +361,8 @@ impl<'s, 'a> Solver<'s, 'a> {
         self.values.push(None);
         let var = self.values.len() as u32 - 1;
         match of {
-            Arg::Type(_) => Arg::Type(Ty::Var(var)),
+            // What is open by its kind is no parameter, and never asked for.
+            Arg::Type(_) | Arg::Open(_) => Arg::Type(Ty::Var(var)),
             Arg::Const(_) => Arg::Const(Const::Var(var)),
         }
     }
@@ -392,7 +393,7 @@ impl<'s, 'a> Solver<'s, 'a> {
                 }
                 Arg::Const(Const::Open(None)) => self.new_var_for(arg),
                 Arg::Type(ty) => Arg::Type(self.open_as_vars(ty)),
-                Arg::Const(_) => arg.clone(),
+                Arg::Const(_) | Arg::Open(_) => arg.clone(),
             });
             *args = new.collect();
         }
@@ -407,7 +408,7 @@ impl<'s, 'a> Solver<'s, 'a> {
             }
             Arg::Const(Const::Open(None)) => self.new_var_for(arg),
             Arg::Type(ty) => Arg::Type(self.open_as_vars(ty)),
-            Arg::Const(_) => arg.clone(),
+            Arg::Const(_) | Arg::Open(_) => arg.clone(),
         });
         of.with_args(args.collect())
     }
@@ -483,6 +484,7 @@ impl<'s, 'a> Solver<'s, 'a> {
         Some(match self.values[var as usize].as_ref()? {
             Arg::Type(ty) => Arg::Type(self.resolve(ty)),
             Arg::Const(value) => Arg::Const(self.head_const(value)),
+            Arg::Open(id) => Arg::Open(*id),
         })
     }
 
@@ -679,10 +681,13 @@ impl<'s, 'a> Solver<'s, 'a> {
             let is_same = match pair {
                 (Arg::Type(a), Arg::Type(b)) => self.unify(a, b)?,
                 (Arg::Const(a), Arg::Const(b)) => self.unify_consts(a, b),
-                (Arg::Type(Ty::Open(id)), _) | (_, Arg::Type(Ty::Open(id))) => {
-                    self.doubt(Doubt::Type(*id))
+                (Arg::Open(Some(a)), Arg::Open(Some(b))) if a == b && *a != OpenId::Unread => true,
+                (Arg::Type(Ty::Open(id)) | Arg::Open(id), _)
+                | (_, Arg::Type(Ty::Open(id)) | Arg::Open(id)) => self.doubt(Doubt::Type(*id)),
+                // The code compiles, so ploke has misread one of them.
+                (Arg::Type(_), Arg::Const(_)) | (Arg::Const(_), Arg::Type(_)) => {
+                    self.doubt(Doubt::Kinds)
                 }
-                _ => false,
             };
             if !is_same {
                 return Ok(false);
@@ -704,20 +709,25 @@ impl<'s, 'a> Solver<'s, 'a> {
                 self.set(*var, Arg::Const(other.clone()));
                 true
             }
-            (Const::Open(Some(a)), Const::Open(Some(b))) if a == b => true,
+            (Const::Open(Some(a)), Const::Open(Some(b))) if a == b && *a != OpenId::Unread => true,
             // Why a body does not know it is told like that of a type.
             (Const::Open(Some(id @ OpenId::Code(_))), _)
             | (_, Const::Open(Some(id @ OpenId::Code(_)))) => self.doubt(Doubt::Type(Some(*id))),
             (Const::Open(_), _) | (_, Const::Open(_)) => self.doubt(Doubt::Consts(a, b)),
             (Const::Param(a), Const::Param(b)) => a == b,
-            (Const::Written(_), Const::Written(_)) => match (a.value(), b.value()) {
-                (Some(own), Some(other)) => own == other,
-                _ => self.doubt(Doubt::Consts(a, b)),
-            },
-            (Const::Param(_), other) | (other, Const::Param(_)) => match other.value() {
-                Some(_) => false,
+            (Const::Value(own), Const::Value(other)) => match own.compare(other) {
+                Some(is_same) => is_same,
                 None => self.doubt(Doubt::Consts(a, b)),
             },
+            (Const::Item(own), Const::Item(other)) => {
+                own == other || self.doubt(Doubt::Consts(a, b))
+            }
+            // The code around has to work for each value of its parameter.
+            (Const::Param(_), Const::Value(_)) | (Const::Value(_), Const::Param(_)) => false,
+            (Const::Item(_), Const::Param(_) | Const::Value(_))
+            | (Const::Param(_) | Const::Value(_), Const::Item(_)) => {
+                self.doubt(Doubt::Consts(a, b))
+            }
         }
     }
 
@@ -966,9 +976,9 @@ impl<'s, 'a> Solver<'s, 'a> {
                 && !of_trait.args.iter().any(|arg| match arg {
                     Arg::Type(_) => false,
                     Arg::Const(value) => {
-                        matches!(value, Const::Param(_) | Const::Var(_))
-                            || value.number_in_code().is_some()
+                        matches!(value, Const::Param(_) | Const::Var(_)) || value.is_in_code()
                     }
+                    Arg::Open(id) => matches!(id, Some(OpenId::Code(_) | OpenId::InCode(_))),
                 })
         };
         if is_shared {
@@ -1169,6 +1179,7 @@ impl<'s, 'a> Solver<'s, 'a> {
             args.push(match arg {
                 Arg::Type(ty) => Arg::Type(self.normal(ty)?),
                 Arg::Const(value) => Arg::Const(self.head_const(value)),
+                Arg::Open(id) => Arg::Open(*id),
             });
         }
         Ok((ty, of_trait.with_args(args)))
@@ -1576,7 +1587,7 @@ impl<'s, 'a> Solver<'s, 'a> {
     ) -> Solved<Option<(Values, Vec<Goal>)>> {
         let args = of_trait.args.iter().filter_map(|arg| match arg {
             Arg::Type(ty) => Some(ty),
-            Arg::Const(_) => None,
+            Arg::Const(_) | Arg::Open(_) => None,
         });
         let asked = std::iter::once(ty).chain(args).map(|ty| self.resolve(ty));
         let def = &*def.opened(&self.impls.not_there(def, asked));
@@ -1889,6 +1900,7 @@ impl<'s, 'a> Solver<'s, 'a> {
                 of if of.std_path() == "marker::PhantomData" => {
                     let types = args.iter().filter_map(|arg| match arg {
                         Arg::Type(ty) => Some(ty.clone()),
+                        Arg::Open(id) => Some(Ty::Open(*id)),
                         Arg::Const(_) => None,
                     });
                     types.collect()
@@ -1969,7 +1981,7 @@ impl<'s, 'a> Solver<'s, 'a> {
                 && consts.next().is_none()
                 && of.of_trait.args.iter().all(|arg| match arg {
                     Arg::Type(ty) => is_same_everywhere(ty),
-                    Arg::Const(_) => false,
+                    Arg::Const(_) | Arg::Open(_) => false,
                 })
         };
         if is_shared {
@@ -2381,7 +2393,7 @@ impl TraitRef {
     pub(super) fn with_types(&self, change: &dyn Fn(&Ty) -> Ty) -> TraitRef {
         let args = self.args.iter().map(|arg| match arg {
             Arg::Type(ty) => Arg::Type(change(ty)),
-            Arg::Const(_) => arg.clone(),
+            Arg::Const(_) | Arg::Open(_) => arg.clone(),
         });
         self.with_args(args.collect())
     }
@@ -2414,10 +2426,7 @@ impl Goal {
 
     /// Whether a type in it is such a one.
     pub(super) fn has(&self, is: &mut dyn FnMut(&Ty) -> bool) -> bool {
-        let in_trait = |of: &TraitRef, is: &mut dyn FnMut(&Ty) -> bool| {
-            let mut args = of.args.iter();
-            args.any(|arg| matches!(arg, Arg::Type(ty) if ty.any(is)))
-        };
+        let in_trait = |of: &TraitRef, is: &mut dyn FnMut(&Ty) -> bool| of.any(is);
         match self {
             Goal::Has(ty, of) => ty.any(is) || in_trait(of, is),
             Goal::Equal(of, ty) => ty.any(is) || of.subject.any(is) || in_trait(&of.of_trait, is),

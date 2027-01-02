@@ -12,6 +12,7 @@ use std::{
 };
 
 use super::{
+    super::args::ParamKind,
     super::{
         AssocId, ImplDef, ImplKey, Impls, Member, OutsideLinks, Targets, Within, def_id,
         in_code::{Header, Of},
@@ -650,7 +651,7 @@ impl<'i, 'a> Maker<'i, 'a> {
             ty = swap(&ty, &whole, &new);
             params.push(Param {
                 key,
-                is_const: false,
+                kind: ParamKind::Type,
                 default: None,
             });
         }
@@ -664,7 +665,10 @@ impl<'i, 'a> Maker<'i, 'a> {
 
     /// A gap of its own for each place, as two unknown types need not be the same.
     fn open(&self, id: Option<OpenId>) -> OpenId {
-        let gap = self.impls.gap_of(id);
+        self.open_as(self.impls.gap_of(id))
+    }
+
+    fn open_as(&self, gap: Gap) -> OpenId {
         self.note(gap.to_string());
         let mut gaps = self.gaps.borrow_mut();
         gaps.push(gap);
@@ -733,10 +737,18 @@ impl<'i, 'a> Maker<'i, 'a> {
     fn value(&self, value: &Const) -> Made<Const> {
         Ok(match value {
             Const::Param(key) => Const::Param(self.param_key(key)?),
-            Const::Written(_) => value.clone(),
+            Const::Value(_) => value.clone(),
+            // For others it is a constant of another package.
+            Const::Item(id) => Const::Open(Some(self.open_as(self.gap_of_const(*id)))),
             Const::Open(id) => Const::Open(Some(self.open(*id))),
             Const::Var(_) => return Err(internal("a constant of a question in the source")),
         })
+    }
+
+    fn gap_of_const(&self, id: ConstNodeId) -> Gap {
+        let mut consts = self.sources.iter().flat_map(|(graph, _)| graph.consts());
+        let own = consts.find(|node| node.id == id);
+        own.map_or(Gap::Form, |node| Gap::constant(&node.name))
     }
 
     fn args(&self, args: &[Arg]) -> Made<Vec<Arg>> {
@@ -744,6 +756,7 @@ impl<'i, 'a> Maker<'i, 'a> {
             Ok(match arg {
                 Arg::Type(ty) => Arg::Type(self.ty(ty)?),
                 Arg::Const(value) => Arg::Const(self.value(value)?),
+                Arg::Open(id) => Arg::Open(Some(self.open(*id))),
             })
         });
         args.collect()
@@ -834,20 +847,27 @@ impl<'i, 'a> Maker<'i, 'a> {
     fn params(&self, params: &'a [GenericParamNode], place: &Place<'a>) -> Made<Vec<Param>> {
         let mut made = Vec::new();
         for param in params {
-            let (is_const, default) = match &param.kind {
+            let links = &self.impls.links;
+            let default = match &param.kind {
                 GenericParamKind::Lifetime { .. } => continue,
                 GenericParamKind::Type { default, .. } => {
                     let default = default.map(|id| self.written(id, place).map(Arg::Type));
-                    (false, default.transpose()?)
+                    default.transpose()?
                 }
-                GenericParamKind::Const { default, .. } => {
-                    let default = default.clone().map(|text| Arg::Const(Const::Written(text)));
-                    (true, default)
-                }
+                GenericParamKind::Const { default: None, .. } => None,
+                GenericParamKind::Const {
+                    default: Some(text),
+                    ..
+                } => Some(Arg::Const(
+                    match links.const_default(param, text, place)? {
+                        Const::Open(_) => Const::Open(Some(self.open_as(Gap::constant(text)))),
+                        known => self.value(&known)?,
+                    },
+                )),
             };
             made.push(Param {
                 key: self.param_key(&ParamKey::Own(param.id))?,
-                is_const,
+                kind: links.kinds_of(std::slice::from_ref(param))?[0],
                 default,
             });
         }

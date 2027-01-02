@@ -190,3 +190,1616 @@ trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
 struct R<const N: usize>([u8; N]); impl G1 for R<8> {} fn start() { let x = R([0u8; 8]); let R([_, rest @ ..]) = &x; let y: &[u8] = rest; let _ = y; }
+
+== package_word
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "held" }
+[workspace]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+--- held/src/lib.rs
+pub const MAX: usize = 8; pub struct B<const N: usize>; pub trait Tr<const N: usize> {} pub struct P; impl P { pub const N: usize = 8; }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+struct A<const N: usize>; use held::MAX; trait G1 { fn go(&self); } trait G2 { fn go(&self); } impl<T> G2 for &T { fn go(&self) {  } } impl G1 for A<8> { fn go(&self) { door() } }  fn start() { let x: A<MAX> = A; (&x).go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== package_word_by_default_method
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "held" }
+[workspace]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+--- held/src/lib.rs
+pub const MAX: usize = 8; pub struct B<const N: usize>; pub trait Tr<const N: usize> {} pub struct P; impl P { pub const N: usize = 8; }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+struct A<const N: usize>; use held::MAX; impl G1 for A<8> {} fn start() { let x: A<MAX> = A; (&x).go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== package_word_by_glob
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "held" }
+[workspace]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+--- held/src/lib.rs
+pub const MAX: usize = 8; pub struct B<const N: usize>; pub trait Tr<const N: usize> {} pub struct P; impl P { pub const N: usize = 8; }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+struct A<const N: usize>; use held::*; impl G1 for A<8> {} fn start() { let x: A<MAX> = A; (&x).go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== package_word_in_its_type
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "held" }
+[workspace]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+--- held/src/lib.rs
+pub const MAX: usize = 8; pub struct B<const N: usize>; pub trait Tr<const N: usize> {} pub struct P; impl P { pub const N: usize = 8; }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+struct A<const N: usize>; use held::MAX; trait G1 { fn go(&self); } trait G2 { fn go(&self); } impl<T> G2 for &T { fn go(&self) {  } } impl G1 for held::B<8> { fn go(&self) { door() } }  fn start() { let x: held::B<MAX> = held::B; (&x).go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== package_word_in_call
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "held" }
+[workspace]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+--- held/src/lib.rs
+pub const MAX: usize = 8; pub struct B<const N: usize>; pub trait Tr<const N: usize> {} pub struct P; impl P { pub const N: usize = 8; }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+use held::MAX; struct A<const N: usize>; impl G1 for A<8> {} fn mk<const N: usize>() -> A<N> { A } fn start() { let x = mk::<MAX>(); (&x).go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== package_word_in_method
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "held" }
+[workspace]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+--- held/src/lib.rs
+pub const MAX: usize = 8; pub struct B<const N: usize>; pub trait Tr<const N: usize> {} pub struct P; impl P { pub const N: usize = 8; }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+use held::MAX; struct A<const N: usize>; impl G1 for A<8> {} struct O; impl O { fn mk<const N: usize>(&self) -> A<N> { A } } fn start() { let x = O.mk::<MAX>(); (&x).go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== package_word_in_alias
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "held" }
+[workspace]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+--- held/src/lib.rs
+pub const MAX: usize = 8; pub struct B<const N: usize>; pub trait Tr<const N: usize> {} pub struct P; impl P { pub const N: usize = 8; }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+use held::MAX; struct A<const N: usize>; type L<const M: usize> = A<M>; impl G1 for A<8> {} fn start() { let x: L<MAX> = A; (&x).go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== package_word_in_closure
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "held" }
+[workspace]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+--- held/src/lib.rs
+pub const MAX: usize = 8; pub struct B<const N: usize>; pub trait Tr<const N: usize> {} pub struct P; impl P { pub const N: usize = 8; }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+use held::MAX; struct A<const N: usize>; impl G1 for A<8> {} fn start() { let f = |x: A<MAX>| (&x).go(); f(A) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== package_word_in_closure_and_type
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "held" }
+[workspace]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+--- held/src/lib.rs
+pub const MAX: usize = 8; pub struct B<const N: usize>; pub trait Tr<const N: usize> {} pub struct P; impl P { pub const N: usize = 8; }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+use held::B; use held::MAX; impl G1 for B<8> {} fn start() { let f = |x: B<MAX>| (&x).go(); f(B) }
+
+== member_word
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+lib = { path = "lib" }
+[workspace]
+members = ["lib"]
+--- lib/Cargo.toml
+[package]
+name = "lib"
+version = "0.1.0"
+edition = "2021"
+--- lib/src/lib.rs
+pub const MAX: usize = 8;
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+use lib::MAX; struct A<const N: usize>; impl G1 for A<8> {} fn start() { let x: A<MAX> = A; (&x).go() }
+
+== std_word
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+use std::i8::MAX as M; struct I<const N: i8>; impl G1 for I<127> {} fn start() { let x: I<M> = I; (&x).go() }
+
+== hole_in_path
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+struct A<const N: usize>; impl A<8> { fn go() { door() } } trait Q { fn go() {} } impl<T> Q for T {} fn start() { A::<_>::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hole_in_path_in_brackets
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct A<const N: usize>; impl A<8> { fn go() { door() } } trait Q { fn go() {} } impl<T> Q for T {} fn start() { A::<(_)>::go() }
+
+== hole_in_call
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+struct A<const N: usize>; impl G1 for A<8> {} fn mk<const N: usize>(_: [u8; N]) -> A<N> { A } fn start() { let x = mk::<_>([0; 8]); (&x).go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== type_named_like_parameter
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+struct N {} struct W<T>(T); impl<const N: usize> G1 for (W<N>, [u8; N]) {} fn start() { let x = (W(N {}), [0u8; 3]); (&x).go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== type_named_like_parameter_str
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct Str; struct W<T>(T); impl<const Str: usize> G1 for (W<Str>, [u8; Str]) {} fn start() { let x = (W(Str), [0u8; 3]); (&x).go() }
+
+== type_named_like_parameter_unit
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct N; struct W<T>(T); impl<const N: usize> G1 for (W<N>, [u8; N]) {} fn start() { let x = (W(N), [0u8; 3]); (&x).go() }
+
+== type_named_like_parameter_in_function
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+fn f<const N: usize>() { struct N {} struct W<T>(T); trait Q { fn go(&self) { door() } } impl<const N: usize> Q for (W<N>, [u8; N]) {} let x = (W(N {}), [0u8; 3]); (&x).go() } fn start() { f::<3>() }
+
+== type_named_like_parameter_in_body
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct W<T>(T);
+fn start() {
+    struct M {}
+    trait Q { fn go(&self) { door() } }
+    impl<const M: usize> Q for (W<M>, [u8; M]) {}
+    let x = (W(M {}), [0u8; 3]);
+    (&x).go()
+}
+
+== type_named_like_parameter_in_package
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "held" }
+[workspace]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+--- held/src/lib.rs
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } pub trait G1 { fn go(&self) { door() } } pub trait G2 { fn go(&self) {} } impl<T> G2 for &T {} pub struct B<const N: usize>; pub const MAX: usize = 8; pub struct N {} pub struct W<T>(pub T); impl<const N: usize> G1 for (W<N>, [u8; N]) {}
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+use held::*; fn start() { let x = (W(N {}), [0u8; 3]); (&x).go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== type_named_like_parameter_in_record
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "held" }
+[workspace]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+--- held/src/lib.rs
+pub struct N; pub struct W<T>(pub T); pub fn f<const N: usize>() -> W<N> { W(crate::N) }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+impl G1 for held::W<held::N> {} fn start() { let x = held::f::<3>(); (&x).go() }
+
+== value_minus_zero
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+struct I<const N: i32>; trait G1 { fn go(&self); } trait G2 { fn go(&self); } impl<T> G2 for &T { fn go(&self) {  } } impl G1 for I<-0> { fn go(&self) { door() } }  fn start() { let x: I<0> = I; (&x).go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== value_minus_zero_by_default_method
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+struct I<const N: i32>; impl G1 for I<-0> {} fn start() { let x: I<0> = I; (&x).go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== value_minus_zero_in_body
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+struct I<const N: i32>; impl G1 for I<0> {} fn start() { let x: I<-0> = I; (&x).go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== value_minus_zero_in_braces
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct I<const N: i32>; impl G1 for I<{ -0 }> {} fn start() { let x: I<0> = I; (&x).go() }
+
+== value_minus_zero_in_parameter
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct I<const N: i32>; impl G1 for I<-0> {} fn f(x: &I<0>) { x.go() } fn start() { f(&I) }
+
+== value_255_for_i8
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+struct I<const N: i8>; impl G1 for I<-1> {} fn start() { let x: I<255> = I; (&x).go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== value_0xff_for_i8
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct I<const N: i8>; impl G1 for I<-1> {} fn start() { let x: I<0xff> = I; (&x).go() }
+
+== value_minus_0x1_for_i8
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct I<const N: i8>; impl G1 for I<255> {} fn start() { let x: I<-0x1> = I; (&x).go() }
+
+== value_128_for_i8_in_braces
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct I<const N: i8>; impl G1 for I<{ 128 }> {} fn start() { let x: I<-128> = I; (&x).go() }
+
+== value_32768_for_i16
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct I<const N: i16>; impl G1 for I<32768> {} fn start() { let x: I<-32768> = I; (&x).go() }
+
+== value_256_for_u8
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct I<const N: u8>; impl G1 for I<256> {} fn start() { let x: I<0> = I; (&x).go() }
+
+== value_too_large_for_u32
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct I<const N: u32>; impl G1 for I<4294967296> {} fn start() { let x: I<0> = I; (&x).go() }
+
+== value_too_large_for_i64
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct I<const N: i64>; impl G1 for I<-9223372036854775808> {} fn start() { let x: I<0x8000000000000000> = I; (&x).go() }
+
+== value_all_bits_for_i128
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct I<const N: i128>; impl G1 for I<-1> {} fn start() { let x: I<0xffffffffffffffffffffffffffffffff> = I; (&x).go() }
+
+== value_for_i8_by_alias
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+type U = i8; struct A<const N: U>; impl G1 for A<-1> {} fn start() { let x: A<255> = A; (&x).go() }
+
+== value_for_u8_by_alias
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+type U = u8; struct A<const N: U>; impl G1 for A<0> {} fn start() { let x: A<256> = A; (&x).go() }
+
+== value_for_i8_in_package
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "held" }
+[workspace]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+--- held/src/lib.rs
+pub struct D<const N: i8>;
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+impl G1 for held::D<-1> {} fn start() { let x: held::D<255> = held::D; (&x).go() }
+
+== value_for_i8_by_alias_in_package
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "held" }
+[workspace]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+--- held/src/lib.rs
+pub type I = i8; pub struct D<const N: I>;
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+impl G1 for held::D<-1> {} fn start() { let x: held::D<255> = held::D; (&x).go() }
+
+== word_of_two_modules
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+struct A<const N: usize>; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &A } } mod a { const MAX: usize = 8; pub fn mk() -> super::A<MAX> { super::A } } mod b { const MAX: usize = 9; pub fn take(_: &super::A<MAX>) {} } fn start() { b::take(&a::mk()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== word_self_of_two_impls
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct A<const N: usize>; static Z9: A<9> = A; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } } struct O; impl O { const MAX: usize = 8; fn mk() -> A<{ Self::MAX }> { A } } struct Q; impl Q { const MAX: usize = 9; fn take(_: &A<{ Self::MAX }>) {} } fn start() { let x = O::mk(); Q::take(&x) }
+
+== word_of_two_types
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct O; impl O { const MAX: usize = 8; } struct Q; impl Q { const MAX: usize = 9; } struct A<const N: usize>; static Z9: A<9> = A; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } } fn take(_: &A<{ Q::MAX }>) {} fn start() { let x: A<{ O::MAX }> = A; take(&x) }
+
+== word_and_path
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+mod m { pub const MAX: usize = 9; } const MAX: usize = 8; struct A<const N: usize>; static Z9: A<9> = A; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } } fn take(_: &A<{ m::MAX }>) {} fn start() { let x: A<MAX> = A; take(&x) }
+
+== word_renamed
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+mod m { pub const MAX: usize = 9; pub const MIN: usize = 8; } use m::MIN as MAX; struct A<const N: usize>; static Z9: A<9> = A; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } } fn take(_: &A<{ m::MAX }>) {} fn start() { let x: A<MAX> = A; take(&x) }
+
+== word_before_glob
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+mod m { pub const MAX: usize = 9; } mod k { use super::*; use m::*; const MAX: usize = 8; pub fn mk() -> A<MAX> { A } } struct A<const N: usize>; static Z9: A<9> = A; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } } fn take(_: &A<{ m::MAX }>) {} fn start() { let x = k::mk(); take(&x) }
+
+== word_with_two_items
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+#[cfg(unix)] const MAX: usize = 8; #[cfg(not(unix))] const MAX: usize = 9; struct A<const N: usize>; static Z9: A<9> = A; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } } fn take(_: &A<9>) {} fn start() { let x: A<MAX> = A; take(&x) }
+
+== word_given_to_macro
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+const MAX: usize = 8; macro_rules! a { ($n:ident) => { A<$n> } } struct A<const N: usize>; static Z9: A<9> = A; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } } fn mk() -> a!(MAX) { A } fn take(_: &A<9>) {} fn start() { take(&mk()) }
+
+== word_of_dollar_crate
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+const MAX: usize = 8; macro_rules! a { () => { A<{ $crate::MAX }> } } struct A<const N: usize>; static Z9: A<9> = A; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } } fn mk() -> a!() { A } fn take(_: &A<9>) {} fn start() { take(&mk()) }
+
+== near_by_use
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct A<const N: usize>; mod m { pub const M: usize = 9; } impl G1 for A<9> {} fn f<const N: usize>() { use m::M as N; let x: A<N> = A; (&x).go(); } fn start() { f::<8>() }
+
+== near_in_outer_block
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct A<const N: usize>; impl G1 for A<9> {} fn f<const N: usize>() { const N: usize = 9; { let x: A<N> = A; (&x).go(); } } fn start() { f::<8>() }
+
+== near_in_closure
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct A<const N: usize>; impl G1 for A<9> {} fn f<const N: usize>() { const N: usize = 9; let c = || { let x: A<N> = A; (&x).go(); }; c() } fn start() { f::<8>() }
+
+== near_from_macro
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct A<const N: usize>; impl G1 for A<9> {} fn f<const N: usize>() { macro_rules! k { () => { const N: usize = 9; } } k!(); let x: A<N> = A; (&x).go(); } fn start() { f::<8>() }
+
+== near_in_call
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct A<const N: usize>; impl G1 for A<9> {} fn mk<const K: usize>() -> A<K> { A } fn f<const N: usize>() { const N: usize = 9; let x = mk::<N>(); (&x).go(); } fn start() { f::<8>() }
+
+== near_in_inner_function
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct A<const N: usize>; impl G1 for A<9> {} fn f() { const N: usize = 9; fn g<const N: usize>() { const N: usize = 9; let x: A<N> = A; (&x).go(); } g::<8>() } fn start() { f() }
+
+== near_const
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct A<const N: usize>; impl G1 for A<9> {}
+fn f<const N: usize>() { const N: usize = 9; let x: A<N> = A; (&x).go(); }
+fn start() { f::<8>() }
+
+== near_const_further_down
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct A<const N: usize>; impl G1 for A<9> {} fn f<const N: usize>() { let x: A<N> = A; (&x).go(); const N: usize = 9; let _ = N; } fn start() { f::<8>() }
+
+== near_const_before_own
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+const MAX: usize = 9; struct A<const N: usize>; static Z9: A<9> = A; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } } fn take(_: &A<MAX>) {} fn start() { const MAX: usize = 8; let x: A<MAX> = A; take(&x) }
+
+== near_const_before_own_further_down
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+const MAX: usize = 9; struct A<const N: usize>; static Z9: A<9> = A; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } } fn take(_: &A<MAX>) {} fn start() { let x: A<MAX> = A; take(&x); const MAX: usize = 8; }
+
+== near_const_before_own_from_macro
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+const MAX: usize = 9; macro_rules! k { () => { const MAX: usize = 8; } } struct A<const N: usize>; static Z9: A<9> = A; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } } fn take(_: &A<MAX>) {} fn start() { k!(); let x: A<MAX> = A; take(&x) }
+
+== near_const_before_own_by_use
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+const MAX: usize = 9; mod m { pub const MAX: usize = 8; } struct A<const N: usize>; static Z9: A<9> = A; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } } fn take(_: &A<MAX>) {} fn start() { use m::MAX; let x: A<MAX> = A; take(&x) }
+
+== near_const_before_own_by_glob
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+const MAX: usize = 9; mod m { pub const MAX: usize = 8; } struct A<const N: usize>; static Z9: A<9> = A; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } } fn take(_: &A<MAX>) {} fn start() { use m::*; let x: A<MAX> = A; take(&x) }
+
+== record_word
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "held" }
+[workspace]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+--- held/src/lib.rs
+pub const MAX: usize = 8; pub const NINE: usize = 9; pub struct B<const N: usize>; pub fn mk() -> B<MAX> { B } pub fn nine() -> B<NINE> { B } pub fn take(_: &B<NINE>) {}
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+impl G1 for held::B<8> {} fn start() { let x = held::mk(); (&x).go() }
+
+== record_two_words
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "held" }
+[workspace]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+--- held/src/lib.rs
+pub const MAX: usize = 8; pub const NINE: usize = 9; pub struct B<const N: usize>; pub fn mk() -> B<MAX> { B } pub fn nine() -> B<NINE> { B } pub fn take(_: &B<NINE>) {}
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct W<T>(T); static Z: W<held::B<9>> = W(held::B); impl std::ops::Deref for W<held::B<8>> { type Target = W<held::B<9>>; fn deref(&self) -> &W<held::B<9>> { door(); &Z } } fn take(_: &W<held::B<{ held::NINE }>>) {} fn start() { let x = W(held::mk()); take(&x) }
+
+== record_default_word
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "held" }
+[workspace]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+--- held/src/lib.rs
+pub const MAX: usize = 8; pub struct D<const N: usize = MAX>;
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+impl G1 for held::D {} fn start() { let x: held::D<8> = held::D; (&x).go() }
+
+== record_default_literal
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "held" }
+[workspace]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+--- held/src/lib.rs
+pub struct D<const N: usize = 8>;
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+impl G1 for held::D {} fn start() { let x: held::D<8> = held::D; (&x).go() }
+
+== record_default_parameter
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "held" }
+[workspace]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+--- held/src/lib.rs
+pub struct D<const N: usize, const M: usize = N>;
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+impl G1 for held::D<8, 8> {} fn start() { let x: held::D<8> = held::D; (&x).go() }
+
+== record_trait
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "held" }
+[workspace]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+--- held/src/lib.rs
+pub const MAX: usize = 8; pub trait T<const N: usize> { fn go(&self); }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct S; impl held::T<8> for S { fn go(&self) { door() } } fn start() { use held::T; <S as T<{ held::MAX }>>::go(&S) }
+
+== record_method
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "held" }
+[workspace]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+--- held/src/lib.rs
+pub const MAX: usize = 8; pub struct B<const N: usize>; pub struct S; impl S { pub fn mk<const N: usize>(&self) -> B<N> { B } }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+impl G1 for held::B<8> {} fn start() { let x = held::S.mk::<{ held::MAX }>(); (&x).go() }
+
+== record_function
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "held" }
+[workspace]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+--- held/src/lib.rs
+pub const MAX: usize = 8; pub struct B<const N: usize>; pub fn mk<const N: usize>() -> B<N> { B }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+use held::MAX; impl G1 for held::B<8> {} fn start() { let x = held::mk::<MAX>(); (&x).go() }
+
+== record_length
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "held" }
+[workspace]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+--- held/src/lib.rs
+pub const MAX: usize = 8; pub fn mk() -> [u8; MAX] { [0; 8] }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+impl G1 for [u8; 8] {} fn start() { let x = held::mk(); (&x).go() }
+
+== record_alias
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "held" }
+[workspace]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+--- held/src/lib.rs
+pub const MAX: usize = 8; pub struct B<const N: usize>; pub type L = B<MAX>;
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+impl G1 for held::B<8> {} fn start() { let x: held::L = held::B; (&x).go() }
+
+== record_field
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "held" }
+[workspace]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+--- held/src/lib.rs
+pub const MAX: usize = 8; pub struct B<const N: usize>; pub struct S { pub b: B<MAX> }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+impl G1 for held::B<8> {} fn start() { let x = held::S { b: held::B }.b; (&x).go() }
+
+== default_parameter
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct D<const N: usize, const M: usize = N>; impl G1 for D<8, 8> {} fn start() { let x: D<8> = D; (&x).go() }
+
+== default_word
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+const MAX: usize = 8; struct D<const N: usize = MAX>; impl G1 for D<8> {} fn start() { let x: D = D; (&x).go() }
+
+== default_sum
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct D<const N: usize = { 4 + 4 }>; impl G1 for D<8> {} fn start() { let x: D = D; (&x).go() }
+
+== trait_word
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct S; trait T<const N: usize> { fn go(&self); } impl T<8> for S { fn go(&self) { door() } } impl T<9> for S { fn go(&self) {} } const MAX: usize = 8; fn start() { <S as T<MAX>>::go(&S) }
+
+== trait_word_in_bound
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct S; trait T<const N: usize> { fn go(&self) { door() } } impl T<8> for S {} impl T<9> for S { fn go(&self) {} } const MAX: usize = 8; fn f<X: T<MAX>>(x: X) { x.go() } fn start() { f(S) }
+
+== trait_word_in_dyn
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct S; trait T<const N: usize> { fn go(&self); } impl T<8> for S { fn go(&self) { door() } } const MAX: usize = 8; fn f(x: &dyn T<MAX>) { x.go() } fn start() { f(&S) }
+
+== length_own_word
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+const LEN: usize = 8; impl G1 for [u8; LEN] {} fn start() { let x = [0u8; 8]; (&x).go() }
+
+== length_package_word
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "held" }
+[workspace]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+--- held/src/lib.rs
+pub const MAX: usize = 8; pub const NINE: usize = 9; pub struct B<const N: usize>; pub fn mk() -> B<MAX> { B } pub fn nine() -> B<NINE> { B } pub fn take(_: &B<NINE>) {}
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+use held::MAX; impl G1 for [u8; 8] {} fn start() { let x: [u8; MAX] = [0; 8]; (&x).go() }
+
+== length_repeated
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "held" }
+[workspace]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+--- held/src/lib.rs
+pub const MAX: usize = 8; pub const NINE: usize = 9; pub struct B<const N: usize>; pub fn mk() -> B<MAX> { B } pub fn nine() -> B<NINE> { B } pub fn take(_: &B<NINE>) {}
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+use held::MAX; impl G1 for [u8; 8] {} fn start() { let x = [0u8; MAX]; (&x).go() }
+
+== length_sum
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+impl G1 for [u8; 8] {} fn start() { let x = [0u8; 4 + 4]; (&x).go() }
+
+== sum_then_deref
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+struct A<const N: usize>; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &A } } fn start() { let x: A<{ 4 + 4 }> = A; let y: &A<9> = &x; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== length_of_rest
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+struct A<const N: usize>; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &A } } fn of<const N: usize>(_: &[u8; N]) -> A<N> { A } fn start() { let [_, x @ ..] = [0u8; 9]; let a = of(&x); let y: &A<9> = &a; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== std_method_word
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+impl G1 for [u8; 8] {} const MAX: usize = 8; fn start() { let b = [0u8; 16]; let (x, _) = b[..].as_chunks::<MAX>(); (&x[0]).go() }
+
+== std_function_word
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "held" }
+[workspace]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+--- held/src/lib.rs
+pub const MAX: usize = 8; pub const NINE: usize = 9; pub struct B<const N: usize>; pub fn mk() -> B<MAX> { B } pub fn nine() -> B<NINE> { B } pub fn take(_: &B<NINE>) {}
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+impl G1 for [u8; 8] {} use held::MAX; fn start() { let x = std::array::from_fn::<u8, MAX, _>(|_| 0); (&x).go() }
+
+== value_bool
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+struct I<const N: bool>; trait G1 { fn go(&self); } trait G2 { fn go(&self); } impl<T> G2 for &T { fn go(&self) {  } } impl G1 for I<true> { fn go(&self) { door() } }  fn start() { let x: I<{ true }> = I; (&x).go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== value_char
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+struct I<const N: char>; trait G1 { fn go(&self); } trait G2 { fn go(&self); } impl<T> G2 for &T { fn go(&self) {  } } impl G1 for I<'a'> { fn go(&self) { door() } }  fn start() { let x: I<'a'> = I; (&x).go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== value_byte
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct I<const N: u8>; impl G1 for I<b'a'> {} fn start() { let x: I<97> = I; (&x).go() }
+
+== value_escaped
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct I<const N: char>; impl G1 for I<'\x61'> {} fn start() { let x: I<'a'> = I; (&x).go() }
+
+== default_literal
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+struct D<const M: usize, const N: usize = M>; trait G1 { fn go(&self); } trait G2 { fn go(&self); } impl<T> G2 for &T { fn go(&self) {  } } impl G1 for D<8, 8> { fn go(&self) { door() } }  fn start() { let x: D<8> = D; (&x).go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== edition_2015_renamed
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+held = { path = "held" }
+top = { path = "top" }
+[workspace]
+exclude = ["held", "top"]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- held/src/lib.rs
+pub const MAX: usize = 8;
+--- top/Cargo.toml
+[package]
+name = "top"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- top/src/lib.rs
+#[macro_export] macro_rules! mk { () => { use ::held::MAX; use super::A; pub fn mk() -> A<MAX> { A } } }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+#[macro_use] extern crate top;
+mod held { pub const MAX: usize = 9; }
+struct A<const N: usize>; static Z9: A<9> = A;
+impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } }
+mod m { mk! {} }
+mod n { use held::MAX as OWN; use super::A; pub fn take(_: &A<OWN>) {} }
+fn start() { let x = m::mk(); n::take(&x) }
+
+== edition_2015_same_word
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+held = { path = "held" }
+top = { path = "top" }
+[workspace]
+exclude = ["held", "top"]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- held/src/lib.rs
+pub const MAX: usize = 8;
+--- top/Cargo.toml
+[package]
+name = "top"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- top/src/lib.rs
+#[macro_export] macro_rules! mk { () => { use ::held::MAX; use super::A; pub fn mk() -> A<MAX> { A } } }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+#[macro_use] extern crate top;
+struct A<const N: usize>; static Z9: A<9> = A;
+mod held { pub const MAX: usize = 9; }
+impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } }
+mod n { use held::MAX; use super::A; pub fn take(_: &A<MAX>) {} } use n::take;
+mod m { mk! {} }
+fn start() { let x = m::mk(); take(&x) }
+
+== edition_2015_same_item
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+held = { path = "held" }
+top = { path = "top" }
+[workspace]
+exclude = ["held", "top"]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- held/src/lib.rs
+pub const MAX: usize = 8;
+--- top/Cargo.toml
+[package]
+name = "top"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- top/src/lib.rs
+#[macro_export] macro_rules! mk { () => { use ::held::MAX; use super::A; pub fn mk() -> A<MAX> { A } } }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+#[macro_use] extern crate top;
+struct A<const N: usize>; static Z9: A<9> = A;
+mod held { pub const MAX: usize = 9; }
+impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } }
+fn take(_: &A<{ self::held::MAX }>) {}
+mod m { mk! {} }
+fn start() { let x = m::mk(); take(&x) }
+
+== quiet_edition_2015
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+held = { path = "held" }
+top = { path = "top" }
+[workspace]
+exclude = ["held", "top"]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- held/src/lib.rs
+pub const MAX: usize = 9;
+--- top/Cargo.toml
+[package]
+name = "top"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- top/src/lib.rs
+#[macro_export] macro_rules! mk { () => { use ::held::MAX; use super::A; pub fn mk() -> A<MAX> { A } } }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+#[macro_use] extern crate top;
+mod held { pub const OTHER: usize = 9; }
+struct A<const N: usize>; static Z9: A<9> = A;
+impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } }
+mod m { mk! {} }
+fn take(_: &A<9>) {}
+fn start() { let x = m::mk(); take(&x) }
+
+== edition_2015_macro_use
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+top = { path = "top" }
+[workspace]
+exclude = ["held", "top"]
+--- top/Cargo.toml
+[package]
+name = "top"
+version = "0.1.0"
+edition = "2015"
+--- top/src/lib.rs
+#[macro_export] macro_rules! mk { () => { use held::MAX as M; pub fn mk() -> super::A<M> { super::A } } }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+mod held { pub const MAX: usize = 8; } struct A<const N: usize>; static Z9: A<9> = A; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } } mod m { mod held { pub const MAX: usize = 9; } top::mk!{} pub fn take(_: &super::A<{ held::MAX }>) {} } fn start() { m::take(&m::mk()) }
+
+== edition_2015_macro_glob
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+top = { path = "top" }
+[workspace]
+exclude = ["held", "top"]
+--- top/Cargo.toml
+[package]
+name = "top"
+version = "0.1.0"
+edition = "2015"
+--- top/src/lib.rs
+#[macro_export] macro_rules! mk { () => { use held::*; pub fn mk() -> super::A<MAX> { super::A } } }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+mod held { pub const MAX: usize = 8; } struct A<const N: usize>; static Z9: A<9> = A; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } } mod m { mod held { pub const MAX: usize = 9; } top::mk!{} pub fn take(_: &super::A<{ held::MAX }>) {} } fn start() { m::take(&m::mk()) }
+
+== edition_2015_macro_in_body
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+top = { path = "top" }
+[workspace]
+exclude = ["held", "top"]
+--- top/Cargo.toml
+[package]
+name = "top"
+version = "0.1.0"
+edition = "2015"
+--- top/src/lib.rs
+#[macro_export] macro_rules! mk { () => { use held::MAX as M; fn mk() -> super::A<M> { super::A } } }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+mod held { pub const MAX: usize = 8; } struct A<const N: usize>; static Z9: A<9> = A; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } } mod m { mod held { pub const MAX: usize = 9; } pub fn take(_: &super::A<{ held::MAX }>) {} pub fn go() { use super::A; top::mk!{} let x = mk(); take(&x) } } fn start() { m::go() }
+
+== edition_2015_macro_in_body_let
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+top = { path = "top" }
+[workspace]
+exclude = ["held", "top"]
+--- top/Cargo.toml
+[package]
+name = "top"
+version = "0.1.0"
+edition = "2015"
+--- top/src/lib.rs
+#[macro_export] macro_rules! mk { ($x:ident, $a:path, $t:ident) => { use held::MAX as M; let $x: super::A<M> = $a; $t(&$x) } }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+mod held { pub const MAX: usize = 8; } struct A<const N: usize>; static Z9: A<9> = A; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } } mod m { mod held { pub const MAX: usize = 9; } pub fn take(_: &super::A<{ held::MAX }>) {} pub fn go() { top::mk!(x, super::A, take); } } fn start() { m::go() }
+
+== edition_2015_macro_colons
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+top = { path = "top" }
+[workspace]
+exclude = ["held", "top"]
+--- top/Cargo.toml
+[package]
+name = "top"
+version = "0.1.0"
+edition = "2015"
+--- top/src/lib.rs
+#[macro_export] macro_rules! mk { () => { pub fn mk() -> super::A<{ ::held::MAX }> { super::A } } }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+mod held { pub const MAX: usize = 8; } struct A<const N: usize>; static Z9: A<9> = A; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } } mod m { mod held { pub const MAX: usize = 9; } top::mk!{} pub fn take(_: &super::A<{ held::MAX }>) {} } fn start() { m::take(&m::mk()) }
+
+== quiet_edition_2015_macro_given_word
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+top = { path = "top" }
+[workspace]
+exclude = ["held", "top"]
+--- top/Cargo.toml
+[package]
+name = "top"
+version = "0.1.0"
+edition = "2015"
+--- top/src/lib.rs
+#[macro_export] macro_rules! mk { ($h:ident) => { use $h::MAX as M; pub fn mk() -> super::A<M> { super::A } } }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+mod held { pub const MAX: usize = 8; } struct A<const N: usize>; static Z9: A<9> = A; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } } mod m { mod held { pub const MAX: usize = 9; } top::mk!{held} pub fn take(_: &super::A<{ held::MAX }>) {} } fn start() { m::take(&m::mk()) }
+
+== quiet_value
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+trait G { fn go(&self); } struct A<const N: usize>; impl G for A<8> { fn go(&self) { door() } } impl G for A<9> { fn go(&self) {} } fn start() { let x: A<9> = A; x.go() }
+
+== quiet_value_char
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+trait G { fn go(&self); } struct A<const N: char>; impl G for A<'a'> { fn go(&self) { door() } } impl G for A<'b'> { fn go(&self) {} } fn start() { let x: A<'b'> = A; x.go() }
+
+== quiet_value_negative
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+trait G { fn go(&self); } struct A<const N: i32>; impl G for A<-8> { fn go(&self) { door() } } impl G for A<8> { fn go(&self) {} } fn start() { let x: A<8> = A; x.go() }
+
+== quiet_word_of_two_signatures
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+const MAX: usize = 8; struct A<const N: usize>; static Z9: A<9> = A; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } } fn mk() -> A<MAX> { A } fn take(_: &A<MAX>) {} fn start() { take(&mk()) }
+
+== quiet_word_by_reexport
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+use std::ops::Deref; struct A<const N: usize>; static Z9: A<9> = A; impl Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } } const MAX: usize = 7; mod m { pub const K: usize = 7; } use m::K as L; fn take(_: &A<{ m::K }>) {} fn start() { let x: A<L> = A; take(&x) }
+
+== quiet_parameter
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+use std::ops::Deref; struct A<const N: usize>; static Z9: A<9> = A; impl Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } } const MAX: usize = 7; fn f<const N: usize>() { let x: A<N> = A; let y: &A<N> = &x; } fn start() { f::<7>() }
+
+== line_of_fields
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct A<const N: usize>; static Z: A<8> = A; impl std::ops::Deref for A<7> { type Target = A<8>; fn deref(&self) -> &A<8> { door(); &Z } }
+struct S {
+ a: A<{ line!() as usize }>,
+ b: A<{ line!() as usize }>,
+}
+fn start() { let s = S { a: A, b: A }; let mut r = &s.b; r = &s.a; }
+
+== line_of_parameters
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct A<const N: usize>; static Z: A<8> = A; impl std::ops::Deref for A<7> { type Target = A<8>; fn deref(&self) -> &A<8> { door(); &Z } }
+fn f(
+ a: &'static A<{ line!() as usize }>,
+ b: &'static A<{ line!() as usize }>,
+) { let mut r = b; r = a; }
+fn start() { f(&A, &A) }
+
+== column_of_parameters
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct A<const N: usize>; static Z: A<61> = A; impl std::ops::Deref for A<22> { type Target = A<61>; fn deref(&self) -> &A<61> { door(); &Z } }
+fn f(a: &'static A<{ column!() as usize }>, b: &'static A<{ column!() as usize }>) { let mut r = b; r = a; }
+fn start() { f(&A, &A) }
+
+== line_in_body
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct A<const N: usize>; static Z: A<8> = A; impl std::ops::Deref for A<7> { type Target = A<8>; fn deref(&self) -> &A<8> { door(); &Z } }
+fn start() {
+ let a: &'static A<{ line!() as usize }> = &A;
+ let b: &'static A<{ line!() as usize }> = a; }
+
+== line_in_length
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct W<T: ?Sized>(T); static Z: W<[u8; 8]> = W([0; 8]); impl std::ops::Deref for W<[u8; 7]> { type Target = W<[u8; 8]>; fn deref(&self) -> &W<[u8; 8]> { door(); &Z } }
+fn f(
+ a: &'static W<[u8; line!() as usize]>,
+ b: &'static W<[u8; line!() as usize]>,
+) { let mut r = b; r = a; }
+fn start() { f(&W([0; 7]), &W([0; 8])) }
+
+== line_in_trait
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct A<const N: usize>; trait T<const N: usize> { fn go(&self); }
+impl T<{ line!() as usize }> for A<1> { fn go(&self) { door() } }
+impl<const N: usize> std::ops::Deref for A<N> { type Target = u8; fn deref(&self) -> &u8 { &1 } }
+fn start() { <A<1> as T<6>>::go(&A) }
+
+== line_by_macro
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct A<const N: usize>; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &A } } macro_rules! n { ($($t:tt)*) => { S } } struct S { a: A<{ count!(1) }>, b: A<{ count!(2) }> } #[macro_export] macro_rules! count { (1) => { 8 }; (2) => { 9 } }
+fn start() { let s = S { a: A, b: A }; let mut r = &s.b; r = &s.a; }
+
+== dollar_crate_of_two_packages
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "held" }
+top = { path = "top" }
+[workspace]
+exclude = ["held", "top"]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+--- held/src/lib.rs
+pub const MAX: usize = 9; #[macro_export] macro_rules! two { ($a:ident, $($t:tt)*) => { struct S { a: $a<{ $($t)* }>, b: $a<{ $crate::MAX }> } } }
+--- top/Cargo.toml
+[package]
+name = "top"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "../held" }
+--- top/src/lib.rs
+pub const MAX: usize = 8; pub use held; #[macro_export] macro_rules! mk { ($a:ident) => { $crate::held::two!($a, $crate::MAX); } }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct A<const N: usize>; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &A } } top::mk!(A); fn start() { let s = S { a: A, b: A }; let mut r = &s.b; r = &s.a; }

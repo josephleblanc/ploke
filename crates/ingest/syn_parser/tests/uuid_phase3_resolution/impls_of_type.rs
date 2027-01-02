@@ -80,7 +80,7 @@ fn shown(value: &Arg) -> String {
         Arg::Type(Ty::Builtin(name)) => name.to_string(),
         Arg::Type(Ty::Param(ParamKey::Own(_))) => "a parameter".to_string(),
         Arg::Type(Ty::Assoc(_)) => "an associated type".to_string(),
-        Arg::Const(Const::Written(text)) => text.clone(),
+        Arg::Const(Const::Value(value)) => value.to_string(),
         other => format!("{other:?}"),
     }
 }
@@ -99,14 +99,19 @@ fn check(name: &str, lib: &str) {
     assert_eq!(impls_of(name, lib), expected, "{lib}");
 }
 
-/// Asks ploke and rustc whether each `Type: Trait` of `asked` holds. With `?` in front, ploke must not decide it.
+/// What ploke says of a `Type: Trait`, or why it does not, and what rustc says.
+struct Judged {
+    answer: Result<bool, Vec<String>>,
+    of_rustc: bool,
+}
+
+/// Asks ploke and rustc whether each `Type: Trait` of `asked` holds.
 #[track_caller]
-fn compare(lib: &str, asked: &[&str]) {
+fn judge(lib: &str, asked: &[&str]) -> Vec<Judged> {
     let mut own = lib.to_string();
     let mut judged = format!("#![allow(warnings)]\n{lib}\n");
     judged += "trait AskNot { const IS: bool = false; }\nimpl<T: ?Sized> AskNot for T {}\n";
     for (at, asked) in asked.iter().enumerate() {
-        let asked = asked.trim_start_matches('?');
         let (ty, of_trait) = asked.split_once(": ").expect("a type and a trait");
         own += &format!("\npub struct Ask{at} where {asked};");
         judged += &format!(
@@ -122,9 +127,10 @@ fn compare(lib: &str, asked: &[&str]) {
             panic!("not a struct");
         };
         let goals = impls.asked_by(id.into()).expect("bounds");
-        impls.hold(&[], &goals).expect("an answer")
+        let answer = impls.hold(&[], &goals).expect("an answer");
+        answer.map_err(|doubts| doubts.iter().map(|doubt| impls.reason(doubt)).collect())
     });
-    let answers: Vec<_> = answers.collect();
+    let answers: Vec<Result<bool, Vec<String>>> = answers.collect();
 
     let dir = tempfile::tempdir().expect("temporary folder");
     let file = dir.path().join("lib.rs");
@@ -152,15 +158,47 @@ fn compare(lib: &str, asked: &[&str]) {
     let no: Vec<_> = (0..asked.len()).filter(|at| refused(*at)).collect();
     assert_eq!(count, no.len(), "rustc has other errors:\n{errors}");
 
+    let judged = answers.into_iter().enumerate().map(|(at, answer)| Judged {
+        answer,
+        of_rustc: !no.contains(&at),
+    });
+    judged.collect()
+}
+
+/// As [`judge`], and both have to say the same. With `?` in front, ploke must not decide it.
+#[track_caller]
+fn compare(lib: &str, asked: &[&str]) {
+    let plain: Vec<_> = asked
+        .iter()
+        .map(|ask| ask.trim_start_matches('?'))
+        .collect();
     let mut wrong = Vec::new();
-    for (at, (asked, answer)) in asked.iter().zip(&answers).enumerate() {
-        let is_right = match (answer, asked.starts_with('?')) {
+    for (asked, Judged { answer, of_rustc }) in asked.iter().zip(judge(lib, &plain)) {
+        let is_right = match (&answer, asked.starts_with('?')) {
             (Err(_), is_open) => is_open,
             (Ok(_), true) => false,
-            (Ok(holds), false) => *holds != no.contains(&at),
+            (Ok(holds), false) => *holds == of_rustc,
         };
         if !is_right {
-            let rustc = if no.contains(&at) { "no" } else { "yes" };
+            let rustc = if of_rustc { "yes" } else { "no" };
+            wrong.push(format!("{asked}: {answer:?}, rustc {rustc}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The same, where the reason has to be this one. An empty one: ploke has to decide it.
+#[track_caller]
+pub(super) fn compare_with_reasons(lib: &str, rows: &[(&str, &str)]) {
+    let asked: Vec<_> = rows.iter().map(|(asked, _)| *asked).collect();
+    let mut wrong = Vec::new();
+    for ((asked, why), Judged { answer, of_rustc }) in rows.iter().zip(judge(lib, &asked)) {
+        let is_right = match &answer {
+            Ok(holds) => why.is_empty() && *holds == of_rustc,
+            Err(reasons) => !why.is_empty() && reasons.iter().all(|reason| reason == why),
+        };
+        if !is_right {
+            let rustc = if of_rustc { "yes" } else { "no" };
             wrong.push(format!("{asked}: {answer:?}, rustc {rustc}"));
         }
     }

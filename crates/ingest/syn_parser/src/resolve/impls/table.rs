@@ -151,7 +151,9 @@ impl Types {
             Kind::Slice => Ty::Slice(inner()),
             Kind::Array => match self.arg(self.parts(ty)[1], known) {
                 Arg::Const(length) => Ty::Array(inner(), length),
-                Arg::Type(_) => unreachable!("the length stands behind the type"),
+                Arg::Type(_) | Arg::Open(_) => {
+                    unreachable!("the length stands behind the type")
+                }
             },
             Kind::Tuple => Ty::Tuple(types().collect()),
             Kind::Never => Ty::Never,
@@ -159,7 +161,7 @@ impl Types {
                 let (args, types) = self.parts(ty).split_at(id.first_type());
                 let mut types = types.iter().map(|part| match self.arg(*part, known) {
                     Arg::Type(ty) => ty,
-                    Arg::Const(_) => unreachable!("only an argument is a value"),
+                    Arg::Const(_) | Arg::Open(_) => unreachable!("only an argument is a value"),
                 });
                 Ty::Code(Box::new(CodeTy {
                     id,
@@ -179,14 +181,18 @@ impl Types {
                     ty: &|own| match own {
                         Ty::Var(at) => match part(*at) {
                             Arg::Type(ty) => ty,
-                            Arg::Const(_) => unreachable!("a type was taken out there"),
+                            Arg::Const(_) | Arg::Open(_) => {
+                                unreachable!("a type was taken out there")
+                            }
                         },
                         own => unreachable!("a part that was not taken out: {own:?}"),
                     },
                     value: &|own| match own {
                         Const::Var(at) => match part(*at) {
                             Arg::Const(value) => value,
-                            Arg::Type(_) => unreachable!("a value was taken out there"),
+                            Arg::Type(_) | Arg::Open(_) => {
+                                unreachable!("a value was taken out there")
+                            }
                         },
                         own => unreachable!("a part that was not taken out: {own:?}"),
                     },
@@ -219,7 +225,7 @@ impl Types {
                 match self.length(*value) {
                     Const::Open(Some(OpenId::Code(number))) => say(Some(*number)),
                     Const::Open(_) => say(None),
-                    Const::Param(_) | Const::Var(_) | Const::Written(_) => {}
+                    Const::Param(_) | Const::Var(_) | Const::Value(_) | Const::Item(_) => {}
                 }
             }
         }
@@ -253,11 +259,11 @@ impl Table {
         let whole = self.tree(ty).rebuild(&Parts {
             ty: &|_| match next() {
                 Arg::Type(ty) => ty,
-                Arg::Const(_) => unreachable!("the parts are in the same order"),
+                Arg::Const(_) | Arg::Open(_) => unreachable!("the parts are in the same order"),
             },
             value: &|_| match next() {
                 Arg::Const(value) => value,
-                Arg::Type(_) => unreachable!("the parts are in the same order"),
+                Arg::Type(_) | Arg::Open(_) => unreachable!("the parts are in the same order"),
             },
             is_same: false,
         });
@@ -363,6 +369,7 @@ impl Table {
         match arg {
             Arg::Type(ty) => Part::Type(self.add(ty, open)),
             Arg::Const(value) => Part::Const(self.add_const(value)),
+            Arg::Open(id) => Part::Type(open(self, *id)),
         }
     }
 

@@ -1397,7 +1397,7 @@ impl<'a> Lowering<'a> {
                 && self.is_active(&own.attrs)
             {
                 let has_colons = own.leading_colon.is_some();
-                self.imports(&own.tree, has_colons, &mut Vec::new(), &mut imports);
+                self.imports(&own.tree, has_colons, None, &mut Vec::new(), &mut imports);
             }
         }
         self.link_block(all);
@@ -1517,20 +1517,28 @@ impl<'a> Lowering<'a> {
         &mut self,
         tree: &syn::UseTree,
         has_colons: bool,
+        first: Option<Span>,
         path: &mut Vec<Name>,
         found: &mut Vec<Import>,
     ) {
         let known = path.len();
+        let first = first.or_else(|| match tree {
+            syn::UseTree::Path(own) => Some(own.ident.span()),
+            syn::UseTree::Name(own) => Some(own.ident.span()),
+            syn::UseTree::Rename(own) => Some(own.ident.span()),
+            syn::UseTree::Glob(own) => Some(own.star_token.span()),
+            syn::UseTree::Group(_) => None,
+        });
         let brings = match tree {
             syn::UseTree::Path(own) => {
                 path.push(self.name(&own.ident));
-                self.imports(&own.tree, has_colons, path, found);
+                self.imports(&own.tree, has_colons, first, path, found);
                 path.truncate(known);
                 return;
             }
             syn::UseTree::Group(own) => {
                 for tree in &own.items {
-                    self.imports(tree, has_colons, path, found);
+                    self.imports(tree, has_colons, first, path, found);
                 }
                 return;
             }
@@ -1555,6 +1563,7 @@ impl<'a> Lowering<'a> {
         };
         found.push(Import {
             has_colons,
+            edition: first.and_then(|first| self.edition_at(first)),
             path: path[..].into(),
             brings,
         });

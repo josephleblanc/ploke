@@ -22,3 +22,118 @@ field_length_in_union	door	<R<8> as std::ops::Deref>::deref; door; main; start
 field_length_of_rest	door	<R<8> as std::ops::Deref>::deref; door; main; start
 quiet_field_length_same	-	main; start
 quiet_field_length_matched	-	main; start
+package_word	door	<A<8> as G1>::go; door; main; start
+package_word_by_default_method	door	<A<8> as G1>::go; door; main; start
+package_word_by_glob	door	<A<8> as G1>::go; door; main; start
+package_word_in_its_type	door	<held::B<8> as G1>::go; door; main; start
+package_word_in_call	door	<A<8> as G1>::go; door; main; mk::<8>; start
+package_word_in_method	door	<A<8> as G1>::go; O::mk::<8>; door; main; start
+package_word_in_alias	door	<A<8> as G1>::go; door; main; start
+package_word_in_closure	door	<A<8> as G1>::go; door; main; start; start::{closure#0}
+package_word_in_closure_and_type	door	<held::B<8> as G1>::go; door; main; start; start::{closure#0}
+member_word	door	<A<8> as G1>::go; door; main; start
+std_word	door	<I<i8::MAX> as G1>::go; door; main; start
+hole_in_path	door	A::<8>::go; door; main; start
+hole_in_path_in_brackets	door	A::<8>::go; door; main; start
+hole_in_call	door	<A<8> as G1>::go; door; main; mk::<8>; start
+type_named_like_parameter	door	<(W<N>, [u8; 3]) as G1>::go; door; main; start
+type_named_like_parameter_str	door	<(W<Str>, [u8; 3]) as G1>::go; door; main; start
+type_named_like_parameter_unit	door	<(W<N>, [u8; 3]) as G1>::go; door; main; start
+type_named_like_parameter_in_function	door	<(f::W<f::N>, [u8; 3]) as f::Q>::go; door; f::<3>; main; start
+type_named_like_parameter_in_body	door	<(W<start::M>, [u8; 3]) as start::Q>::go; door; main; start
+type_named_like_parameter_in_package	door	<(held::W<held::N>, [u8; 3]) as held::G1>::go; main; start
+type_named_like_parameter_in_record	door	<held::W<held::N> as G1>::go; door; held::f::<3>; main; start
+value_minus_zero	door	<I<0> as G1>::go; door; main; start
+value_minus_zero_by_default_method	door	<I<0> as G1>::go; door; main; start
+value_minus_zero_in_body	door	<I<0> as G1>::go; door; main; start
+value_minus_zero_in_braces	door	<I<0> as G1>::go; door; main; start
+value_minus_zero_in_parameter	door	<I<0> as G1>::go; door; f; main; start
+value_255_for_i8	door	<I<-1> as G1>::go; door; main; start
+value_0xff_for_i8	door	<I<-1> as G1>::go; door; main; start
+value_minus_0x1_for_i8	door	<I<-1> as G1>::go; door; main; start
+value_128_for_i8_in_braces	door	<I<i8::MIN> as G1>::go; door; main; start
+value_32768_for_i16	door	<I<i16::MIN> as G1>::go; door; main; start
+value_256_for_u8	door	<I<0> as G1>::go; door; main; start
+value_too_large_for_u32	door	<I<0> as G1>::go; door; main; start
+value_too_large_for_i64	door	<I<i64::MIN> as G1>::go; door; main; start
+value_all_bits_for_i128	door	<I<-1> as G1>::go; door; main; start
+value_for_i8_by_alias	door	<A<-1> as G1>::go; door; main; start
+value_for_u8_by_alias	door	<A<0> as G1>::go; door; main; start
+value_for_i8_in_package	door	<held::D<-1> as G1>::go; door; main; start
+value_for_i8_by_alias_in_package	door	<held::D<-1> as G1>::go; door; main; start
+word_of_two_modules	door	<A<8> as std::ops::Deref>::deref; a::mk; b::take; door; main; start
+word_self_of_two_impls	door	<A<8> as std::ops::Deref>::deref; O::mk; Q::take; door; main; start
+word_of_two_types	door	<A<8> as std::ops::Deref>::deref; door; main; start; take
+word_and_path	door	<A<8> as std::ops::Deref>::deref; door; main; start; take
+word_renamed	door	<A<8> as std::ops::Deref>::deref; door; main; start; take
+word_before_glob	door	<A<8> as std::ops::Deref>::deref; door; k::mk; main; start; take
+word_with_two_items	door	<A<8> as std::ops::Deref>::deref; door; main; start; take
+word_given_to_macro	door	<A<8> as std::ops::Deref>::deref; door; main; mk; start; take
+word_of_dollar_crate	door	<A<8> as std::ops::Deref>::deref; door; main; mk; start; take
+near_by_use	door	<A<9> as G1>::go; door; f::<8>; main; start
+near_in_outer_block	door	<A<9> as G1>::go; door; f::<8>; main; start
+near_in_closure	door	<A<9> as G1>::go; door; f::<8>; f::<8>::{closure#0}; main; start
+near_from_macro	door	<A<9> as G1>::go; door; f::<8>; main; start
+near_in_call	door	<A<9> as G1>::go; door; f::<8>; main; mk::<9>; start
+near_in_inner_function	door	<A<9> as G1>::go; door; f; f::g::<8>; main; start
+near_const	door	<A<9> as G1>::go; door; f::<8>; main; start
+near_const_further_down	door	<A<9> as G1>::go; door; f::<8>; main; start
+near_const_before_own	door	<A<8> as std::ops::Deref>::deref; door; main; start; take
+near_const_before_own_further_down	door	<A<8> as std::ops::Deref>::deref; door; main; start; take
+near_const_before_own_from_macro	door	<A<8> as std::ops::Deref>::deref; door; main; start; take
+near_const_before_own_by_use	door	<A<8> as std::ops::Deref>::deref; door; main; start; take
+near_const_before_own_by_glob	door	<A<8> as std::ops::Deref>::deref; door; main; start; take
+record_word	door	<held::B<8> as G1>::go; door; main; start
+record_two_words	door	<W<held::B<8>> as std::ops::Deref>::deref; door; main; start; take
+record_default_word	door	<held::D as G1>::go; door; main; start
+record_default_literal	door	<held::D as G1>::go; door; main; start
+record_default_parameter	door	<held::D<8> as G1>::go; door; main; start
+record_trait	door	<S as held::T<8>>::go; door; main; start
+record_method	door	<held::B<8> as G1>::go; door; held::S::mk::<8>; main; start
+record_function	door	<held::B<8> as G1>::go; door; held::mk::<8>; main; start
+record_length	door	<[u8; 8] as G1>::go; door; main; start
+record_alias	door	<held::B<8> as G1>::go; door; main; start
+record_field	door	<held::B<8> as G1>::go; door; main; start
+default_parameter	door	<D<8> as G1>::go; door; main; start
+default_word	door	<D<8> as G1>::go; door; main; start
+default_sum	door	<D<8> as G1>::go; door; main; start
+trait_word	door	<S as T<8>>::go; door; main; start
+trait_word_in_bound	door	<S as T<8>>::go; door; f::<S>; main; start
+trait_word_in_dyn	door	<S as T<8>>::go; door; f; main; start
+length_own_word	door	<[u8; LEN] as G1>::go; door; main; start
+length_package_word	door	<[u8; 8] as G1>::go; door; main; start
+length_repeated	door	<[u8; 8] as G1>::go; door; main; start
+length_sum	door	<[u8; 8] as G1>::go; door; main; start
+sum_then_deref	door	<A<8> as std::ops::Deref>::deref; door; main; start
+length_of_rest	door	<A<8> as std::ops::Deref>::deref; door; main; of::<8>; start
+std_method_word	door	<[u8; 8] as G1>::go; door; main; start
+std_function_word	door	<[u8; 8] as G1>::go; door; main; start; start::{closure#0}
+value_bool	door	<I<true> as G1>::go; door; main; start
+value_char	door	<I<'a'> as G1>::go; door; main; start
+value_byte	door	<I<97> as G1>::go; door; main; start
+value_escaped	door	<I<'a'> as G1>::go; door; main; start
+default_literal	door	<D<8> as G1>::go; door; main; start
+edition_2015_renamed	door	<A<8> as std::ops::Deref>::deref; door; m::mk; main; n::take; start
+edition_2015_same_word	door	<A<8> as std::ops::Deref>::deref; door; m::mk; main; n::take; start
+edition_2015_same_item	door	<A<8> as std::ops::Deref>::deref; door; m::mk; main; start; take
+quiet_edition_2015	-	m::mk; main; start; take
+edition_2015_macro_use	door	<A<8> as std::ops::Deref>::deref; door; m::mk; m::take; main; start
+edition_2015_macro_glob	door	<A<8> as std::ops::Deref>::deref; door; m::mk; m::take; main; start
+edition_2015_macro_in_body	door	<A<8> as std::ops::Deref>::deref; door; m::go; m::go::mk; m::take; main; start
+edition_2015_macro_in_body_let	door	<A<8> as std::ops::Deref>::deref; door; m::go; m::take; main; start
+edition_2015_macro_colons	door	<A<8> as std::ops::Deref>::deref; door; m::mk; m::take; main; start
+quiet_edition_2015_macro_given_word	-	m::mk; m::take; main; start
+quiet_value	-	<A<9> as G>::go; main; start
+quiet_value_char	-	<A<'b'> as G>::go; main; start
+quiet_value_negative	-	<A<8> as G>::go; main; start
+quiet_word_of_two_signatures	-	main; mk; start; take
+quiet_word_by_reexport	-	main; start; take
+quiet_parameter	-	f::<7>; main; start
+line_of_fields	door	<A<7> as std::ops::Deref>::deref; door; main; start
+line_of_parameters	door	<A<7> as std::ops::Deref>::deref; door; f; main; start
+column_of_parameters	door	<A<22> as std::ops::Deref>::deref; door; f; main; start
+line_in_body	door	<A<7> as std::ops::Deref>::deref; door; main; start
+line_in_length	door	<W<[u8; 7]> as std::ops::Deref>::deref; door; f; main; start
+line_in_trait	door	<A<1> as T<{ line!() as usize }>>::go; door; main; start
+line_by_macro	door	<A<8> as std::ops::Deref>::deref; door; main; start
+dollar_crate_of_two_packages	door	<A<8> as std::ops::Deref>::deref; door; main; start
