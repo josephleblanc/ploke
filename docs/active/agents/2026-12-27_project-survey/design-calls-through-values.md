@@ -184,6 +184,46 @@ enum Fact {                                                           // of one 
 | **Follow each value** (*points-to analysis*) through fields and calls | The most exact | For wasmtime one level took half an hour and 301 GB; *rapid type analysis*, near our second list, took 16 s ([Rceus](https://drops.dagstuhl.de/storage/00lipics/lipics-vol372-ecoop2026/html/LIPIcs.ECOOP.2026.1/LIPIcs.ECOOP.2026.1.html), table 2). One forgotten way of a value is a wrong "clear". Since all members have to be clear anyway, more exactness changes few verdicts |
 | **Forbid `dyn` and stored pointers** in our code | No question left there | Packages and `std` have them. `dyn Error` and `{:?}` are everywhere |
 
+### To come back to: follow each value
+
+**Kept as a possible second version** (the owner, 2027-01-01), if the rule in use does not work out or forbids too much.
+
+**The rule in use**, settled with the owner on 2027-01-01: the maker of a value answers for all that the value can run. The caller answers only for values whose maker is not editable code: protected code, packages, and what runs before `main`. Those makers are found first (boxes G5, G6, G7), and only then may a call through `dyn` count as clear.
+
+**What it costs.** It is cheap, one step for each conversion, and it is coarse:
+
+```rust
+fn setup() -> Box<dyn Sink> { Box::new(File) }   // forbidden if `File::record` opens a door, also if nobody ever calls `record`
+```
+
+For a list of forbidden functions this is the right side to err on. It becomes a problem if much harmless code is refused for it, or if much of it has to move behind entry points.
+
+**When to look again**
+
+- Many functions are forbidden *only* because they make a value, and no call of that method on such a value can be reached. Nobody has counted them. The time to count is before ploke's own code is rewritten until all of it is clear (box I9).
+- What protected code hands out (box G6) cannot be found by looking at types alone. Program 6 of the trial, a bad value inside a harmless wrapper from a package, is such a case.
+
+**What to try, cheapest first**
+
+1. *A maker counts only if a call can use it:* the method is called somewhere on a `dyn` of this trait, in code that can be reached, `std` and packages included. This is rapid type analysis from the other side. No value is followed. An unread body can hold such a call, so it has to count as one.
+2. *Follow the values of one trait or one place*, where the count says that it pays, and keep the rule in use for the rest.
+3. *Follow all values* (points-to analysis).
+
+**What the third costs.** The textbook algorithm takes up to cubic time. Measured on wasmtime, 669,000 lines that `main` can reach ([Rceus](https://drops.dagstuhl.de/storage/00lipics/lipics-vol372-ecoop2026/html/LIPIcs.ECOOP.2026.1/LIPIcs.ECOOP.2026.1.html), ECOOP 2026, table 2, on a machine with 512 GB):
+
+| Analysis | Time | Memory | Call edges found at `dyn` and pointers |
+|---|---|---|---|
+| Rapid type analysis, as the first step of the others | 16 s | not given | not given |
+| Follow values, told apart by one level of callers | 1,810 s | 301 GB | 2,733 |
+| The same with two levels | out of memory | | |
+| Rceus: tells callers apart only where it matters | 121 s | 102 GB | 2,563 |
+
+So the newer method is 15 times as fast as the plain one and still needs far more memory than a developer's computer has. It finds 6% fewer edges than one level of callers. The paper does not say how many rapid type analysis finds, so it does not show what following values gains over the cheap way.
+
+**What speaks against it, whatever it costs:** each way of a value that is forgotten (`transmute`, a pointer kept as a number, C code, a body that is not read) is a wrong "clear". With the rule in use the maker is charged before the value goes anywhere. A second version may take a charge away only if it has seen every way.
+
+**To start from:** Rceus is built on Rupta, which reads MIR and was made for rustc 1.78 nightly. That is a use for the rustc version of the check, as a comparison. ploke's own version would need the flow of values in its graph first.
+
 ## 7. What it must never do
 
 - Take the second list while something could still add to it. Report an unknown join as "nothing is erased here", or an empty group as clear.
