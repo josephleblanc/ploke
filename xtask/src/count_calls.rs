@@ -1,4 +1,5 @@
-//! `cargo xtask count-calls [dir] [--uses <file>]`: what is known of each call that is written in a package or workspace.
+//! `cargo xtask count-calls [dir] [--uses <file> | --causes]`: what is known of each call that is written in a package or
+//! workspace. With `--causes`, also where the type that is not known of each open `x.name()` was born, and why.
 //!
 //! What may run has to be known for every call before code can be kept away from a function, so a call that is not known
 //! counts as one that may reach anything. Calls that nobody writes, such as `Drop` and operators, are not counted.
@@ -29,8 +30,11 @@ use crate::reach::crates_of;
 use crate::scripts::Scripts;
 use crate::std_record::known_packages;
 
+mod causes;
 mod library;
 mod packages;
+
+use causes::{Causes, Told};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Outcome {
@@ -53,7 +57,13 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
     if let [dir, option] = &args[..]
         && option == "--packages"
     {
-        return packages::run(dir);
+        return packages::run(dir, false);
+    }
+    if let [dir, option, last] = &args[..]
+        && option == "--packages"
+        && last == "--causes"
+    {
+        return packages::run(dir, true);
     }
     if args == ["--std"] {
         return library::run(false);
@@ -61,13 +71,15 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
     if args == ["--std", "--mir"] {
         return library::run(true);
     }
-    let (dir, uses) = match &args[..] {
-        [] => (".", None),
-        [dir] => (&dir[..], None),
-        [dir, option, file] if option == "--uses" => (&dir[..], Some(file)),
+    let (dir, uses, causes) = match &args[..] {
+        [] => (".", None, false),
+        [only] if only == "--causes" => (".", None, true),
+        [dir] => (&dir[..], None, false),
+        [dir, option] if option == "--causes" => (&dir[..], None, true),
+        [dir, option, file] if option == "--uses" => (&dir[..], Some(file), false),
         _ => {
             return Err(XtaskError::new(
-                "Usage: cargo xtask count-calls [dir] [--uses <file> | --packages], or count-calls --std",
+                "Usage: cargo xtask count-calls [dir] [--uses <file> | --causes], or count-calls <dir> --packages [--causes], or count-calls --std",
             ));
         }
     };
@@ -83,10 +95,12 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
     let mut counts = Counts::new();
     let mut lines = Vec::new();
     let mut types = Types::default();
+    // Where each type that is not known was born, for the calls that are open.
+    let (mut open, mut erased) = (Causes::default(), Causes::default());
     let mut expanded: BTreeMap<String, usize> = BTreeMap::new();
     let crates = crates_of(&parsed)?;
     let together = Together::read(&crates).map_err(|e| failed(dir, e))?;
-    for (at, (package, (graph, _))) in parsed.crates.iter().zip(&crates).enumerate() {
+    for (at, (package, (graph, trees))) in parsed.crates.iter().zip(&crates).enumerate() {
         for (_, call) in graph
             .graph
             .codes
@@ -103,6 +117,11 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
             .code_of(at)
             .map_err(|e| failed(&package.crate_context.name, e))?;
         code.bodies.iter().for_each(|body| types.add(body));
+        if causes {
+            let name = &package.crate_context.name;
+            let mut told = Told::new(&root, graph, trees, &mut open, &mut erased);
+            code.bodies.iter().for_each(|body| told.add(name, body));
+        }
         if uses.is_some() {
             for body in &code.bodies {
                 let owner = body.owner;
@@ -167,6 +186,10 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
         }
     }
     types.print();
+    if causes {
+        open.print("open `x.name()` by root cause");
+        erased.print("conversions and calls of a value whose type is not known, by root cause");
+    }
     let made: usize = expanded.values().sum();
     println!("macro calls in code, with those that calls make: {made}");
     for (why, count) in expanded

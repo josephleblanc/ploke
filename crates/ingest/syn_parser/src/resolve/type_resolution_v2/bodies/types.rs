@@ -196,6 +196,32 @@ impl CodeTypes {
         self.answer(self.locals[code.number_of(id)])
     }
 
+    /// The unknowns in the type of an expression, each once, each with why it is not known. Empty if the type is known.
+    /// A tool follows a number from one expression to the next, to find where a type that is not known was born.
+    pub fn unknowns(&self, code: &Code, id: ExprId) -> Vec<Unknown<'_>> {
+        self.each_unknown(self.exprs[code.number_of(id)])
+    }
+
+    /// The same for a local name.
+    pub fn unknowns_of_local(&self, code: &Code, id: LocalId) -> Vec<Unknown<'_>> {
+        self.each_unknown(self.locals[code.number_of(id)])
+    }
+
+    fn each_unknown(&self, at: TyAt) -> Vec<Unknown<'_>> {
+        let mut found: Vec<Unknown<'_>> = Vec::new();
+        self.table.each_unknown(at, &mut |number| {
+            let gap = match number {
+                Some(number) => &self.gaps[number as usize],
+                None => &TypeGap::Written,
+            };
+            let own = Unknown { number, gap };
+            if !found.contains(&own) {
+                found.push(own);
+            }
+        });
+        found
+    }
+
     /// What a function that is used as a value is used with, as its [`Scheme`] has the parameters. Empty for all else.
     pub fn args(&self, code: &Code, id: ExprId) -> Vec<Answer<Arg, &TypeGap>> {
         let at = self.exprs[code.number_of(id)];
@@ -285,6 +311,14 @@ impl CodeTypes {
         });
         Answer::new(self.table.tree(at), gaps)
     }
+}
+
+/// An unknown in a type, with why it is not known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Unknown<'c> {
+    /// Its number in the body. `None` for a `_` that is written.
+    pub number: Option<u32>,
+    pub gap: &'c TypeGap,
 }
 
 /// Puts the types of all these bodies into one table. Its order is that of the bodies.
