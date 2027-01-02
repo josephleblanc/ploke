@@ -143,29 +143,56 @@ fn a_parameter_has_the_constants_of_its_trait() {
     );
 }
 
-/// A name of a module comes before the same one of its glob imports, and where that name leads is not known here (it is
-/// not in the record). So the record of `std` does not link such a name to the item that a glob import brings there
-/// (`non_glob_decl` is asked before `glob_decl` in `resolve_ident_in_local_module_non_globs_unadjusted`,
-/// `rustc_resolve/src/ident.rs`).
+/// A module of `hashbrown` and one of `core` are opened by a glob import in `std`. Where the first can have a `Lamp` of `rayon`,
+/// which is in no record, the record does not say that the one of the second is meant. A macro call that is not expanded would
+/// do the same, but with one a package of `std` is refused.
 #[test]
-fn a_name_with_an_open_path_is_not_linked_to_the_item_of_a_glob_import() {
-    let shelf = |more: &str| {
-        calls_in(
-            1,
-            &format!(
-                "pub mod shelf {{ {more} pub use core::option::*; pub fn go(x: Option<u8>) -> u8 {{ x.unwrap() }} }}"
-            ),
-        )
+fn a_type_is_open_in_the_record_if_another_path_can_have_it() {
+    let open = |first: &str| {
+        let more = [
+            format!("pub mod first {{ {first} }}"),
+            "pub mod second { pub struct Lamp; }".to_string(),
+            "pub mod ours { use hashbrown::first::*; use core::second::*; pub fn go(x: Lamp) {} }"
+                .to_string(),
+        ];
+        let all = PACKAGES.map(|(name, text)| match name {
+            "hashbrown" => (name, format!("{text}\n{}", more[0])),
+            "core" => (name, format!("{text}\n{}", more[1])),
+            "std" => (name, format!("{text}\n{}", more[2])),
+            _ => (name, text.to_string()),
+        });
+        let (_folder, source) = small(&all.each_ref().map(|(name, text)| (*name, &text[..])));
+        let record = record_of(&source);
+        let open = record
+            .open()
+            .iter()
+            .filter(|(what, _)| what.contains("Lamp"));
+        open.map(|(what, _)| what.clone()).collect::<Vec<_>>()
     };
-    assert_eq!(shelf(""), ["unwrap: One std::option::Option::unwrap"]);
-    let open = shelf("pub use core::gone::Option;");
-    assert_eq!(
-        open,
-        [
-            "unwrap: AtLeast(AtLeast { found: [Lead { how: One, to: Outside([\"std\", \"option\", \"Option\", \"unwrap\"]) }], \
-          gaps: [Doubt(\"which type? core::gone::Option\"), Doubt(\"type core::gone::Option\")] })"
-        ]
-    );
+    for first in [
+        "",
+        "pub struct Other;",
+        "pub use core::second::*;",
+        "pub use rayon::Other;",
+    ] {
+        assert_eq!(open(first), [""; 0], "{first}");
+    }
+    let (named, by_glob) = ("type core::second::Lamp", "name Lamp (glob?)");
+    for (first, why) in [
+        ("pub use rayon::Lamp;", named),
+        (
+            "pub mod inner { pub use rayon::Lamp; } pub use self::inner::*;",
+            named,
+        ),
+        ("pub use rayon::*;", by_glob),
+        (
+            "pub mod inner { pub use rayon::*; } pub use self::inner::*;",
+            by_glob,
+        ),
+        ("pub use rayon::*; pub use core::second::*;", by_glob),
+    ] {
+        assert_eq!(open(first), [why], "{first}");
+    }
 }
 
 /// What stays open in `std` is a closed list, and none of it gives a type a method.

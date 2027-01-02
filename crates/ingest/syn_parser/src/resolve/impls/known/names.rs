@@ -263,11 +263,14 @@ impl<'e> Shelf<'e> {
         }
         taken.extend(found.named.iter().map(|named| named.space()));
         let more = self.more.get(&module).into_iter().flatten();
-        // What nobody has read would hide the same name of a glob import.
+        // What nobody has read would hide the same name of a glob import, and can have it if none of these has.
         let has_unread = more
             .into_iter()
             .any(|more| matches!(more, MoreNames::Macro));
-        for target in self.globs_of(module, open) {
+        let (targets, is_known) = self.globs_of(module, open);
+        // A type of the module itself is certain. Beside a function of it, the type can still come from there.
+        found.is_open |= (has_unread || !is_known) && !taken.contains(&Namespace::Type);
+        for target in targets {
             let more = self.inside(target, name, open);
             found.is_open |= more.is_open;
             if has_unread {
@@ -283,16 +286,18 @@ impl<'e> Shelf<'e> {
         found
     }
 
-    /// The modules and enums that `pub use path::*` in `module` opens.
-    fn globs_of(&self, module: ModuleNodeId, open: &mut Open) -> Vec<Named> {
-        let mut targets = Vec::new();
+    /// The modules and enums that `pub use path::*` in `module` opens, and whether these are all.
+    fn globs_of(&self, module: ModuleNodeId, open: &mut Open) -> (Vec<Named>, bool) {
+        let (mut targets, mut is_known) = (Vec::new(), true);
         for more in self.more.get(&module).into_iter().flatten() {
             if let MoreNames::Glob(path) = more {
                 let found = self.follow(path, open).named.into_iter();
+                let before = targets.len();
                 targets.extend(found.filter(|named| named.is_place()));
+                is_known &= targets.len() > before;
             }
         }
-        targets
+        (targets, is_known)
     }
 
     /// Whether the module can have names that nobody has read, and whether it has macros that are not listed. See
@@ -398,7 +403,7 @@ impl<'e> Shelf<'e> {
                     .into_iter()
                     .flat_map(|own| own.keys()),
             );
-            for target in self.globs_of(module, &mut Open::new()) {
+            for target in self.globs_of(module, &mut Open::new()).0 {
                 self.add_names(target, names, seen);
             }
         }
