@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use itertools::Itertools;
 use quote::ToTokens;
 use syn::punctuated::Punctuated;
+use syn_parser::parser::code::Front;
 use syn_parser::parser::nodes::{
     Abi, AnyNodeId, AnyTypeId, FieldNode, FnHeader, OrdinaryTypeUseId, ParamData, Variadic,
     VariantNode,
@@ -340,6 +341,21 @@ pub fn of_assoc_type(
 
 // ---- ploke: from its nodes -----------------------------------------------------------------------
 
+/// The words of `path` as rustc prints them, each with its place in `path`. It has `$crate` without the name of the library, and
+/// says nothing of the edition of a `::`.
+fn words_of_rustc(path: &[String]) -> impl Iterator<Item = (usize, &str)> {
+    let front = path
+        .first()
+        .map_or(Front::Nothing, |word| Front::of_word(word));
+    let words = path.iter().map(String::as_str).enumerate();
+    words.filter_map(move |(index, word)| match (front, index) {
+        (Front::Root | Front::Packages, 0) => Some((0, "")),
+        (Front::Scope, 0) | (Front::Crate, 1) => None,
+        (Front::Nothing | Front::Colons | Front::Crate, 0) => Some((0, word)),
+        (_, index) => Some((index, word)),
+    })
+}
+
 /// Prints types from the graph, and remembers each path in them.
 pub struct Printer<'a> {
     pub types: HashMap<AnyTypeId, &'a TypeNode>,
@@ -475,7 +491,7 @@ impl<'a> Printer<'a> {
     }
 
     fn path(&self, path: &[String], args: &[SegmentArgs]) -> String {
-        let segments = path.iter().enumerate().map(|(index, name)| {
+        let segments = words_of_rustc(path).map(|(index, name)| {
             let args = args.iter().filter(|args| args.segment == index);
             let args = args.map(|args| self.arguments(&args.args)).join("");
             format!("{name}{args}")
@@ -695,7 +711,7 @@ fn for_names(names: &[String]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::one_form;
+    use super::{one_form, words_of_rustc};
 
     #[test]
     fn both_sides_come_to_one_form() {
@@ -721,5 +737,21 @@ mod tests {
             assert_eq!(one_form(right), right);
         }
         assert_ne!(one_form("mut T"), one_form("mutT"));
+    }
+
+    /// The places stay those of the path as ploke has it: the generic arguments are known by them.
+    #[test]
+    fn a_path_has_the_words_of_rustc() {
+        for (path, words) in [
+            ("a::b", vec![(0, "a"), (1, "b")]),
+            ("::a::b", vec![(0, ""), (1, "a"), (2, "b")]),
+            ("$root::a::b", vec![(0, ""), (1, "a"), (2, "b")]),
+            ("$packages::a::b", vec![(0, ""), (1, "a"), (2, "b")]),
+            ("$scope::a::b", vec![(1, "a"), (2, "b")]),
+            ("$crate::a::b", vec![(0, "$crate"), (2, "b")]),
+        ] {
+            let path: Vec<_> = path.split("::").map(str::to_string).collect();
+            assert_eq!(words_of_rustc(&path).collect::<Vec<_>>(), words, "{path:?}");
+        }
     }
 }
