@@ -910,7 +910,7 @@ struct Lamp; impl Future for Lamp { type Output = u8; fn poll(self: std::pin::Pi
             Ty::Reference(_, inner) => *inner,
             Ty::Item(_, args) => match &args[0] {
                 Arg::Type(ty) => ty.clone(),
-                Arg::Const(_) => panic!("a type"),
+                Arg::Const(_) | Arg::Open(_) => panic!("a type"),
             },
             ty => ty,
         };

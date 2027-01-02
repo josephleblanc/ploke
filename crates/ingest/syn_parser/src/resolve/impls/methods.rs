@@ -14,7 +14,7 @@ use ploke_core::Answer;
 use ploke_mbe::Edition;
 
 use super::{
-    By, Choice, ImplDef, ImplKey, Impls, VarKind, counts,
+    By, Choice, ImplDef, ImplKey, Impls, VarKind, WrittenArg, counts,
     known::{Known, StdItem},
     lives::Lives,
     lower::{Place, internal, own_args},
@@ -564,7 +564,7 @@ enum Having {
 struct Search<'q, 'a> {
     name: &'q str,
     edition: Option<Edition>,
-    args: &'q [Arg],
+    args: &'q [WrittenArg],
     /// `Lamp::name` in place of `lamp.name()`
     is_path: bool,
     /// `<Lamp as Shape>::name`
@@ -588,8 +588,17 @@ struct Search<'q, 'a> {
     because: Vec<Doubt>,
 }
 
+/// The written arguments of an item of a record, which has at least that many parameters.
+fn args_of_std(known: &Known, item: StdItem, args: &[WrittenArg]) -> Vec<Arg> {
+    let kinds = known.kinds_of(item).into_iter();
+    kinds
+        .zip(args)
+        .map(|(kind, arg)| arg.for_param(kind))
+        .collect()
+}
+
 impl<'q, 'a> Search<'q, 'a> {
-    fn new(name: MethodName<'q>, args: &'q [Arg], is_path: bool) -> Self {
+    fn new(name: MethodName<'q>, args: &'q [WrittenArg], is_path: bool) -> Self {
         let MethodName {
             text: name,
             edition,
@@ -1170,7 +1179,7 @@ impl<'a> Impls<'a> {
         site: &CodeSite<'a>,
         ty: &Ty,
         name: impl Into<MethodName<'q>>,
-        args: &'q [Arg],
+        args: &'q [WrittenArg],
     ) -> Found<Answer<Candidates, Doubt>> {
         self.method_with(site, (ty, &[]), name.into(), args)
     }
@@ -1181,7 +1190,7 @@ impl<'a> Impls<'a> {
         site: &CodeSite<'a>,
         (ty, vars): (&Ty, &[VarKind]),
         name: MethodName<'_>,
-        args: &[Arg],
+        args: &[WrittenArg],
     ) -> Found<Answer<Candidates, Doubt>> {
         counts::count(counts::counter(11));
         let found = self.or_unstable(|has_unstable| {
@@ -1402,7 +1411,7 @@ impl<'a> Impls<'a> {
         ty: &Ty,
         of_trait: Option<&TraitRef>,
         name: &str,
-        args: &[Arg],
+        args: &[WrittenArg],
     ) -> Found<Answer<Candidates, Doubt>> {
         counts::count(counts::counter(12));
         let found = self.or_unstable(|has_unstable| {
@@ -2274,7 +2283,8 @@ impl<'a> Impls<'a> {
                 Ok(Some(Fit { method, doubts }))
             }
             Candidate::OfStd(item) => {
-                let of = self.signature_of_std(solver, *item, search.args, None);
+                let args = args_of_std(self.links.known, *item, search.args);
+                let of = self.signature_of_std(solver, *item, &args, None);
                 let own_type = of.self_type.expect("it is in an impl");
                 let receiver = match (search.is_path, of.receiver) {
                     (true, _) => &own_type,
@@ -2442,7 +2452,8 @@ impl<'a> Impls<'a> {
                     return Ok(None);
                 }
                 let around = Some((&subject, &of_trait));
-                let of = self.signature_of_std(solver, item, search.args, around);
+                let args = args_of_std(known, item, search.args);
+                let of = self.signature_of_std(solver, item, &args, around);
                 let path = with_name(known.trait_of(id).full_path(), search.name);
                 (of.receiver, of.output, Declared::Outside(path))
             }
@@ -2674,7 +2685,7 @@ impl<'a> Impls<'a> {
         solver: &mut Solver<'_, 'a>,
         home: Home,
         node: AssocNode<'a>,
-        args: &[Arg],
+        args: &[WrittenArg],
     ) -> Found<Written> {
         let known = &self.methods.signatures[&node.id()];
         let signature = match known.get() {
@@ -2691,7 +2702,7 @@ impl<'a> Impls<'a> {
         if params.is_empty() {
             return Ok(signature.clone());
         }
-        let (names, values) = self.arguments(solver, params, args);
+        let (names, values) = self.arguments(solver, params, args)?;
         let put = |leaf: Leaf<'_>| ty::put_for(&names, &values, &leaf);
         let receiver = signature.receiver.as_ref();
         Ok(Written {
@@ -2742,17 +2753,18 @@ impl<'a> Impls<'a> {
         &self,
         solver: &mut Solver<'_, 'a>,
         params: &'a [GenericParamNode],
-        args: &[Arg],
-    ) -> (Vec<Arg>, Vec<Arg>) {
+        args: &[WrittenArg],
+    ) -> Found<(Vec<Arg>, Vec<Arg>)> {
         let names = own_args(params);
+        let kinds = self.links.kinds_of(params)?;
         // `x.collect::<Vec<_>>()`: all or none of them are written.
         let values = names.iter().enumerate();
         let values = values.map(|(at, name)| match args.get(at) {
-            Some(arg) => arg.clone(),
+            Some(arg) => arg.for_param(kinds[at]),
             None => solver.new_var_for(name),
         });
         let values = values.collect();
-        (names, values)
+        Ok((names, values))
     }
 
     pub(super) fn output_of(
@@ -2799,7 +2811,7 @@ impl<'a> Impls<'a> {
         &self,
         id: MethodNodeId,
         subject: Option<&Ty>,
-        args: &[Arg],
+        args: &[WrittenArg],
     ) -> Found<Answer<Ty, Doubt>> {
         let output = self.method_output_among(id, subject, args)?;
         Ok(self.as_far_as_known(Answer::All(output)))
@@ -2809,7 +2821,7 @@ impl<'a> Impls<'a> {
         &self,
         id: MethodNodeId,
         subject: Option<&Ty>,
-        args: &[Arg],
+        args: &[WrittenArg],
     ) -> Found<Ty> {
         let node = self.method_node(id)?;
         let home = self.methods.owners[&AssocId::Method(id)];
@@ -2821,7 +2833,7 @@ impl<'a> Impls<'a> {
             node.header.is_async,
         )?;
         let mut solver = Solver::new(self, &[]);
-        let (names, values) = self.arguments(&mut solver, &node.generic_params, args);
+        let (names, values) = self.arguments(&mut solver, &node.generic_params, args)?;
         let output = output.replace(&|leaf| ty::put_for(&names, &values, &leaf));
         match home {
             Home::Impl(id) => {
@@ -2870,12 +2882,20 @@ impl<'a> Impls<'a> {
     }
 
     /// What `f::<args>()` gives.
-    pub fn function_output(&self, id: FunctionNodeId, args: &[Arg]) -> Found<Answer<Ty, Doubt>> {
+    pub fn function_output(
+        &self,
+        id: FunctionNodeId,
+        args: &[WrittenArg],
+    ) -> Found<Answer<Ty, Doubt>> {
         let output = self.function_output_among(id, args)?;
         Ok(self.as_far_as_known(Answer::All(output)))
     }
 
-    pub(super) fn function_output_among(&self, id: FunctionNodeId, args: &[Arg]) -> Found<Ty> {
+    pub(super) fn function_output_among(
+        &self,
+        id: FunctionNodeId,
+        args: &[WrittenArg],
+    ) -> Found<Ty> {
         let node = self.function_node(id)?;
         let place = self.links.in_function(node);
         let output = self.output_of(
@@ -2885,7 +2905,7 @@ impl<'a> Impls<'a> {
             node.header.is_async,
         )?;
         let mut solver = Solver::new(self, &[]);
-        let (names, values) = self.arguments(&mut solver, &node.generic_params, args);
+        let (names, values) = self.arguments(&mut solver, &node.generic_params, args)?;
         let output = output.replace(&|leaf| ty::put_for(&names, &values, &leaf));
         self.closed(&mut solver, &output)
     }

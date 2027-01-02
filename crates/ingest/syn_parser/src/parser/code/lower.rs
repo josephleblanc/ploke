@@ -1398,7 +1398,7 @@ impl<'a> Lowering<'a> {
                 && self.is_active(&own.attrs)
             {
                 let front = own.leading_colon.map(|_| self.front(own.leading_colon));
-                self.imports(&own.tree, front, &mut Vec::new(), &mut imports);
+                self.imports(&own.tree, front, None, &mut Vec::new(), &mut imports);
             }
         }
         self.link_block(all);
@@ -1519,21 +1519,29 @@ impl<'a> Lowering<'a> {
         &mut self,
         tree: &syn::UseTree,
         front: Option<Front>,
+        first: Option<Span>,
         path: &mut Vec<Name>,
         found: &mut Vec<Import>,
     ) {
         let known = path.len();
+        let first = first.or_else(|| match tree {
+            syn::UseTree::Path(own) => Some(own.ident.span()),
+            syn::UseTree::Name(own) => Some(own.ident.span()),
+            syn::UseTree::Rename(own) => Some(own.ident.span()),
+            syn::UseTree::Glob(own) => Some(own.star_token.span()),
+            syn::UseTree::Group(_) => None,
+        });
         let front = front.or_else(|| self.front_in_use(tree).map(|(front, _)| front));
         let brings = match tree {
             syn::UseTree::Path(own) => {
                 path.push(self.name(&own.ident));
-                self.imports(&own.tree, front, path, found);
+                self.imports(&own.tree, front, first, path, found);
                 path.truncate(known);
                 return;
             }
             syn::UseTree::Group(own) => {
                 for tree in &own.items {
-                    self.imports(tree, front, path, found);
+                    self.imports(tree, front, first, path, found);
                 }
                 return;
             }
@@ -1560,6 +1568,7 @@ impl<'a> Lowering<'a> {
         found.push(Import {
             // `use *;` has no first name.
             front: front.unwrap_or(Front::Nothing),
+            edition: first.and_then(|first| self.edition_at(first)),
             path: path[..].into(),
             brings,
         });

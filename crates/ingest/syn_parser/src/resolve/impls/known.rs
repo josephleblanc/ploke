@@ -14,11 +14,13 @@ use quote::ToTokens;
 
 use super::{
     ImplDef, ImplKey, Missing,
+    args::{ConstText, ParamKind, WrittenArg},
     in_code::{Header, Of},
     lives::Lives,
+    lower::of_unknown,
     ty::{
-        Arg, AssocOf, Const, Goal, Leaf, PackageId, ParamKey, StdId, TraitKey, TraitRef, Ty,
-        TypeKey,
+        Arg, AssocOf, Const, Goal, Leaf, OpenId, PackageId, ParamKey, StdId, TraitKey, TraitRef,
+        Ty, TypeKey,
     },
 };
 use crate::{
@@ -162,15 +164,25 @@ struct Field {
 
 struct Param {
     key: ParamKey,
-    is_const: bool,
+    kind: ParamKind,
     default: Option<Arg>,
 }
 
 impl Param {
     fn as_arg(&self) -> Arg {
-        match self.is_const {
-            true => Arg::Const(Const::Param(self.key.clone())),
-            false => Arg::Type(Ty::Param(self.key.clone())),
+        match self.kind {
+            ParamKind::Const(_) => Arg::Const(Const::Param(self.key.clone())),
+            ParamKind::Type => Arg::Type(Ty::Param(self.key.clone())),
+            ParamKind::Unknown => unreachable!("it is declared"),
+        }
+    }
+
+    /// The `_` of its kind.
+    fn unwritten(&self) -> Arg {
+        match self.kind {
+            ParamKind::Const(_) => Arg::Const(Const::Open(None)),
+            ParamKind::Type => Arg::Type(Ty::Open(None)),
+            ParamKind::Unknown => unreachable!("it is declared"),
         }
     }
 }
@@ -281,6 +293,7 @@ impl StepArg {
                 Self::Is(Arg::Type(ty)) => vec![ty.clone()],
                 Self::Closure(inside) => Self::held_types(inside),
                 Self::Is(Arg::Const(_)) | Self::Function => Vec::new(),
+                Self::Is(Arg::Open(id)) => vec![Ty::Open(*id)],
             })
             .collect()
     }
@@ -507,6 +520,20 @@ pub enum Gap {
     Macro(String),
     /// Something in a form that ploke does not read.
     Form,
+    /// A constant that has to be worked out.
+    Value,
+}
+
+impl Gap {
+    /// For a constant that is written as `text`.
+    pub(super) fn constant(text: &str) -> Self {
+        match ConstText::read(text) {
+            ConstText::Path(path) => Self::Name(path.join("::"), "constant".to_string()),
+            ConstText::Hole | ConstText::Literal(_) | ConstText::Other | ConstText::Changing => {
+                Self::Value
+            }
+        }
+    }
 }
 
 impl std::fmt::Display for Gap {
@@ -515,6 +542,7 @@ impl std::fmt::Display for Gap {
             Gap::Name(name, why) => write!(f, "name {name} ({why})"),
             Gap::Macro(name) => write!(f, "type from `{name}!`"),
             Gap::Form => write!(f, "type that cannot be read"),
+            Gap::Value => write!(f, "constant that is worked out"),
         }
     }
 }
@@ -754,7 +782,11 @@ impl KnownType {
     }
 
     /// The type with these arguments. `None` if their number is not right.
-    pub(super) fn with(&self, args: Vec<Arg>) -> Option<Ty> {
+    pub(super) fn with(&self, args: &[WrittenArg]) -> Option<Ty> {
+        self.with_known(for_params(&self.params, args)?)
+    }
+
+    fn with_known(&self, args: Vec<Arg>) -> Option<Ty> {
         let args = filled(&self.params, args, None)?;
         Some(match &self.alias {
             Some(alias) => alias.replace(&|leaf| put_in(&self.params, &args, &leaf)),
@@ -763,18 +795,16 @@ impl KnownType {
     }
 
     /// The same, where `missing` says what the parameters after `args` are.
-    pub(super) fn with_missing(&self, mut args: Vec<Arg>, missing: Missing) -> Option<Ty> {
+    pub(super) fn with_missing(&self, args: &[WrittenArg], missing: Missing) -> Option<Ty> {
         let missing = missing.after(args.len());
+        let mut args = for_params(&self.params, args)?;
         for param in self.params.iter().skip(args.len()) {
             if missing == Missing::Default && param.default.is_some() {
                 break;
             }
-            args.push(match param.is_const {
-                true => Arg::Const(Const::Written("_".to_string())),
-                false => Arg::Type(Ty::Open(None)),
-            });
+            args.push(param.unwritten());
         }
-        self.with(args)
+        self.with_known(args)
     }
 
     pub(super) fn parts_with(&self, args: &[Arg]) -> Vec<Ty> {
@@ -785,7 +815,10 @@ impl KnownType {
 
     /// The type with arguments of its own, for a judge.
     pub(super) fn params_are_const(&self) -> Vec<bool> {
-        self.params.iter().map(|param| param.is_const).collect()
+        let params = self.params.iter();
+        params
+            .map(|param| matches!(param.kind, ParamKind::Const(_)))
+            .collect()
     }
 
     pub(super) fn takes_unsized(&self, sized: &TraitKey) -> Vec<bool> {
@@ -810,22 +843,32 @@ impl KnownType {
     }
 }
 
-/// `args` with the defaults of the parameters that have none.
-fn filled(params: &[Param], mut args: Vec<Arg>, subject: Option<&Ty>) -> Option<Vec<Arg>> {
-    if args.len() > params.len() {
-        return None;
-    }
-    for param in &params[args.len()..] {
-        let default = param.default.as_ref()?.replace(&|leaf| match leaf {
-            Leaf::Param(ParamKey::SelfOf(_)) => subject.cloned().map(Arg::Type),
-            leaf => put_in(params, &args, &leaf),
+/// `args` as these parameters take them. `None` if there are too many.
+fn for_params(params: &[Param], args: &[WrittenArg]) -> Option<Vec<Arg>> {
+    let pairs = params.iter().zip(args);
+    let args_here = pairs.map(|(param, arg)| arg.for_param(param.kind));
+    (args.len() <= params.len()).then(|| args_here.collect())
+}
+
+/// `args` with the defaults of the parameters after them. `None` if one of these has no default.
+fn filled(params: &[Param], args: Vec<Arg>, subject: Option<&Ty>) -> Option<Vec<Arg>> {
+    let mut missing = params.iter().skip(args.len());
+    let has_all = missing.all(|param| param.default.is_some());
+    has_all.then(|| with_defaults(params, args, subject))
+}
+
+/// The same, where a parameter without a default can be anything, as in `From::from`.
+fn with_defaults(params: &[Param], mut args: Vec<Arg>, subject: Option<&Ty>) -> Vec<Arg> {
+    for param in params.iter().skip(args.len()) {
+        args.push(match &param.default {
+            Some(default) => default.replace(&|leaf| match leaf {
+                Leaf::Param(ParamKey::SelfOf(_)) => subject.cloned().map(Arg::Type),
+                leaf => put_in(params, &args, &leaf),
+            }),
+            None => param.unwritten(),
         });
-        args.push(default);
     }
-    let mut pairs = params.iter().zip(&args);
-    pairs
-        .all(|(param, arg)| param.is_const == matches!(arg, Arg::Const(_)))
-        .then_some(args)
+    args
 }
 
 impl Known {
@@ -1179,7 +1222,13 @@ impl Known {
             };
             params.push(Param {
                 key,
-                is_const,
+                kind: match param {
+                    syn::GenericParam::Const(param) => {
+                        let of = param.ty.to_token_stream().to_string();
+                        ParamKind::Const(BUILTIN_TYPES.into_iter().find(|own| *own == of))
+                    }
+                    _ => ParamKind::Type,
+                },
                 default: default.map(|ty| Arg::Type(self.lower(ty, &names))),
             });
         }
@@ -1248,7 +1297,7 @@ impl Known {
         let id = *id.unwrap_or_else(|| panic!("`std_items.rs`: no trait `{name}`"));
         let last = &path.segments.last().expect("a name").arguments;
         let (args, equal) = self.lower_args(last, names);
-        let args = self.trait_args(id, args, subject);
+        let args = self.trait_args(id, &args, subject);
         let of_trait = TraitRef {
             key: TraitKey::Std(id),
             lives: Lives::in_record(&args),
@@ -1292,7 +1341,8 @@ impl Known {
         &self,
         args: &syn::PathArguments,
         names: &Names,
-    ) -> (Vec<Arg>, Vec<(String, Ty)>) {
+    ) -> (Vec<WrittenArg>, Vec<(String, Ty)>) {
+        let of_type = |ty| WrittenArg::of_type(ty, OpenId::Unread);
         let (mut found, mut equal) = (Vec::new(), Vec::new());
         match args {
             syn::PathArguments::None => {}
@@ -1300,24 +1350,30 @@ impl Known {
                 for arg in &args.args {
                     match arg {
                         syn::GenericArgument::Type(ty) => {
-                            let named = names.named(&ty.to_token_stream().to_string());
-                            found.push(match named {
+                            let text = ty.to_token_stream();
+                            found.push(match names.named(&text.to_string()) {
                                 Some(param) if param.is_const => {
-                                    Arg::Const(Const::Param(param.key))
+                                    let value = syn::parse2(text).expect("a word");
+                                    names.constant(&value)
                                 }
-                                _ => Arg::Type(self.lower(ty, names)),
+                                _ if matches!(ty, syn::Type::Infer(_)) => {
+                                    WrittenArg::hole(Ty::Open(None), OpenId::Unread)
+                                }
+                                _ => of_type(self.lower(ty, names)),
                             });
                         }
+                        syn::GenericArgument::Const(value) => found.push(names.constant(value)),
+                        syn::GenericArgument::Lifetime(_) => {}
                         syn::GenericArgument::AssocType(of) => {
                             equal.push((of.ident.to_string(), self.lower(&of.ty, names)));
                         }
-                        _ => {}
+                        other => panic!("`std_items.rs`: {}", other.to_token_stream()),
                     }
                 }
             }
             syn::PathArguments::Parenthesized(args) => {
                 let inputs = args.inputs.iter().map(|ty| self.lower(ty, names));
-                found.push(Arg::Type(Ty::Tuple(inputs.collect())));
+                found.push(of_type(Ty::Tuple(inputs.collect())));
                 let output = match &args.output {
                     syn::ReturnType::Default => Ty::unit(),
                     syn::ReturnType::Type(_, ty) => self.lower(ty, names),
@@ -1338,12 +1394,7 @@ impl Known {
             syn::Type::Ptr(node) => Ty::Pointer(node.mutability.is_some(), boxed(&node.elem)),
             syn::Type::Slice(node) => Ty::Slice(boxed(&node.elem)),
             syn::Type::Array(node) => {
-                let length = node.len.to_token_stream().to_string();
-                let length = match names.named(&length) {
-                    Some(param) => Const::Param(param.key),
-                    None => Const::Written(length),
-                };
-                Ty::Array(boxed(&node.elem), length)
+                Ty::Array(boxed(&node.elem), names.constant(&node.len).as_length())
             }
             syn::Type::Tuple(node) => {
                 Ty::Tuple(node.elems.iter().map(|ty| self.lower(ty, names)).collect())
@@ -1429,11 +1480,11 @@ impl Known {
         let last = &node.path.segments.last().expect("a name").arguments;
         let (args, _) = self.lower_args(last, names);
         let own = self.type_of(id);
-        match own.is_alias() {
-            true => own
-                .with(args)
-                .unwrap_or_else(|| panic!("`std_items.rs`: the arguments of `{name}`")),
-            false => Ty::Item(TypeKey::Std(id), args),
+        match own.with(&args) {
+            Some(ty) => ty,
+            None if own.is_alias() => panic!("`std_items.rs`: the arguments of `{name}`"),
+            // It stands further down, and its parameters are not read yet. All this is read a second time.
+            None => Ty::Item(TypeKey::Std(id), of_unknown(&args)),
         }
     }
 
@@ -2052,7 +2103,7 @@ impl Known {
             }) => {
                 let args = args.iter().map(|arg| match arg {
                     Arg::Type(ty) => text(ty),
-                    Arg::Const(_) => "_".to_string(),
+                    Arg::Const(_) | Arg::Open(_) => "_".to_string(),
                 });
                 let args: Vec<_> = args.collect();
                 let args = match args.is_empty() {
@@ -2143,6 +2194,14 @@ impl Known {
     pub(super) fn params_of(&self, item: StdItem) -> Vec<Arg> {
         match self.function(item) {
             Ok(of) => of.params.iter().map(Param::as_arg).collect(),
+            Err(_) => Vec::new(),
+        }
+    }
+
+    /// What each of them takes.
+    pub(super) fn kinds_of(&self, item: StdItem) -> Vec<ParamKind> {
+        match self.function(item) {
+            Ok(of) => of.params.iter().map(|param| param.kind).collect(),
             Err(_) => Vec::new(),
         }
     }
@@ -2273,6 +2332,11 @@ impl Known {
     pub(super) fn params_of_trait(&self, id: StdId) -> Vec<Arg> {
         let params = self.trait_of(id).params.iter();
         params.map(Param::as_arg).collect()
+    }
+
+    pub(super) fn kinds_of_trait(&self, id: StdId) -> Vec<ParamKind> {
+        let params = self.trait_of(id).params.iter();
+        params.map(|param| param.kind).collect()
     }
 
     /// What an impl can run: its own methods, and the defaults of its trait that it does not replace.
@@ -2445,9 +2509,19 @@ impl Known {
             })
     }
 
-    pub(super) fn trait_args(&self, id: StdId, args: Vec<Arg>, subject: &Ty) -> Vec<Arg> {
+    /// The arguments of the trait, which are written as `args`.
+    pub(super) fn trait_args(&self, id: StdId, args: &[WrittenArg], subject: &Ty) -> Vec<Arg> {
         let params = &self.trait_of(id).params;
-        filled(params, args.clone(), Some(subject)).unwrap_or(args)
+        let given = for_params(params, args);
+        let given = given.map(|args| with_defaults(params, args, Some(subject)));
+        // rustc refuses too many of them, so this is another trait, or one that is not read as it is.
+        given.unwrap_or_else(|| vec![Arg::Open(None); params.len()])
+    }
+
+    /// The same for types that nobody wrote.
+    pub(super) fn trait_args_of(&self, id: StdId, types: Vec<Ty>, subject: &Ty) -> Vec<Arg> {
+        let args = types.into_iter().map(Arg::Type).collect();
+        with_defaults(&self.trait_of(id).params, args, Some(subject))
     }
 
     pub(super) fn supertraits(&self, id: StdId, of_trait: &TraitRef, subject: &Ty) -> Vec<Goal> {
@@ -2504,5 +2578,19 @@ impl Names {
     fn named(&self, name: &str) -> Option<NamedParam> {
         let mut params = self.params.iter().rev();
         params.find(|param| param.name == name).cloned()
+    }
+
+    /// A constant in the file: a literal or a parameter.
+    fn constant(&self, value: &syn::Expr) -> WrittenArg {
+        let named = |path: &[String]| match path {
+            [name] => self.named(name).filter(|param| param.is_const).ok_or(()),
+            _ => Err(()),
+        };
+        let named = |path: &[String]| named(path).map(|param| Const::Param(param.key));
+        match ConstText::of(value) {
+            ConstText::Other | ConstText::Changing => None,
+            text => WrittenArg::of_text(text, OpenId::Unread, named).ok(),
+        }
+        .unwrap_or_else(|| panic!("`std_items.rs`: {}", value.to_token_stream()))
     }
 }

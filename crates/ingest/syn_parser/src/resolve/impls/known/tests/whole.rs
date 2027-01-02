@@ -38,8 +38,12 @@ pub(in crate::resolve) static WHOLE: LazyLock<Arc<StdRecord>> = LazyLock::new(||
 /// - "cannot be read": `Self::Cast<U>`, an associated type with parameters of its own.
 /// - `object`, `addr2line`, `rustc_demangle`, `unwind`: packages that print a backtrace or unwind. They are not read, and no
 ///   public signature names them.
-const MAY_STAY_OPEN: [(&str, usize); 24] = [
+/// - `Endian`, `NativeEndian`: arguments of types of these packages. `EndianSlice<Endian>` can take a type or a
+///   constant.
+const MAY_STAY_OPEN: [(&str, usize); 25] = [
     ("name Code (not found)", 2),
+    ("name Endian (other crate)", 6),
+    ("name NativeEndian (other crate)", 3),
     ("name VTable (not found)", 2),
     ("name pattern_type! (macro)", 9),
     ("trait object::read::elf::FileHeader", 1),
@@ -49,10 +53,9 @@ const MAY_STAY_OPEN: [(&str, usize); 24] = [
     ("type addr2line::SplitDwarfLoad", 1),
     ("type addr2line::gimli::Dwarf", 1),
     ("type addr2line::gimli::DwarfPackage", 2),
-    ("type addr2line::gimli::NativeEndian", 6),
     ("type addr2line::gimli::Result", 1),
     ("type addr2line::gimli::read::EndianSlice", 6),
-    ("type object::NativeEndian", 4),
+    ("type object::NativeEndian", 1),
     ("type object::elf::FileHeader64", 3),
     ("type object::read::StringTable", 1),
     ("type object::read::elf::SectionTable", 1),
@@ -65,11 +68,21 @@ const MAY_STAY_OPEN: [(&str, usize); 24] = [
     ("type unwind::_Unwind_Reason_Code", 2),
 ];
 
+/// The same for constants: those with a name, such as `[u8; IFNAMSIZ]`, and those that have to be worked out. ploke does not
+/// know their values, and nobody outside can say that two of them are the same.
+const CONSTANTS: [usize; 2] = [88, 608];
+
 /// Something new here is a new gap, and something less makes the list shorter. Somebody has to look at both.
 #[test]
 fn only_what_is_listed_stays_open() {
     let open = WHOLE.open().iter().map(|(what, n)| (what.as_str(), *n));
-    assert_eq!(open.collect::<Vec<_>>(), MAY_STAY_OPEN);
+    let is_constant = |(what, _): &(&str, usize)| what.ends_with("(constant)");
+    let is_value = |(what, _): &(&str, usize)| *what == "constant that is worked out";
+    let (constants, types): (Vec<_>, Vec<_>) = open.partition(|of| is_constant(of) || is_value(of));
+    assert_eq!(types, MAY_STAY_OPEN);
+    let (named, others): (Vec<_>, Vec<_>) = constants.into_iter().partition(is_constant);
+    let count = |all: Vec<(&str, usize)>| all.iter().map(|(_, n)| n).sum::<usize>();
+    assert_eq!([count(named), count(others)], CONSTANTS);
 }
 
 fn path_in_std(path: &str) -> Vec<String> {
@@ -804,6 +817,7 @@ fn a_closure_in_the_steps_of_std_holds_a_reference_at_most() {
             match arg {
                 StepArg::Is(Arg::Type(ty)) => text(ty),
                 StepArg::Is(Arg::Const(value)) => format!("{value:?}"),
+                StepArg::Is(Arg::Open(_)) => "?".to_string(),
                 StepArg::Function => "fn".to_string(),
                 StepArg::Closure(held) => format!(
                     "closure([{}])",
@@ -901,6 +915,7 @@ fn a_struct_of_std_with_a_t_is_dropped_as_that_t() {
             match arg {
                 StepArg::Is(Arg::Type(ty)) => text(ty),
                 StepArg::Is(Arg::Const(value)) => format!("{value:?}"),
+                StepArg::Is(Arg::Open(_)) => "?".to_string(),
                 StepArg::Function => "fn".to_string(),
                 StepArg::Closure(held) => format!(
                     "closure([{}])",

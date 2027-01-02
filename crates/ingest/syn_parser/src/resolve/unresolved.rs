@@ -356,6 +356,8 @@ pub(crate) struct GraphIndex<'a> {
     /// The name of the library in this package, by which its programs and tests import it.
     own_library: Option<String>,
     conditional: Conditional,
+    /// Whether a macro of another package, or one that ploke does not know, has written a `use`.
+    pub(super) has_foreign_use: bool,
 }
 
 /// Who asks for a name.
@@ -541,8 +543,38 @@ impl<'a> GraphIndex<'a> {
                 Some(library.name.replace('-', "_"))
             }),
             conditional: conditional(graph),
+            has_foreign_use: has_foreign_use(graph),
         }
     }
+}
+
+/// See [`GraphIndex::has_foreign_use`].
+fn has_foreign_use(graph: &ParsedCodeGraph) -> bool {
+    let calls: FxHashMap<_, _> = graph
+        .macro_calls()
+        .iter()
+        .map(|call| (call.id, call))
+        .collect();
+    let is_foreign = |call: MacroCallNodeId| {
+        let mut next = Some(call);
+        while let Some(id) = next {
+            let Some(call) = calls.get(&id) else {
+                return true;
+            };
+            // `include!` has no definition, and brings in the words of a file of the package.
+            let is_own =
+                call.package.is_none() && (call.definition.is_some() || call.included.is_some());
+            if !is_own {
+                return true;
+            }
+            next = call.outer;
+        }
+        false
+    };
+    graph.use_statements().iter().any(|node| match node.span {
+        ItemSpan::Written { .. } => false,
+        ItemSpan::Made { call, .. } => is_foreign(call),
+    })
 }
 
 /// What [`GraphIndex::perhaps_there`] has.

@@ -32,9 +32,8 @@ impl Ran {
                     _ => return Err(format!("`{line}`: no `door` or `-` after the name")),
                 };
                 let listed = parts.next().unwrap_or_default();
-                let functions = listed
-                    .split("; ")
-                    .filter(|function| !function.is_empty())
+                let functions = functions_in(listed)
+                    .into_iter()
                     .map(Function::parse)
                     .collect::<Result<_, _>>()?;
                 Ok(Self {
@@ -50,6 +49,25 @@ impl Ran {
     pub fn by_name(all: &[Self]) -> BTreeMap<&str, bool> {
         all.iter().map(|ran| (&ran.name[..], ran.door)).collect()
     }
+}
+
+/// The functions between `; `, which also stands in `<[u8; 3] as Shape>::area`.
+fn functions_in(listed: &str) -> Vec<&str> {
+    let (mut found, mut start, mut depth) = (Vec::new(), 0, 0_usize);
+    for (at, letter) in listed.char_indices() {
+        match letter {
+            '[' => depth += 1,
+            ']' => depth = depth.saturating_sub(1),
+            ';' if depth == 0 => {
+                found.push(listed[start..at].trim());
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    found.push(listed[start..].trim());
+    found.retain(|function| !function.is_empty());
+    found
 }
 
 /// A part of the way to the code.
@@ -1191,6 +1209,18 @@ mod tests {
     fn parts(path: &str) -> (Vec<Part>, Item) {
         let function = Function::parse(path).expect("a function");
         (function.way, function.item)
+    }
+
+    #[test]
+    fn a_length_does_not_end_a_function() {
+        let listed = "<[u8; 3] as Shape>::area; door; <(W<N>, [[u8; 2]; 3]) as Shape>::area";
+        let found = [
+            "<[u8; 3] as Shape>::area",
+            "door",
+            "<(W<N>, [[u8; 2]; 3]) as Shape>::area",
+        ];
+        assert_eq!(functions_in(listed), found);
+        assert!(functions_in("").is_empty());
     }
 
     #[test]

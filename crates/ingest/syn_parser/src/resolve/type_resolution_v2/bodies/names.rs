@@ -10,16 +10,17 @@ use std::rc::Rc;
 use ploke_core::Answer;
 
 use super::super::super::impls::{
-    self, AssocId, Called, Candidates, CodeOwner, CodeSite, Declared, Doubt, FieldTypes, Impls,
-    Method, Missing, OpenId, OutsideMethod, Runs, Scheme, TraitRef, Ty,
+    self, AssocId, Called, Candidates, CodeOwner, CodePlace, CodeSite, ConstText, Declared, Doubt,
+    FieldTypes, Impls, Literal as Value, Method, Missing, OpenId, OutsideMethod, Runs, Scheme,
+    TraitRef, Ty, WrittenArg,
 };
 
 use super::types::{CodeStart, ItemAt, Named, OfItem, TypeGap};
 use super::*;
 use crate::parser::bodies::BlockKey;
 use crate::parser::code::{
-    self, Args, Brings, Code, DOLLAR_CRATE, Expanded, ExprId, Front, Item, ItemKind, Literal, Name,
-    Path,
+    self, Args, Block, BlockKind, Brings, Code, DOLLAR_CRATE, Expanded, ExprId, Front, Item,
+    ItemKind, Literal, Name, Operator, OperatorKind, Path, Statement, StatementEnd,
 };
 use crate::parser::code::{
     BlockId, Expr, Import, LocalId, MacroRulesId, PathId, PathStart, TypeRef, TypeRefId,
@@ -849,8 +850,12 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 return Some(impls::Arg::Type(Ty::Param(key(id.into()))));
             }
         }
+        // A word that can be a type and a constant is asked for as each of them.
+        if !is_all || namespace != Namespace::Value {
+            return None;
+        }
         let id = names.const_param(context, &[name.to_string()])?;
-        is_all.then(|| impls::Arg::Const(impls::Const::Param(key(id))))
+        Some(impls::Arg::Const(impls::Const::Param(key(id))))
     }
 
     fn explain(&self, path: &[String], namespace: Namespace) -> Known<Cause> {
@@ -1231,7 +1236,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         let open = UNREAD;
         Ok(match end {
             End::Own(Importable::Item(id)) => match type_def(*id) {
-                Some(id) => self.names.impls.item_type(id, self.args(args)?, missing)?,
+                Some(id) => self.names.impls.item_type(id, &self.args(args)?, missing)?,
                 None => open,
             },
             End::OwnSelf => {
@@ -1255,7 +1260,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             },
             End::Local(_)
             | End::Own(Importable::Variant(_))
-            | End::Param(impls::Arg::Const(_))
+            | End::Param(impls::Arg::Const(_) | impls::Arg::Open(_))
             | End::Code(_)
             | End::Foreign(_)
             | End::CodeParam
@@ -1276,10 +1281,10 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         if let Some(Importable::Item(id)) = self.names.elsewhere.item(paths, Namespace::Type)
             && let Some(id) = type_def(id)
         {
-            return impls.item_type(id, args, missing);
+            return impls.item_type(id, &args, missing);
         }
         Ok(match paths {
-            [path] => impls.outside_type(path, args, missing),
+            [path] => impls.outside_type(path, &args, missing),
             _ => UNREAD,
         })
     }
@@ -1334,7 +1339,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             TypeRef::Ref { is_mut, of, .. } => Ty::Reference(*is_mut, boxed(*of)?),
             TypeRef::Pointer { is_mut, of } => Ty::Pointer(*is_mut, boxed(*of)?),
             TypeRef::Slice(of) => Ty::Slice(boxed(*of)?),
-            TypeRef::Array { of, len } => Ty::Array(boxed(*of)?, self.constant(*len)?),
+            TypeRef::Array { of, len } => Ty::Array(boxed(*of)?, self.length(*len)?),
             TypeRef::Tuple(parts) => {
                 let parts = parts.iter().map(|part| self.type_of(*part));
                 Ty::Tuple(parts.collect::<Known<_>>()?)
@@ -1465,7 +1470,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         Ok(
             match self.find(&self.ribs, asked, first, &mut Vec::new())? {
                 End::Own(Importable::Item(PrimaryNodeId::Trait(id))) => {
-                    Some(impls.own_trait(id, args, subject)?)
+                    Some(impls.own_trait(id, &args, subject)?)
                 }
                 End::Outside(paths) => {
                     match (
@@ -1473,9 +1478,9 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                         &paths[..],
                     ) {
                         (Some(Importable::Item(PrimaryNodeId::Trait(id))), _) => {
-                            Some(impls.own_trait(id, args, subject)?)
+                            Some(impls.own_trait(id, &args, subject)?)
                         }
-                        (None, [path]) => Some(impls.outside_trait(path, args, subject)),
+                        (None, [path]) => Some(impls.outside_trait(path, &args, subject)),
                         _ => None,
                     }
                 }
@@ -1484,75 +1489,142 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         )
     }
 
-    fn args(&self, args: Option<&'g Args>) -> Known<Vec<impls::Arg>> {
+    fn args(&self, args: Option<&'g Args>) -> Known<Vec<WrittenArg>> {
         let args = match args {
             None => return Ok(Vec::new()),
             Some(Args::Angles(args)) => args,
             Some(Args::Function { params, .. }) => {
                 let params = params.iter().map(|id| self.type_of(*id));
                 let params = Ty::Tuple(params.collect::<Known<_>>()?);
-                return Ok(vec![impls::Arg::Type(params)]);
+                return Ok(vec![WrittenArg::of_type(params, OpenId::Unread)]);
             }
         };
         self.arguments(args)
     }
 
-    pub(super) fn arguments(&self, args: &'g [code::Arg]) -> Known<Vec<impls::Arg>> {
+    pub(super) fn arguments(&self, args: &'g [code::Arg]) -> Known<Vec<WrittenArg>> {
         let mut found = Vec::new();
         for arg in args {
             found.push(match arg {
-                code::Arg::Type(id) => match self.constant_named(*id)? {
-                    Some(constant) => impls::Arg::Const(constant),
-                    None => impls::Arg::Type(self.type_of(*id)?),
-                },
-                code::Arg::Const(id) => impls::Arg::Const(self.constant(*id)?),
-                code::Arg::Unread => impls::Arg::Type(UNREAD),
+                code::Arg::Type(id) => self.type_or_constant(*id)?,
+                code::Arg::Const(id) => self.constant(*id)?,
+                code::Arg::Unread => WrittenArg::of_type(UNREAD, OpenId::Unread),
                 code::Arg::IsType(..) | code::Arg::IsConst(..) | code::Arg::Has(..) => continue,
             });
         }
         Ok(found)
     }
 
-    /// `N` in `Lamp<N>`, which reads like a type.
-    fn constant_named(&self, id: TypeRefId) -> Known<Option<impls::Const>> {
-        let TypeRef::Path(path) = &self.code[id] else {
-            return Ok(None);
-        };
-        let path = &self.code[*path];
-        let (PathStart::Names(Front::Nothing), [name]) = (path.start, &path.names[..]) else {
-            return Ok(None);
-        };
-        let text = self.text(*name);
-        Ok(match self.end_of(path, Namespace::Type)? {
-            End::Param(impls::Arg::Const(own)) => Some(own),
-            end if end.is_nothing() => match self.end_of(path, Namespace::Value)? {
-                End::Own(_) => Some(impls::Const::Written(text.to_string())),
-                _ => None,
-            },
-            _ => None,
+    /// `N` in `Lamp<N>` reads like a type, and only the parameter of `Lamp` says what it is. A path of two words is a type.
+    fn type_or_constant(&self, id: TypeRefId) -> Known<WrittenArg> {
+        let ty = self.type_of(id)?;
+        let place = OpenId::InCode(CodePlace::Type(id));
+        Ok(match &self.code[id] {
+            TypeRef::Infer => WrittenArg::hole(ty, place),
+            TypeRef::Path(path) if self.code[*path].names.len() == 1 => {
+                match self.constant_of(&self.code[*path], place)? {
+                    Some(value) => WrittenArg::path(ty, value, place),
+                    None => WrittenArg::of_type(ty, place),
+                }
+            }
+            _ => WrittenArg::of_type(ty, place),
         })
     }
 
-    pub(super) fn constant(&self, id: ExprId) -> Known<impls::Const> {
-        let written = match &self.code[id] {
-            Expr::Literal(Literal::Int { digits, .. }) => self.text(*digits).to_string(),
-            Expr::Literal(Literal::Bool(value)) => value.to_string(),
-            Expr::Path(path) => {
-                let path = &self.code[*path];
-                let end = match path.start {
-                    PathStart::Names(_) => self.end_of(path, Namespace::Value)?,
-                    PathStart::Type(_) | PathStart::Trait { .. } => End::Gap(BodyCause::NeedsTypes),
-                };
-                match end {
-                    End::Param(impls::Arg::Const(own)) => return Ok(own),
-                    End::Own(_) => self.written(path).join("::"),
-                    _ => format!("{id:?}"),
-                }
+    /// What can only be a constant.
+    fn constant(&self, id: ExprId) -> Known<WrittenArg> {
+        let place = OpenId::InCode(CodePlace::Value(id));
+        let (text, path) = self.constant_text(id);
+        WrittenArg::of_text(text, place, |_| {
+            let found = path.map(|path| self.constant_of(path, place)).transpose()?;
+            Ok(found.flatten().unwrap_or(impls::Const::Open(Some(place))))
+        })
+    }
+
+    /// The length of an array.
+    pub(super) fn length(&self, id: ExprId) -> Known<impls::Const> {
+        Ok(self.constant(id)?.as_length())
+    }
+
+    /// As [`ConstText::of`], and the path if it is one.
+    fn constant_text(&self, id: ExprId) -> (ConstText, Option<&'g Path>) {
+        let code = self.code;
+        let literal = |id: ExprId| match &code[id] {
+            Expr::Literal(Literal::Int { digits, .. }) => {
+                Some(Value::int(false, self.text(*digits).parse().ok()?))
             }
-            // Equal to no other one.
-            _ => format!("{id:?}"),
+            Expr::Literal(Literal::Byte(value)) => Some(Value::int(false, (*value).into())),
+            Expr::Literal(Literal::Bool(value)) => Some(Value::Bool(*value)),
+            Expr::Literal(Literal::Char(value)) => Some(Value::Char(*value)),
+            _ => None,
         };
-        Ok(impls::Const::Written(written))
+        let found = match &code[id] {
+            Expr::Underscore => return (ConstText::Hole, None),
+            Expr::Block(BlockKind::Plain, block) => {
+                let Block {
+                    items,
+                    imports,
+                    statements,
+                    made_names,
+                    number: _,
+                } = &code[*block];
+                let is_bare = items.is_empty() && imports.is_empty() && made_names.is_empty();
+                return match &statements[..] {
+                    &[Statement::Expr { code, end }] if is_bare && end == StatementEnd::Value => {
+                        match self.constant_text(code) {
+                            (ConstText::Hole, _) => (ConstText::Other, None),
+                            found => found,
+                        }
+                    }
+                    _ => (ConstText::Other, None),
+                };
+            }
+            Expr::Path(path) => {
+                let path = &code[*path];
+                let names = path.names.iter().map(|name| self.text(*name).to_string());
+                return (ConstText::Path(names.collect()), Some(path));
+            }
+            Expr::Operator(id) => match &code[*id] {
+                Operator {
+                    kind: OperatorKind::Neg,
+                    of,
+                    other: _,
+                } => literal(*of).and_then(Value::negative),
+                _ => None,
+            },
+            _ => literal(id),
+        };
+        (found.map_or(ConstText::Other, ConstText::Literal), None)
+    }
+
+    /// The constant that the path is, open if ploke does not know which one. `None` if it has arguments, so that no constant
+    /// is meant.
+    fn constant_of(&self, path: &'g Path, place: OpenId) -> Known<Option<impls::Const>> {
+        let open = impls::Const::Open(Some(place));
+        if path.args.is_some() {
+            return Ok(None);
+        }
+        let PathStart::Names(Front::Nothing) = path.start else {
+            return Ok(Some(open));
+        };
+        Ok(Some(match self.end_of(path, Namespace::Value)? {
+            End::Param(impls::Arg::Const(own)) => own,
+            End::Own(Importable::Item(PrimaryNodeId::Const(id))) if self.knows_own_consts() => {
+                impls::Const::Item(id)
+            }
+            _ => open,
+        }))
+    }
+
+    /// As [`TypeRelationResolver::knows_own_consts`], also for the imports in the code.
+    fn knows_own_consts(&self) -> bool {
+        let mut imports = self
+            .code
+            .blocks
+            .iter()
+            .flat_map(|(_, block)| &block.imports);
+        self.names.names.knows_own_consts()
+            && imports.all(|import| import.edition != Some(ploke_mbe::Edition::E2015))
     }
 
     // ---- What a use leads to ----
@@ -2198,7 +2270,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                     Some(own) if own == home.into() => named,
                     _ => {
                         let args = self.args(args.of.or(args.own))?;
-                        self.names.impls.item_type(home.into(), args, open)?
+                        self.names.impls.item_type(home.into(), &args, open)?
                     }
                 };
                 let mut variants = self.names.enums[&home].variants.iter();
@@ -2225,18 +2297,18 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 match self.names.elsewhere.item(own_paths, namespace) {
                     Some(Importable::Variant(id)) => {
                         let home = self.names.values.enums[&id];
-                        let of = impls.item_type(home.into(), of_enum, open)?;
+                        let of = impls.item_type(home.into(), &of_enum, open)?;
                         let mut variants = self.names.enums[&home].variants.iter();
                         let variant = variants.find(|own| own.id == id);
                         (of, variant.map(|own| own.name.clone()))
                     }
                     Some(Importable::Item(id)) => match type_def(id) {
-                        Some(id) => (impls.item_type(id, self.args(args.own)?, open)?, None),
+                        Some(id) => (impls.item_type(id, &self.args(args.own)?, open)?, None),
                         None => return Ok(Err(TypeGap::Missed)),
                     },
-                    None => match impls.variant_of_std(own, of_enum) {
+                    None => match impls.variant_of_std(own, &of_enum) {
                         Some((of, variant)) => (of, Some(variant)),
-                        None => match impls.outside_type(own, self.args(args.own)?, open) {
+                        None => match impls.outside_type(own, &self.args(args.own)?, open) {
                             of @ Ty::Item(..) => (of, None),
                             _ => return Ok(Err(TypeGap::Package)),
                         },
@@ -2485,7 +2557,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             && let Some(id) = type_def(id)
         {
             let of = self.args(args.of)?;
-            let ty = self.names.impls.item_type(id, of, Missing::Open)?;
+            let ty = self.names.impls.item_type(id, &of, Missing::Open)?;
             let site = self.site_at(&self.ribs)?;
             let args = self.args(args.own)?;
             let found = self.names.impls.item(&site, &ty, None, name, &args)?;
@@ -2504,7 +2576,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                     if of.len() > 1 && !is_std_module(of) && self.names.impls.may_have(name) =>
                 {
                     let args_of = self.args(args.of)?;
-                    let ty = self.names.impls.outside_type(of, args_of, Missing::Open);
+                    let ty = self.names.impls.outside_type(of, &args_of, Missing::Open);
                     let site = self.site_at(&self.ribs)?;
                     let args = self.args(args.own)?;
                     let found = self.names.impls.item(&site, &ty, None, name, &args)?;
