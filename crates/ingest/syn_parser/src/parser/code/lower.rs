@@ -1463,6 +1463,10 @@ impl<'a> Lowering<'a> {
                         only_last_is_value(&mut statements, true);
                     }
                 }
+                // A `;` alone. It does nothing, and what comes before it is not the value of the block.
+                syn::Stmt::Expr(syn::Expr::Verbatim(code), Some(_)) if code.is_empty() => {
+                    only_last_is_value(&mut statements, true);
+                }
                 syn::Stmt::Expr(code, end) => {
                     if self.is_active(attributes_of(code)) {
                         statements.push(Statement::Expr {
