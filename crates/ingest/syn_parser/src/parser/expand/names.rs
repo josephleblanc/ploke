@@ -18,7 +18,7 @@ use super::words::{declarations, words};
 use super::{Hides, NamedType, UnreadMacro};
 use crate::discovery::{CrateContext, DependencyMap as _, DependencySpec, TargetKind};
 use crate::parser::code::lower::EXTERN_CRATE;
-use crate::parser::code::{DOLLAR_CRATE, Front};
+use crate::parser::code::{Begin, DOLLAR_CRATE, Front};
 use crate::parser::nodes::{ImportKind, ImportNode, ModuleNode};
 use crate::parser::types::VisibilityKind;
 use crate::parser::visitor::AskedFeatures;
@@ -1021,6 +1021,10 @@ impl Names {
         }
     }
 
+    pub(super) fn is_2015(&self, target: Target) -> bool {
+        self.uses_start_at_root[target]
+    }
+
     /// The crate of this target, as others know it.
     pub(super) fn home(&self, target: Target) -> Home {
         match &self.as_dependency {
@@ -1571,10 +1575,11 @@ impl<'a> Search<'a> {
 
     /// The macro at the end of a path.
     fn called(&mut self, start: Start, path: &[String]) -> Option<Meant> {
+        let (begin, path) = self.begin(start, path);
         let (name, way) = path.split_last()?;
         let name = plain(name);
         if !way.is_empty() {
-            return match self.way(start, way)? {
+            return match self.way_from(start, begin, way)? {
                 Way::Module(module) => self.macro_in(&module, name, Some(start.module)),
                 Way::Package(number, path) => {
                     let found = self.macro_of(number, &path, name);
@@ -1607,9 +1612,11 @@ impl<'a> Search<'a> {
                 Way::Closed(elsewhere) => Some(Meant::Elsewhere(elsewhere)),
             };
         }
-        let mut module = match start.is_use && self.names.uses_start_at_root[start.module.target] {
-            true => Module::root(start.module.target),
-            false => start.module.clone(),
+        let mut module = match begin {
+            Begin::Root | Begin::RootAndPackages => Module::root(start.module.target),
+            Begin::Scope => start.module.clone(),
+            // A package is no macro.
+            Begin::Packages | Begin::Crate => return None,
         };
         // Of a block further in
         let mut behind = None;
@@ -1620,6 +1627,9 @@ impl<'a> Search<'a> {
             }
             behind = behind.or_else(|| self.behind_use(&module, name));
             self.is_behind |= behind.is_some();
+            if begin != Begin::Scope {
+                return None;
+            }
             if !module.is_block() {
                 let found = self.macro_of_extern_crate(name, start.module);
                 return found.map(|found| behind.map_or(found, Meant::Elsewhere));
@@ -1680,14 +1690,15 @@ impl<'a> Search<'a> {
         path: &[String],
         seen: &mut Vec<(Module, String)>,
     ) -> Option<Elsewhere> {
+        let (begin, path) = self.begin(start, path);
         let (name, way) = path.split_last()?;
         let name = plain(name);
         let why = match way {
+            [] if begin == Begin::Packages => self.behind_way(None),
             [] => {
-                let starts_at_root = self.names.uses_start_at_root[start.module.target];
-                let mut module = match start.is_use && starts_at_root {
-                    true => Module::root(start.module.target),
-                    false => start.module.clone(),
+                let mut module = match begin {
+                    Begin::Root | Begin::RootAndPackages => Module::root(start.module.target),
+                    Begin::Scope | Begin::Packages | Begin::Crate => start.module.clone(),
                 };
                 loop {
                     let why = self.behind_module(&module, name, seen);
@@ -1697,7 +1708,7 @@ impl<'a> Search<'a> {
                     module.path.pop();
                 }
             }
-            way => match self.way(start, way) {
+            way => match self.way_from(start, begin, way) {
                 Some(Way::Module(module)) => self.behind_module(&module, name, seen),
                 other => self.behind_way(other),
             },
@@ -1707,8 +1718,7 @@ impl<'a> Search<'a> {
 
     /// `brings`: what this line can do.
     fn behind_line(&self, path: &[String], brings: &str, why: Elsewhere) -> Elsewhere {
-        let line = path.join("::");
-        let line = line.trim_start_matches("::");
+        let line = Front::of(path).1.join("::");
         let (package, error) = match why {
             // The first line on the way is the one that the text beside the name has.
             Elsewhere::BehindUse { package, error } => {
@@ -2319,17 +2329,34 @@ impl<'a> Search<'a> {
         }
     }
 
+    /// Where the first name of a path is looked up, and the names. [`DOLLAR_CRATE`] stays one of them.
+    fn begin<'p>(&self, start: Start, path: &'p [String]) -> (Begin, &'p [String]) {
+        let in_2015 = self.names.is_2015(start.module.target);
+        match Front::of(path) {
+            (Front::Crate, _) => (Begin::Crate, path),
+            (front, names) => (front.begin(start.is_use, in_2015), names),
+        }
+    }
+
     /// The module that a path means.
     fn way(&mut self, start: Start, path: &[String]) -> Option<Way> {
+        let (begin, path) = self.begin(start, path);
+        self.way_from(start, begin, path)
+    }
+
+    fn way_from(&mut self, start: Start, begin: Begin, path: &[String]) -> Option<Way> {
         let target = match start.home {
             None => start.module.target,
             Some(home) if home == self.names.home(start.module.target) => start.module.target,
             Some(Home::Own(target)) => target,
             Some(Home::Package(number)) => return Some(Way::Package(number, path[1..].to_vec())),
         };
-        let (first, mut rest) = path.split_first()?;
+        let Some((first, mut rest)) = path.split_first() else {
+            // `use ::*;` and `use *;` in edition 2015
+            let is_root = matches!(begin, Begin::Root | Begin::RootAndPackages);
+            return is_root.then(|| Way::Module(Module::root(target)));
+        };
         let viewer = Some(start.module);
-        let uses_start_at_root = self.names.uses_start_at_root[target];
         let way = match plain(first) {
             "crate" | DOLLAR_CRATE => Way::Module(Module::root(target)),
             "self" => Way::Module(start.module.nearest()),
@@ -2343,25 +2370,14 @@ impl<'a> Search<'a> {
                 rest = after;
                 self.package_itself(package, target)
             }
-            // `::name`
-            "" if rest.is_empty() => {
-                uses_start_at_root.then(|| Way::Module(Module::root(target)))?
-            }
-            "" => {
-                let (package, after) = rest.split_first()?;
-                rest = after;
-                let root = Module::root(target);
-                match uses_start_at_root {
-                    true => self
-                        .module_in(&root, plain(package), Some(&root))
-                        .or_else(|| self.package(plain(package), target))?,
-                    false => self.package(plain(package), target)?,
-                }
-            }
             name => {
-                let mut module = match start.is_use && uses_start_at_root {
-                    true => Module::root(target),
-                    false => start.module.clone(),
+                let mut module = match begin {
+                    Begin::Root | Begin::RootAndPackages => Module::root(target),
+                    Begin::Scope => start.module.clone(),
+                    Begin::Packages | Begin::Crate => {
+                        let package = self.package(name, target)?;
+                        return self.go_on(package, rest, viewer);
+                    }
                 };
                 let mut found = self.module_in(&module, name, viewer);
                 while found.is_none() && module.is_block() {

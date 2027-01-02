@@ -37,8 +37,8 @@ impl VisitorState {
         if self.keeps_bodies() {
             let start = self.start_in_text(item);
             let item = self.made_item();
-            let cfg = &self.active_cfg;
-            let code = Lowering::function(owner, start, cfg, inputs, block, item, true);
+            let package = (&*self.active_cfg, self.in_2015);
+            let code = Lowering::function(owner, start, package, inputs, block, item, true);
             steps = self.keep_code(code, start);
         }
         InnerItems { owner, steps }
@@ -93,7 +93,8 @@ impl VisitorState {
         if self.keeps_bodies() {
             let start = self.start_in_text(item);
             let item = self.made_item();
-            let code = Lowering::value(owner, start, &self.active_cfg, value, item, true);
+            let package = (&*self.active_cfg, self.in_2015);
+            let code = Lowering::value(owner, start, package, value, item, true);
             steps = self.keep_code(code, start);
         }
         InnerItems { owner, steps }

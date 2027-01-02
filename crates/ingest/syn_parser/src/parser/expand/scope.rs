@@ -107,6 +107,11 @@ struct Inner {
     declares: OnceLock<bool>,
 }
 
+/// Where the opening bracket of these rules stands.
+pub(super) fn before(rules: &Range<usize>) -> usize {
+    rules.start.saturating_sub(1)
+}
+
 impl Definition {
     pub(crate) fn new(
         id: MacroNodeId,
@@ -194,6 +199,17 @@ impl Definition {
 
     pub(super) fn is_made(&self) -> bool {
         matches!(self.0.source, Source::Made(_))
+    }
+
+    /// For the crate that has it, that of who wrote it: `SyntaxExtension::edition` in rustc, from the span of the item. For all
+    /// others it is that of the crate, `of_crate` (`load_macro_untracked` in `rustc_metadata`).
+    pub(super) fn edition(&self, of_crate: Edition) -> Edition {
+        let by_macro = match &self.0.source {
+            Source::File(_) => None,
+            // The rules can come from elsewhere: `macro_rules! made { $($rules)* }`.
+            Source::Made(made) => made.edition_at(before(&self.0.rules)),
+        };
+        by_macro.unwrap_or(of_crate)
     }
 
     /// The rules, or why they cannot be read.

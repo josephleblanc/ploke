@@ -945,7 +945,8 @@ fn an_item_says_which_crate_a_macro_means() {
     assert_eq!(paths, names(&expected));
 }
 
-/// The text of such an item has the name of the library, which can also be that of a module.
+/// The text of such an item has the name of the library, which can also be that of a module. In a package of edition 2015 a path
+/// also says that the macro has a later one.
 #[test]
 fn a_use_behind_a_script_says_which_crate_a_macro_means() {
     let uses = [
@@ -985,7 +986,14 @@ fn a_use_behind_a_script_says_which_crate_a_macro_means() {
                 .iter()
                 .flat_map(|item| item.perhaps_used.iter().flatten());
             let used: Vec<_> = used.map(|path| path.join("::")).collect();
-            assert_eq!(used, *expected, "{edition}, {made}");
+            let expected = expected.iter().map(|path| match (edition, *made) {
+                ("2015", "use ::tools::Tr;") => format!("$packages{path}"),
+                ("2015", "use tools::Tr;") => format!("$scope::{path}"),
+                // This part is a path of its own.
+                ("2015", _) if path.starts_with("std") => format!("$scope::{path}"),
+                _ => path.to_string(),
+            });
+            assert_eq!(used, expected.collect::<Vec<_>>(), "{edition}, {made}");
         }
     }
 }

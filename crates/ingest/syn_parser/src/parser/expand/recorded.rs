@@ -254,6 +254,7 @@ impl FromRecord {
             tokens: self.tokens,
             marks: self.marks,
             by: DerivedBy::Recorded,
+            paths: None,
             package: Some((self.package, false)),
         }
     }

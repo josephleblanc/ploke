@@ -24,7 +24,7 @@ use super::names::{
     Answer, BuiltIn, Elsewhere, Home, Meant, Module, NameKind, Names, Question, is_standard, plain,
 };
 use super::packages::{Needed, Packages};
-use super::scope::{Builds, Definition, Scope};
+use super::scope::{Builds, Definition, Scope, before};
 use super::words::words;
 use super::{Expansion, LARGEST, OpenFile, Source, edition_of, select};
 use crate::discovery::CrateContext;
@@ -32,7 +32,9 @@ use crate::parser::bodies::BodyOwnerId;
 use crate::parser::code::lower::{
     BlockImport, EXTERN_CRATE, Link, LinkKind, Lowering, Mark, OpenCall, OpenCode, OpenMakers,
 };
-use crate::parser::code::{Brings, Code, DOLLAR_CRATE, ItemKind, MacroRulesId, NotExpanded};
+use crate::parser::code::{
+    Brings, Code, DOLLAR_CRATE, FirstToken, Front, ItemKind, MacroRulesId, NotExpanded,
+};
 use crate::parser::graph::CodeGraph;
 use crate::parser::nodes::{Attribute, ImportNode, PrimaryNodeId};
 use crate::parser::visitor::cfg_evaluator::ActiveCfg;
@@ -381,7 +383,11 @@ fn conditions(graph: &CodeGraph) -> HashMap<BodyOwnerId, (Vec<String>, bool)> {
 
 impl<'a> Body<'a> {
     fn expand(&self, code: &Code) -> Result<Expanded, Vec<Needed>> {
-        let mut lowering = Lowering::resume(code.clone(), &self.body.open, self.active_cfg);
+        let mut lowering = Lowering::resume(
+            code.clone(),
+            &self.body.open,
+            (self.active_cfg, self.edition == Edition::E2015),
+        );
         let mut state = State {
             texts: Vec::new(),
             rules: HashMap::new(),
@@ -460,7 +466,7 @@ impl<'a> Body<'a> {
     ) {
         let number = state.texts.len();
         for (id, rules) in open.rules {
-            let edition = self.edition_at(&text, rules.start, lowering);
+            let edition = self.edition_at(&text, before(&rules), lowering);
             let own = OwnRules {
                 text: number,
                 rules,
@@ -688,16 +694,22 @@ impl<'a> Body<'a> {
         state: &State<'a>,
     ) -> Option<(Found, Tokens)> {
         let own: syn::Macro = syn::parse_str(tokens.text()).ok()?;
-        let start = own.path.leading_colon.map(|_| String::new());
-        let names = own.path.segments.iter().map(|one| one.ident.to_string());
-        let path: Vec<String> = start.into_iter().chain(names).collect();
         let context = tokens.context_at(0);
+        let edition = lowering
+            .mark(context)
+            .map_or(self.edition, |mark| mark.edition);
+        let front = Front::read(own.path.leading_colon.map(|_| FirstToken {
+            // See `Lowering::macro_path`
+            is_crate: false,
+            is_2015: edition == Edition::E2015,
+            in_2015: self.edition == Edition::E2015,
+        }));
+        let names = own.path.segments.iter().map(|one| one.ident.to_string());
+        let path: Vec<String> = front.words().into_iter().chain(names).collect();
         let name = Name {
             path: &path,
             home: tokens.crate_at(0),
-            edition: lowering
-                .mark(context)
-                .map_or(self.edition, |mark| mark.edition),
+            edition,
             here,
         };
         let argument = tokens.part(crate::parser::visitor::inside(&own.delimiter));
@@ -790,7 +802,13 @@ impl<'a> Body<'a> {
                 definition, home, ..
             } => {
                 let edition = match Home::from(home) {
-                    Home::Own(target) => edition_of(self.package.targets[target].edition),
+                    Home::Own(target) => {
+                        let edition = edition_of(self.package.targets[target].edition);
+                        match home == self.home() {
+                            true => definition.edition(edition),
+                            false => edition,
+                        }
+                    }
                     Home::Package(number) if self.packages.is_guess(number) => {
                         return Err(NotExpanded::VersionGuess.into());
                     }
@@ -932,7 +950,7 @@ impl<'a> Body<'a> {
         at_path: &dyn Fn(&[String], Option<PackageIndex>) -> Result<Option<T>, Stop>,
     ) -> Result<Option<T>, Stop> {
         let first = plain(&path[0]);
-        if matches!(first, "" | "crate" | DOLLAR_CRATE | EXTERN_CRATE) {
+        if Front::of_word(first) != Front::Nothing || matches!(first, "crate" | EXTERN_CRATE) {
             return Ok(None);
         }
         let is_name = !matches!(first, "self" | "super");
@@ -1020,15 +1038,13 @@ impl<'a> Body<'a> {
 
     /// In edition 2015 the path of a `use` starts at the root.
     fn path_of(&self, import: &BlockImport) -> Vec<String> {
-        let starts_there = matches!(
-            &*import.path[0],
-            "" | "crate" | DOLLAR_CRATE | "self" | "super" | EXTERN_CRATE
-        );
-        let start = (self.edition == Edition::E2015 && !starts_there).then(String::new);
-        start
-            .into_iter()
-            .chain(import.path.iter().cloned())
-            .collect()
+        let (front, names) = Front::of(&import.path);
+        let first = names.first().map(String::as_str);
+        if first == Some(EXTERN_CRATE) {
+            return import.path.clone();
+        }
+        let front = front.outside_of_use(first, self.edition == Edition::E2015);
+        [&front.words(), names].concat()
     }
 }
 

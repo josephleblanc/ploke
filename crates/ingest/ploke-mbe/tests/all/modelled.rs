@@ -548,3 +548,90 @@ fn all_parameters_of_the_made_impls_are_listed() {
         "the files have all of them"
     );
 }
+
+/// `syn_parser` tells a path that a derive has written from one of the item by the space after the `::`.
+#[test]
+fn only_the_own_paths_of_a_derive_have_no_space() {
+    let plain = "<X: ::item::Has<::item::A>, Y>(pub ::item::B<::item::C>, [::item::D; 2], X::Of, <Y as ::item::Has>::Of, \
+        PhantomData<dyn for<'a> ::item::Fun<&'a u8, Out = ::item::E>>)";
+    let tuple = format!("struct Made{plain} where X::Of: ::item::F, Y: ::item::Has;");
+    let named = "#[repr(packed)] struct Made<X: ::item::Has> { a: ::item::B, b: Option<::item::C>, c: X::Of }";
+    let variants = format!(
+        "enum Made{} {{ #[default] None, One{} , Two {{ a: ::item::B }} }}",
+        "<X: ::item::Has>", "(::item::B, X::Of)"
+    );
+    let with_serde = "struct Made<X: ::item::Has> { #[serde(with = \"::item::with\")] a: ::item::B, \
+        #[serde(default = \"::item::make\", skip)] b: X, \
+        #[serde(serialize_with = \"::item::ser\", deserialize_with = \"::item::de\", bound = \"X: ::item::F\")] c: X, \
+        #[serde(skip_serializing_if = \"::item::is_none\")] d: Option<::item::C> }";
+    let as_other = "#[serde(from = \"::item::B\", into = \"::item::B\")] #[derive(Clone)] struct Made<X: ::item::Has>(X);";
+    let with_error = "enum Made<X: ::item::Has> { #[error(\"{0} {x}\", x = ::item::f())] One(::item::B), \
+        #[error(transparent)] Two(#[from] ::item::C), #[error(fmt = ::item::show)] Three { source: ::item::D, x: X } }";
+    let of_ploke =
+        "#[cozo(relation = \"made\")] struct Made { id: ::item::A, name: Option<::item::B> }";
+    let items = [
+        &tuple, named, &variants, with_serde, as_other, with_error, of_ploke,
+    ];
+    let (mut own, mut of_item) = (0, 0);
+    let mut done = BTreeSet::new();
+    let mut check = |derive: &str, made: &str| {
+        for (at, _) in made.match_indices("::") {
+            let before = made[..at].trim_end();
+            let is_start = !before
+                .ends_with(|one: char| one.is_alphanumeric() || one == '_' || one == '>')
+                || ["as", "dyn", "impl", "for<'a>"]
+                    .iter()
+                    .any(|word| before.ends_with(word));
+            if !is_start {
+                continue;
+            }
+            let after = &made[at + 2..];
+            let is_item = after.trim_start().starts_with("item");
+            assert_eq!(after.starts_with(' '), is_item, "{derive}: {}", &made[at..]);
+            *if is_item { &mut of_item } else { &mut own } += 1;
+        }
+    };
+    for item in items {
+        let item: syn::Item = syn::parse_str(item).expect("an item");
+        let input = match &item {
+            syn::Item::Struct(item) => DeriveInput::Struct(item),
+            syn::Item::Enum(item) => DeriveInput::Enum(item),
+            _ => unreachable!(),
+        };
+        let read = DeriveItem::read(input, &|_| true).expect("an item");
+        let names = [
+            "Clone",
+            "Copy",
+            "Debug",
+            "Default",
+            "Eq",
+            "Hash",
+            "Ord",
+            "PartialEq",
+            "PartialOrd",
+        ];
+        for name in names {
+            let derive = BuiltinDerive::from_name(name).expect("a derive");
+            if let Ok(made) = read.expand(derive, None) {
+                check(name, &made);
+            }
+        }
+        let text = ModelledDerive::text_of(input, &|_| true);
+        for derive in [
+            ModelledDerive::Serialize,
+            ModelledDerive::Deserialize,
+            ModelledDerive::ErrorOne,
+            ModelledDerive::ErrorTwo,
+            ModelledDerive::ExpectedData,
+            ModelledDerive::NodeInfo,
+            ModelledDerive::CozoRow,
+        ] {
+            if let Ok(made) = derive.expand(&text) {
+                check(&format!("{derive:?}"), &made);
+                done.insert(format!("{derive:?}"));
+            }
+        }
+    }
+    assert_eq!(done.len(), 7, "{done:?}");
+    assert!(own > 100 && of_item > 50, "{own}, {of_item}");
+}

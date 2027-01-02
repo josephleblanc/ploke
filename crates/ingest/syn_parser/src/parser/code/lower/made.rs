@@ -148,7 +148,7 @@ pub(in crate::parser) const EXTERN_CRATE: &str = "extern crate";
 
 #[derive(Debug, Clone)]
 pub(in crate::parser) struct BlockImport {
-    /// Starts with an empty name for `::a`, and with [`EXTERN_CRATE`] for `extern crate a`. That of `$crate::a` is
+    /// Starts with the word of a [`Front`], and with [`EXTERN_CRATE`] for `extern crate a`. That of `$crate::a` is
     /// [`DOLLAR_CRATE`] and `a`, as in `VisitorState::macro_path`.
     pub(in crate::parser) path: Vec<String>,
     /// The crate that `$crate` means, if it starts with it and is another one.
@@ -165,7 +165,7 @@ pub(in crate::parser) struct OpenCall {
     /// Its number among the macro calls of the code.
     pub(in crate::parser) number: usize,
     pub(super) stands: Stands,
-    /// Starts with an empty name for `::a`.
+    /// Starts with the word of a [`Front`]. For `$crate` see `Lowering::macro_path`.
     pub(in crate::parser) path: Vec<String>,
     /// Where the path starts in the text that was read.
     pub(in crate::parser) path_start: usize,
@@ -284,7 +284,9 @@ impl<'a> Lowering<'a> {
         let (front, home) = start.unwrap_or((Front::Nothing, None));
         let other = home.filter(|home| StandardCrate::from_index(*home).is_none());
         let (start, names, home) = match front {
-            Front::Nothing | Front::Colons => (front.words(), &path[..], None),
+            Front::Nothing | Front::Colons | Front::Root | Front::Packages | Front::Scope => {
+                (front.words(), &path[..], None)
+            }
             // The crate says which one it is, and not the name of its library.
             Front::Crate if other.is_some() => (front.words(), &path[1..], other),
             Front::Crate => (vec![EXTERN_CRATE.to_string()], &path[..], None),
@@ -345,7 +347,7 @@ impl<'a> Lowering<'a> {
             match statement {
                 syn::Stmt::Item(syn::Item::Use(own)) if self.is_active(&own.attrs) => {
                     let start = own.leading_colon.map(|colons| {
-                        let home = self.crate_at(colons.spans[0]);
+                        let home = self.crate_at(colons.spans[0].byte_range().start);
                         (self.front(own.leading_colon), home)
                     });
                     self.imports_of(&own.tree, start, &mut Vec::new(), &mut imports);
@@ -381,13 +383,10 @@ impl<'a> Lowering<'a> {
     }
 
     pub(super) fn note_call(&mut self, call: &syn::Macro, stands: Stands) {
-        let start = call.path.leading_colon.map(|_| String::new());
-        let names = call.path.segments.iter();
-        let names = names.map(|segment| segment.ident.to_string());
         self.open.calls.push(OpenCall {
             number: self.code.macro_calls.len(),
             stands,
-            path: start.into_iter().chain(names).collect(),
+            path: self.macro_path(&call.path),
             path_start: self.path_start(&call.path),
             argument: inside(&call.delimiter),
             here: self.here,
@@ -423,7 +422,10 @@ impl<'a> Lowering<'a> {
             }
             let derives = match DerivePath::has_some(std::slice::from_ref(own)) {
                 true => match DerivePath::all(std::slice::from_ref(own)) {
-                    Ok(all) => Some(all.into_iter().map(|one| (one.names, one.bytes.start))),
+                    Ok(all) => Some(all.into_iter().map(|one| {
+                        let start = one.bytes.start;
+                        (self.with_front(one.names, start), start)
+                    })),
                     Err(_) => continue,
                 },
                 false => None,
@@ -432,7 +434,7 @@ impl<'a> Lowering<'a> {
             all.push(OpenMaker {
                 attribute: self.first_attribute + at,
                 derives: derives.map(Iterator::collect),
-                path: (AttributePath::names_of(path), self.path_start(path)),
+                path: (self.macro_path(path), self.path_start(path)),
                 has_impl: argument_can_have_impl(own.meta.to_token_stream()),
             });
         }
@@ -480,15 +482,44 @@ impl<'a> Lowering<'a> {
     // ---- Whose word a name is ----
 
     /// The crate that `$crate` means, if it stands there.
-    fn crate_at(&self, span: Span) -> Option<PackageIndex> {
-        let (tokens, start) = self.text_at(span)?;
+    fn crate_at(&self, byte: usize) -> Option<PackageIndex> {
+        let (tokens, start) = self.text_at(byte)?;
         tokens.crate_at(start)
+    }
+
+    /// The path of a macro or an attribute. Its front is that of a name also for `$crate`, whose crate is asked for by the place.
+    fn macro_path(&self, path: &syn::Path) -> Vec<String> {
+        self.with_front(AttributePath::names_of(path), self.path_start(path))
+    }
+
+    /// The same for names of which the first one is empty for `::name`. `start`: where they start in the text that was read.
+    fn with_front(&self, mut names: Vec<String>, start: usize) -> Vec<String> {
+        if names[0].is_empty() {
+            let front = match Front::read(Some(self.first_token(start))) {
+                Front::Crate => Front::Colons,
+                front => front,
+            };
+            names.splice(..1, front.words());
+        }
+        names
+    }
+
+    fn first_token(&self, byte: usize) -> FirstToken {
+        let in_2015 = self.in_2015;
+        if let (None, Some(item)) = (&self.made.tokens, &self.open.item) {
+            return item.text.first_token(item.text_start + byte, in_2015);
+        }
+        let edition = self.mark(self.context_at(byte)).map(|mark| mark.edition);
+        FirstToken {
+            is_crate: self.crate_at(byte).is_some(),
+            is_2015: edition.map_or(in_2015, |own| own == Edition::E2015),
+            in_2015,
+        }
     }
 
     /// What stands in front of the names of a path with this `::`.
     pub(super) fn front(&self, colons: Option<syn::Token![::]>) -> Front {
-        let home = colons.and_then(|colons| self.crate_at(colons.spans[0]));
-        Front::read(colons.is_some(), home.is_some())
+        Front::read(colons.map(|colons| self.first_token(colons.spans[0].byte_range().start)))
     }
 
     /// The same for a `use` or a part of one without `::`, and the crate of a `$crate`. `None` for `*`, and if each of its parts has
@@ -503,16 +534,16 @@ impl<'a> Lowering<'a> {
             syn::UseTree::Rename(own) => &own.ident,
             syn::UseTree::Group(_) | syn::UseTree::Glob(_) => return None,
         };
-        let home = self.crate_at(first.span());
-        Some((Front::read_in_use(&first.to_string(), home.is_some()), home))
+        let start = first.span().byte_range().start;
+        let (home, token) = (self.crate_at(start), self.first_token(start));
+        Some((Front::read_in_use(&first.to_string(), token), home))
     }
 
     /// The text that was parsed, and where in it this is.
-    fn text_at(&self, span: Span) -> Option<(&Tokens, usize)> {
-        let start = span.byte_range().start;
+    fn text_at(&self, byte: usize) -> Option<(&Tokens, usize)> {
         match (&self.made.tokens, &self.open.item) {
-            (Some(tokens), _) => Some((tokens, start)),
-            (None, Some(item)) => Some((&item.text.tokens, item.text_start + start)),
+            (Some(tokens), _) => Some((tokens, byte)),
+            (None, Some(item)) => Some((&item.text.tokens, item.text_start + byte)),
             (None, None) => None,
         }
     }
@@ -524,18 +555,19 @@ impl<'a> Lowering<'a> {
 
     pub(super) fn local_word(&mut self, word: &str, span: Span) -> Name {
         let name = self.word(word);
-        let context = self.context_at(span);
+        let context = self.context_at(span.byte_range().start);
         self.in_context(name, word, context)
     }
 
-    fn context_at(&self, span: Span) -> Context {
-        let text = self.text_at(span);
+    fn context_at(&self, byte: usize) -> Context {
+        let text = self.text_at(byte);
         text.map_or(Context::ROOT, |(tokens, start)| tokens.context_at(start))
     }
 
     /// That of the macro that has written the word there, as `Span::edition` in rustc.
     pub(super) fn edition_at(&self, span: Span) -> Option<Edition> {
-        self.mark(self.context_at(span)).map(|mark| mark.edition)
+        let context = self.context_at(span.byte_range().start);
+        self.mark(context).map(|mark| mark.edition)
     }
 
     fn in_context(&mut self, name: Name, word: &str, context: Context) -> Name {
@@ -577,10 +609,10 @@ impl<'a> Lowering<'a> {
     pub(in crate::parser) fn resume(
         code: Code,
         open: &OpenCode,
-        active_cfg: &'a ActiveCfg,
+        package: (&'a ActiveCfg, bool),
     ) -> Self {
         let owner = code.owner;
-        let mut lowering = Self::new(owner, 0, active_cfg, TokenStream::new());
+        let mut lowering = Self::new(owner, 0, package, TokenStream::new());
         let names = code.names.iter();
         let names = names.filter(|(name, _)| code.hidden(*name).is_none());
         lowering.known = names.map(|(name, word)| (word.clone(), name)).collect();

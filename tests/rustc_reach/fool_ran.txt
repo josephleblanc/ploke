@@ -806,3 +806,365 @@ p18_same_private_hides	-	<u8 as q::Soft>::b; main; start
 p18_same_fn_twice_and_trait	door	<u8 as m::Shine>::b; door; i::go; main; start
 p18_same_other_path	door	<u8 as old::t::Shine>::b; i::go; main; start
 p18_same_by_reexport	door	<u8 as old::Shine>::b; i::go; main; start
+p07_word_2015_in_2021	door	door; main; quiet::run; start
+p07_word_2015_in_2021_type	door	door; main; quiet::L::go; start
+p07_word_2015_in_2021_use	door	door; main; quiet::run; start
+p07_word_2015_in_2021_use_plain	door	door; inner::go; main; quiet::run; start
+p07_colons_2015_word_2021	door	door; main; quiet::run; start
+p07_use_colons_2015_word_2021	door	door; main; quiet::run; start
+p07_use_group_2015	door	door; inner::go; main; quiet::run; start
+p07_extern_crate_as_2015_macro	door	door; main; quiet::run; start
+p08_item_fn_2015	door	door; made; main; quiet::run; start
+p08_item_use_2015	door	door; main; quiet::run; start
+p08_item_use_2015_plain	door	door; main; quiet::run; start
+p09_word_2021_in_2015	door	main; start
+p09_use_plain_2021_in_2015	door	door; inner::go; inner::quiet::run; main; start
+p09_colons_2021_word_2015_app	door	main; start
+p17_colons_extern_crate_as	door	main; start
+p17_colons_extern_crate_as_use	door	main; start
+p07_value	door	door; main; quiet::run; start
+p09_value	door	main; quiet::run; start
+p07_assoc_fn	door	door; main; quiet::L::go; quiet::run; start
+p09_assoc_fn	door	main; quiet::run; start
+p07_method	door	door; main; quiet::L::me; quiet::run; start
+p09_method	door	main; quiet::run; start
+p07_deeper	door	door; main; quiet::deep::run; quiet::run; start
+p09_deeper	door	main; quiet::run; start
+p07_let_type	door	<quiet::Q as std::default::Default>::default; door; main; quiet::Q::me; quiet::run; start
+p09_let_type	door	<unused::Q as std::default::Default>::default; main; quiet::run; start
+p07_generic_arg	door	<quiet::Q as std::default::Default>::default; door; main; quiet::Q::me; quiet::run; start; start::mk::<quiet::Q>
+p09_generic_arg	door	<unused::Q as std::default::Default>::default; main; quiet::run; start; start::mk::<unused::Q>
+p07_struct_literal	door	<quiet::W as std::ops::Drop>::drop; door; main; quiet::run; start
+p09_struct_literal	door	main; quiet::run; start
+p07_static_item	door	door; main; quiet::L::me; quiet::run; start
+p09_static_item	door	main; quiet::run; start
+p07_variant	door	door; main; quiet::E::me; quiet::run; start
+p09_variant	door	main; quiet::run; start
+p07_trait_path	door	<u8 as quiet::Tr>::call; door; main; quiet::run; start
+p09_trait_path	door	<u8 as unused::Tr>::call; main; quiet::run; start
+p07_qself	door	<u8 as quiet::Tr>::call; door; main; quiet::run; start
+p09_qself	door	<u8 as unused::Tr>::call; main; quiet::run; start
+p07_closure	door	door; main; quiet::L::me; quiet::run; start; start::{closure#0}
+p09_closure	door	main; quiet::run; start; start::{closure#0}
+p07_inner_fn	door	door; main; quiet::run; start; start::f
+p09_inner_fn	door	main; quiet::run; start; start::f
+p07_inner_fn_sig	door	door; main; quiet::L::me; quiet::mk; quiet::run; start; start::f
+p09_inner_fn_sig	door	main; quiet::run; start; start::f
+p07_inner_mod	door	door; main; quiet::run; start; start::k::f
+p09_inner_mod	door	main; quiet::run; start; start::k::f
+p07_in_const	door	door; main; quiet::run; start
+p09_in_const	door	main; quiet::run; start
+p07_block_use	door	door; main; quiet::run; start
+p07_block_use_plain	door	door; main; quiet::run; start
+p07_block_use_glob	door	door; main; quiet::run; start
+p07_block_use_plain_glob	door	door; main; quiet::run; start
+p07_block_use_trait	door	<u8 as quiet::Tr>::call; door; main; quiet::run; start
+p07_block_use_plain_trait	door	<u8 as quiet::Tr>::call; door; main; quiet::run; start
+p07_block_use_trait_glob	door	<u8 as quiet::Tr>::call; door; main; quiet::run; start
+p07_block_use_plain_trait_glob	door	<u8 as quiet::Tr>::call; door; main; quiet::run; start
+p07_block_use_in_mod	door	door; main; quiet::run; start; start::k::f
+p07_block_use_in_inner_fn	door	door; main; quiet::run; start; start::f
+p09_block_use	door	main; quiet::run; start
+p09_block_use_plain	door	door; main; quiet::run; start
+p09_block_use_glob	door	main; quiet::run; start
+p09_block_use_plain_glob	door	door; main; quiet::run; start
+p09_block_use_trait	door	<u8 as unused::Tr>::call; main; quiet::run; start
+p09_block_use_plain_trait	door	<u8 as quiet::Tr>::call; door; main; quiet::run; start
+p09_block_use_trait_glob	door	<u8 as unused::Tr>::call; main; quiet::run; start
+p09_block_use_plain_trait_glob	door	<u8 as quiet::Tr>::call; door; main; quiet::run; start
+p09_block_use_in_mod	door	main; quiet::run; start; start::k::f
+p09_block_use_in_inner_fn	door	door; main; quiet::run; start; start::f
+p07_item_fn	door	door; inner::f; main; quiet::run; start
+p09_item_fn	door	inner::f; main; quiet::run; start
+p07_item_sig	door	door; inner::f; inner::g; main; quiet::L::me; quiet::mk; quiet::run; start
+p09_item_sig	door	inner::f; inner::g; main; quiet::run; start
+p07_item_field	door	<quiet::Q as std::default::Default>::default; door; inner::g; main; quiet::Q::me; quiet::run; start
+p09_item_field	door	<unused::Q as std::default::Default>::default; inner::g; main; quiet::run; start
+p07_item_bound	door	<u8 as quiet::Tr>::call; door; inner::f::<u8>; main; quiet::run; start
+p09_item_bound	door	<u8 as unused::Tr>::call; inner::f::<u8>; main; quiet::run; start
+p07_item_dyn	door	<u8 as quiet::Tr>::call; door; inner::f; main; quiet::run; start
+p09_item_dyn	door	<u8 as unused::Tr>::call; inner::f; main; quiet::run; start
+p07_item_impl_trait	door	<u8 as quiet::Tr>::call; door; inner::f::<u8>; main; quiet::run; start
+p09_item_impl_trait	door	<u8 as unused::Tr>::call; inner::f::<u8>; main; quiet::run; start
+p07_item_impl_header	door	<inner::H as quiet::Tr>::call; door; inner::g; main; quiet::run; start
+p09_item_impl_header	door	<inner::H as unused::Tr>::call; inner::g; main; quiet::run; start
+p07_item_supertrait	door	<u8 as quiet::Tr>::call; door; inner::g::<u8>; main; quiet::run; start
+p09_item_supertrait	door	<u8 as unused::Tr>::call; inner::g::<u8>; main; quiet::run; start
+p07_item_use	door	door; main; quiet::run; start
+p07_item_use_plain	door	door; main; quiet::run; start
+p07_item_use_glob	door	door; main; quiet::run; start
+p07_item_use_plain_glob	door	door; main; quiet::run; start
+p07_item_use_outer_group	door	door; main; quiet::run; start
+p07_item_use_plain_outer_group	door	door; main; quiet::run; start
+p09_item_use	door	main; quiet::run; start
+p09_item_use_plain	door	main; quiet::run; start
+p09_item_use_glob	door	main; quiet::run; start
+p09_item_use_plain_glob	door	main; quiet::run; start
+p09_item_use_outer_group	door	main; quiet::run; start
+p09_item_use_plain_outer_group	door	main; quiet::run; start
+p07_item_use_mod_plain	door	door; main; quiet::run; start
+p09_item_use_mod_plain	door	main; quiet::run; start
+p07_item_use_trait	door	<u8 as quiet::Tr>::call; door; inner::g; main; quiet::run; start
+p07_item_use_trait_plain	door	<u8 as quiet::Tr>::call; door; inner::g; main; quiet::run; start
+p07_item_use_trait_plain_glob	door	<u8 as quiet::Tr>::call; door; inner::g; main; quiet::run; start
+p09_item_use_trait	door	<u8 as unused::Tr>::call; inner::g; main; quiet::run; start
+p09_item_use_trait_plain	door	<u8 as unused::Tr>::call; inner::g; main; quiet::run; start
+p09_item_use_trait_plain_glob	door	<u8 as unused::Tr>::call; inner::g; main; quiet::run; start
+p07_item_use_type_plain	door	door; inner::f; inner::g; main; quiet::L::me; quiet::run; start
+p09_item_use_type_plain	door	inner::f; inner::g; main; quiet::run; start
+p07_item_use_in_mod_plain	door	door; main; quiet::run; start
+p09_item_use_in_mod_plain	door	main; quiet::run; start
+p07_near_use_plain	door	door; inner::quiet::run; main; quiet::run; start
+p07_near_use_plain_glob	door	door; inner::quiet::run; main; quiet::run; start
+p07_near_use_plain_trait	door	<u8 as quiet::Tr>::call; door; inner::quiet::run; inner::run; main; quiet::run; start
+p07_near_word	door	door; inner::g; inner::quiet::run; main; quiet::run; start
+p07_near_block_use	door	door; inner::g; inner::quiet::run; main; quiet::run; start
+p07_near_block_mod	door	door; main; quiet::run; start; start::quiet::run
+p09_near_use_plain	door	door; inner::quiet::run; main; quiet::run; start
+p09_near_use_plain_glob	door	door; inner::quiet::run; main; quiet::run; start
+p09_near_use_plain_trait	door	<u8 as inner::quiet::Tr>::call; door; inner::quiet::run; inner::run; main; quiet::run; start
+p09_near_word	door	door; inner::g; inner::quiet::run; main; quiet::run; start
+p09_near_block_use	door	door; inner::g; inner::quiet::run; main; quiet::run; start
+p09_near_block_mod	door	door; main; quiet::run; start; start::quiet::run
+p07_only_package	door	main; start
+p07_only_package_use	door	main; start
+p07_only_package_item_use	door	main; start
+p07_root_by_glob	door	door; k::quiet::run; main; start
+p07_root_by_use	door	door; k::run; main; start
+p07_root_fn	door	door; main; run; start; start::k::g
+p07_root_type	door	L::go; door; main; start; start::k::g
+p07_root_item_use_fn	door	door; main; run; start
+p07_root_group_block	door	door; inner::g; main; run; start
+p07_restricted	door	door; k::i::h; k::i::run2; main; start
+p07_std_own	door	door; main; start
+p09_core_own	door	<K as std::ops::Drop>::drop; door; main; start
+p07_word_of_caller	door	door; main; quiet::run; start
+p07_use_word_of_caller	door	door; main; quiet::run; start
+p07_use_plain_word_of_caller	door	door; inner::g; inner::quiet::run; main; quiet::run; start
+p07_colons_of_caller	door	main; quiet::run; start
+p07_use_colons_of_caller	door	main; quiet::run; start
+p07_path_of_caller	door	main; quiet::run; start
+p07_type_of_caller	door	main; quiet::run; start
+p07_item_type_of_caller	door	inner::f; main; quiet::run; start
+p07_item_word_of_caller	door	door; inner::f; main; quiet::run; start
+p07_item_use_word_of_caller	door	door; inner::quiet::run; main; quiet::run; start
+p07_item_group_mixed	door	door; inner::quiet::run; main; quiet::run; start
+p07_block_group_mixed	door	door; inner::g; inner::quiet::run; main; quiet::run; start
+p09_word_of_caller	door	main; quiet::run; start
+p09_use_plain_word_of_caller	door	door; inner::g; inner::quiet::run; main; quiet::run; start
+p09_colons_of_caller	door	door; main; quiet::run; start
+p09_path_of_caller	door	door; main; quiet::run; start
+p09_item_use_word_of_caller	door	door; inner::quiet::run; main; quiet::run; start
+p07_macro_in_macro	door	door; main; quiet::run; start
+p07_made_macro	door	door; main; quiet::run; start
+p07_made_macro_in_code	door	door; main; quiet::run; start
+p07_made_macro_word	door	door; inner::quiet::run; main; quiet::run; start
+p09_made_macro	door	main; quiet::run; start
+p09_made_macro_in_code	door	main; quiet::run; start
+p07_own_macro_gets	door	door; main; quiet::run; start
+p07_format_arg	door	door; main; quiet::run; start
+p07_macro_call	door	door; main; start
+p07_macro_block_use	door	door; main; start
+p07_macro_block_use_colons	door	door; main; start
+p07_macro_block_use_glob	door	door; main; start
+p07_macro_item_use	door	door; inner::f; main; start
+p07_macro_item_use_glob	door	door; inner::f; main; start
+p07_macro_item_call	door	door; inner::f; main; start
+p09_macro_call	door	main; start
+p09_macro_block_use	door	door; main; start
+p09_macro_block_use_colons	door	main; start
+p09_macro_block_use_glob	door	door; main; start
+p09_macro_item_use	door	inner::f; main; start
+p09_macro_item_use_glob	door	inner::f; main; start
+p09_macro_item_call	door	inner::f; main; start
+p17_call	door	main; start
+p17_use	door	main; start
+p17_use_in_mod	door	main; start
+p17_sig	door	f; main; start
+p17_trait	door	<u8 as quiet::Tr>::call; main; start
+p17_glob	door	<u8 as quiet::Tr>::call; main; start
+p17_block_use	door	main; start
+p17_word	door	k::f; main; start
+p17_word_use	door	main; start
+p17_word_sig	door	k::f; main; start
+p17_not_in_root	door	k::f; main; start
+p17_not_in_root_word	door	k::f; main; start
+p17_by_macro_2021	door	main; start
+p17_by_macro_2015	door	main; start
+p17_by_macro_2015_use	door	main; start
+p17_in_2015	door	k::f; main; start
+p17_in_2015_by_macro_2021	door	k::f; main; start
+p17_self_as	door	door; k::f; main; run; start
+p17_self_as_by_macro_2015	door	door; k::f; main; run; start
+p17_std_as	door	main; start
+p17_derive_with_core_as	door	<K as std::clone::Clone>::clone; <W as std::clone::Clone>::clone; door; main; start
+p17_macro	door	main; start
+p17_macro_use	door	k::f; main; start
+p00_same_2015	door	door; main; quiet::run; start
+p00_same_2015_use	door	door; inner::quiet::run; main; quiet::run; start
+p00_same_2018	door	main; quiet::run; start
+p00_2018_app	door	door; main; quiet::run; start
+p00_2018_macro_in_2015	door	main; quiet::run; start
+p11_renamed_dependency	door	main; start
+p11_renamed_dependency_own_mod	door	main; start
+p11_renamed_dependency_item	door	k::f; main; start
+p11_renamed_to_other	door	main; start
+p11_unknown_package	door	main; start
+p11_unknown_package_own_mod	door	main; start
+p11_unknown_package_item	door	k::f; k::g; main; start
+p11_unknown_package_called_inside	door	main; start
+p17_cfg_not_test	door	main; start
+p17_cfg_not_test_word	door	k::f; main; start
+p17_cfg_not_test_use	door	main; start
+p17_cfg_test	door	main; start
+p17_cfg_test_word	door	k::f; main; start
+p17_cfg_test_use	door	main; start
+p07_derive_bound	door	<inner::W<u8> as std::clone::Clone>::clone; <quiet::K as std::clone::Clone>::clone; door; inner::g; main; start
+p07_derive_where	door	<inner::W<u8> as std::clone::Clone>::clone; <quiet::K as std::clone::Clone>::clone; door; inner::g; main; start
+p07_derive_field	door	<inner::W as std::clone::Clone>::clone; <quiet::K as std::clone::Clone>::clone; door; inner::g; main; start
+p09_derive_bound	door	<inner::W<u8> as std::clone::Clone>::clone; inner::g; main; start
+p09_derive_where	door	<inner::W<u8> as std::clone::Clone>::clone; inner::g; main; start
+p09_derive_field	door	<inner::W as std::clone::Clone>::clone; inner::g; main; start
+p00_derive_own_core_field	door	<W as std::clone::Clone>::clone; door; main; start
+p00_derive_own_core_bound	door	<W<u8> as std::clone::Clone>::clone; door; main; start
+p07_made_macro_rules_of_caller	door	door; main; quiet::run; start
+p07_made_macro_rules_of_caller_in_code	door	door; main; quiet::run; start
+p09_made_macro_rules_of_caller	door	main; quiet::run; start
+p09_made_macro_rules_of_caller_in_code	door	main; quiet::run; start
+p07_made_macro_of_caller	door	main; quiet::run; start
+p07_made_macro_of_caller_tokens	door	main; quiet::run; start
+p09_made_macro_of_caller	door	door; main; quiet::run; start
+p09_made_macro_of_caller_tokens	door	door; main; quiet::run; start
+p07_made_macro_of_package	door	door; main; quiet::run; start
+p07_made_exported_in_package_2021	door	main; quiet::run; start
+p09_made_exported_in_package_2015	door	door; main; quiet::run; start
+p17_cfg_not_test_macro	door	main; start
+p17_cfg_test_macro	door	main; start
+p07_derive_field_in_code	door	<quiet::K as std::clone::Clone>::clone; <start::W as std::clone::Clone>::clone; door; main; start
+p07_derive_field_type_call	door	<W as std::clone::Clone>::clone; <quiet::K as std::clone::Clone>::clone; door; main; mk; start
+p09_derive_field_in_code	door	<start::W as std::clone::Clone>::clone; main; start
+p09_derive_field_type_call	door	<W as std::clone::Clone>::clone; main; start
+p07_derive_path	door	<K as std::default::Default>::default; <W as std::default::Default>::default; door; main; start
+p07_derive_path_in_code	door	<K as std::default::Default>::default; <start::W as std::default::Default>::default; door; main; start
+p09_derive_path	door	<K as std::clone::Clone>::clone; <W as std::clone::Clone>::clone; door; main; start
+p09_derive_path_in_code	door	<K as std::clone::Clone>::clone; <start::W as std::clone::Clone>::clone; door; main; start
+p11_derive_path_2015	door	<K as std::clone::Clone>::clone; <W as std::clone::Clone>::clone; door; main; start
+p11_derive_path_in_code_2015	door	<K as std::clone::Clone>::clone; <start::W as std::clone::Clone>::clone; door; main; start
+p11_derive_path_2021	door	<K as std::clone::Clone>::clone; <W as std::clone::Clone>::clone; door; main; start
+p11_derive_path_in_code_2021	door	<K as std::clone::Clone>::clone; <start::W as std::clone::Clone>::clone; door; main; start
+p09_type_of_an_outside_package	door	m::mk; main; start
+p00_root_glob_use_fn	door	main; start
+p00_root_glob_use_type	door	main; start
+p00_root_glob_signature	door	main; mk; start
+p00_root_glob_colons	door	m::f; main; start
+p00_root_glob_colons_type	door	m::f; main; start
+p00_root_glob_trait	door	m::f; main; start
+p00_root_glob_use_fn_read	door	main; start
+p00_root_glob_use_type_read	door	main; start
+p00_root_glob_signature_read	door	main; mk; start
+p00_root_glob_colons_read	door	m::f; main; start
+p00_root_glob_colons_type_read	door	m::f; main; start
+p00_root_glob_trait_read	door	<u8 as first::help::Tr>::tr; m::f; main; start
+p00_root_glob_use_glob	door	m::f; main; start
+p00_root_glob_use_module	door	m::f; main; start
+p00_root_glob_use_deep	door	m::f; main; start
+p00_root_glob_use_in_block	door	main; start
+p00_root_glob_use_group	door	main; start
+p00_root_glob_by_module	door	m::f; main; start
+p00_root_glob_macro	door	main; start
+p00_root_glob_core	door	main; start
+p00_root_glob_own_library	door	main; start
+p00_root_line_before_glob	door	m::f; main; start
+quiet_p00_root_line_before_glob	-	m::f; main; start
+quiet_p00_root_glob_std	-	main; start
+quiet_p00_root_glob_core_no_std	-	main; start
+p00_root_glob_own_module	door	door; help::run; m::f; main; start
+p00_root_glob_import_exported	door	<mid::U as std::default::Default>::default; f; main; start
+p00_root_glob_import_here	door	f; main; start
+p00_root_glob_import_code	door	main; start
+p00_root_glob_macro_beside_colons	door	main; start
+p00_root_glob_macro_beside_use	door	main; start
+p00_root_glob_macro_beside_in_module	door	a::f; main; start
+p00_root_glob_with_a_feature	door	m::f; main; start
+p00_root_line_with_a_feature	door	m::f; main; start
+quiet_p00_root_line_with_a_feature	-	m::f; main; start
+p00_root_glob_macro_beside_colons_read	door	main; start
+p00_root_glob_macro_beside_use_read	door	main; start
+p00_root_glob_macro_beside_in_module_read	door	a::f; main; start
+p00_root_glob_with_a_feature_read	door	m::f; main; start
+p00_root_line_with_a_feature_read	door	m::f; main; start
+quiet_p00_root_line_with_a_feature_read	-	m::f; main; start
+p00_line_for_tests_before_a_glob_use	door	m::f; main; start
+p00_line_for_tests_before_a_glob_colons	door	m::f; main; start
+p00_line_for_tests_of_another_package_use	door	m::f; main; start
+p00_line_for_tests_of_the_package_use	door	m::f; main; start
+quiet_p00_line_for_tests_of_the_package_use	-	m::f; main; start
+p00_two_lines_of_two_packages_use	door	m::f; main; start
+p00_two_lines_of_two_packages_turned_use	door	m::f; main; start
+p00_line_for_tests_of_another_package_colons	door	m::f; main; start
+p00_line_for_tests_of_the_package_colons	door	m::f; main; start
+quiet_p00_line_for_tests_of_the_package_colons	-	m::f; main; start
+p00_two_lines_of_two_packages_colons	door	m::f; main; start
+p00_two_lines_of_two_packages_turned_colons	door	m::f; main; start
+p00_line_for_tests_of_another_package_path	door	m::f; main; start
+p00_line_for_tests_of_the_package_path	door	m::f; main; start
+quiet_p00_line_for_tests_of_the_package_path	-	m::f; main; start
+p00_two_lines_of_two_packages_path	door	m::f; main; start
+p00_two_lines_of_two_packages_turned_path	door	m::f; main; start
+p00_clone_by_hand_beside_an_open_macro_2015	door	<C<u8> as std::clone::Clone>::clone; door; f; main; start
+p00_clone_by_derive_beside_an_open_macro_2015	door	<Bad as std::clone::Clone>::clone; <C<Bad> as std::clone::Clone>::clone; door; f; main; start
+p00_clone_by_derive_in_a_module_beside_an_open_macro_2015	door	<Bad as std::clone::Clone>::clone; <C<Bad> as std::clone::Clone>::clone; door; m::f; main; start
+p00_clone_by_hand_beside_an_open_macro_2021	door	<C<u8> as std::clone::Clone>::clone; door; f; main; start
+p00_clone_by_derive_beside_an_open_macro_2021	door	<Bad as std::clone::Clone>::clone; <C<Bad> as std::clone::Clone>::clone; door; f; main; start
+p00_clone_by_derive_in_a_module_beside_an_open_macro_2021	door	<Bad as std::clone::Clone>::clone; <C<Bad> as std::clone::Clone>::clone; door; m::f; main; start
+p12_sig_type_inner_unread	door	i::f; main; start
+p12_sig_trait_ref_unread	door	i::f::<u8>; main; start
+p12_sig_field_unread	door	<i::P as std::default::Default>::default; main; start
+p12_impl_header_dot_unread	door	<i::Y as first::help::Tr>::run; i::g::<i::Y>; main; start
+p12_sig_return_unread	door	i::f; main; start
+p12_type_alias_unread	door	i::g; main; start
+p12_member_renamed_unread	door	i::f; main; start
+p12_glob_in_block_unread	door	main; start
+l0_prelude_glob_unread	door	i::f; main; start
+l0_prelude_glob_read	door	first::Option::<u8>::new; first::Option::<u8>::unwrap; i::f; main; start
+l0_sig_type_inner_read	door	<first::help::T as std::default::Default>::default; i::f; main; start
+l0_sig_trait_ref_read	door	<u8 as first::help::Tr>::run; i::f::<u8>; main; start
+l0_sig_field_read	door	<first::help::T as std::default::Default>::default; <i::P as std::default::Default>::default; main; start
+l0_impl_header_dot_read	door	<i::Y as first::help::Tr>::run; i::g::<i::Y>; main; start
+p13_two_globs_fn_unread	door	main; start
+p13_two_globs_type_unread	door	f; main; start
+p13_two_globs_crate_type_unread	door	main; start
+l0_two_globs_fn_read	door	main; start
+l0_two_globs_crate_type_read	door	main; start
+p14_made_item_hides_glob_fn	door	main; start
+p14_made_item_hides_glob_type	door	f; main; start
+l0_made_other_item_beside_glob_fn	door	main; start
+l0_value_beside_glob_unread_return	door	<mid::help::T as std::default::Default>::default; i::f; main; start
+p12_value_beside_glob_read_return	door	<mid::help::T as std::default::Default>::default; i::f; main; start
+p12_two_named_first_unread_return	door	<mid::help::T as std::default::Default>::default; i::f; main; start
+p12_two_named_ours_first_return	door	<mid::help::T as std::default::Default>::default; i::f; main; start
+p12_value_beside_glob_unread_field	door	<i::P as std::default::Default>::default; <mid::help::T as std::default::Default>::default; main; start
+p12_value_beside_glob_read_field	door	<i::P as std::default::Default>::default; <mid::help::T as std::default::Default>::default; main; start
+p12_two_named_first_unread_field	door	<i::P as std::default::Default>::default; <mid::help::T as std::default::Default>::default; main; start
+p12_two_named_ours_first_field	door	<i::P as std::default::Default>::default; <mid::help::T as std::default::Default>::default; main; start
+p12_value_beside_glob_unread_alias	door	<mid::help::T as std::default::Default>::default; g; main; start
+p12_value_beside_glob_read_alias	door	<mid::help::T as std::default::Default>::default; g; main; start
+p12_two_named_first_unread_alias	door	<mid::help::T as std::default::Default>::default; g; main; start
+p12_two_named_ours_first_alias	door	<mid::help::T as std::default::Default>::default; g; main; start
+l0_block_builtin_return	door	holder::<impl K>::get; main; start
+l0_const_builtin_return	door	_::<impl K>::get; main; start
+l0_const_builtin_return_read	door	<first::u8 as std::default::Default>::default; _::<impl K>::get; main; start
+p12_const_builtin_assoc	door	g; main; start
+p12_fn_builtin_assoc	door	g; main; start
+l0_own_value_before_glob_harmless	-	main; start
+l0_own_value_before_glob_door	door	main; start
+l0_own_type_before_glob_harmless	-	<mid::help::T as std::default::Default>::default; i::f; main; start
+l0_type_through_glob_door	door	<mid::help::T as std::default::Default>::default; i::f; main; start
+l0_type_through_glob_harmless	-	<mid::help::T as std::default::Default>::default; i::f; main; start
+l0_value_through_glob_door	door	main; start
+l0_package_beside_glob_fn_door	door	main; start
+l0_package_beside_glob_fn_block	door	main; start
+l0_package_beside_glob_fn_block_unread	door	main; start
+l0_std_module_beside_glob_fn	door	main; start
+l0_builtin_inner_glob_without	door	<ours::u8 as std::default::Default>::default; g; main; start
+l0_builtin_glob_harmless	-	<ours::u8 as std::default::Default>::default; g; main; start

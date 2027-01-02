@@ -4,7 +4,8 @@
 use ploke_core::IdTrait;
 use syn_parser::parser::nodes::{AsAnyNodeId, GraphNode, ImportNode, TypeDefNode};
 use syn_parser::parser::relations::{SyntacticRelation, TypeRelation};
-use syn_parser::resolve::type_resolution_v2::resolve_types_of_trees;
+use syn_parser::resolve::type_resolution_v2::{exports_of_library, resolve_types_of_trees};
+use syn_parser::resolve::unresolved::outside::ExportTo;
 use syn_parser::{GraphAccess, ParserOutput, try_run_phases_and_merge};
 
 fn parse(text: &str) -> ParserOutput {
@@ -365,4 +366,57 @@ fn an_imported_variant_hides_a_glob_struct_of_its_name() {
         None,
         "an error in rustc: `Off` is no type"
     );
+}
+
+/// In edition 2015 a path starts at the root, and a package is there only by `extern crate`. So a name that the root has from a glob
+/// alone is that of the glob, also if Cargo gives a package that name (rustc ran it: `p00_root_glob_*` in
+/// `tests/rustc_reach/fool.txt`).
+#[test]
+fn a_glob_of_the_root_comes_before_a_package_in_edition_2015() {
+    let line = "extern crate dep;";
+    for (edition, head, path, expected) in [
+        ("2015", "", "dep::T", vec!["first::dep::T"]),
+        ("2015", "", "::dep::T", vec!["first::dep::T"]),
+        ("2015", line, "dep::T", vec!["dep::T"]),
+        ("2015", "", "std::T", vec!["std::T"]),
+        ("2015", "", "core::T", vec!["first::core::T"]),
+        ("2015", "#![no_std]", "core::T", vec!["core::T"]),
+        ("2015", "#![no_std]", "std::T", vec!["first::std::T"]),
+        (
+            "2015",
+            "#![cfg_attr(unix, allow(unused))]",
+            "std::T",
+            vec!["std::T"],
+        ),
+        (
+            "2015",
+            "#![cfg_attr(test, no_std)]",
+            "std::T",
+            vec!["first::std::T", "std::T"],
+        ),
+        (
+            "2015",
+            "#![cfg_attr(test, no_std)]",
+            "core::T",
+            vec!["core::T", "first::core::T"],
+        ),
+        ("2021", "", "::dep::T", vec!["dep::T"]),
+        ("2021", "", "::core::T", vec!["core::T"]),
+    ] {
+        let text = format!(
+            "{head} extern crate first; use first::*; pub mod user {{ pub use {path} as Mine; }}"
+        );
+        let output = parse_in(edition, &text);
+        let graph = output.merged_graph.as_ref().expect("a graph");
+        let exports = exports_of_library(graph, &output.module_trees).expect("exports");
+        let names = exports.expect("a library").names;
+        let found = names.into_iter().filter(|export| export.name == "Mine");
+        let found: Vec<_> = found
+            .map(|export| match export.to {
+                ExportTo::Outside(path) => path.join("::"),
+                other => format!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(found, expected, "{edition} {head} {path}");
+    }
 }

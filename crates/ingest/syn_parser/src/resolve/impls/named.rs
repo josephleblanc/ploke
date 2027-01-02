@@ -147,8 +147,8 @@ fn words_of(code: &Code) -> Vec<String> {
         for import in &block.imports {
             let first = import.path.first().map(|word| code.text(*word));
             match import.front {
-                Front::Nothing | Front::Colons => used.extend(first),
-                Front::Crate => crates.extend(first),
+                Front::Nothing | Front::Colons | Front::Root | Front::Scope => used.extend(first),
+                Front::Crate | Front::Packages => crates.extend(first),
             }
             if let Some(name) = import.brings.name()
                 && import.path[..] != [name]
@@ -165,10 +165,10 @@ fn words_of(code: &Code) -> Vec<String> {
         };
         let first = path.names.first().map(|word| code.text(*word));
         match front {
-            Front::Crate => crates.extend(first),
-            Front::Colons => used.extend(first),
-            Front::Nothing if is_long => used.extend(first),
-            Front::Nothing => {}
+            Front::Crate | Front::Packages => crates.extend(first),
+            Front::Colons | Front::Root => used.extend(first),
+            Front::Nothing | Front::Scope if is_long => used.extend(first),
+            Front::Nothing | Front::Scope => {}
         }
     }
     let mut words: HashSet<&str> = used
@@ -211,11 +211,12 @@ pub(super) fn first_words(
     let in_code: HashSet<AnyNodeId> = in_code.map(|id| id.as_any()).collect();
     for node in graph.use_statements() {
         if imports.contains(&node.id.as_any()) && !without.contains(&node.id.as_any()) {
+            let (_, names) = Front::of(&node.source_path);
             // The code has the word of one in its blocks: see `words_of`.
             if !in_code.contains(&node.id.as_any()) {
-                words.extend(node.source_path.first().map(|word| word.to_string()));
+                words.extend(names.first().cloned());
             }
-            if !node.is_glob && node.source_path != [node.visible_name.clone()] {
+            if !node.is_glob && names != [node.visible_name.clone()] {
                 own.insert(&node.visible_name);
             }
         }

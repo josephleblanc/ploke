@@ -404,10 +404,14 @@ impl<'i, 'a> Maker<'i, 'a> {
                 .split("::")
                 .map(str::to_string)
                 .collect();
-            let own = shelf.at(&full).into_iter().find_map(|named| match named {
-                Named::Type(PrimaryNodeId::Trait(id)) => maker.numbers.traits.get(&id).copied(),
-                _ => None,
-            });
+            let own = shelf
+                .at(&full)
+                .named
+                .into_iter()
+                .find_map(|named| match named {
+                    Named::Type(PrimaryNodeId::Trait(id)) => maker.numbers.traits.get(&id).copied(),
+                    _ => None,
+                });
             let own = own.ok_or_else(|| internal(format!("no trait `{path}` in the source")))?;
             maker.of_language.insert(known.trait_named(path), own);
         }

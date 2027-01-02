@@ -480,9 +480,11 @@ fn is_text_of(text: &str, path: &[String]) -> bool {
     let is_name = |c: char| c.is_alphanumeric() || c == '_';
     let mut names = text.split(|c| !is_name(c)).filter(|name| !name.is_empty());
     let path = match Front::of(path) {
-        (Front::Nothing | Front::Colons, path) => path,
         // The text has `$crate` for the name of the library.
         (Front::Crate, path) => path.get(1..).unwrap_or_default(),
+        (Front::Nothing | Front::Colons | Front::Root | Front::Packages | Front::Scope, path) => {
+            path
+        }
     };
     let is_edge = |c: Option<char>| c.is_some_and(|c| is_name(c) || "<>:$!)]}".contains(c));
     is_edge(text.chars().next())

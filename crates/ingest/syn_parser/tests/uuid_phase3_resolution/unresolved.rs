@@ -457,8 +457,10 @@ pub mod below { use super::*;
 }
 pub mod hidden { use super::*; other_crate::make!(); pub fn made(_: std::fmt::Write, _: PathBuf) {} }
 ";
-    for edition in ["2015", "2018", "2021"] {
-        let (graph, tree) = parse(edition, &[("lib.rs", lib)]);
+    // In edition 2015 a package is a name of the root only by such a line.
+    let lines = "extern crate other_crate; extern crate other_crate_b;";
+    for (edition, lines) in [("2015", lines), ("2018", ""), ("2021", "")] {
+        let (graph, tree) = parse(edition, &[("lib.rs", &format!("{lines}{lib}"))]);
         let report = crate::common::type_report(&graph, &tree);
         let mut found: Vec<_> = report
             .unresolved
@@ -479,5 +481,27 @@ pub mod hidden { use super::*; other_crate::make!(); pub fn made(_: std::fmt::Wr
         ];
         let expected = expected.map(|(name, cause, outside)| (name.to_string(), cause, outside));
         assert_eq!(found, expected, "{edition}");
+    }
+}
+
+/// Without `extern crate other_crate_b;` the name is not that of the package in edition 2015: `other_crate` has to have it.
+#[test]
+fn in_edition_2015_a_name_without_a_line_is_that_of_the_glob() {
+    let lib = "extern crate other_crate; use other_crate::*; use other_crate_b::Named; pub fn go(_: Named) {}";
+    for (edition, cause, path) in [
+        ("2015", "glob?", "other_crate::other_crate_b::Named"),
+        ("2018", "other crate", "other_crate_b::Named"),
+    ] {
+        let (graph, tree) = parse(edition, &[("lib.rs", lib)]);
+        let report = crate::common::type_report(&graph, &tree);
+        let [name] = &report.unresolved[..] else {
+            panic!("one name");
+        };
+        let outside: Vec<_> = name.outside.iter().map(|path| path.join("::")).collect();
+        assert_eq!(
+            (name.cause.label(), outside),
+            (cause, vec![path.to_string()]),
+            "{edition}"
+        );
     }
 }

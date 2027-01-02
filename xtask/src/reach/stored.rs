@@ -10,6 +10,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::OnceLock;
 
+use cargo_toml::Edition;
 use cozo::DataValue;
 use itertools::{Either, Itertools};
 use ploke_core::Answer;
@@ -309,6 +310,8 @@ pub fn crates_of(parsed: &ParsedWorkspace) -> Result<Vec<Parsed<'_>>, XtaskError
 pub struct Trees {
     /// The code of each owner.
     by_owner: HashMap<Id, Tree>,
+    /// See [`unsafety::Outside::has_2015`].
+    has_2015: bool,
     /// The names that mean a package that is not ours ([`unsafety::Outside`]). Filled when the rows are there, in [`facts`].
     outside: OnceLock<unsafety::Outside>,
     /// For each item of a trait that is declared here, what a call of it can run where only the trait is known.
@@ -379,7 +382,14 @@ pub fn trees(
         read.extend(in_parallel(group, read_one).map_err(|e| failed("the packages", e))?);
     }
     let read = read.into_iter().collect::<Result<Vec<_>, _>>()?;
-    let mut trees = Trees::default();
+    let mut targets = parsed
+        .crates
+        .iter()
+        .flat_map(|one| &one.crate_context.targets);
+    let mut trees = Trees {
+        has_2015: targets.any(|target| target.edition == Edition::E2015),
+        ..Trees::default()
+    };
     let mut by_number = BTreeMap::new();
     for (at, part, typed) in read {
         trees.by_owner.extend(part);
@@ -405,7 +415,8 @@ const AT_ONCE: usize = 2;
 /// The names that mean a package that is not ours, as the code writes them ([`unsafety::Outside`]). The packages that the build
 /// depends on and the standard library, each under the name that the code has for it, without a dependency that is one of ours
 /// under another name (`fancy = { package = "ours" }`: the row says `package` and, when it is stored, the namespace). After a
-/// leading `::` only an `extern crate .. as name` of ours can put our package behind such a name. Without `::`, a module of ours
+/// leading `::` only an `extern crate .. as name` of ours can put our package behind such a name, and in edition 2015 what is in
+/// the root module. Without `::`, a module of ours
 /// and an import of ours under another name can have it too, so each of those names is taken out. A bare name is outside only if it
 /// is known to be: a macro of `std`, or brought by an import that leads outside, and no macro or other import of ours has it
 /// ([`unsafety::Bare`]). That refuses more than rustc would: a `mod core` in one file makes `core::some_macro!` of another file refused. It never refuses less, which is what
@@ -473,6 +484,7 @@ fn outside(rows: &Rows, graph: &Graph, trees: &Trees) -> Result<unsafety::Outsid
         crates,
         names,
         bare,
+        has_2015: trees.has_2015,
     })
 }
 

@@ -143,6 +143,58 @@ fn a_parameter_has_the_constants_of_its_trait() {
     );
 }
 
+/// A module of `hashbrown` and one of `core` are opened by a glob import in `std`. Where the first can have a `Lamp` of `rayon`,
+/// which is in no record, the record does not say that the one of the second is meant. A macro call that is not expanded would
+/// do the same, but with one a package of `std` is refused.
+#[test]
+fn a_type_is_open_in_the_record_if_another_path_can_have_it() {
+    let open = |first: &str| {
+        let more = [
+            format!("pub mod first {{ {first} }}"),
+            "pub mod second { pub struct Lamp; }".to_string(),
+            "pub mod ours { use hashbrown::first::*; use core::second::*; pub fn go(x: Lamp) {} }"
+                .to_string(),
+        ];
+        let all = PACKAGES.map(|(name, text)| match name {
+            "hashbrown" => (name, format!("{text}\n{}", more[0])),
+            "core" => (name, format!("{text}\n{}", more[1])),
+            "std" => (name, format!("{text}\n{}", more[2])),
+            _ => (name, text.to_string()),
+        });
+        let (_folder, source) = small(&all.each_ref().map(|(name, text)| (*name, &text[..])));
+        let record = record_of(&source);
+        let open = record
+            .open()
+            .iter()
+            .filter(|(what, _)| what.contains("Lamp"));
+        open.map(|(what, _)| what.clone()).collect::<Vec<_>>()
+    };
+    for first in [
+        "",
+        "pub struct Other;",
+        "pub use core::second::*;",
+        "pub use rayon::Other;",
+    ] {
+        assert_eq!(open(first), [""; 0], "{first}");
+    }
+    let (named, by_glob) = ("type core::second::Lamp", "name Lamp (glob?)");
+    for (first, why) in [
+        ("pub use rayon::Lamp;", named),
+        (
+            "pub mod inner { pub use rayon::Lamp; } pub use self::inner::*;",
+            named,
+        ),
+        ("pub use rayon::*;", by_glob),
+        (
+            "pub mod inner { pub use rayon::*; } pub use self::inner::*;",
+            by_glob,
+        ),
+        ("pub use rayon::*; pub use core::second::*;", by_glob),
+    ] {
+        assert_eq!(open(first), [why], "{first}");
+    }
+}
+
 /// What stays open in `std` is a closed list, and none of it gives a type a method.
 #[test]
 fn a_derive_that_only_the_compiler_has_hides_no_method() {

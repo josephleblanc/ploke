@@ -2058,3 +2058,739 @@ trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
 use held::ArrayString; use top::Own; trait H { fn go(&self); } impl H for held::ArrayString<8> { fn go(&self) { door() } } impl H for held::ArrayString<9> { fn go(&self) {} } fn start() { let a: ArrayString<_> = Own.into(); a.go() }
+
+== edition_2021_macro_group
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+held = { path = "held" }
+top = { path = "top" }
+[workspace]
+exclude = ["held", "top"]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- held/src/lib.rs
+pub const MAX: usize = 8;
+--- top/Cargo.toml
+[package]
+name = "top"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- top/src/lib.rs
+#[macro_export] macro_rules! mk { () => { use ::{held::{MAX as M}}; pub fn mk() -> super::A<M> { super::A } } }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct A<const N: usize>; static Z9: A<9> = A; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } }
+#[macro_use] extern crate top; mod held { pub const MAX: usize = 9; }
+mod m { mk! {} }
+fn take(_: &A<{ held::MAX }>) {}
+fn start() { let x = m::mk(); take(&x) }
+
+== edition_2015_macro_group
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "held" }
+top = { path = "top" }
+[workspace]
+exclude = ["held", "top"]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- held/src/lib.rs
+pub const MAX: usize = 7;
+--- top/Cargo.toml
+[package]
+name = "top"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+--- top/src/lib.rs
+#[macro_export] macro_rules! mk { () => { use {held::{MAX as M}}; pub fn mk() -> super::A<M> { super::A } } }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct A<const N: usize>; static Z9: A<9> = A; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } }
+mod held { pub const MAX: usize = 8; }
+mod m { pub mod held { pub const MAX: usize = 9; } top::mk! {} }
+fn take(_: &A<{ m::held::MAX }>) {}
+fn start() { let x = m::mk(); take(&x) }
+
+== edition_2021_macro_field
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+held = { path = "held" }
+top = { path = "top" }
+[workspace]
+exclude = ["held", "top"]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- held/src/lib.rs
+pub const MAX: usize = 8;
+--- top/Cargo.toml
+[package]
+name = "top"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- top/src/lib.rs
+#[macro_export] macro_rules! mk { () => { use ::held::MAX as M; pub struct W { pub a: super::A<M> } pub fn mk() -> W { W { a: super::A } } } }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct A<const N: usize>; static Z9: A<9> = A; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } }
+#[macro_use] extern crate top; mod held { pub const MAX: usize = 9; }
+mod m { mk! {} }
+fn take(_: &A<{ held::MAX }>) {}
+fn start() { let x = m::mk(); take(&x.a) }
+
+== edition_2015_macro_field
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "held" }
+top = { path = "top" }
+[workspace]
+exclude = ["held", "top"]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- held/src/lib.rs
+pub const MAX: usize = 7;
+--- top/Cargo.toml
+[package]
+name = "top"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+--- top/src/lib.rs
+#[macro_export] macro_rules! mk { () => { use held::MAX as M; pub struct W { pub a: super::A<M> } pub fn mk() -> W { W { a: super::A } } } }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct A<const N: usize>; static Z9: A<9> = A; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } }
+mod held { pub const MAX: usize = 8; }
+mod m { pub mod held { pub const MAX: usize = 9; } top::mk! {} }
+fn take(_: &A<{ m::held::MAX }>) {}
+fn start() { let x = m::mk(); take(&x.a) }
+
+== edition_2021_macro_alias
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+held = { path = "held" }
+top = { path = "top" }
+[workspace]
+exclude = ["held", "top"]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- held/src/lib.rs
+pub const MAX: usize = 8;
+--- top/Cargo.toml
+[package]
+name = "top"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- top/src/lib.rs
+#[macro_export] macro_rules! mk { () => { use ::held::MAX as M; pub type T = super::A<M>; pub fn mk() -> T { super::A } } }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct A<const N: usize>; static Z9: A<9> = A; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } }
+#[macro_use] extern crate top; mod held { pub const MAX: usize = 9; }
+mod m { mk! {} }
+fn take(_: &A<{ held::MAX }>) {}
+fn start() { let x = m::mk(); take(&x) }
+
+== edition_2015_macro_alias
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "held" }
+top = { path = "top" }
+[workspace]
+exclude = ["held", "top"]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- held/src/lib.rs
+pub const MAX: usize = 7;
+--- top/Cargo.toml
+[package]
+name = "top"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+--- top/src/lib.rs
+#[macro_export] macro_rules! mk { () => { use held::MAX as M; pub type T = super::A<M>; pub fn mk() -> T { super::A } } }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct A<const N: usize>; static Z9: A<9> = A; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } }
+mod held { pub const MAX: usize = 8; }
+mod m { pub mod held { pub const MAX: usize = 9; } top::mk! {} }
+fn take(_: &A<{ m::held::MAX }>) {}
+fn start() { let x = m::mk(); take(&x) }
+
+== edition_2021_macro_default
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+held = { path = "held" }
+top = { path = "top" }
+[workspace]
+exclude = ["held", "top"]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- held/src/lib.rs
+pub const MAX: usize = 8;
+--- top/Cargo.toml
+[package]
+name = "top"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- top/src/lib.rs
+#[macro_export] macro_rules! mk { () => { use ::held::MAX as M; pub struct B<const N: usize = M> { pub a: super::A<N> } pub fn mk() -> B { B { a: super::A } } } }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct A<const N: usize>; static Z9: A<9> = A; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } }
+#[macro_use] extern crate top; mod held { pub const MAX: usize = 9; }
+mod m { mk! {} }
+fn take(_: &A<{ held::MAX }>) {}
+fn start() { let x = m::mk(); take(&x.a) }
+
+== edition_2015_macro_default
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "held" }
+top = { path = "top" }
+[workspace]
+exclude = ["held", "top"]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- held/src/lib.rs
+pub const MAX: usize = 7;
+--- top/Cargo.toml
+[package]
+name = "top"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+--- top/src/lib.rs
+#[macro_export] macro_rules! mk { () => { use held::MAX as M; pub struct B<const N: usize = M> { pub a: super::A<N> } pub fn mk() -> B { B { a: super::A } } } }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct A<const N: usize>; static Z9: A<9> = A; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } }
+mod held { pub const MAX: usize = 8; }
+mod m { pub mod held { pub const MAX: usize = 9; } top::mk! {} }
+fn take(_: &A<{ m::held::MAX }>) {}
+fn start() { let x = m::mk(); take(&x.a) }
+
+== edition_2021_macro_static
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+held = { path = "held" }
+top = { path = "top" }
+[workspace]
+exclude = ["held", "top"]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- held/src/lib.rs
+pub const MAX: usize = 8;
+--- top/Cargo.toml
+[package]
+name = "top"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- top/src/lib.rs
+#[macro_export] macro_rules! mk { () => { use ::held::MAX as M; pub static S: super::A<M> = super::A; } }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct A<const N: usize>; static Z9: A<9> = A; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } }
+#[macro_use] extern crate top; mod held { pub const MAX: usize = 9; }
+mod m { mk! {} }
+fn take(_: &A<{ held::MAX }>) {}
+fn start() {  take(&m::S) }
+
+== edition_2015_macro_static
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "held" }
+top = { path = "top" }
+[workspace]
+exclude = ["held", "top"]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- held/src/lib.rs
+pub const MAX: usize = 7;
+--- top/Cargo.toml
+[package]
+name = "top"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+--- top/src/lib.rs
+#[macro_export] macro_rules! mk { () => { use held::MAX as M; pub static S: super::A<M> = super::A; } }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct A<const N: usize>; static Z9: A<9> = A; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } }
+mod held { pub const MAX: usize = 8; }
+mod m { pub mod held { pub const MAX: usize = 9; } top::mk! {} }
+fn take(_: &A<{ m::held::MAX }>) {}
+fn start() {  take(&m::S) }
+
+== edition_2021_macro_reexport
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+held = { path = "held" }
+top = { path = "top" }
+[workspace]
+exclude = ["held", "top"]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- held/src/lib.rs
+pub const MAX: usize = 8;
+--- top/Cargo.toml
+[package]
+name = "top"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- top/src/lib.rs
+#[macro_export] macro_rules! mk { () => { pub use ::held::MAX as M; } }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct A<const N: usize>; static Z9: A<9> = A; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } }
+#[macro_use] extern crate top; mod held { pub const MAX: usize = 9; }
+mod m { mk! {} }
+fn take(_: &A<{ held::MAX }>) {}
+fn start() { let x: A<{ m::M }> = A; take(&x) }
+
+== edition_2015_macro_reexport
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "held" }
+top = { path = "top" }
+[workspace]
+exclude = ["held", "top"]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- held/src/lib.rs
+pub const MAX: usize = 7;
+--- top/Cargo.toml
+[package]
+name = "top"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+--- top/src/lib.rs
+#[macro_export] macro_rules! mk { () => { pub use held::MAX as M; } }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct A<const N: usize>; static Z9: A<9> = A; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } }
+mod held { pub const MAX: usize = 8; }
+mod m { pub mod held { pub const MAX: usize = 9; } top::mk! {} }
+fn take(_: &A<{ m::held::MAX }>) {}
+fn start() { let x: A<{ m::M }> = A; take(&x) }
+
+== edition_2021_macro_body_use
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+held = { path = "held" }
+top = { path = "top" }
+[workspace]
+exclude = ["held", "top"]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- held/src/lib.rs
+pub const MAX: usize = 8;
+--- top/Cargo.toml
+[package]
+name = "top"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- top/src/lib.rs
+#[macro_export] macro_rules! mk { ($t:ident) => { { use ::held::MAX as M; let x: A<M> = A; $t(&x) } } }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct A<const N: usize>; static Z9: A<9> = A; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } }
+#[macro_use] extern crate top; mod held { pub const MAX: usize = 9; }
+fn take(_: &A<{ held::MAX }>) {}
+fn start() { mk!(take) }
+
+== edition_2015_macro_body_use
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "held" }
+top = { path = "top" }
+[workspace]
+exclude = ["held", "top"]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- held/src/lib.rs
+pub const MAX: usize = 7;
+--- top/Cargo.toml
+[package]
+name = "top"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+--- top/src/lib.rs
+#[macro_export] macro_rules! mk { ($t:ident) => { { use held::MAX as M; let x: A<M> = A; $t(&x) } } }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct A<const N: usize>; static Z9: A<9> = A; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } }
+mod held { pub const MAX: usize = 8; }
+mod m { use super::A; mod held { pub const MAX: usize = 9; } fn take(_: &A<{ held::MAX }>) {} pub fn go() { top::mk!(take) } }
+fn start() { m::go() }
+
+== edition_2021_macro_body_glob
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+held = { path = "held" }
+top = { path = "top" }
+[workspace]
+exclude = ["held", "top"]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- held/src/lib.rs
+pub const MAX: usize = 8;
+--- top/Cargo.toml
+[package]
+name = "top"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- top/src/lib.rs
+#[macro_export] macro_rules! mk { ($t:ident) => { { use ::held::*; let x: A<MAX> = A; $t(&x) } } }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct A<const N: usize>; static Z9: A<9> = A; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } }
+#[macro_use] extern crate top; mod held { pub const MAX: usize = 9; }
+fn take(_: &A<{ held::MAX }>) {}
+fn start() { mk!(take) }
+
+== edition_2015_macro_body_glob
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "held" }
+top = { path = "top" }
+[workspace]
+exclude = ["held", "top"]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- held/src/lib.rs
+pub const MAX: usize = 7;
+--- top/Cargo.toml
+[package]
+name = "top"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+--- top/src/lib.rs
+#[macro_export] macro_rules! mk { ($t:ident) => { { use held::*; let x: A<MAX> = A; $t(&x) } } }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct A<const N: usize>; static Z9: A<9> = A; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } }
+mod held { pub const MAX: usize = 8; }
+mod m { use super::A; mod held { pub const MAX: usize = 9; } fn take(_: &A<{ held::MAX }>) {} pub fn go() { top::mk!(take) } }
+fn start() { m::go() }
+
+== edition_2021_macro_given_after_colons
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+held = { path = "held" }
+top = { path = "top" }
+[workspace]
+exclude = ["held", "top"]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- held/src/lib.rs
+pub const MAX: usize = 8;
+--- top/Cargo.toml
+[package]
+name = "top"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- top/src/lib.rs
+#[macro_export] macro_rules! mk { ($h:ident) => { use ::$h::MAX as M; pub fn mk() -> super::A<M> { super::A } } }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct A<const N: usize>; static Z9: A<9> = A; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } }
+#[macro_use] extern crate top; mod held { pub const MAX: usize = 9; }
+mod m { mk! { held } }
+fn take(_: &A<{ held::MAX }>) {}
+fn start() { let x = m::mk(); take(&x) }
+
+== quiet_edition_2015_macro_given_after_colons
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "held" }
+top = { path = "top" }
+[workspace]
+exclude = ["held", "top"]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- held/src/lib.rs
+pub const MAX: usize = 8;
+--- top/Cargo.toml
+[package]
+name = "top"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+--- top/src/lib.rs
+#[macro_export] macro_rules! mk { ($h:ident) => { use ::$h::MAX as M; pub fn mk() -> super::A<M> { super::A } } }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct A<const N: usize>; static Z9: A<9> = A; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } }
+mod held { pub const MAX: usize = 9; }
+mod m { top::mk! { held } }
+fn take(_: &A<{ held::MAX }>) {}
+fn start() { let x = m::mk(); take(&x) }
+
+== quiet_edition_2015_same
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+held = { path = "held" }
+top = { path = "top" }
+[workspace]
+exclude = ["held", "top"]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- held/src/lib.rs
+pub const MAX: usize = 8;
+--- top/Cargo.toml
+[package]
+name = "top"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- top/src/lib.rs
+
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct A<const N: usize>; static Z9: A<9> = A; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } }
+mod held { pub const MAX: usize = 9; }
+mod m { use held::MAX as M; pub fn mk() -> ::A<M> { ::A } }
+fn take(_: &A<{ held::MAX }>) {}
+fn start() { let x = m::mk(); take(&x) }
+
+== edition_2015_near_module
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+held = { path = "held" }
+top = { path = "top" }
+[workspace]
+exclude = ["held", "top"]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- held/src/lib.rs
+pub const MAX: usize = 7;
+--- top/Cargo.toml
+[package]
+name = "top"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- top/src/lib.rs
+
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct A<const N: usize>; static Z9: A<9> = A; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &Z9 } }
+mod held { pub const MAX: usize = 8; }
+mod m { use held::MAX as M; pub mod held { pub const MAX: usize = 9; } pub fn mk() -> ::A<M> { ::A } }
+fn take(_: &A<{ m::held::MAX }>) {}
+fn start() { let x = m::mk(); take(&x) }

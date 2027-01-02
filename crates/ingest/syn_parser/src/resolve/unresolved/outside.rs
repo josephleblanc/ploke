@@ -7,7 +7,6 @@
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
 use super::*;
-use crate::parser::code::Front;
 use crate::parser::expand::BUILT_IN;
 
 pub use crate::parser::expand::{Dependency, DependencyKind, PackageSource};
@@ -265,7 +264,7 @@ impl<'a> ModuleNames<'a> {
     }
 
     /// `open` has the imports whose own paths are being followed. `is_use`: it is the path of an import. The order is that of
-    /// [`Self::first_word`].
+    /// [`Self::start_of`].
     fn outside_paths(
         &'a self,
         user: Place<'a>,
@@ -277,55 +276,51 @@ impl<'a> ModuleNames<'a> {
             true => user.asking(AskedBy::Use),
             false => user,
         };
-        let mut place = user;
-        let mut rest = path;
-        let mut is_first = true;
-        let (front, names) = Front::of(path);
-        match front {
-            Front::Nothing => {}
-            Front::Colons => {
-                place = self.at(self.tree.root());
-                rest = names;
-                if !self.tree.paths_from_root()
-                    && let Some((name, inside)) = names.split_first()
-                {
-                    if self.package_perhaps_there(name).is_some() {
-                        return Ok(Vec::new());
-                    }
-                    match self.crate_root(name) {
-                        Some(root) => (place, rest, is_first) = (root, inside, false),
-                        None => return Ok(vec![without_self(names)]),
-                    }
-                }
-            }
-            Front::Crate => {
-                let Some((name, inside)) = names.split_first() else {
+        let Ok(asked) = Asked::new(user, path, is_use) else {
+            return Ok(Vec::new());
+        };
+        let mut rest = asked.names();
+        let mut is_first = match asked.start() {
+            Start::Scope | Start::Root | Start::RootAndPackages => true,
+            Start::Module(_) | Start::Packages | Start::Crate(_) => false,
+        };
+        let mut place = match asked.start() {
+            Start::Scope => user,
+            Start::Module(module) => self.at(module),
+            Start::Root | Start::RootAndPackages => self.at(self.tree.root()),
+            Start::Packages => {
+                let Some((name, inside)) = rest.split_first() else {
                     return Ok(Vec::new());
                 };
-                match self.library_root(name) {
-                    Some(root) => (place, rest, is_first) = (root, inside, false),
-                    None => return Ok(vec![without_self(names)]),
+                if self.package_perhaps_there(name, user).is_some() {
+                    return Ok(Vec::new());
+                }
+                match self.crate_root(name, user) {
+                    Some(root) => {
+                        rest = inside;
+                        root
+                    }
+                    None => {
+                        let line = self.declared_package(name, user);
+                        let package = line.map(|line| line.source_path());
+                        let package = package.unwrap_or(std::slice::from_ref(name));
+                        return Ok(vec![[package, &without_self(inside)].concat()]);
+                    }
                 }
             }
-        }
-        while let [keyword, after @ ..] = rest
-            && matches!(keyword.as_str(), "crate" | "self" | "super")
-        {
-            is_first = false;
-            place = match keyword.as_str() {
-                "crate" => self.at(self.tree.root()),
-                "super" => match self.tree.get_parent_module_id(place.module) {
-                    Some(parent) => self.at(parent),
-                    None => return Ok(Vec::new()),
-                },
-                _ => self.at(place.module),
-            };
-            rest = after;
-        }
+            Start::Crate(name) => match self.library_root(name) {
+                Some(root) => root,
+                None => {
+                    return Ok(vec![
+                        [&[name.to_string()], &without_self(rest)[..]].concat(),
+                    ]);
+                }
+            },
+        };
 
         while let [name, after @ ..] = rest {
             place = place.definition();
-            let user = user.at_name(path.len() - rest.len());
+            let user = asked.user_at(user, path.len() - rest.len());
             let is_last = after.iter().all(|name| name == "self");
             let namespaces = match is_last {
                 true => namespaces,
@@ -363,26 +358,21 @@ impl<'a> ModuleNames<'a> {
                 return Ok(found);
             }
             let is_first = std::mem::take(&mut is_first);
-            if found.is_empty() && is_first && self.package_perhaps_there(name).is_some() {
+            if found.is_empty() && is_first && self.package_perhaps_there(name, user).is_some() {
                 return Ok(Vec::new());
             }
             let mut packages = Vec::new();
-            let root = self.crate_root(name).filter(|_| is_first);
+            let mut root = self.crate_root(name, user).filter(|_| is_first);
             if found.is_empty() && is_first && root.is_none() {
-                let declared = self.at(self.tree.root()).named(name, user);
-                let mut declared = declared.filter_map(|id| match id {
-                    PrimaryNodeId::Import(id) => self.import(id),
-                    _ => None,
-                });
-                // Known in the whole package, as in rustc.
-                if let Some(line) = declared.find(|import| import.is_extern_crate()) {
+                if let Some(line) = self.declared_package(name, user) {
                     packages.push(line.source_path().to_vec());
                 } else if self.is_crate_name(name) {
                     packages.push(vec![name.clone()]);
                 }
             }
             let is_package = root.is_some() || !packages.is_empty();
-            if found.is_empty() && !(is_use && is_package) {
+            let can_be_of_glob = is_first && self.can_be_of_glob(&asked, user);
+            if found.is_empty() && (can_be_of_glob || !(is_use && is_package)) {
                 let mut globs = Vec::new();
                 let mut ways = Ways::new(FxHashSet::default());
                 if !self.outside_globs(place, &[user], &mut ways, open, &mut globs)? {
@@ -392,6 +382,11 @@ impl<'a> ModuleNames<'a> {
                     path.push(name.clone());
                     path
                 }));
+                if can_be_of_glob && !found.is_empty() && self.root_line(name, user) == RootLine::No
+                {
+                    root = None;
+                    packages.clear();
+                }
                 // Without such a name in a glob import, it is that of the prelude.
                 let is_value = is_last
                     && namespaces.contains(&Namespace::Value)
@@ -465,20 +460,8 @@ impl<'a> ModuleNames<'a> {
         if import.is_extern_crate() {
             return Ok(vec![import.source_path().to_vec()]);
         }
-        let base = self.base_of(*home, import);
-        self.outside_paths(base, (import.source_path(), true), &Namespace::ALL, open)
-    }
-
-    /// Where the path of `import`, written in `module`, starts to be looked up.
-    pub(in crate::resolve) fn base_of(
-        &'a self,
-        module: ModuleNodeId,
-        import: &ImportNode,
-    ) -> Place<'a> {
-        match self.tree.paths_from_root() {
-            true => self.at(self.tree.import_base(module, import)),
-            false => self.around(import.id.into(), module),
-        }
+        let user = self.around(id.into(), *home);
+        self.outside_paths(user, (import.source_path(), true), &Namespace::ALL, open)
     }
 
     /// The modules of other packages of which a glob import brings `user` names in `place`, or in what is around that block. `None`
