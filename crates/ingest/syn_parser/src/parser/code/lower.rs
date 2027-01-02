@@ -20,7 +20,7 @@ use crate::parser::visitor::supported_syntax::known_foreign_item;
 
 mod made;
 pub(in crate::parser) use made::{
-    BlockImport, InnerStep, Link, LinkKind, MadeItem, Mark, OpenCall, OpenCode,
+    BlockImport, EXTERN_CRATE, InnerStep, Link, LinkKind, MadeItem, Mark, OpenCall, OpenCode,
 };
 use made::{Made, Stands};
 pub(in crate::parser) use made::{OpenMaker, OpenMakers};

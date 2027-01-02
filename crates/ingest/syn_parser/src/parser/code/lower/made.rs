@@ -132,7 +132,7 @@ pub(in crate::parser) enum LinkKind {
     /// `{ .. }`, whose imports hold in all of it.
     Block {
         imports: Vec<BlockImport>,
-        /// The names of modules and packages that it declares.
+        /// The names of modules that it declares, and those of packages that not each build has.
         modules: Vec<String>,
     },
     /// A call that is a statement, by its number. A macro that it defines holds from here on.
@@ -143,9 +143,12 @@ pub(in crate::parser) enum LinkKind {
     Unknown,
 }
 
+/// The start of a path whose next name is that of a package, whatever the modules of this one have. No name can be this.
+pub(in crate::parser) const EXTERN_CRATE: &str = "extern crate";
+
 #[derive(Debug, Clone)]
 pub(in crate::parser) struct BlockImport {
-    /// Starts with an empty name for `::a`.
+    /// Starts with an empty name for `::a`, and with [`EXTERN_CRATE`] for `extern crate a`.
     pub(in crate::parser) path: Vec<String>,
     /// `None` for `*`.
     pub(in crate::parser) name: Option<String>,
@@ -324,7 +327,16 @@ impl<'a> Lowering<'a> {
                 syn::Stmt::Item(syn::Item::Mod(own)) => modules.push(own.ident.to_string()),
                 syn::Stmt::Item(syn::Item::ExternCrate(own)) => {
                     let name = own.rename.as_ref().map_or(&own.ident, |(_, name)| name);
-                    modules.push(name.to_string());
+                    let has_cfg = |one: &syn::Attribute| {
+                        one.path().is_ident("cfg") || one.path().is_ident("cfg_attr")
+                    };
+                    match own.attrs.iter().any(has_cfg) {
+                        true => modules.push(name.to_string()),
+                        false => imports.push(BlockImport {
+                            path: vec![EXTERN_CRATE.to_string(), own.ident.to_string()],
+                            name: Some(name.to_string()),
+                        }),
+                    }
                 }
                 _ => {}
             }

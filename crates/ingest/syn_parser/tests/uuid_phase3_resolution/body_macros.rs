@@ -644,3 +644,103 @@ fn ask(x: Lamp, y: &dyn Glow) { helper(); Lamp::new(); }";
     assert_eq!(answers(&|_| ()), open(gap));
     assert_eq!(answers(&pin("stable")), open(gap));
 }
+
+/// `extern crate one as other;` in a block is the package of this name, also where the root calls another one so. Cargo judges
+/// that all of it can be built, and so which of the two each macro is of: what the other one makes has another type.
+#[test]
+fn a_package_that_a_block_names_has_its_macros() {
+    let same = "\
+extern crate two as one;
+#[macro_export] macro_rules! own { () => { std::mem::align_of::<u8>() }; }
+fn a() -> usize { extern crate one as _d; _d::nothing!(); _d::pick!() }
+fn b() -> usize { extern crate one as _d; { _d::deep::pick!() } }
+fn c() -> usize { extern crate self as me; me::own!() }
+fn d() -> () { one::pick!() }
+fn e() -> usize { extern crate one; one::pick!() }
+fn f() -> () { { extern crate one as _d; } extern crate two as _d; _d::pick!() }
+";
+    let by_use = "\
+fn g() -> usize { extern crate one as _d; use _d::pick as own_pick; own_pick!() }
+fn h() -> usize { extern crate one as _d; use _d::*; pick!() }
+";
+    let (size, drop) = ("std::mem::size_of", "std::mem::drop");
+    let wanted = [
+        size,
+        size,
+        "std::mem::align_of",
+        drop,
+        size,
+        drop,
+        size,
+        size,
+    ];
+    for edition in ["2015", "2018", "2021", "2024"] {
+        // The path of a `use` starts at the root in 2015.
+        let text = match edition {
+            "2015" => same.to_string(),
+            _ => format!("{same}{by_use}"),
+        };
+        let add = |folder: &Path| {
+            build_with("1.101.0")(folder);
+            let root = format!(
+                "[package]\nname = \"names\"\nedition = \"{edition}\"\n[dependencies]\n\
+                 one = {{ path = \"one\" }}\ntwo = {{ path = \"two\" }}\n"
+            );
+            let one = "#[macro_export] macro_rules! nothing { () => {}; }\n\
+                #[macro_export] macro_rules! pick { () => { ::std::mem::size_of::<u8>() }; }\n\
+                pub mod deep { pub use crate::pick; }\n";
+            let two = "#[macro_export] macro_rules! pick { () => { std::mem::drop(1) }; }\n";
+            let files = [
+                ("root.toml", &*root),
+                ("one/Cargo.toml", "one 2021\n"),
+                ("one/src/lib.rs", one),
+                ("two/Cargo.toml", "two 2021\n"),
+                ("two/src/lib.rs", two),
+            ];
+            super::dependency_macros::write_files(folder, &files);
+            let judge = tempfile::tempdir().expect("a folder");
+            let output = std::process::Command::new(env!("CARGO"))
+                .args(["check", "--offline", "--target-dir"])
+                .arg(judge.path())
+                .current_dir(folder)
+                .output();
+            let output = output.expect("cargo runs");
+            let errors = String::from_utf8_lossy(&output.stderr);
+            assert!(output.status.success(), "{edition}: {errors}");
+        };
+        let output = parse_with(edition, &text, add);
+        assert_eq!(gaps(&output), [], "{edition}");
+        let found = uses_of_parsed(&output, &text, |kind| kind == UseKind::Call);
+        let made: Vec<_> = found
+            .iter()
+            .filter_map(|line| line.split_once(" Call ").map(|(_, to)| to))
+            .collect();
+        assert_eq!(made, wanted[..made.len()], "{edition}: {found:?}");
+        assert_eq!(made.len(), text.matches("fn ").count(), "{edition}");
+    }
+}
+
+/// Not each build has it, or nobody has the package.
+#[test]
+fn a_package_that_a_block_may_not_have_is_no_answer() {
+    for (text, why) in [
+        (
+            "fn a() { #[cfg(unix)] extern crate std as _d; _d::println!(); }",
+            NotExpanded::Unsure,
+        ),
+        (
+            "fn a() { #[cfg_attr(unix, cfg(test))] extern crate std as _d; _d::println!(); }",
+            NotExpanded::Unsure,
+        ),
+        (
+            "fn a() { extern crate gone as _d; _d::println!(); }",
+            NotExpanded::Package,
+        ),
+        (
+            "fn a() { extern crate std as _d; _d::gone!(); }",
+            NotExpanded::NotFound,
+        ),
+    ] {
+        assert_eq!(gaps(&parse(text)), [why], "{text}");
+    }
+}
