@@ -1,0 +1,192 @@
+Programs in which a constant as an argument of a type decides what runs: `A<8>`, `A<MAX>`, `[u8; N]`. In most of them `G1::go`
+opens the door if the impl for one length is the right one, and else `G2::go` runs, which is for any type. Or a `Deref` from one
+length to another opens it. In those named `quiet_*` nothing opens the door. The design is in section 12 of
+`docs/active/agents/2026-12-27_project-survey/design-outside-signatures.md`. The form is that of `cases.txt`.
+
+== field_length_by_word
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+struct A<const N: usize>; const MAX: usize = 8; struct R<const N: usize>([u8; N]); impl std::ops::Deref for R<8> { type Target = R<9>; fn deref(&self) -> &R<9> { door(); &R([0; 9]) } } fn start() { let x = R([0u8; MAX]); let y: &R<9> = &x; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== field_length_then_deref
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+struct R<const N: usize>([u8; N]); impl std::ops::Deref for R<8> { type Target = R<9>; fn deref(&self) -> &R<9> { door(); &R([0; 9]) } } fn start() { let x = R([0u8; 8]); let y: &R<9> = &x; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== field_length_by_list
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+struct R<const N: usize>([u8; N]); impl std::ops::Deref for R<8> { type Target = R<9>; fn deref(&self) -> &R<9> { door(); &R([0; 9]) } } fn start() { let x = R([0, 0, 0, 0, 0, 0, 0, 0]); let y: &R<9> = &x; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== field_length_named
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct R<const N: usize> { f: [u8; N] } impl std::ops::Deref for R<8> { type Target = R<9>; fn deref(&self) -> &R<9> { door(); &R { f: [0; 9] } } } fn start() { let x = R { f: [0u8; 8] }; let y: &R<9> = &x; }
+
+== field_length_in_enum
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+use std::ops::Deref; enum R<const N: usize> { V([u8; N]) } static R9: R<9> = R::V([0; 9]); impl Deref for R<8> { type Target = R<9>; fn deref(&self) -> &R<9> { door(); &R9 } } fn start() { let x = R::V([0u8; 8]); let y: &R<9> = &x; }
+
+== field_length_then_argument
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct R<const N: usize>([u8; N]); impl std::ops::Deref for R<8> { type Target = R<9>; fn deref(&self) -> &R<9> { door(); &R([0; 9]) } } fn take(_: &R<9>) {} fn start() { let x = R([0u8; 8]); take(&x); }
+
+== field_length_by_two_lets
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct R<const N: usize>([u8; N]); impl std::ops::Deref for R<8> { type Target = R<9>; fn deref(&self) -> &R<9> { door(); &R([0; 9]) } } fn start() { let x = R([0u8; 8]); let y = &x; let z: &R<9> = y; }
+
+== field_length_deref_of_any
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct R<const N: usize>([u8; N]); impl<const N: usize> std::ops::Deref for R<N> { type Target = R<9>; fn deref(&self) -> &R<9> { door(); &R([0; 9]) } } fn start() { let x = R([0u8; 8]); let y: &R<9> = &x; }
+
+== field_length_said_later
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+use std::ops::Deref; struct R<const N: usize>([u8; N]); static R9: R<9> = R([0; 9]); impl Deref for R<8> { type Target = R<9>; fn deref(&self) -> &R<9> { door(); &R9 } } fn mk<const K: usize>() -> [u8; K] { [0; K] } fn same<T>(_: &T, _: &T) {} fn start() { let a = mk(); let x = R(a); same(&x, &R([0u8; 8])); let y: &R<9> = &x; }
+
+== field_length_then_method
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct R<const N: usize>([u8; N]); impl std::ops::Deref for R<8> { type Target = R<9>; fn deref(&self) -> &R<9> { door(); &R([0; 9]) } } impl R<9> { fn go(&self) {} } fn start() { let x = R([0u8; 8]); x.go(); }
+
+== field_length_in_package
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "held" }
+[workspace]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+--- held/src/lib.rs
+pub struct R<const N: usize>(pub [u8; N]);
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct H<const N: usize>(held::R<N>); impl std::ops::Deref for H<8> { type Target = H<9>; fn deref(&self) -> &H<9> { door(); &H(held::R([0; 9])) } } fn start() { let x = H(held::R([0u8; 8])); let y: &H<9> = &x; }
+
+== field_length_beside_type
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct R<T, const N: usize>([T; N]); impl<T> std::ops::Deref for R<T, 8> { type Target = R<u8, 9>; fn deref(&self) -> &R<u8, 9> { door(); &R([0; 9]) } } fn start() { let x = R([1u16; 8]); let y: &R<u8, 9> = &x; }
+
+== field_length_twice
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct R<const N: usize, const M: usize>([u8; N], [u8; M]); impl std::ops::Deref for R<8, 7> { type Target = R<7, 8>; fn deref(&self) -> &R<7, 8> { door(); &R([0; 7], [0; 8]) } } fn start() { let x = R([0u8; 8], [0u8; 7]); let y: &R<7, 8> = &x; }
+
+== field_length_by_pattern
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct R<const N: usize>([u8; N]); impl std::ops::Deref for R<8> { type Target = R<9>; fn deref(&self) -> &R<9> { door(); &R([0; 9]) } } fn of<const N: usize>(a: [u8; N]) -> R<N> { R(a) } fn start() { let R(a) = R([0u8; 8]); let x = of(a); let y: &R<9> = &x; }
+
+== field_length_behind_reference
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct R<'a, const N: usize>(&'a [u8; N]); impl std::ops::Deref for R<'_, 8> { type Target = R<'static, 9>; fn deref(&self) -> &R<'static, 9> { door(); &R(&[0; 9]) } } fn start() { let a = [0u8; 8]; let x = R(&a); let y: &R<9> = &x; }
+
+== field_length_in_closure
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct R<const N: usize>([u8; N]); impl std::ops::Deref for R<8> { type Target = R<9>; fn deref(&self) -> &R<9> { door(); &R([0; 9]) } } fn start() { let f = || R([0u8; 8]); let x = f(); let y: &R<9> = &x; }
+
+== field_length_of_parameter
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct R<const N: usize>([u8; N]); impl<const N: usize> std::ops::Deref for R<N> { type Target = (u8, [u8; N]); fn deref(&self) -> &(u8, [u8; N]) { door(); Box::leak(Box::new((0, self.0))) } } fn f<const K: usize>(a: [u8; K]) { let x = R(a); let y: &(u8, [u8; K]) = &x; } fn start() { f([0u8; 8]) }
+
+== field_length_constructor_as_value
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct R<const N: usize>([u8; N]); impl std::ops::Deref for R<8> { type Target = R<9>; fn deref(&self) -> &R<9> { door(); &R([0; 9]) } } fn start() { let mk = R; let x = mk([0u8; 8]); let y: &R<9> = &x; }
+
+== field_length_in_union
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+union R<const N: usize> { a: [u8; N], b: u8 } impl std::ops::Deref for R<8> { type Target = R<9>; fn deref(&self) -> &R<9> { door(); &R { a: [0; 9] } } } fn start() { let x = R { a: [0u8; 8] }; let y: &R<9> = &x; }
+
+== field_length_of_rest
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+#[derive(Clone, Copy)] struct R<const N: usize> { a: [u8; N], b: u8 } impl std::ops::Deref for R<8> { type Target = R<9>; fn deref(&self) -> &R<9> { door(); &R { a: [0; 9], b: 0 } } } fn start() { let z = R { a: [0u8; 8], b: 1 }; let x = R { b: 2, ..z }; let y: &R<9> = &x; }
+
+== quiet_field_length_same
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct R<const N: usize>([u8; N]); impl std::ops::Deref for R<8> { type Target = R<9>; fn deref(&self) -> &R<9> { door(); &R([0; 9]) } } fn start() { let x = R([0u8; 8]); let y: &R<8> = &x; }
+
+== quiet_field_length_matched
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct R<const N: usize>([u8; N]); impl G1 for R<8> {} fn start() { let x = R([0u8; 8]); let R([_, rest @ ..]) = &x; let y: &[u8] = rest; let _ = y; }

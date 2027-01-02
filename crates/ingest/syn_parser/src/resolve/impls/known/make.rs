@@ -734,6 +734,7 @@ impl<'i, 'a> Maker<'i, 'a> {
         Ok(match value {
             Const::Param(key) => Const::Param(self.param_key(key)?),
             Const::Written(_) => value.clone(),
+            Const::Open(id) => Const::Open(Some(self.open(*id))),
             Const::Var(_) => return Err(internal("a constant of a question in the source")),
         })
     }

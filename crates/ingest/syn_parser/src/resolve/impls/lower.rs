@@ -1273,9 +1273,7 @@ impl<'a> Links<'a> {
             let given = match given.next() {
                 Some(arg) => arg,
                 None if missing == Missing::Open => match param.kind {
-                    GenericParamKind::Const { .. } => {
-                        Some(Arg::Const(Const::Written("_".to_string())))
-                    }
+                    GenericParamKind::Const { .. } => Some(Arg::Const(Const::Open(None))),
                     _ => None,
                 },
                 None => match &param.kind {

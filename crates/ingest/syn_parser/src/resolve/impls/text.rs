@@ -142,7 +142,7 @@ impl Text<'_> {
     fn value(&self, value: &Const) -> String {
         match value {
             Const::Param(key) => self.param(key),
-            Const::Var(_) => "_".to_string(),
+            Const::Var(_) | Const::Open(_) => "_".to_string(),
             // An expression can have names that mean nothing outside of its item.
             Const::Written(_) => value.value().unwrap_or_else(|| "_".to_string()),
         }

@@ -1,0 +1,24 @@
+# Case, whether it runs the door, and the functions of its own packages that rustc compiles into it. Made by
+# `cargo xtask check-reach --programs --ask-rustc`
+field_length_by_word	door	<R<8> as std::ops::Deref>::deref; door; main; start
+field_length_then_deref	door	<R<8> as std::ops::Deref>::deref; door; main; start
+field_length_by_list	door	<R<8> as std::ops::Deref>::deref; door; main; start
+field_length_named	door	<R<8> as std::ops::Deref>::deref; door; main; start
+field_length_in_enum	door	<R<8> as std::ops::Deref>::deref; door; main; start
+field_length_then_argument	door	<R<8> as std::ops::Deref>::deref; door; main; start; take
+field_length_by_two_lets	door	<R<8> as std::ops::Deref>::deref; door; main; start
+field_length_deref_of_any	door	<R<8> as std::ops::Deref>::deref; door; main; start
+field_length_said_later	door	<R<8> as std::ops::Deref>::deref; door; main; mk::<8>; same::<R<8>>; start
+field_length_then_method	door	<R<8> as std::ops::Deref>::deref; R::<9>::go; door; main; start
+field_length_in_package	door	<H<8> as std::ops::Deref>::deref; door; main; start
+field_length_beside_type	door	<R<u16, 8> as std::ops::Deref>::deref; door; main; start
+field_length_twice	door	<R<8, 7> as std::ops::Deref>::deref; door; main; start
+field_length_by_pattern	door	<R<8> as std::ops::Deref>::deref; door; main; of::<8>; start
+field_length_behind_reference	door	<R<'_, 8> as std::ops::Deref>::deref; door; main; start
+field_length_in_closure	door	<R<8> as std::ops::Deref>::deref; door; main; start; start::{closure#0}
+field_length_of_parameter	door	<R<8> as std::ops::Deref>::deref; door; f::<8>; main; start
+field_length_constructor_as_value	door	<R<8> as std::ops::Deref>::deref; R::<8>; door; main; start
+field_length_in_union	door	<R<8> as std::ops::Deref>::deref; door; main; start
+field_length_of_rest	door	<R<8> as std::ops::Deref>::deref; door; main; start
+quiet_field_length_same	-	main; start
+quiet_field_length_matched	-	main; start

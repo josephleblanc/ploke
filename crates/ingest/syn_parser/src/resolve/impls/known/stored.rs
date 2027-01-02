@@ -911,7 +911,7 @@ stored!(enum Ty {
 stored!(struct AssocOf { subject, of_trait, name });
 
 stored!(enum Arg { 0 = Type(ty), 1 = Const(value) });
-stored!(enum Const { 0 = Param(key), 1 = Var(number), 2 = Written(text) });
+stored!(enum Const { 0 = Param(key), 1 = Var(number), 2 = Written(text), 3 = Open(id) });
 stored!(enum Goal { 0 = Has(ty, of_trait), 1 = Equal(of, ty), 2 = Unknown(doubt) });
 stored!(enum Home { 0 = Public(library), 1 = Private(library) });
 stored!(enum Code { 0 = NotRead, 1 = None, 2 = Steps(steps) });

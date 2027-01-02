@@ -333,7 +333,7 @@ impl CallKind {
 pub enum OpenId {
     /// These words in a signature.
     Written(AnyTypeId),
-    /// The hole with this number in the types of one body. The body has its cause.
+    /// The hole with this number in the types of one body, a type or a constant. The body has its cause.
     Code(u32),
     /// One of those in a record, which has the cause. Each place has a number of its own.
     Std(StdId),
@@ -388,6 +388,8 @@ pub enum Const {
     Var(u32),
     /// A number, a name or an expression.
     Written(String),
+    /// Nobody here knows it. As for [`Ty::Open`], it is a `_` without an ID.
+    Open(Option<OpenId>),
 }
 
 /// What a bound or `where` clause asks for.
@@ -503,6 +505,40 @@ impl Ty {
         }
     }
 
+    /// The constants that stand in it, and not in the types in it.
+    pub(super) fn consts(&self) -> Vec<&Const> {
+        fn of_args(args: &[Arg]) -> impl Iterator<Item = &Const> {
+            args.iter().filter_map(|arg| match arg {
+                Arg::Type(_) => None,
+                Arg::Const(value) => Some(value),
+            })
+        }
+        match self {
+            Ty::Item(_, args) | Ty::Outside { args, .. } => of_args(args).collect(),
+            Ty::Code(own) => of_args(&own.args).collect(),
+            Ty::Array(_, length) => vec![length],
+            Ty::Assoc(of) => of_args(&of.of_trait.args).collect(),
+            Ty::Object(goals) | Ty::Opaque(_, goals) => {
+                let args = goals.iter().map(|goal| match goal {
+                    Goal::Has(_, of) => &of.args[..],
+                    Goal::Equal(of, _) => &of.of_trait.args[..],
+                    Goal::Unknown(_) => &[],
+                });
+                args.flat_map(of_args).collect()
+            }
+            Ty::Reference(..)
+            | Ty::Pointer(..)
+            | Ty::Slice(_)
+            | Ty::Tuple(_)
+            | Ty::Function { .. }
+            | Ty::Param(_)
+            | Ty::Var(_)
+            | Ty::Builtin(_)
+            | Ty::Never
+            | Ty::Open(_) => Vec::new(),
+        }
+    }
+
     pub(super) fn has_lives(&self) -> bool {
         self.count_with_lives() > 0
     }
@@ -570,7 +606,7 @@ impl Ty {
         self.rebuild(&Parts {
             ty: &Ty::without_vars,
             value: &|value| match value {
-                Const::Var(_) => Const::Written("_".to_string()),
+                Const::Var(_) => Const::Open(None),
                 value => value.clone(),
             },
             is_same: false,
@@ -641,25 +677,6 @@ impl Ty {
             Ty::Assoc(of) => Ty::Assoc(Box::new(of.rebuild(parts))),
             Ty::Param(_) | Ty::Var(_) | Ty::Builtin(_) | Ty::Never | Ty::Open(_) => self.clone(),
         }
-    }
-
-    /// Says for each hole in the type which one it is. `None` for one without a cause.
-    pub fn each_hole(&self, say: &mut dyn FnMut(Option<OpenId>)) {
-        let is_unknown = |value: &Const| matches!(value, Const::Written(text) if text == "_");
-        self.any(&mut |ty| {
-            match ty {
-                Ty::Open(id) => say(*id),
-                Ty::Array(_, length) if is_unknown(length) => say(None),
-                Ty::Item(_, args) | Ty::Outside { args, .. } => {
-                    let mut args = args.iter();
-                    if args.any(|arg| matches!(arg, Arg::Const(value) if is_unknown(value))) {
-                        say(None);
-                    }
-                }
-                _ => {}
-            }
-            false
-        });
     }
 
     /// The type with what `put` gives for each part of it that it knows. What is put in is not looked at again.
@@ -793,11 +810,24 @@ impl Parts<'_> {
 }
 
 impl Const {
+    /// The one that has this number in the types of one body.
+    pub fn of_code(number: u32) -> Self {
+        Self::Open(Some(OpenId::Code(number)))
+    }
+
+    /// See [`Self::of_code`].
+    pub fn number_in_code(&self) -> Option<u32> {
+        match self {
+            Self::Open(Some(OpenId::Code(number))) => Some(*number),
+            _ => None,
+        }
+    }
+
     pub(super) fn replace(&self, put: PutIn<'_>) -> Const {
         let known = match self {
             Const::Param(key) => put(Leaf::Param(key)),
             Const::Var(var) => put(Leaf::ConstVar(*var)),
-            Const::Written(_) => None,
+            Const::Written(_) | Const::Open(_) => None,
         };
         match known {
             Some(Arg::Const(known)) => known,

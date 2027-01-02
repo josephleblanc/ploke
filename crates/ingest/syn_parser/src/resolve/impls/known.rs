@@ -770,7 +770,7 @@ impl KnownType {
                 break;
             }
             args.push(match param.is_const {
-                true => Arg::Const(Const::Written("_".to_string())),
+                true => Arg::Const(Const::Open(None)),
                 false => Arg::Type(Ty::Open(None)),
             });
         }

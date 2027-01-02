@@ -297,8 +297,8 @@ impl<'a> Typing<'_, 'a, '_> {
 
     fn head_const(&self, at: ConstAt) -> ConstAt {
         let mut at = at;
-        while let Const::Var(number) = self.table.length(at)
-            && let State::Is(Part::Const(known), _) = self.unknowns.all[*number as usize].state
+        while let Some(number) = self.table.length(at).number_in_code()
+            && let State::Is(Part::Const(known), _) = self.unknowns.all[number as usize].state
         {
             at = known;
         }
@@ -329,21 +329,10 @@ impl<'a> Typing<'_, 'a, '_> {
         self.table.tree(ty)
     }
 
-    /// The same with the numbers of unknown constants. Only goals and the types of this module have these.
-    fn whole_tree(&mut self, ty: TyAt) -> Ty {
-        let ty = self.deep(ty);
-        let all = &self.unknowns.all;
-        self.table.tree_with(ty, &|number| {
-            (all[number as usize].kind == VarKind::Const).then_some(Arg::Const(Const::Var(number)))
-        })
-    }
-
     /// `None` if it is not known by now.
     pub(super) fn const_of(&self, at: ConstAt) -> Option<Const> {
-        match self.table.length(self.head_const(at)) {
-            Const::Var(_) => None,
-            value => Some(value.clone()),
-        }
+        let value = self.table.length(self.head_const(at));
+        value.number_in_code().is_none().then(|| value.clone())
     }
 
     /// The unknowns in `ty` that are not known by now.
@@ -443,11 +432,18 @@ impl<'a> Typing<'_, 'a, '_> {
                 self.add_goal(Goal::Equal(of, ty.clone()));
                 Some(Arg::Type(ty))
             }
-            Hole::Const(Const::Written(text)) if text == "_" => {
+            Hole::Const(Const::Open(Some(OpenId::Code(_)))) => None,
+            Hole::Const(Const::Open(None)) => {
                 let number = self.add_by(VarKind::Const, gap);
-                Some(Arg::Const(Const::Var(number)))
+                Some(Arg::Const(Const::of_code(number)))
             }
-            Hole::Type(_) | Hole::Const(_) => None,
+            Hole::Const(Const::Open(Some(_))) => {
+                let number = self.add_withheld(VarKind::Const, TypeGap::Written);
+                Some(Arg::Const(Const::of_code(number)))
+            }
+            Hole::Type(_) | Hole::Const(Const::Param(_) | Const::Var(_) | Const::Written(_)) => {
+                None
+            }
         }
     }
 
@@ -464,7 +460,7 @@ impl<'a> Typing<'_, 'a, '_> {
             }
             Arg::Const(_) => {
                 let number = self.add_unknown(VarKind::Const, TypeGap::Later);
-                Arg::Const(Const::Var(number))
+                Arg::Const(Const::of_code(number))
             }
         });
         let mut values: Vec<_> = values.collect();
@@ -482,8 +478,10 @@ impl<'a> Typing<'_, 'a, '_> {
                             let ty = self.keyed(ty);
                             self.withhold(ty, &gap);
                         }
-                        Arg::Const(Const::Var(number)) => self.withhold_all(&[*number], &gap),
-                        Arg::Const(_) => {}
+                        Arg::Const(value) => {
+                            let number = value.number_in_code();
+                            self.withhold_all(number.as_slice(), &gap);
+                        }
                     }
                 }
             }
@@ -667,8 +665,9 @@ impl<'a> Typing<'_, 'a, '_> {
         if a == b {
             return Same::Yes;
         }
-        match (self.table.length(a).clone(), self.table.length(b).clone()) {
-            (Const::Var(own), Const::Var(other)) => {
+        let (own, other) = (self.table.length(a), self.table.length(b));
+        match (own.number_in_code(), other.number_in_code()) {
+            (Some(own), Some(other)) => {
                 let (left, gone, at) = match self.unknowns.withheld_by(own) {
                     Some(_) => (own, other, a),
                     None => (other, own, b),
@@ -677,16 +676,16 @@ impl<'a> Typing<'_, 'a, '_> {
                 self.set(gone, Part::Const(at));
                 Same::Yes
             }
-            (Const::Var(number), _) => {
+            (Some(number), None) => {
                 self.set(number, Part::Const(b));
                 Same::Yes
             }
-            (_, Const::Var(number)) => {
+            (None, Some(number)) => {
                 self.set(number, Part::Const(a));
                 Same::Yes
             }
             // Of an expression nobody knows the value, and these are equal for rustc.
-            (own, other) => match (own.value(), other.value()) {
+            (None, None) => match (own.value(), other.value()) {
                 (Some(own), Some(other)) if own != other => Same::No,
                 _ => Same::Yes,
             },
@@ -1321,7 +1320,7 @@ impl<'a> Typing<'_, 'a, '_> {
                     self.same_or_fault(own, ty);
                 }
                 Arg::Const(value) => {
-                    let own = self.table.add_const(&Const::Var(number));
+                    let own = self.table.add_const(&Const::of_code(number));
                     let value = self.table.add_const(&value);
                     let _ = self.unify_consts(own, value);
                 }
@@ -1337,13 +1336,12 @@ impl<'a> Typing<'_, 'a, '_> {
         let own = goal.put_in(&|hole| {
             let (number, is_const) = match hole {
                 Hole::Type(ty) => (number_of(ty)?, false),
-                Hole::Const(Const::Var(number)) => (*number, true),
-                Hole::Const(_) => return None,
+                Hole::Const(value) => (value.number_in_code()?, true),
             };
             let own = &all[number as usize];
             // What is withheld gets no number, so that nothing is chosen because of it.
             if self.unknowns.withheld_by(number).is_some() {
-                return is_const.then(|| Arg::Const(Const::Written("_".to_string())));
+                return None;
             }
             let at = question.borrow_mut().number(number, own.kind);
             Some(match is_const {
@@ -1396,8 +1394,7 @@ impl<'a> Typing<'_, 'a, '_> {
         goal.put_in(&|hole| {
             let number = match hole {
                 Hole::Type(ty) => number_of(ty),
-                Hole::Const(Const::Var(number)) => Some(*number),
-                Hole::Const(_) => None,
+                Hole::Const(value) => value.number_in_code(),
             };
             let mut found = found.borrow_mut();
             if let Some(number) = number
@@ -1418,14 +1415,14 @@ impl<'a> Typing<'_, 'a, '_> {
             match hole {
                 Hole::Type(ty) => {
                     let ty = own.table.unknown(number_of(ty)?);
-                    Some(Arg::Type(own.whole_tree(ty)))
+                    Some(Arg::Type(own.tree(ty)))
                 }
-                Hole::Const(value @ Const::Var(_)) => {
+                Hole::Const(value) => {
+                    value.number_in_code()?;
                     let at = own.table.add_const(value);
                     let at = own.head_const(at);
                     Some(Arg::Const(own.table.length(at).clone()))
                 }
-                Hole::Const(_) => None,
             }
         })
     }
@@ -1442,7 +1439,7 @@ impl<'a> Typing<'_, 'a, '_> {
                 }
                 Hole::Const(Const::Var(var)) => {
                     let number = typing.numbered(*var, VarKind::Const, question);
-                    Some(Arg::Const(Const::Var(number)))
+                    Some(Arg::Const(Const::of_code(number)))
                 }
                 // rustc also takes a new unknown for it, and asks again later (`opt_normalize_projection_term`,
                 // `rustc_trait_selection/src/traits/project.rs`).
@@ -1803,10 +1800,12 @@ impl Closing {
             }
             Part::Const(at) => {
                 let at = typing.head_const(at);
-                let is_open = matches!(typing.table.length(at), Const::Var(_));
-                let at = match is_open {
-                    true => typing.table.add_const(&Const::Written("_".to_string())),
-                    false => at,
+                let at = match typing.table.length(at).number_in_code() {
+                    Some(number) => {
+                        let number = self.number(typing, number);
+                        typing.table.add_const(&Const::of_code(number))
+                    }
+                    None => at,
                 };
                 (Part::Const(at), Rules::default())
             }

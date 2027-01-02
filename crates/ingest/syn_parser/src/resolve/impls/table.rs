@@ -199,13 +199,13 @@ impl Types {
     fn arg(&self, part: Part, known: &dyn Fn(u32) -> Option<Arg>) -> Arg {
         match part {
             Part::Type(ty) => Arg::Type(self.tree_with(ty, known)),
-            Part::Const(at) => Arg::Const(match self.length(at) {
-                Const::Var(number) => match known(*number) {
-                    Some(Arg::Const(value)) => value,
-                    _ => Const::Written("_".to_string()),
-                },
-                value => value.clone(),
-            }),
+            Part::Const(at) => {
+                let value = self.length(at);
+                match value.number_in_code().and_then(known) {
+                    Some(Arg::Const(value)) => Arg::Const(value),
+                    _ => Arg::Const(value.clone()),
+                }
+            }
         }
     }
 
@@ -217,9 +217,9 @@ impl Types {
         for part in self.parts(ty).iter() {
             if let Part::Const(value) = part {
                 match self.length(*value) {
-                    Const::Var(number) => say(Some(*number)),
-                    Const::Written(text) if text == "_" => say(None),
-                    _ => {}
+                    Const::Open(Some(OpenId::Code(number))) => say(Some(*number)),
+                    Const::Open(_) => say(None),
+                    Const::Param(_) | Const::Var(_) | Const::Written(_) => {}
                 }
             }
         }

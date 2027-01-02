@@ -296,7 +296,7 @@ impl<'i, 'a> Names<'i, 'a> {
     fn value(&self, value: &Const) -> Shape {
         match value {
             Const::Param(key) => Shape::Named(self.param(key), Vec::new()),
-            Const::Var(_) => Shape::Hole,
+            Const::Var(_) | Const::Open(_) => Shape::Hole,
             Const::Written(text) => {
                 let digits: String = text.chars().filter(|c| *c != '_').collect();
                 let end = digits

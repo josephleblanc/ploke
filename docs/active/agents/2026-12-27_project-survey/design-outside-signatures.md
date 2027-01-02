@@ -293,7 +293,7 @@ An impl about a type or trait that only the form of the tests has stays as it is
 
 ## 12. A constant as an argument (box B4)
 
-2 January 2027. **Nothing of this is built.** "Ran" means rustc 1.101.0 and `check-reach` of `4d9176438`. A **door** is a forbidden function. An **argument** is what stands between `<` and `>`, a **parameter** what the item declares for it.
+2 January 2027. **Step 1 is built, steps 2 to 4 are not.** "Ran" means rustc 1.101.0 and `check-reach` of `4d9176438`. A **door** is a forbidden function. An **argument** is what stands between `<` and `>`, a **parameter** what the item declares for it.
 
 **The question.** `syn` reads one word as an argument, `A<MAX>`, as a type, also if `MAX` is a constant. Two things go wrong today:
 
@@ -335,11 +335,11 @@ fn start() { let x: A<MAX> = A; (&x).go() }       // ran: rustc opens the door, 
 | **b.** In a body, `_` is always an unknown *type* | `arguments`, same file; `unify_args`, `solve.rs` | 3: `A::<_>::go()` and `A::<(_)>::go()` with `impl A<8> { fn go() }` beside a trait with `go`; `mk::<_>([0; 8])` |
 | **c.** In a signature, a word with the name of a const parameter is that parameter, also where a type is needed | `lower_arg`, `impls/lower.rs` | 6: `struct N {} impl<const N: usize> G1 for (W<N>, [u8; N])`, with any name or struct, in a function, in a package |
 | **d.** Digits are compared, not values | `Const::value`, `ty.rs` | 14: `-0` and `0`, also in braces; `255` and `-1` for `i8`, `256` and `0` for `u8`, in hex, in a body, with `type U = i8` |
-| **e.** The unknown of a built type is not the one in its fields | `fields_with`, `bodies/types.rs`, by `Types::tree`, `table.rs` | 8: `struct R<const N: usize>([u8; N]); impl Deref for R<8> { type Target = R<9>; .. }`, `let x = R([0u8; 8]); let y: &R<9> = &x;`; also with a named field, in an enum, through `take(&x)` or a second `let` |
+| **e.** (closed by step 1) The unknown of a built type is not the one in its fields | `fields_with`, `bodies/types.rs`, by `Types::tree`, `table.rs` | 8: `struct R<const N: usize>([u8; N]); impl Deref for R<8> { type Target = R<9>; .. }`, `let x = R([0u8; 8]); let y: &R<9> = &x;`; also with a named field, in an enum, through `take(&x)` or a second `let` |
 | **f.** The same text counts as the same constant | `turned_to`, `types/unwritten.rs`: `from != to` | 1: `a::mk() -> A<MAX>` with `a::MAX = 8`, `b::take(_: &A<MAX>)` with `b::MAX = 9`, and a `Deref` from `A<8>` to `A<9>`: `b::take(&a::mk())` |
 | **g.** In a body, a const parameter wins over a nearer constant | `constant_named` asks for a *type* first, and `param_named` (same file) answers that with a const parameter | 9: `fn f<const N: usize>() { const N: usize = 9; let x: A<N> = A; .. }` with `impl G1 for A<9>` and `f::<8>()`; also with the `const` further down, in an outer block, by `use` or from a macro; in `mk::<N>()`, a closure, an inner function |
 
-**How e happens** (read). `constructor` makes `R<_>` of `R(..)`, and `fresh_part` makes an unknown `k` of that. `fields_with` asks for the fields of the type *without* its numbers, so the field is `[u8; j]` with a new `j`. `[0u8; 8]` says `j`, nobody says `k`, and `&R<9> = &x` makes `k` a 9 without a `deref`. In rustc `j` and `k` are one.
+**How e happened** (read). `constructor` makes `R<_>` of `R(..)`, and `fresh_part` makes an unknown `k` of that. `fields_with` asked for the fields of the type *without* its numbers, so the field was `[u8; j]` with a new `j`. `[0u8; 8]` said `j`, nobody said `k`, and `&R<9> = &x` made `k` a 9 without a `deref`. In rustc `j` and `k` are one.
 
 **A wrong conclusion that a doubt hides.** `unify_consts` in `infer.rs` calls an open constant "the same" as any other, and then *learns from the rest of the type*:
 
@@ -374,7 +374,7 @@ pub enum ParamKind { Type, Const(Option<&'static str>), Unknown }               
 ### Steps
 | | Step | Fails first | Must not change |
 |---|---|---|---|
-| 1 | The fields of a type keep its unknowns: `fields_with` asks with the numbers, as goals do (`numbered_goal`). The solver in `fields_of_own` (`values.rs`) counts from 0, so it has to be given them (`add_vars`) | e | `R::<8>(..)`, `let x: R<8>`, `R(mk())` where only later code says the length |
+| 1 (built) | The unknown constants of a body are `Const::Open` with `OpenId::Code`, as its unknown types are `Ty::Open`. Before, they were `Const::Var`, which is the word for an unknown of a *question*, and each way out of a body had to change them into the text `_`. Now a type keeps them wherever it goes, and its fields have them too. Nothing is asked with numbers, and the solver in `fields_of_own` (`values.rs`) cannot mistake them for its own | e | `R::<8>(..)`, `let x: R<8>`, `R(mk())` where only later code says the length |
 | 2 | `Const`, `ConstValue` and `WrittenArg::for_param`, in all places above. **One piece:** a value in a body needs the type of the parameter, and only `for_param` has it there. Without the type, either the programs of d that do not fit stay "clear", or any two unequal literals in a body are a doubt | a, b, c, d, f, g. Then, in a package, `impl From<Own> for ArrayString<MAX>`: 3 of 7 calls such as `PathBuf::from("x")` are open today, and 0 if it says `ArrayString<8>` (counted on 2 January, in the study of open calls) | The controls. A value of type `ArrayString<8>` against that impl, `A<{ 4 + 4 }>`, `A<{ O::N }>`, two constants of one name in two modules or functions: a doubt. One own `const` in two signatures, or in a signature and a body: "clear", as today. Impls over a const parameter: found, or a doubt where there is one today |
 | 3 | Rule 5: a doubt in `try_unify` and `tried`. After step 2, as before it each own constant would be a doubt here | The program with `P` has to name `G1::go` | As in step 2. `[u8; LEN]` given to a `&[u8; LEN]`: "clear" |
 | 4 | Measure: `count-calls --packages --causes` and `check-reach --pieces` before and after 1, 2 and 3 | | Each piece that turns "clear" is looked at. `compare-rustc --types`, `--impls`, `--methods`, `--bodies`: 0 wrong |

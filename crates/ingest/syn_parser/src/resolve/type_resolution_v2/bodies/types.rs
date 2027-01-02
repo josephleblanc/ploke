@@ -243,9 +243,12 @@ impl CodeTypes {
             },
             Part::Const(at) => {
                 let value = self.table.length(*at).clone();
-                let is_open = matches!(&value, Const::Written(text) if text == "_");
-                let gaps = is_open.then_some(&TypeGap::Written);
-                Answer::new(Arg::Const(value), gaps.into_iter().collect())
+                let gap = match &value {
+                    Const::Open(Some(OpenId::Code(number))) => Some(&self.gaps[*number as usize]),
+                    Const::Open(_) => Some(&TypeGap::Written),
+                    _ => None,
+                };
+                Answer::new(Arg::Const(value), gap.into_iter().collect())
             }
         });
         args.collect()
@@ -1597,7 +1600,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 self.table.reference(false, bytes)
             }
             Literal::Built(BuiltValue::Bytes) => {
-                let bytes = self.array(self.basic.u8, Const::Written("_".to_string()));
+                let bytes = self.array(self.basic.u8, Const::Open(None));
                 self.table.reference(false, bytes)
             }
             Literal::CText => {

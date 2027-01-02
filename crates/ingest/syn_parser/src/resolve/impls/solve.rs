@@ -304,7 +304,10 @@ pub(super) fn is_same_everywhere(ty: &Ty) -> bool {
         matches!(
             part,
             Ty::Param(_) | Ty::Assoc(_) | Ty::Var(_) | Ty::Open(Some(OpenId::Code(_)))
-        )
+        ) || part
+            .consts()
+            .iter()
+            .any(|value| value.number_in_code().is_some())
     })
 }
 
@@ -387,7 +390,7 @@ impl<'s, 'a> Solver<'s, 'a> {
                 Arg::Type(Ty::Open(None | Some(OpenId::Written(AnyTypeId::Inferred(_))))) => {
                     self.new_var_for(arg)
                 }
-                Arg::Const(Const::Written(text)) if text == "_" => self.new_var_for(arg),
+                Arg::Const(Const::Open(None)) => self.new_var_for(arg),
                 Arg::Type(ty) => Arg::Type(self.open_as_vars(ty)),
                 Arg::Const(_) => arg.clone(),
             });
@@ -402,7 +405,7 @@ impl<'s, 'a> Solver<'s, 'a> {
             Arg::Type(Ty::Open(None | Some(OpenId::Written(AnyTypeId::Inferred(_))))) => {
                 self.new_var_for(arg)
             }
-            Arg::Const(Const::Written(text)) if text == "_" => self.new_var_for(arg),
+            Arg::Const(Const::Open(None)) => self.new_var_for(arg),
             Arg::Type(ty) => Arg::Type(self.open_as_vars(ty)),
             Arg::Const(_) => arg.clone(),
         });
@@ -701,6 +704,11 @@ impl<'s, 'a> Solver<'s, 'a> {
                 self.set(*var, Arg::Const(other.clone()));
                 true
             }
+            (Const::Open(Some(a)), Const::Open(Some(b))) if a == b => true,
+            // Why a body does not know it is told like that of a type.
+            (Const::Open(Some(id @ OpenId::Code(_))), _)
+            | (_, Const::Open(Some(id @ OpenId::Code(_)))) => self.doubt(Doubt::Type(Some(*id))),
+            (Const::Open(_), _) | (_, Const::Open(_)) => self.doubt(Doubt::Consts(a, b)),
             (Const::Param(a), Const::Param(b)) => a == b,
             (Const::Written(_), Const::Written(_)) => match (a.value(), b.value()) {
                 (Some(own), Some(other)) => own == other,
@@ -955,10 +963,13 @@ impl<'s, 'a> Solver<'s, 'a> {
         }
         let is_shared = self.is_general && self.of_vars.is_empty() && {
             !goal.has(&mut |part| !is_same_everywhere(part))
-                && !of_trait
-                    .args
-                    .iter()
-                    .any(|arg| matches!(arg, Arg::Const(Const::Param(_) | Const::Var(_))))
+                && !of_trait.args.iter().any(|arg| match arg {
+                    Arg::Type(_) => false,
+                    Arg::Const(value) => {
+                        matches!(value, Const::Param(_) | Const::Var(_))
+                            || value.number_in_code().is_some()
+                    }
+                })
         };
         if is_shared {
             let settled = self.shared().settled.read().expect("no panic");
@@ -1098,8 +1109,7 @@ impl<'s, 'a> Solver<'s, 'a> {
                 let (var, closed) = match leaf {
                     Leaf::Var(var) => (Arg::Type(Ty::Var(var)), Arg::Type(Ty::Open(None))),
                     Leaf::ConstVar(var) => {
-                        let closed = Const::Written("_".to_string());
-                        (Arg::Const(Const::Var(var)), Arg::Const(closed))
+                        (Arg::Const(Const::Var(var)), Arg::Const(Const::Open(None)))
                     }
                     Leaf::Param(_) => return None,
                 };
