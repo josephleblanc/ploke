@@ -25,6 +25,7 @@ mod members;
 mod methods;
 pub mod reach;
 mod recorded;
+mod rules;
 mod shape;
 mod shapes;
 mod signatures;
@@ -118,6 +119,7 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
         }
         ["--members"] => members::compare(),
         ["--recorded", ref members @ ..] => recorded::compare(members),
+        ["--rules"] => rules::compare(),
         #[cfg(feature = "body_uses")]
         ["--between", ref packages @ ..] => between::compare(packages),
         ["--record-reach"] => reach::record(),
@@ -138,7 +140,7 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
         }
         ["--shapes", ref seeds @ ..] => list_shapes(seeds),
         _ => Err(XtaskError::new(
-            "Usage: cargo xtask [with-std] compare-rustc [--list <name-version> | --signatures [<name-version>...] | --links [<name-version>...] | --bodies [--records] [<name-version>...] | --made [--records] [<name-version>...] | --derived [<name-version>...] | --impls [<name-version>...] | --methods [--records] [<name-version>...] | --inside [--newer] [--seeds 1,2,3] [<name-version>...] | --shapes [--newer] [<seed>...] | --calls [--tests] | --members | --recorded [<member>...] | --between [<member>...] | --std <library> | --types [--records] [<name-version>...] | --record-types [<name-version>...] | --record-reach | --record <name-version>... | --record-bodies [<name-version>...]]",
+            "Usage: cargo xtask [with-std] compare-rustc [--list <name-version> | --signatures [<name-version>...] | --links [<name-version>...] | --bodies [--records] [<name-version>...] | --made [--records] [<name-version>...] | --derived [<name-version>...] | --impls [<name-version>...] | --methods [--records] [<name-version>...] | --inside [--newer] [--seeds 1,2,3] [<name-version>...] | --shapes [--newer] [<seed>...] | --calls [--tests] | --members | --recorded [<member>...] | --rules | --between [<member>...] | --std <library> | --types [--records] [<name-version>...] | --record-types [<name-version>...] | --record-reach | --record <name-version>... | --record-bodies [<name-version>...]]",
         )),
     }
 }
