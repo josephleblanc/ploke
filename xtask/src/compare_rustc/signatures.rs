@@ -341,17 +341,17 @@ pub fn of_assoc_type(
 
 // ---- ploke: from its nodes -----------------------------------------------------------------------
 
-/// The words of `path` as rustc prints them, each with its place in `path`. It has `$crate` without the name of the library, and
-/// says nothing of the edition of a `::`.
+/// The words of `path` as rustc prints them, each with its place in `path`. It has `::` and the name of the library for `$crate`
+/// (`convert_dollar_crate` in `rustc_span/src/symbol.rs`), and says nothing of the edition of a `::`.
 fn words_of_rustc(path: &[String]) -> impl Iterator<Item = (usize, &str)> {
     let front = path
         .first()
         .map_or(Front::Nothing, |word| Front::of_word(word));
     let words = path.iter().map(String::as_str).enumerate();
     words.filter_map(move |(index, word)| match (front, index) {
-        (Front::Root | Front::Packages, 0) => Some((0, "")),
-        (Front::Scope, 0) | (Front::Crate, 1) => None,
-        (Front::Nothing | Front::Colons | Front::Crate, 0) => Some((0, word)),
+        (Front::Root | Front::Packages | Front::Crate, 0) => Some((0, "")),
+        (Front::Scope, 0) => None,
+        (Front::Nothing | Front::Colons, 0) => Some((0, word)),
         (_, index) => Some((index, word)),
     })
 }
@@ -748,7 +748,7 @@ mod tests {
             ("$root::a::b", vec![(0, ""), (1, "a"), (2, "b")]),
             ("$packages::a::b", vec![(0, ""), (1, "a"), (2, "b")]),
             ("$scope::a::b", vec![(1, "a"), (2, "b")]),
-            ("$crate::a::b", vec![(0, "$crate"), (2, "b")]),
+            ("$crate::a::b", vec![(0, ""), (1, "a"), (2, "b")]),
         ] {
             let path: Vec<_> = path.split("::").map(str::to_string).collect();
             assert_eq!(words_of_rustc(&path).collect::<Vec<_>>(), words, "{path:?}");
