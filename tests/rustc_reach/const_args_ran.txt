@@ -137,3 +137,16 @@ line_in_length	door	<W<[u8; 7]> as std::ops::Deref>::deref; door; f; main; start
 line_in_trait	door	<A<1> as T<{ line!() as usize }>>::go; door; main; start
 line_by_macro	door	<A<8> as std::ops::Deref>::deref; door; main; start
 dollar_crate_of_two_packages	door	<A<8> as std::ops::Deref>::deref; door; main; start
+learned_from_a_word	door	<P<8, i32> as std::ops::Deref>::deref; <i32 as G1>::go; door; main; start
+learned_from_a_package_word	door	<P<8, i32> as std::ops::Deref>::deref; <i32 as G1>::go; door; main; start
+learned_by_deref	door	<P<8, u8> as std::ops::Deref>::deref; <i32 as H>::go; door; main; start
+learned_by_deref_from_sum	door	<P<8, u8> as std::ops::Deref>::deref; <i32 as H>::go; door; main; start
+learned_in_an_argument	door	<P<8, u8> as std::ops::Deref>::deref; <i32 as H>::go; door; f::<i32>; main; start
+learned_in_a_field	door	<P<8, u8> as std::ops::Deref>::deref; <i32 as H>::go; door; main; start
+learned_in_a_return	door	<P<8, u8> as std::ops::Deref>::deref; <i32 as H>::go; door; f::<u8>; main; start
+learned_beside_a_length	door	<L<([u8; 1], [u8; 8])> as std::ops::Deref>::deref; <i32 as H>::go; door; main; start
+learned_beside_a_parameter	door	<P<8, u8> as std::ops::Deref>::deref; <i32 as H>::go; door; f::<8>; main; start
+quiet_learned_from_the_same_word	-	f; main; start
+quiet_learned_from_a_value	-	<u8 as H>::go; main; start
+quiet_learned_from_an_item	-	<u8 as H>::go; main; start
+quiet_learned_from_two_equal_words	-	<u8 as H>::go; main; start

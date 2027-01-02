@@ -1803,3 +1803,122 @@ trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
 struct A<const N: usize>; impl std::ops::Deref for A<8> { type Target = A<9>; fn deref(&self) -> &A<9> { door(); &A } } top::mk!(A); fn start() { let s = S { a: A, b: A }; let mut r = &s.b; r = &s.a; }
+
+== learned_from_a_word
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+struct P<const N: usize, T>(T); static P9: P<9, u8> = P(1); impl G1 for i32 {} impl<T> std::ops::Deref for P<8, T> { type Target = P<9, u8>; fn deref(&self) -> &P<9, u8> { &P9 } } const MAX: usize = 8; fn start() { let x: P<MAX, _> = P(1); let y: &P<9, u8> = &x; let v = x.0; (&v).go() }
+
+== learned_from_a_package_word
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "held" }
+[workspace]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+--- held/src/lib.rs
+pub const MAX: usize = 8; pub const NINE: usize = 9; pub struct B<const N: usize>; pub fn mk() -> B<MAX> { B } pub fn nine() -> B<NINE> { B } pub fn take(_: &B<NINE>) {}
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+use held::MAX; struct P<const N: usize, T>(T); static P9: P<9, u8> = P(1); impl G1 for i32 {} impl<T> std::ops::Deref for P<8, T> { type Target = P<9, u8>; fn deref(&self) -> &P<9, u8> { &P9 } } fn start() { let x: P<MAX, _> = P(1); let y: &P<9, u8> = &x; let v = x.0; (&v).go() }
+
+== learned_by_deref
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+trait H { fn go(&self); } impl H for u8 { fn go(&self) {} } impl H for i32 { fn go(&self) { door() } } struct P<const N: usize, V>(V); const MAX: usize = 9; const EIGHT: usize = 8; const ALSO: usize = 8; static Z: P<9, i32> = P(1); impl std::ops::Deref for P<8, u8> { type Target = P<9, i32>; fn deref(&self) -> &P<9, i32> { &Z } } fn start() { let x = P::<8, u8>(1); let y: &P<MAX, _> = &x; let v = y.0; v.go() }
+
+== learned_by_deref_from_sum
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+trait H { fn go(&self); } impl H for u8 { fn go(&self) {} } impl H for i32 { fn go(&self) { door() } } struct P<const N: usize, V>(V); const MAX: usize = 9; const EIGHT: usize = 8; const ALSO: usize = 8; static Z: P<9, i32> = P(1); impl std::ops::Deref for P<8, u8> { type Target = P<9, i32>; fn deref(&self) -> &P<9, i32> { &Z } } fn start() { let x = P::<8, u8>(1); let y: &P<{ 4 + 5 }, _> = &x; let v = y.0; v.go() }
+
+== learned_in_an_argument
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+trait H { fn go(&self); } impl H for u8 { fn go(&self) {} } impl H for i32 { fn go(&self) { door() } } struct P<const N: usize, V>(V); const MAX: usize = 9; const EIGHT: usize = 8; const ALSO: usize = 8; static Z: P<9, i32> = P(1); impl std::ops::Deref for P<8, u8> { type Target = P<9, i32>; fn deref(&self) -> &P<9, i32> { &Z } } fn f<V: H>(p: &P<MAX, V>) { p.0.go() } fn start() { let x = P::<8, u8>(1); f(&x) }
+
+== learned_in_a_field
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+trait H { fn go(&self); } impl H for u8 { fn go(&self) {} } impl H for i32 { fn go(&self) { door() } } struct P<const N: usize, V>(V); const MAX: usize = 9; const EIGHT: usize = 8; const ALSO: usize = 8; static Z: P<9, i32> = P(1); impl std::ops::Deref for P<8, u8> { type Target = P<9, i32>; fn deref(&self) -> &P<9, i32> { &Z } } struct S<'a, V>(&'a P<MAX, V>); fn start() { let x = P::<8, u8>(1); let s = S(&x); s.0.0.go() }
+
+== learned_in_a_return
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+trait H { fn go(&self); } impl H for u8 { fn go(&self) {} } impl H for i32 { fn go(&self) { door() } } struct P<const N: usize, V>(V); const MAX: usize = 9; const EIGHT: usize = 8; const ALSO: usize = 8; static Z: P<9, i32> = P(1); impl std::ops::Deref for P<8, u8> { type Target = P<9, i32>; fn deref(&self) -> &P<9, i32> { &Z } } fn f<'a, V>(x: &'a P<8, u8>) -> &'a P<MAX, i32> { x } fn start() { let x = P::<8, u8>(1); f::<u8>(&x).0.go() }
+
+== learned_beside_a_length
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+trait H { fn go(&self); } impl H for u8 { fn go(&self) {} } impl H for i32 { fn go(&self) { door() } } struct L<T: ?Sized>(T); static Z: L<([i32; 1], [u8; 9])> = L(([1], [0; 9])); const MAX: usize = 9; impl std::ops::Deref for L<([u8; 1], [u8; 8])> { type Target = L<([i32; 1], [u8; 9])>; fn deref(&self) -> &Self::Target { &Z } } fn start() { let x = L(([1u8; 1], [0u8; 8])); let y: &L<([_; 1], [u8; MAX])> = &x; y.0.0[0].go() }
+
+== learned_beside_a_parameter
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+trait H { fn go(&self); } impl H for u8 { fn go(&self) {} } impl H for i32 { fn go(&self) { door() } } struct P<const N: usize, V>(V); const MAX: usize = 9; const EIGHT: usize = 8; const ALSO: usize = 8; static Z: P<9, i32> = P(1); impl std::ops::Deref for P<8, u8> { type Target = P<9, i32>; fn deref(&self) -> &P<9, i32> { &Z } } fn f<const M: usize>() where P<M, u8>: std::ops::Deref<Target = P<9, i32>> { let x = P::<M, u8>(1); let y: &P<MAX, _> = &x; y.0.go() } fn start() { f::<8>() }
+
+== quiet_learned_from_the_same_word
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+trait H { fn go(&self); } impl H for u8 { fn go(&self) {} } impl H for i32 { fn go(&self) { door() } } const LEN: usize = 4; fn f(a: &[u8; LEN]) {} fn start() { let a: [u8; LEN] = [0; LEN]; f(&a); let b: &[u8; LEN] = &a; }
+
+== quiet_learned_from_a_value
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+trait H { fn go(&self); } impl H for u8 { fn go(&self) {} } impl H for i32 { fn go(&self) { door() } } struct P<const N: usize, V>(V); const MAX: usize = 9; const EIGHT: usize = 8; const ALSO: usize = 8; fn start() { let x = P::<8, u8>(1); let y: &P<8, _> = &x; y.0.go() }
+
+== quiet_learned_from_an_item
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+trait H { fn go(&self); } impl H for u8 { fn go(&self) {} } impl H for i32 { fn go(&self) { door() } } struct P<const N: usize, V>(V); const MAX: usize = 9; const EIGHT: usize = 8; const ALSO: usize = 8; fn start() { let x = P::<MAX, u8>(1); let y: &P<MAX, _> = &x; y.0.go() }
+
+== quiet_learned_from_two_equal_words
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+trait H { fn go(&self); } impl H for u8 { fn go(&self) {} } impl H for i32 { fn go(&self) { door() } } struct P<const N: usize, V>(V); const MAX: usize = 9; const EIGHT: usize = 8; const ALSO: usize = 8; fn start() { let x = P::<EIGHT, u8>(1); let y: &P<ALSO, _> = &x; y.0.go() }

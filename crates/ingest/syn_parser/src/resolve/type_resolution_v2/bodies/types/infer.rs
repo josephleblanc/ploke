@@ -696,12 +696,16 @@ impl<'a> Typing<'_, 'a, '_> {
                 self.set(gone, Part::Const(a));
                 Same::Yes
             }
-            // Of an expression nobody knows the value, and these are equal for rustc.
+            // Of an expression nobody knows the value. Where rustc demands that they are equal, they are. Where it only tries,
+            // it can go another way.
             (None, None) => match (own, other) {
                 (Const::Value(own), Const::Value(other)) if own.compare(other) == Some(false) => {
                     Same::No
                 }
-                _ => Same::Yes,
+                _ => match self.unknowns.before.is_some() {
+                    true => Same::Maybe,
+                    false => Same::Yes,
+                },
             },
         }
     }

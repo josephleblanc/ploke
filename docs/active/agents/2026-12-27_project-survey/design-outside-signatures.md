@@ -293,7 +293,7 @@ An impl about a type or trait that only the form of the tests has stays as it is
 
 ## 12. A constant as an argument (box B4)
 
-2 January 2027. **Steps 1 and 2 are built, steps 3 and 4 are not.** "Ran" means rustc 1.101.0 and `check-reach` of `4d9176438`, which is before step 1. A **door** is a forbidden function. An **argument** is what stands between `<` and `>`, a **parameter** what the item declares for it.
+2 January 2027. **Steps 1 to 3 are built, step 4 (the measuring) is not done.** "Ran" means rustc 1.101.0 and `check-reach` of `4d9176438`, which is before step 1. A **door** is a forbidden function. An **argument** is what stands between `<` and `>`, a **parameter** what the item declares for it.
 
 **The question.** `syn` reads one word as an argument, `A<MAX>`, as a type, also if `MAX` is a constant. Two things went wrong:
 
@@ -341,7 +341,7 @@ fn start() { let x: A<MAX> = A; (&x).go() }       // ran: rustc opens the door, 
 
 **How e happened** (read). `constructor` makes `R<_>` of `R(..)`, and `fresh_part` makes an unknown `k` of that. `fields_with` asked for the fields of the type *without* its numbers, so the field was `[u8; j]` with a new `j`. `[0u8; 8]` said `j`, nobody said `k`, and `&R<9> = &x` made `k` a 9 without a `deref`. In rustc `j` and `k` are one.
 
-**A wrong conclusion that a doubt hides** (open until step 3). `unify_consts` in `infer.rs` calls an open constant "the same" as any other, and then *learns from the rest of the type*:
+**A wrong conclusion that a doubt hid** (closed by step 3). `unify_consts` in `infer.rs` called an open constant "the same" as any other, and then *learned from the rest of the type*:
 
 ```rust
 struct P<const N: usize, T>(T);   impl G1 for i32 { .. }   impl<T> Deref for P<8, T> { type Target = P<9, u8>; .. }
@@ -349,7 +349,7 @@ const MAX: usize = 8;
 fn start() { let x: P<MAX, _> = P(1); let y: &P<9, u8> = &x; let v = x.0; (&v).go() }   // ran: the door, `v` is an `i32`
 ```
 
-ploke takes `v` for a `u8` and does not name `G1::go` among what `start` can reach; with `P<MAX, i32>` written, it does. `start` is "can't tell" only because `turned_to` asks `solve.rs` about the `deref`. In 26 programs of this kind that doubt was always there. But it is another question's answer and no protection, hence rule 5. `unify_consts` in `solve.rs` is right about open constants.
+ploke took `v` for a `u8`, so that `go` was surely not the one of `G1`. `start` was "can't tell" only because `turned_to` asks `solve.rs` about the `deref`. In 26 programs of this kind that doubt was always there. But it is another question's answer and no protection, hence rule 5. Now the type of `v` is open, and the call of `go` is open for its own reason (`method`). ploke cannot name `G1::go` there, since nobody knows whether `v` is a `u8` or an `i32`. `unify_consts` in `solve.rs` is right about open constants.
 
 ### Form
 ```rust
@@ -382,7 +382,7 @@ pub enum ParamKind { Type, Const(Option<&'static str>), Unknown }               
 |---|---|---|---|
 | 1 (built) | The unknown constants of a body are `Const::Open` with `OpenId::Code`, as its unknown types are `Ty::Open`. Before, they were `Const::Var`, which is the word for an unknown of a *question*, and each way out of a body had to change them into the text `_`. Now a type keeps them wherever it goes, and its fields have them too. Nothing is asked with numbers, and the solver in `fields_of_own` (`values.rs`) cannot mistake them for its own | e | `R::<8>(..)`, `let x: R<8>`, `R(mk())` where only later code says the length |
 | 2 (built) | `Const`, `ConstValue` and `WrittenArg::for_param`, in all places above. **One piece:** a value in a body needs the type of the parameter, and only `for_param` has it there. Without the type, either the programs of d that do not fit stay "clear", or any two unequal literals in a body are a doubt | a, b, c, d, f, g. Then, in a package, `impl From<Own> for ArrayString<MAX>`: 3 of 7 calls such as `PathBuf::from("x")` are open today, and 0 if it says `ArrayString<8>` (counted on 2 January, in the study of open calls) | The controls. A value of type `ArrayString<8>` against that impl, `A<{ 4 + 4 }>`, `A<{ O::N }>`, two constants of one name in two modules or functions: a doubt. One own `const` in two signatures, or in a signature and a body: "clear", as today. Impls over a const parameter: found, or a doubt where there is one today |
-| 3 | Rule 5: a doubt in `try_unify` and `tried`. After step 2, as before it each own constant would be a doubt here | The program with `P` has to name `G1::go` | As in step 2. `[u8; LEN]` given to a `&[u8; LEN]`: "clear" |
+| 3 (built) | Rule 5: a doubt in `try_unify` and `tried`. After step 2, as before it each own constant would be a doubt here | In the program with `P`, the call of `go` has to be open for its own reason | As in step 2. `[u8; LEN]` given to a `&[u8; LEN]`: "clear" |
 | 4 | Measure: `count-calls --packages --causes` and `check-reach --pieces` before and after 1, 2 and 3 | | Each piece that turns "clear" is looked at. `compare-rustc --types`, `--impls`, `--methods`, `--bodies`: 0 wrong |
 
 The programs go into `tests/rustc_reach/` as a file of their own, those of a step with that step; rustc says again what they run.
