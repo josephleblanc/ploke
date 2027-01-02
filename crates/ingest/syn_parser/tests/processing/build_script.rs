@@ -794,6 +794,55 @@ fn main() {
     );
 }
 
+/// The same for a package that Cargo downloaded: its manifest is found by the sources of a unit. The run of its script has no
+/// sources, and is the unit that this script waits for.
+#[test]
+fn the_script_of_a_downloaded_package_with_links_is_found() {
+    let root = tempfile::tempdir().expect("a folder");
+    let root = root.path().canonicalize().expect("a folder");
+    let dep = root.join("registry/dep-0.1.0");
+    for (path, text) in [
+        (
+            "Cargo.toml",
+            "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = \"2021\"\nlinks = \"dep\"\n",
+        ),
+        (
+            "build.rs",
+            "fn main() { println!(\"cargo:rerun-if-changed=build.rs\"); }\n",
+        ),
+        ("src/lib.rs", "pub fn given() {}\n"),
+        (".cargo-ok", ""),
+        (".cargo-checksum.json", "{\"files\":{}}"),
+    ] {
+        let file = dep.join(path);
+        fs::create_dir_all(file.parent().expect("a folder")).expect("a folder");
+        fs::write(file, text).expect("a file");
+    }
+    let config = format!(
+        "[source.crates-io]\nreplace-with = \"here\"\n[source.here]\ndirectory = \"{}\"\n",
+        root.join("registry").display()
+    );
+    let manifest = format!("{APP}[workspace]\n[dependencies]\ndep = \"0.1\"\n");
+    let script = "fn main() { println!(\"cargo:rerun-if-changed=build.rs\"); }\n";
+    let files = [
+        ("Cargo.toml", &manifest[..]),
+        ("build.rs", script),
+        ("src/lib.rs", ""),
+        (".cargo/config.toml", &config),
+    ];
+    let package = Package::new("2021", &files);
+    package.cargo(&["check", "--offline"]);
+    assert_eq!(doubt(&package.parse("")), None);
+    let output = package.saved("run/stdout");
+    let mut output = output.into_iter();
+    let output = output.find(|file| file.to_string_lossy().contains("build/dep/"));
+    set_time(&output.expect("the output of `dep`"), 5);
+    assert_eq!(
+        doubt(&package.parse("")),
+        Some(ScriptDoubt::DependencyChanged("dep".into()))
+    );
+}
+
 /// The inputs of a script as Cargo reads them (`mtime_recursive` of `src/cargo-util/paths.rs`): a folder by its
 /// newest file and by its own time, a link by its own time and by that of what it points to, and a file that is
 /// not there as changed.

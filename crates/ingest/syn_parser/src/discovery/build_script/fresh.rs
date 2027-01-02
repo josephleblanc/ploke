@@ -1038,7 +1038,7 @@ impl<'a> Question<'a> {
                 // built from.
                 let root = match path {
                     Some(root) => root.clone(),
-                    None => source_of_unit(&unit, self.workspace, self.target)?,
+                    None => self.source_that_made(&unit, name)?,
                 };
                 // The features of the unit say whether an optional dependency of its package is on.
                 let features = unit
@@ -1052,6 +1052,24 @@ impl<'a> Question<'a> {
             }
         }
         None
+    }
+
+    /// [`source_of_unit`] for each kind of unit of the package `name`. The run of a script keeps no list of sources, but
+    /// its record names the script that ran, which has one.
+    fn source_that_made(&mut self, unit: &Unit, name: &str) -> Option<PathBuf> {
+        let (workspace, target) = (self.workspace, self.target);
+        let own = source_of_unit(unit, workspace, target);
+        own.or_else(|| {
+            let (record, file) = unit.any_record().ok()??;
+            if Kind::of(&file) != Kind::Run {
+                return None;
+            }
+            let ran: Vec<u64> = record.deps.iter().map(|(.., number)| *number).collect();
+            let units = self.units_of(name).iter();
+            let mut scripts =
+                units.filter(|one| one.number().is_some_and(|number| ran.contains(&number)));
+            scripts.find_map(|script| source_of_unit(script, workspace, target))
+        })
     }
 
     fn units_of(&mut self, name: &str) -> &[Unit] {
