@@ -1140,7 +1140,7 @@ fn source_of_unit(unit: &Unit, workspace: &Path, target: &Path) -> Option<PathBu
 }
 
 /// Whether a build with `--target` is in the folder of the target: a folder of a target in it, with a profile.
-fn cross_built(target: &Path) -> bool {
+pub(super) fn cross_built(target: &Path) -> bool {
     std::fs::read_dir(target)
         .into_iter()
         .flatten()

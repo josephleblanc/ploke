@@ -17,6 +17,7 @@ use cfg_expr::{Expression, Predicate, TargetPredicate};
 use proc_macro2::{Group, Ident, LexError, TokenStream, TokenTree};
 use serde::{Serialize, Serializer};
 
+use crate::discovery::build_script::Given;
 use crate::discovery::{
     BuildScript, Dependencies, DependencyMap as _, Features, ScriptDoubt, Setting, TargetKind,
     TargetSpec,
@@ -34,6 +35,29 @@ const DEFAULT_TRIPLE: &str = "x86_64-unknown-linux-gnu";
 /// `cargo::rustc-cfg` on to rustc (`build_base_args` in cargo/src/cargo/core/compiler/mod.rs), and rustc only refuses names
 /// of its own (`explicit_builtin_cfgs_in_flags`), of which none is here.
 const TOOL_FLAGS: &[&str] = &["clippy", "doc", "docsrs", "doctest", "miri", "rustfmt"];
+
+/// Names that rustc sets by other flags or by itself and that only an unstable feature lets code ask for (`GATED_CFGS` in
+/// rustc_feature/src/builtin_attrs.rs), as far as [`Predicate`] has no kind of its own for them.
+const GATED_FLAGS: &[&str] = &[
+    "contract_checks",
+    "fmt_debug",
+    "overflow_checks",
+    "relocation_model",
+    "sanitize",
+    "sanitizer_cfi_generalize_pointers",
+    "sanitizer_cfi_normalize_integers",
+    "target_has_atomic_load_store",
+    "target_has_reliable_f128",
+    "target_has_reliable_f128_math",
+    "target_has_reliable_f16",
+    "target_has_reliable_f16_math",
+    "target_has_reliable_f16b",
+    "target_has_threads",
+    "target_object_format",
+    "target_thread_local",
+    "ub_checks",
+    "version",
+];
 
 #[derive(Debug, Clone, thiserror::Error)]
 #[error("unknown target triple `{0}`")]
@@ -95,6 +119,12 @@ pub struct ActiveCfg {
     /// not one of macros: a file does not say here to which target it belongs.
     #[serde(skip)]
     makes_macros: Option<bool>,
+    /// What `--cfg` gives rustc for the package, as far as it is known.
+    #[serde(skip)]
+    given: Arc<[Expression]>,
+    /// Whether that is all. Not if nobody has looked.
+    #[serde(skip)]
+    has_all_given: bool,
 }
 
 /// The conditions that the build script of the package sets.
@@ -198,6 +228,8 @@ impl ActiveCfg {
             std,
             versions,
             makes_macros,
+            given,
+            has_all_given,
         } = self;
         let [features, test_features] =
             [features, test_features].map(|all| all.iter().collect::<BTreeSet<_>>());
@@ -205,7 +237,7 @@ impl ActiveCfg {
         let is_std = std.is_some();
         format!(
             "{features:?}\n{test_features:?}\n{target} {debug_assertions} {has_tests} {is_std} {makes_macros:?}\n\
-             {script:?}\n{versions:?}"
+             {script:?}\n{versions:?}\n{given:?} {has_all_given}"
         )
     }
 
@@ -243,6 +275,8 @@ impl ActiveCfg {
             std: None,
             versions: None,
             makes_macros: Some(false),
+            given: Arc::default(),
+            has_all_given: false,
         })
     }
 
@@ -297,6 +331,28 @@ impl ActiveCfg {
             has_tests: false,
             ..own
         })
+    }
+
+    /// With its tests, as a member of the workspace has them.
+    pub(crate) fn with_tests(self) -> Self {
+        Self {
+            has_tests: true,
+            ..self
+        }
+    }
+
+    /// With what `--cfg` gives rustc for the package. One that cannot be read can be any name.
+    pub(crate) fn with_given(self, given: &Given) -> Self {
+        let read: Vec<_> = given
+            .cfgs
+            .iter()
+            .flat_map(|one| parse_condition(one))
+            .collect();
+        Self {
+            has_all_given: given.is_all && read.len() == given.cfgs.len(),
+            given: read.into(),
+            ..self
+        }
     }
 
     /// With the features that the build around the package turns on.
@@ -412,6 +468,8 @@ impl ActiveCfg {
             std: None,
             versions: None,
             makes_macros: Some(false),
+            given: Arc::default(),
+            has_all_given: false,
         })
     }
 
@@ -434,18 +492,23 @@ impl ActiveCfg {
     }
 
     /// Whether no build has an item with these `cfg` conditions, whatever the build script, the profile and the flags for
-    /// rustc say: only the platform and the features are sure. With `for_others`, the builds are those for others that use
-    /// the package. They never get its tests, but their own tests can ask for more features.
+    /// rustc say: only the platform and the features are sure. Other names are where it is known what the script said and what
+    /// `--cfg` gives ([`Self::with_given`]). With `for_others`, the builds are those for others that use
+    /// the package. They never get its tests, but their own tests can ask for more features. Of a condition that cannot be read
+    /// nobody can say it.
     ///
     /// # Panics
-    /// As [`Self::includes`].
+    /// As [`Self::includes`], in a package of the standard library.
     pub(crate) fn is_never<S: AsRef<str>>(&self, conditions: &[S], for_others: bool) -> bool {
         if self.std.is_some() {
             return !self.includes_without_tests(conditions);
         }
         let is_false = |text: &S, in_tests: bool| {
-            let condition = parse_condition(text.as_ref()).expect("checked by `supported_syntax`");
+            let Ok(condition) = parse_condition(text.as_ref()) else {
+                return false;
+            };
             let holds = condition.eval(|predicate| match predicate {
+                _ if self.is_given(predicate) => Some(true),
                 Predicate::Test if for_others => Some(false),
                 // Others get the library, also for their tests.
                 Predicate::ProcMacro if for_others => self.holds(predicate, false, Unknown::Open),
@@ -459,30 +522,22 @@ impl ActiveCfg {
         builds.all(|in_tests| conditions.iter().any(|text| is_false(text, in_tests)))
     }
 
-    /// Whether a build of the package can have something with this `cfg` condition, whatever the profile says. The build script
-    /// counts by what it said; if nobody knows that, or the condition cannot be read, the answer is yes. That somebody passes
-    /// `--cfg` to rustc by hand is not looked at.
-    ///
-    /// `in_tests`: with the features of its tests. `has_own_tests`: whether `cfg(test)` can hold, as it does only in a member
-    /// of the workspace.
-    pub(crate) fn can_have(&self, condition: &str, in_tests: bool, has_own_tests: bool) -> bool {
-        let Ok(condition) = parse_condition(condition) else {
-            return true;
-        };
-        let holds = condition.eval(|predicate| match predicate {
-            Predicate::Test => (!(in_tests && has_own_tests)).then_some(false),
-            Predicate::DebugAssertions
-            | Predicate::TargetFeature(_)
-            | Predicate::Target(TargetPredicate::Panic(_)) => None,
-            other => self.holds(other, in_tests, Unknown::Open),
-        });
-        holds != Some(false)
+    /// Whether a flag for rustc is known to set it. That can be a feature or a name of the platform too.
+    fn is_given(&self, predicate: &Predicate<'_>) -> bool {
+        self.given
+            .iter()
+            .any(|one| one.predicates().any(|one| one == *predicate))
     }
 
-    /// Whether the answer for this name is the same with every profile and every `--cfg` and `-C` for rustc.
+    /// Whether the answer for this name is the same with every profile and every `-C` for rustc, and with every `--cfg` that is
+    /// possible.
     fn is_sure(&self, predicate: &Predicate<'_>) -> bool {
-        let is_set =
-            |name: &str, value| self.script.has(name, value, false, Unknown::Open) == Some(true);
+        // What is not set is sure only if it is known what else can set it.
+        let is_sure = |name: &str, value| match self.script.has(name, value, false, Unknown::Open) {
+            Some(true) => true,
+            Some(false) => self.has_all_given && !GATED_FLAGS.contains(&name),
+            None => false,
+        };
         match predicate {
             Predicate::Target(TargetPredicate::Panic(_)) => false,
             Predicate::Target(_)
@@ -491,8 +546,8 @@ impl ActiveCfg {
             | Predicate::ProcMacro => true,
             Predicate::DebugAssertions | Predicate::TargetFeature(_) => false,
             Predicate::Flag("true" | "false") => true,
-            Predicate::Flag(name) => is_set(name, None),
-            Predicate::KeyValue { key, val } => is_set(key, Some(*val)),
+            Predicate::Flag(name) => is_sure(name, None),
+            Predicate::KeyValue { key, val } => is_sure(key, Some(*val)),
         }
     }
 
@@ -932,6 +987,53 @@ mod tests {
         assert!(!active.is_in_doubt(&["debug_assertions"]));
         assert!(!active.is_in_doubt(&["test"]));
         assert!(active.is_never(&["all(test, not(debug_assertions))"], true));
+    }
+
+    /// A name is off for sure only if the script and the flags are both known. A flag can turn on a feature as well.
+    #[test]
+    fn a_name_that_neither_the_script_nor_a_flag_sets_is_off() {
+        let manifest = "[features]\nextra = []\nmore = []\n";
+        let given = |cfgs: &[&str]| Given {
+            cfgs: cfgs.iter().map(ToString::to_string).collect(),
+            is_all: true,
+        };
+        let known = active(manifest, false).with_given(&given(&[
+            "here",
+            "kind=\"a\"",
+            "feature=\"extra\"",
+        ]));
+        for text in [
+            "here",
+            "kind = \"a\"",
+            "feature = \"extra\"",
+            "all(unix, here)",
+        ] {
+            assert!(!known.is_never(&[text], false), "{text}");
+            assert!(known.is_never(&[format!("not({text})")], false), "{text}");
+        }
+        for text in [
+            "own",
+            "kind = \"b\"",
+            "kind",
+            "feature = \"more\"",
+            "docsrs",
+        ] {
+            assert!(known.is_never(&[text], false), "{text}");
+        }
+        // What rustc sets by itself, or a profile
+        for text in [
+            "overflow_checks",
+            "sanitize = \"address\"",
+            "not(debug_assertions)",
+            "panic = \"abort\"",
+        ] {
+            assert!(!known.is_never(&[text], false), "{text}");
+        }
+        let unread = active(manifest, false).with_given(&given(&["a b"]));
+        let no_script = active(manifest, true).with_given(&given(&[]));
+        for open in [unread, no_script] {
+            assert!(!open.is_never(&["own"], false));
+        }
     }
 
     #[test]

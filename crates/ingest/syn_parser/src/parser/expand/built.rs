@@ -1,8 +1,8 @@
 //! The text of each package of a build, as the build has it: for a question about what some package does to the whole program,
 //! such as which one gives the linker a name. The graph has no such text, and the records of packages only what others can name.
 //!
-//! Left out is only what no build has on this platform, with these features and with what the build script said
-//! ([`ActiveCfg::can_have`]). Macros are not expanded: what they are given and what they are made of is text like any other. A file
+//! Left out is only what no build has on this platform, with these features and with what the build script and the flags said
+//! ([`ActiveCfg::is_never`]). Macros are not expanded: what they are given and what they are made of is text like any other. A file
 //! that no `mod` or `include!` leads to is not read, and if one of those could not be followed, that is said.
 
 use std::collections::{HashMap, HashSet};
@@ -20,6 +20,7 @@ use super::features::BuiltWith;
 use super::include;
 use super::names::is_standard;
 use super::packages::Packages;
+use crate::discovery::build_script::Given;
 use crate::discovery::{BuildScript, CrateContext, DependencyMap as _, TargetKind, context_with};
 use crate::error::SynParserError;
 use crate::parser::visitor::{ActiveCfg, AskedFeatures, in_parallel, with_texts};
@@ -202,10 +203,13 @@ impl Job<'_> {
 
         let mut needs = context.dependencies.inner_map().iter();
         let needs_cfg_if = needs.any(|(name, spec)| spec.package().unwrap_or(name) == "cfg-if");
+        let given = Given::find(packages.built_in(), &context.name, context.cfg.triple());
+        let cfg = ActiveCfg::clone(&context.cfg).with_given(&given);
         let kept = Kept {
-            cfg: &context.cfg,
-            for_tests: self.for_tests,
-            has_own_tests: self.is_member,
+            cfg: match self.for_tests && self.is_member {
+                true => cfg.with_tests(),
+                false => cfg,
+            },
             knows_cfg_if: needs_cfg_if && !has_own_cfg_if,
         };
         let mut reader = Reader::new(&context, Some(kept));
@@ -314,7 +318,7 @@ impl BuiltText {
 struct Reader<'a> {
     context: &'a CrateContext,
     /// `None` to follow also what the build leaves out.
-    kept: Option<Kept<'a>>,
+    kept: Option<Kept>,
     /// Each file with the places that the modules in it were looked for from.
     seen: HashMap<PathBuf, Vec<Place>>,
     files: Vec<BuiltFile>,
@@ -367,7 +371,7 @@ impl Hints {
 }
 
 impl<'a> Reader<'a> {
-    fn new(context: &'a CrateContext, kept: Option<Kept<'a>>) -> Self {
+    fn new(context: &'a CrateContext, kept: Option<Kept>) -> Self {
         Self {
             context,
             kept,
@@ -436,18 +440,15 @@ impl<'a> Reader<'a> {
 }
 
 /// Takes out what the build leaves out: items, statements, and what a `cfg_attr` adds. A field, an arm or an argument stays.
-struct Kept<'a> {
-    cfg: &'a ActiveCfg,
-    for_tests: bool,
-    has_own_tests: bool,
+struct Kept {
+    cfg: ActiveCfg,
     /// Whether `cfg_if!` is the macro of the package `cfg-if`.
     knows_cfg_if: bool,
 }
 
-impl Kept<'_> {
+impl Kept {
     fn can_have(&self, condition: &str) -> bool {
-        self.cfg
-            .can_have(condition, self.for_tests, self.has_own_tests)
+        !self.cfg.is_never(&[condition], !self.cfg.has_tests())
     }
 
     /// Puts what a `cfg_attr` adds in its place. One that cannot be read stays as it is.
@@ -594,7 +595,7 @@ fn of_statement(statement: &mut syn::Stmt) -> Option<&mut Vec<syn::Attribute>> {
     }
 }
 
-impl VisitMut for Kept<'_> {
+impl VisitMut for Kept {
     fn visit_file_mut(&mut self, file: &mut syn::File) {
         if !self.keeps(&mut file.attrs) {
             file.items.clear();
