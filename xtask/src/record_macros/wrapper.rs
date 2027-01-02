@@ -161,7 +161,7 @@ impl Copy {
         let root = folder.join(place);
         std::fs::write(&root, text.text)?;
         if text.left > 0 {
-            let names = "macros have no recorder, since another macro makes their function";
+            let names = "macros have no recorder, since another macro makes or changes them";
             eprintln!("warning: {}: {} {names}", permitted.label, text.left);
         }
         let root = root.into_os_string().into_string();
@@ -217,6 +217,31 @@ const ENTRIES: [(&str, &str); 3] = [
     ("proc_macro_derive", "derive"),
 ];
 
+/// Where an attribute of a macro goes: to the function that calls the recorder, or to the macro itself.
+enum Place {
+    Outer,
+    Inner,
+    /// Both functions are there or none is.
+    Both,
+}
+
+impl Place {
+    /// `None` for one that can change what the macro makes, so that the recorder would not see all of it.
+    fn of(attribute: &syn::Attribute) -> Option<Self> {
+        let name = attribute.path().segments.last()?.ident.to_string();
+        Some(match name.as_str() {
+            "proc_macro" | "proc_macro_attribute" | "proc_macro_derive" | "doc" => Self::Outer,
+            // `entry_point` in proc-macro-error: it makes an error out of a panic, and passes all else on. With an error the build
+            // fails, and then there is no record.
+            "proc_macro_error" => Self::Outer,
+            "allow" | "cold" | "deny" | "deprecated" | "expect" | "forbid" | "inline"
+            | "must_use" | "track_caller" | "warn" => Self::Inner,
+            "cfg" => Self::Both,
+            _ => return None,
+        })
+    }
+}
+
 /// The text with each macro under another name, and a function with its name in front that calls the recorder.
 fn with_recorder(text: &str, package: &str) -> io::Result<WithRecorder> {
     let file = syn::parse_file(text).map_err(io::Error::other)?;
@@ -235,6 +260,10 @@ fn with_recorder(text: &str, package: &str) -> io::Result<WithRecorder> {
         }) else {
             continue;
         };
+        let places = function.attrs.iter().map(Place::of);
+        let Some(places) = places.collect::<Option<Vec<_>>>() else {
+            continue;
+        };
         known += 1;
         let signature = &function.sig;
         let own = signature.ident.to_string();
@@ -245,22 +274,13 @@ fn with_recorder(text: &str, package: &str) -> io::Result<WithRecorder> {
         };
         let name = name.map_or_else(|| own.clone(), |name| name.to_string());
         let (mut outer, mut inner) = (String::new(), String::new());
-        for attribute in &function.attrs {
-            let is_own = ENTRIES
-                .iter()
-                .any(|(name, _)| attribute.path().is_ident(name));
+        for (attribute, place) in function.attrs.iter().zip(places) {
             let line = format!("{}\n", written(attribute));
-            if is_own || attribute.path().is_ident("doc") {
+            if let Place::Outer | Place::Both = place {
                 outer += &line;
-            } else {
+            }
+            if let Place::Inner | Place::Both = place {
                 inner += &line;
-                // Both are there or none is.
-                if ["cfg", "cfg_attr"]
-                    .iter()
-                    .any(|it| attribute.path().is_ident(it))
-                {
-                    outer += &line;
-                }
             }
         }
         let types = signature.inputs.iter().map(|input| match input {
@@ -292,10 +312,12 @@ fn with_recorder(text: &str, package: &str) -> io::Result<WithRecorder> {
     made += "\n";
     made += RECORDER;
     // Also those in the rules of a macro. In a comment there is no space.
-    let all = quote::quote!(#file)
-        .to_string()
-        .matches("# [proc_macro")
-        .count();
+    let all = quote::quote!(#file).to_string();
+    let of = |(name, _): &(&str, _)| {
+        let ends = ["]", " "].map(|end| all.matches(&format!("# [{name}{end}")).count());
+        ends.iter().sum::<usize>()
+    };
+    let all: usize = ENTRIES.iter().map(of).sum();
     Ok(WithRecorder {
         text: made,
         left: all.saturating_sub(known),
@@ -360,12 +382,26 @@ mod tests {
 
     /// Such a macro runs without a recorder, and its calls stay open. That is said, and not passed over.
     #[test]
-    fn a_macro_that_another_one_makes_is_counted() {
+    fn a_macro_that_another_one_makes_or_changes_is_counted() {
         let text = r#"
             //! `#[proc_macro]` in a comment is none.
             macro_rules! derive { ($n:ident) => { #[proc_macro_derive($n)] pub fn f(i: T) -> T { i } } }
             derive!(Name);
+            #[proc_macro] #[other] pub fn g(i: T) -> T { i }
+            #[cfg_attr(a, other)] #[proc_macro] pub fn h(i: T) -> T { i }
         "#;
-        assert_eq!(made(text).1, 1);
+        let file = syn::parse_file(text).expect("code");
+        let same = quote::quote!(#file).to_string().replace(' ', "");
+        assert_eq!(made(text), (same, 3));
+    }
+
+    /// It refuses to stand on a function that is no macro.
+    #[test]
+    fn what_looks_for_errors_stays_with_the_macro() {
+        let (text, left) = made("#[proc_macro] #[proc_macro_error] pub fn g(i: T) -> T { i }");
+        assert_eq!(left, 0);
+        let start = "#[proc_macro]#[proc_macro_error]pubfng(input0:T)->T{crate::__ploke_recorder";
+        assert!(text.starts_with(start), "{text}");
+        assert!(text.ends_with("fn__ploke_g(i:T)->T{i}"), "{text}");
     }
 }
