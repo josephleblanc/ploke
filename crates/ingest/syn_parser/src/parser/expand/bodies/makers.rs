@@ -43,7 +43,17 @@ impl Body<'_> {
                 others.push(maker);
                 continue;
             };
-            let mut is_known = true;
+            // `derive` itself can be another macro, see `Names::hides_derive`.
+            let (list, start) = &maker.path;
+            let mut is_known = match &list[..] {
+                [_] => {
+                    let list = (&list[..], *start);
+                    let list = self.maker(list, NameKind::Attribute, makers.here, place)?;
+                    matches!(list, Maker::BuiltIn)
+                }
+                // `#[std::prelude::v1::derive(..)]`
+                _ => true,
+            };
             for (path, start) in derives {
                 match self.maker((path, *start), NameKind::Derive, makers.here, place)? {
                     Maker::Unknown => is_known = false,
@@ -92,13 +102,18 @@ impl Body<'_> {
             return Ok(Maker::Unknown);
         }
         match self.meant_by(path, home, kind, here, place) {
+            Ok(Some(Meant::Elsewhere(Elsewhere::DeriveList))) if path == ["derive"] => {
+                Ok(Maker::BuiltIn)
+            }
             Ok(Some(Meant::Elsewhere(found))) => Ok(Maker::of(&found)),
             Ok(Some(Meant::Macro { .. } | Meant::BuiltIn(_))) => Ok(Maker::Unknown),
             Ok(None) => Ok(match (path, kind) {
                 ([name], NameKind::Derive) if BuiltinDerive::from_name(plain(name)).is_some() => {
                     Maker::BuiltIn
                 }
-                (path, NameKind::Attribute) if is_standard_macro(path) => Maker::BuiltIn,
+                (path, NameKind::Attribute) if is_standard_macro(path) || path == ["derive"] => {
+                    Maker::BuiltIn
+                }
                 _ => Maker::Unknown,
             }),
             Err(Stop::Not(_)) => Ok(Maker::Unknown),
@@ -130,7 +145,7 @@ impl Body<'_> {
         let at_path = |path: &[String]| self.asked(path, None, kind, |found, _| Some(found));
         match home {
             Some(_) => self.asked(path, home, kind, |found, _| Some(found)),
-            None => match self.in_blocks(path, here, links, &mut Vec::new(), &at_path)? {
+            None => match self.in_blocks((path, kind), here, links, &mut Vec::new(), &at_path)? {
                 Some(found) => Ok(Some(found)),
                 None => at_path(path),
             },
@@ -159,6 +174,8 @@ impl Maker {
             | Elsewhere::NotOnDisk(_)
             | Elsewhere::Missing(_)
             | Elsewhere::Unreadable { .. }
+            | Elsewhere::BehindUse { .. }
+            | Elsewhere::DeriveList
             | Elsewhere::NotAsked => Self::Unknown,
         }
     }

@@ -26,11 +26,16 @@ type Scope = (ModuleNodeId, Option<BlockKey>);
 fn with_others(here: &TraitsHere, others: &Others<'_, '_>) -> TraitsHere {
     let (known, own) = others.known;
     let path_here = |path: &[String]| known.path_here(own, path);
-    let in_one = here.in_one.as_ref();
+    let more = |some: &Option<Box<TraitsHere>>| {
+        let some = some.as_ref();
+        some.map(|some| Box::new(with_others(some, others)))
+    };
     let mut found = TraitsHere {
         own: here.own.clone(),
-        in_one: in_one.map(|some| Box::new(with_others(some, others))),
-        ..TraitsHere::default()
+        outside: Vec::new(),
+        globs: Vec::new(),
+        in_one: more(&here.in_one),
+        perhaps: more(&here.perhaps),
     };
     for (id, path) in &here.outside {
         let uuid = id.map(|id| AnyNodeId::from(id).uuid());
@@ -136,7 +141,12 @@ impl<'a> Scopes<'a> {
     /// The names from other packages that can be those of traits, by the import that has them.
     pub(super) fn names_outside(&self) -> impl Iterator<Item = (ImportNodeId, &Vec<String>)> {
         let all = self.traits.values();
-        let all = all.flat_map(|here| std::iter::once(here).chain(here.in_one.as_deref()));
+        let all = all.flat_map(|here| {
+            let more = here.in_one.as_deref().into_iter();
+            std::iter::once(here)
+                .chain(more)
+                .chain(here.perhaps.as_deref())
+        });
         all.flat_map(|here| {
             let globs = here.globs.iter().map(|(id, glob)| (*id, &glob.path));
             let outside = here.outside.iter().map(|(id, path)| (*id, path));

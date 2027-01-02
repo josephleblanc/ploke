@@ -1261,3 +1261,130 @@ fn what_cannot_hide_the_prelude() {
         assert_eq!(hidden_by(line), Vec::from_iter(unknown), "{line}");
     }
 }
+
+/// A `use` with the name goes before the prelude without a word, whoever makes the macro that it leads to: no
+/// `AmbiguityKind` of rustc is about that. The programs `use_*` of `tests/rustc_reach/fool.txt` run such a macro.
+#[test]
+fn a_use_that_says_the_name_can_hide_the_prelude() {
+    const NAMES: &str = "{Debug, test, thread_local}";
+    let all = |line: &str| line.replace("NAMES", NAMES);
+    // The three names, without the macros that are not read themselves
+    let hidden_by = |line: &str| {
+        let mut hidden = hidden_by(&all(line));
+        hidden.retain(|name| ["Debug", "test", "thread_local"].contains(&&**name));
+        hidden
+    };
+    for line in [
+        "use mixed::NAMES;",
+        "use mixed::{x as Debug, y as test, z as thread_local};",
+        "use mixed::deep::NAMES;",
+        "use torn::NAMES;",
+        "use scripted::NAMES;",
+        // A module of our own that passes on what it has from there
+        "mod inner { pub use mixed::*; } use inner::NAMES;",
+        "mod inner { pub(crate) use mixed::NAMES; } use self::inner::NAMES;",
+        "mod deep { pub use mixed::*; } mod inner { pub use crate::deep::*; } use inner::NAMES;",
+        "use mixed::{x, y, z}; mod inner { } use self::{x as Debug, y as test, z as thread_local};",
+        // What is not read in the module can make such a `use`.
+        "mod inner { #[derive(mixed::Make)] struct Lid; } use inner::NAMES;",
+        "mod inner { #[mixed::make] struct Lid; } use inner::NAMES;",
+        "mod inner { mixed::make! {} } use inner::NAMES;",
+        "mod inner { use mixed::Clone; #[derive(Clone)] struct Lid; } use inner::NAMES;",
+        "mod inner { use mixed::derive; #[derive(Clone)] struct Lid; } use inner::NAMES;",
+        "mod inner { use mixed::bench; #[bench] fn lid() {} } use inner::NAMES;",
+        "macro_rules! lid { () => { #[derive(mixed::Make)] struct Lid; } }\nmod inner { lid! {} } use inner::NAMES;",
+        "use crate::gone::NAMES;",
+        // The `use` goes before a glob too.
+        "use mixed::NAMES; use plain::*;",
+    ] {
+        assert_eq!(hidden_by(line), ["Debug", "test", "thread_local"], "{line}");
+    }
+    for line in [
+        "use std::{fmt::Debug, thread_local};",
+        // These do not say the name, or bring no macro.
+        "use mixed::{Debug as _, test as other};",
+        "use mixed::thread_local::{self};",
+        "mod inner { use mixed::NAMES; }",
+        // Modules of our own in which all is read
+        "mod inner { pub(crate) struct Lid; } use self::inner::NAMES;",
+        "mod inner { #[derive(Clone)] struct Lid; #[test] fn lid() {} } use inner::NAMES;",
+        "mod inner { use std::clone::Clone; #[derive(Clone)] struct Lid; } use inner::NAMES;",
+        "mod inner { thread_local! {} pub use plain::*; } use inner::NAMES;",
+        "macro_rules! lid { () => { #[derive(Clone)] struct Lid; } }\nmod inner { lid! {} } use inner::NAMES;",
+        "mod one { pub use crate::two::*; } mod two { pub use crate::one::*; } use one::NAMES;",
+        "#[derive(mixed::Make)] struct Lid; mod inner {} use inner::NAMES;",
+    ] {
+        assert_eq!(hidden_by(line), Vec::<String>::new(), "{line}");
+    }
+    // Only one of them
+    assert_eq!(hidden_by("use mixed::test;"), ["test"]);
+    // Read in full, and nothing that it needs has a macro that is not known. rustc refuses a `use` of nothing, so in an item it
+    // is a gap of another kind.
+    assert_eq!(
+        hidden_by("use plain::NAMES;"),
+        ["Debug", "test", "thread_local"]
+    );
+}
+
+/// `derive` is a macro of the prelude too, so every derive below such a `use` can be something else.
+#[test]
+fn a_use_that_says_derive_can_hide_it() {
+    for (line, is_hidden) in [
+        ("use mixed::derive;", true),
+        ("use mixed::x as derive;", true),
+        ("use absent::derive;", true),
+        ("mod inner { pub use mixed::*; } use inner::derive;", true),
+        ("mod inner {} use inner::derive;", false),
+        ("use core::prelude::v1::derive;", false),
+        (
+            "mod inner { pub(crate) use core::prelude::v1::derive; } use inner::*;",
+            false,
+        ),
+        ("use mixed::*;", false),
+        ("use mixed::derive as other;", false),
+        ("mod inner { use mixed::derive; }", false),
+    ] {
+        let wanted: &[&str] = if is_hidden { &["Debug"] } else { &[] };
+        assert_eq!(hidden_by(line), wanted, "{line}");
+    }
+}
+
+/// The cause says which line it is, also if that stands below the call.
+#[test]
+fn the_cause_names_the_use_that_can_hide_the_prelude() {
+    let files = |lib: &str| {
+        parse(&[
+            (
+                "app/Cargo.toml",
+                "app 2021\n[dependencies]\nfront = { path = \"../front\" }\n",
+            ),
+            ("app/src/lib.rs", lib),
+            (
+                "front/Cargo.toml",
+                "front 2021\n[dependencies]\next = { path = \"../ext\" }\n",
+            ),
+            ("front/src/lib.rs", "#[derive(ext::Make)] pub struct Lid;\n"),
+            ("ext/Cargo.toml", "ext 2021\n[lib]\nproc-macro = true\n"),
+            (
+                "ext/src/lib.rs",
+                "use proc_macro::TokenStream as T;\n#[proc_macro_derive(Make)] pub fn make(_: T) -> T { T::new() }\n",
+            ),
+        ])
+    };
+    let wanted = CallGap::Unreadable {
+        package: "front 0.1.0".to_string(),
+        error: "`use front::other` can bring a macro of this name: a procedural macro of `ext 0.1.0` can make more"
+            .to_string(),
+    };
+    for lib in [
+        "use front::other as thread_local; thread_local! {}",
+        "thread_local! {} use front::other as thread_local;",
+    ] {
+        let found = gaps(&files(lib));
+        assert_eq!(
+            found,
+            [("thread_local".to_string(), wanted.clone())],
+            "{lib}"
+        );
+    }
+}

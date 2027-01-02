@@ -791,3 +791,81 @@ fn absent() { { use std::process as used; } impl Lamp { fn g() { used::exit(7) }
     let own = "Function@2";
     assert_eq!(leads, [std, std, std, std, own, own, "? not found"]);
 }
+
+/// A `use` with the name goes before all that is further out, and the macro that it leads to can be one that nobody has read.
+#[test]
+fn a_use_of_a_package_with_unread_macros_can_hide_a_macro() {
+    let hidden = NotExpanded::BehindUse;
+    for (text, why) in [
+        ("use front::line; fn a() { line!(); }", Some(hidden)),
+        ("use front::x as line; fn a() { line!(); }", Some(hidden)),
+        ("fn a() { use front::line; line!(); }", Some(hidden)),
+        ("fn a() { use front::line; { line!(); } }", Some(hidden)),
+        ("fn a() { { use front::line; } line!(); }", None),
+        (
+            "fn a() { use front::x; { use x as line; line!(); } }",
+            Some(hidden),
+        ),
+        (
+            "use front::line; mod b { use super::line; fn a() { line!(); } }",
+            Some(hidden),
+        ),
+        (
+            "mod b { pub use front::line; } use b::line; fn a() { line!(); }",
+            Some(hidden),
+        ),
+        // Another macro that is known is further out, or comes by a glob.
+        (
+            "fn a() { use front::known; { use front::x as known; known!(); } }",
+            Some(hidden),
+        ),
+        (
+            "use front::known; fn a() { use front::x as known; known!(); }",
+            Some(hidden),
+        ),
+        (
+            "fn a() { use front::x as known; use front::*; known!(); }",
+            Some(hidden),
+        ),
+        (
+            "use front::x as known; use front::*; fn a() { known!(); }",
+            Some(hidden),
+        ),
+        // rustc refuses what a glob brings (E0659).
+        ("use front::*; fn a() { line!(); }", None),
+        ("use plain::line; fn a() { line!(); }", None),
+        ("fn a() { use plain::line; line!(); }", None),
+        ("use std::line; fn a() { line!(); }", None),
+        ("use front::line::{self}; fn a() { line!(); }", None),
+        ("fn a() { use front::known as line; line!(); }", None),
+        ("use front::known as line; fn a() { line!(); }", None),
+    ] {
+        let add = |folder: &Path| {
+            build_with("1.101.0")(folder);
+            let root = "[package]\nname = \"names\"\nedition = \"2021\"\n[dependencies]\n\
+                        front = { path = \"front\" }\nplain = { path = \"plain\" }\n";
+            let files = [
+                ("root.toml", root),
+                (
+                    "front/Cargo.toml",
+                    "front 2021\n[dependencies]\next = { path = \"../ext\" }\n",
+                ),
+                (
+                    "front/src/lib.rs",
+                    "#[derive(ext::Make)] pub struct line;\n#[macro_export] macro_rules! known { () => {}; }\n",
+                ),
+                ("plain/Cargo.toml", "plain 2021\n"),
+                ("plain/src/lib.rs", "pub struct line;\n"),
+                ("ext/Cargo.toml", "ext 2021\n[lib]\nproc-macro = true\n"),
+                (
+                    "ext/src/lib.rs",
+                    "use proc_macro::TokenStream as T;\n\
+                     #[proc_macro_derive(Make)] pub fn make(_: T) -> T { T::new() }\n",
+                ),
+            ];
+            super::dependency_macros::write_files(folder, &files);
+        };
+        let found = gaps(&parse_with("2021", text, add));
+        assert_eq!(found, Vec::from_iter(why), "{text}");
+    }
+}

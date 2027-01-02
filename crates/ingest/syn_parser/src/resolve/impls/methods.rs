@@ -77,6 +77,8 @@ pub struct CodeSite<'a> {
     traits: Vec<TraitKey>,
     /// Names in scope from other packages. Each may be a trait, and nobody knows the methods of these.
     unread: Vec<Doubt>,
+    /// Traits that only one of the two builds has in scope. Their methods are known: see [`Impls::in_one_with`].
+    in_one: Vec<TraitKey>,
     /// Each `impl Shape` in the parameters of the function: a type parameter in other words.
     pub(super) arguments: Vec<OpaqueId>,
 }
@@ -554,6 +556,8 @@ struct Search<'q, 'a> {
     unread: Option<Doubt>,
     /// Why there can be a trait in scope that has no node.
     unread_trait: Option<Doubt>,
+    /// See [`Impls::in_one_with`].
+    in_one: Vec<Doubt>,
     has_std_types: bool,
     /// Whether methods of `std` count whose feature the crate does not name. rustc looks at them last.
     has_unstable: bool,
@@ -579,6 +583,7 @@ impl<'q, 'a> Search<'q, 'a> {
             can_be_foreign: false,
             unread: None,
             unread_trait: None,
+            in_one: Vec::new(),
             has_std_types: false,
             has_unstable: false,
             made: Vec::new(),
@@ -780,6 +785,7 @@ impl<'a> Impls<'a> {
             known: self.with_supertraits(known)?,
             traits: self.links.known.prelude_traits(self.scopes.edition()),
             unread: Vec::new(),
+            in_one: Vec::new(),
             arguments: self.arguments_of(owner, &place)?,
             place,
         };
@@ -792,38 +798,105 @@ impl<'a> Impls<'a> {
         }
         self.add_here(&mut site, scope);
         if let Some(some) = &scope.in_one {
-            let mut other = CodeSite {
-                traits: Vec::new(),
-                unread: Vec::new(),
-                ..site.clone()
-            };
-            self.add_here(&mut other, some);
-            other.traits.retain(|key| !site.traits.contains(key));
-            site.unread.extend(other.unread);
-            // The other build does not have its methods.
-            for key in other.traits {
-                site.unread.push(match key {
-                    TraitKey::Own(id) => {
-                        Doubt::Names(vec![self.links.trait_nodes[&id].name.clone()])
-                    }
-                    TraitKey::Std(id) => Doubt::Names(self.links.known.trait_of(id).full_path()),
-                    TraitKey::Outside { path } => Doubt::Names(path),
-                    TraitKey::Unnamed(id) => Doubt::Unnamed(id),
-                });
-            }
+            self.add_in_one(&mut site, some);
+        }
+        if let Some(some) = &scope.perhaps {
+            let of_any_name = self.more_here(&mut site, some);
+            let of_any_name = of_any_name.iter().map(|key| self.doubt_of_trait(key));
+            site.unread.extend(of_any_name);
         }
         Ok(site)
+    }
+
+    /// Adds what only one of the two builds has in scope.
+    fn add_in_one(&self, site: &mut CodeSite<'a>, some: &TraitsHere) {
+        let more = self.more_here(site, some);
+        site.in_one.extend(more);
+    }
+
+    /// The traits of `some` that are not in scope at `site` for certain. What nobody knows among these names goes to `site`.
+    fn more_here(&self, site: &mut CodeSite<'a>, some: &TraitsHere) -> Vec<TraitKey> {
+        let mut other = CodeSite {
+            traits: Vec::new(),
+            unread: Vec::new(),
+            in_one: Vec::new(),
+            ..site.clone()
+        };
+        self.add_here(&mut other, some);
+        other.traits.retain(|key| !site.traits.contains(key));
+        site.unread.extend(other.unread);
+        other.traits
+    }
+
+    /// The doubt whether a method is one of this trait.
+    fn doubt_of_trait(&self, key: &TraitKey) -> Doubt {
+        match key {
+            TraitKey::Own(id) => Doubt::Names(vec![self.links.trait_nodes[id].name.clone()]),
+            TraitKey::Std(id) => Doubt::Names(self.links.known.trait_of(*id).full_path()),
+            TraitKey::Outside { path } => Doubt::Names(path.clone()),
+            TraitKey::Unnamed(id) => Doubt::Unnamed(*id),
+        }
+    }
+
+    /// The traits that only one build has in scope and that can have a method `name`. That build can call it where the other one
+    /// calls another method, so it is not known what is called. A trait without the name takes no part in the call in either
+    /// build: `assemble_extension_candidates_for_trait` in `rustc_hir_typeck/src/method/probe.rs` takes only the items of the
+    /// trait itself that have the name (`impl_or_trait_item`), not those of its supertraits.
+    fn in_one_with(&self, site: &CodeSite<'a>, name: &str) -> Vec<Doubt> {
+        let can_have = |key: &TraitKey| match key {
+            TraitKey::Own(_) => self.can_declare(key, name),
+            TraitKey::Std(id) => {
+                // The list of `std` that is written by hand does not have all methods.
+                self.links.known.trait_of(*id).is_partial() || self.can_declare(key, name)
+            }
+            TraitKey::Outside { .. } | TraitKey::Unnamed(_) => true,
+        };
+        let traits = site.in_one.iter().filter(|key| can_have(key));
+        traits.map(|key| self.doubt_of_trait(key)).collect()
+    }
+
+    /// Whether something says that the trait has `name`, or can have items that nobody has read.
+    fn can_declare(&self, key: &TraitKey, name: &str) -> bool {
+        let is_this = |own: &TraitKey| own == key;
+        self.trait_method(key, name).is_some()
+            || self.more_items(key).is_some()
+            || !self.foreign_methods(name, is_this).is_empty()
     }
 
     fn add_here(&self, site: &mut CodeSite<'a>, here: &TraitsHere) {
         let known = self.links.known;
         let own = here.own.iter().map(|id| known.key_of_trait(*id));
-        self.add_to_site(
-            site,
-            own,
-            here.outside.iter().map(|(_, path)| path),
-            here.globs.iter().map(|(_, glob)| glob),
-        );
+        let outside = here.outside.iter();
+        let outside = self.can_be_meant(outside.map(|(import, path)| (*import, path)));
+        let globs: Vec<_> = here.globs.iter().collect();
+        let paths = globs.iter().map(|(import, glob)| (*import, &glob.path));
+        let paths = self.can_be_meant(paths);
+        let globs = globs.iter().map(|(_, glob)| glob);
+        let globs = globs.filter(|glob| paths.contains(&&glob.path));
+        self.add_to_site(site, own, outside.into_iter(), globs);
+    }
+
+    /// `paths` without those that a `use` does not mean. It has several if its first name can be that of a package, and something
+    /// that `use other::*` brings. rustc takes the one that is there, and refuses the code if both are: `visit_scopes` in
+    /// `rustc_resolve/src/ident.rs`, E0659. So a path at which a package that is read has nothing is not meant, as long as the same
+    /// `use` has another one.
+    pub(in crate::resolve) fn can_be_meant<'p, K: PartialEq>(
+        &self,
+        paths: impl Iterator<Item = (Option<K>, &'p Vec<String>)>,
+    ) -> Vec<&'p Vec<String>> {
+        let known = self.links.known;
+        let paths: Vec<_> = paths.collect();
+        // `None` is a `use` that is not in the graph, and two of those are not one.
+        let has_other = |import: &K| {
+            let mut all = paths.iter();
+            all.any(|(own, path)| own.as_ref() == Some(import) && !known.is_absent(path))
+        };
+        let is_meant = |(import, path): &&(Option<K>, &Vec<String>)| {
+            let has_other = import.as_ref().is_some_and(has_other);
+            !has_other || !known.is_absent(path)
+        };
+        let meant = paths.iter().filter(is_meant);
+        meant.map(|(_, path)| *path).collect()
     }
 
     fn arguments_of(&self, owner: CodeOwner, place: &Place<'a>) -> Found<Vec<OpaqueId>> {
@@ -846,17 +919,23 @@ impl<'a> Impls<'a> {
 
     /// `site` inside of a block with `use` lines: the traits of the package that they bring, and the paths that lead to
     /// other packages.
-    pub fn site_with(
+    pub(in crate::resolve) fn site_with(
         &self,
         site: &CodeSite<'a>,
         traits: &[TraitNodeId],
         outside: &[Vec<String>],
         globs: &[OutsideGlob],
+        in_one: &[TraitsHere],
     ) -> CodeSite<'a> {
         let mut site = site.clone();
         let known = self.links.known;
         let own = traits.iter().map(|id| known.key_of_trait(*id));
         self.add_to_site(&mut site, own, outside.iter(), globs.iter());
+        for some in in_one {
+            self.add_in_one(&mut site, some);
+        }
+        let CodeSite { in_one, traits, .. } = &mut site;
+        in_one.retain(|key| !traits.contains(key));
         site
     }
 
@@ -1073,6 +1152,7 @@ impl<'a> Impls<'a> {
         (ty, vars): (&Ty, &[VarKind]),
         mut search: Search<'_, 'a>,
     ) -> Found<Meant> {
+        let name = search.name;
         let by_name = self.by_name(site, &mut search);
         let mut solver = Solver::new(self, &site.known);
         solver.add_vars(vars);
@@ -1093,7 +1173,7 @@ impl<'a> Impls<'a> {
             if !has_it {
                 return Ok(match self.unread_for(&steps.types, &search) {
                     Some(doubt) => Answer::new(Candidates::default(), vec![doubt]),
-                    None => self.with_names(found, site, &steps, &[]),
+                    None => self.with_names(found, site, &steps, &[], name),
                 });
             }
         }
@@ -1126,7 +1206,7 @@ impl<'a> Impls<'a> {
                 if let Some(found) =
                     self.at_place(site, &mut solver, &candidates, place, &mut search)?
                 {
-                    return Ok(self.with_names(found, site, &steps, &candidates));
+                    return Ok(self.with_names(found, site, &steps, &candidates, name));
                 }
             }
         }
@@ -1146,7 +1226,7 @@ impl<'a> Impls<'a> {
             }
         }
         let found = self.at_end(search, end);
-        Ok(self.with_names(found, site, &steps, &candidates))
+        Ok(self.with_names(found, site, &steps, &candidates, name))
     }
 
     /// What is known of a method outside.
@@ -1156,6 +1236,7 @@ impl<'a> Impls<'a> {
         site: &CodeSite<'a>,
         steps: &Steps,
         candidates: &[Candidate<'a>],
+        name: &str,
     ) -> Meant {
         // Where something is missing already, it says why.
         let Answer::All(mut found) = found else {
@@ -1219,7 +1300,7 @@ impl<'a> Impls<'a> {
         }
         // If nothing is known of a type, its end says more than all imported names that can be a trait.
         let is_open = steps.types.iter().any(is_anything);
-        for doubt in &site.unread {
+        for doubt in site.unread.iter().chain(&self.in_one_with(site, name)) {
             match doubt {
                 Doubt::Names(_) | Doubt::Unnamed(_) if is_open => {}
                 Doubt::Names(path) => add(false, path.clone()),
@@ -1320,7 +1401,7 @@ impl<'a> Impls<'a> {
             }
             return Ok(match of_trait {
                 Some(of) if !matches!(of.key, TraitKey::Own(_)) => in_trait(found, of),
-                _ => self.with_names(found, &site, &steps, &[]),
+                _ => self.with_names(found, &site, &steps, &[], name),
             });
         }
 
@@ -1328,6 +1409,8 @@ impl<'a> Impls<'a> {
             None => self.candidates(&site, &mut solver, std::slice::from_ref(&ty), &mut search)?,
             Some(of_trait) => {
                 site.unread.clear();
+                site.in_one.clear();
+                search.in_one.clear();
                 search.has_trait = true;
                 match self.trait_method(&of_trait.key, name) {
                     Some(method) => vec![Candidate::Trait(of_trait.clone(), method)],
@@ -1365,7 +1448,7 @@ impl<'a> Impls<'a> {
                     true => Answer::All(Candidates::outside()),
                     false => found,
                 };
-                self.with_names(found, &site, &steps, &candidates)
+                self.with_names(found, &site, &steps, &candidates, name)
             }
         })
     }
@@ -1374,6 +1457,7 @@ impl<'a> Impls<'a> {
     fn by_name(&self, site: &CodeSite<'a>, search: &mut Search<'_, 'a>) -> Option<Meant> {
         let name = search.name;
         search.unread = self.hidden_in(0);
+        search.in_one = self.in_one_with(site, name);
         search.unread_trait = self.trait_without_node(site.owner);
         search.can_be_foreign = self.methods.has_foreign(name);
         // Which one of `std` it is, only the type says.
@@ -1562,7 +1646,8 @@ impl<'a> Impls<'a> {
                 }
             }
             if !is_first {
-                for doubt in &site.unread {
+                let in_one = search.in_one.clone();
+                for doubt in site.unread.iter().chain(&in_one) {
                     if !self.settles(solver, candidates, doubt, own, by, search)? {
                         search.add(doubt.clone());
                     }
