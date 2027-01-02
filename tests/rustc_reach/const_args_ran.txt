@@ -150,3 +150,7 @@ quiet_learned_from_the_same_word	-	f; main; start
 quiet_learned_from_a_value	-	<u8 as H>::go; main; start
 quiet_learned_from_an_item	-	<u8 as H>::go; main; start
 quiet_learned_from_two_equal_words	-	<u8 as H>::go; main; start
+quiet_impl_with_a_word_leaves_string	-	main; start
+impl_with_a_word_leaves_string	door	<std::string::String as H>::go; door; main; start
+impl_with_a_word_for_this_array	door	<held::ArrayString<8> as H>::go; door; main; start
+impl_with_a_word_for_any_array	door	<held::ArrayString<8> as H>::go; door; main; start

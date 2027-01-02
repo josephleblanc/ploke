@@ -1922,3 +1922,139 @@ trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
 trait H { fn go(&self); } impl H for u8 { fn go(&self) {} } impl H for i32 { fn go(&self) { door() } } struct P<const N: usize, V>(V); const MAX: usize = 9; const EIGHT: usize = 8; const ALSO: usize = 8; fn start() { let x = P::<EIGHT, u8>(1); let y: &P<ALSO, _> = &x; y.0.go() }
+
+== quiet_impl_with_a_word_leaves_string
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "held" }
+top = { path = "top" }
+[workspace]
+exclude = ["held", "top"]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+--- held/src/lib.rs
+pub struct ArrayString<const N: usize>(pub [u8; N]);
+--- top/Cargo.toml
+[package]
+name = "top"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "../held" }
+--- top/src/lib.rs
+use held::ArrayString; pub const MAX: usize = 8; pub struct Own; impl From<Own> for ArrayString<MAX> { fn from(_: Own) -> Self { ArrayString([0; MAX]) } }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+use top::Own; fn start() { let b = String::from("x"); b.len(); }
+
+== impl_with_a_word_leaves_string
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "held" }
+top = { path = "top" }
+[workspace]
+exclude = ["held", "top"]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+--- held/src/lib.rs
+pub struct ArrayString<const N: usize>(pub [u8; N]);
+--- top/Cargo.toml
+[package]
+name = "top"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "../held" }
+--- top/src/lib.rs
+use held::ArrayString; pub const MAX: usize = 8; pub struct Own; impl From<Own> for ArrayString<MAX> { fn from(_: Own) -> Self { ArrayString([0; MAX]) } }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+use top::Own; trait H { fn go(&self); } impl H for String { fn go(&self) { door() } } impl H for u8 { fn go(&self) {} } fn start() { let b = String::from("x"); b.go(); }
+
+== impl_with_a_word_for_this_array
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "held" }
+top = { path = "top" }
+[workspace]
+exclude = ["held", "top"]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+--- held/src/lib.rs
+pub struct ArrayString<const N: usize>(pub [u8; N]);
+--- top/Cargo.toml
+[package]
+name = "top"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "../held" }
+--- top/src/lib.rs
+use held::ArrayString; pub const MAX: usize = 8; pub struct Own; impl From<Own> for ArrayString<MAX> { fn from(_: Own) -> Self { ArrayString([0; MAX]) } }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+use held::ArrayString; use top::Own; trait H { fn go(&self); } impl H for held::ArrayString<8> { fn go(&self) { door() } } impl H for held::ArrayString<9> { fn go(&self) {} } fn start() { let a: ArrayString<8> = Own.into(); a.go() }
+
+== impl_with_a_word_for_any_array
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "held" }
+top = { path = "top" }
+[workspace]
+exclude = ["held", "top"]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+--- held/src/lib.rs
+pub struct ArrayString<const N: usize>(pub [u8; N]);
+--- top/Cargo.toml
+[package]
+name = "top"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+held = { path = "../held" }
+--- top/src/lib.rs
+use held::ArrayString; pub const MAX: usize = 8; pub struct Own; impl From<Own> for ArrayString<MAX> { fn from(_: Own) -> Self { ArrayString([0; MAX]) } }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+use held::ArrayString; use top::Own; trait H { fn go(&self); } impl H for held::ArrayString<8> { fn go(&self) { door() } } impl H for held::ArrayString<9> { fn go(&self) {} } fn start() { let a: ArrayString<_> = Own.into(); a.go() }
