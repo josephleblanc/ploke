@@ -83,7 +83,7 @@ impl NamesIn<'_> {
         for path in paths {
             match lookup.follow(self.user, path)? {
                 Ok(items) => found.extend(items.into_iter().map(|item| item.id)),
-                Err(gap) if code::is_nowhere(&gap) => {}
+                Err(gap) if is_nowhere(&gap) => {}
                 Err(_) => return Ok(None),
             }
         }

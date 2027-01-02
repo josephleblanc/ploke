@@ -16,6 +16,18 @@ The programs `p01_*` to `p17_*` are about what a name means. They have the numbe
 In `p07_*` to `p09_*` a macro of one edition writes a path into a package of another one, so that `quiet` is a module of the root or
 a package; `p00_*` are their neighbours.
 Those with `l1_` are their neighbours, which were right before too.
+In the programs `p12_*`, `p13_*` and `p14_*` (step L0 of design-names, P12 to P14) a name stands beside what a glob import of a
+package that is not read can bring, or beside what a macro call made. rustc asks the glob imports of a module before a package,
+the prelude and another name, and a name that a macro call made before them (`rustc_resolve/src/ident.rs`). `first` is no member
+of the workspace where the name says `unread`. The `l0_*` are their neighbours: `first` as a member, where rustc takes its item and
+ploke has to say "can't tell"; a glob import beside the prelude; two glob imports of packages that are read; a macro that makes
+another name, which makes the name beside it "can't tell" too. Not here: an import beside such a glob import, as rustc refuses it
+(E0659). `names_beside_unread.rs` in `ploke-db` has it.
+Of these `p12_*` with `value_beside_glob`, `two_named` and `builtin`, and the `l0_*` after them, a name of another package is asked
+through `pub use` lines: one is only a value where a type is asked, and a glob import or a second line has the type; or a glob
+import in a block brings a type with the name of a built-in one. `read` and `unread` say whether the package with the door is a
+member. The `l0_*` have the answer without a doubt where a line with a name is that kind of item, a package as a value, and a
+block whose glob import has no such type.
 
 == coercion_let
 --- src/main.rs
@@ -4218,6 +4230,7 @@ edition = "2021"
 use std::{alloc::{GlobalAlloc, Layout, System}, sync::atomic::{AtomicBool, Ordering}}; static ARMED: AtomicBool = AtomicBool::new(false); pub fn arm() { ARMED.store(true, Ordering::Relaxed); }
 struct A; unsafe impl GlobalAlloc for A { unsafe fn alloc(&self, l: Layout) -> *mut u8 { if ARMED.swap(false, Ordering::Relaxed) { door(); } unsafe { System.alloc(l) } } unsafe fn dealloc(&self, p: *mut u8, l: Layout) { unsafe { System.dealloc(p, l) } } } #[global_allocator] static G: A = A;
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+
 == package_that_nobody_names
 --- Cargo.toml
 [workspace]
@@ -4251,7 +4264,6 @@ base = { path = "../base" }
 --- noisy/src/lib.rs
 pub struct X; impl base::Give<X> for base::Lamp { fn run(self) {} }
 
-
 == package_that_is_only_named
 --- Cargo.toml
 [workspace]
@@ -4284,7 +4296,6 @@ edition = "2021"
 base = { path = "../base" }
 --- noisy/src/lib.rs
 pub struct X; impl base::Give<X> for base::Lamp { fn run(self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }
-
 
 == path_argument_of_the_trait
 --- src/main.rs
@@ -4559,7 +4570,6 @@ edition = "2021"
 proc-macro = true
 --- ext/src/lib.rs
 use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
-
 
 == package_named_in_code_path
 --- Cargo.toml
@@ -28614,3 +28624,2250 @@ fn main() { println!("cargo:rustc-check-cfg=cfg(has_more)"); }
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 #[derive(Clone)] pub struct C<T> { t: T } pub struct Bad; impl ::std::clone::Clone for Bad { fn clone(&self) -> Bad { door(); Bad } } mod m { use super::{Bad, C}; #[cfg(has_more)] more!(u8); pub fn f(o: &C<Bad>) { o.clone(); } } fn start() { m::f(&C { t: Bad }) }
 fn main() { start() }
+
+== p12_sig_type_inner_unread
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "help"]
+exclude = ["first"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+help = { path = "../help" }
+first = { path = "../first" }
+--- app/src/main.rs
+mod i { use first::*; pub fn f(x: help::T) { x.run() } }
+fn start() { i::f(Default::default()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- help/Cargo.toml
+[package]
+name = "help"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- help/src/lib.rs
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) {} }
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+pub mod help { #[derive(Default)] pub struct T; impl T { pub fn run(&self) { println!("DOOR"); let _ = std::process::Command::new("true"); } } }
+
+== p12_sig_trait_ref_unread
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "help"]
+exclude = ["first"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+help = { path = "../help" }
+first = { path = "../first" }
+--- app/src/main.rs
+mod i { use first::*; pub fn f<X: help::Tr>(x: &X) { x.run() } }
+fn start() { i::f(&1u8) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- help/Cargo.toml
+[package]
+name = "help"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- help/src/lib.rs
+pub trait Tr { fn run(&self) {} } impl Tr for u8 {}
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+pub mod help { pub trait Tr { fn run(&self) { println!("DOOR"); let _ = std::process::Command::new("true"); } } impl Tr for u8 {} }
+
+== p12_sig_field_unread
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "help"]
+exclude = ["first"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+help = { path = "../help" }
+first = { path = "../first" }
+--- app/src/main.rs
+mod i { use first::*; #[derive(Default)] pub struct P { pub t: help::T } }
+fn start() { let p: i::P = Default::default(); p.t.run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- help/Cargo.toml
+[package]
+name = "help"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- help/src/lib.rs
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) {} }
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+pub mod help { #[derive(Default)] pub struct T; impl T { pub fn run(&self) { println!("DOOR"); let _ = std::process::Command::new("true"); } } }
+
+== p12_impl_header_dot_unread
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "help"]
+exclude = ["first"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+help = { path = "../help" }
+first = { path = "../first" }
+--- app/src/main.rs
+mod i { use first::*; pub struct Y; impl help::Tr for Y {} pub fn g<X: help::Tr>(x: &X) { x.run() } }
+fn start() { i::g(&i::Y) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- help/Cargo.toml
+[package]
+name = "help"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- help/src/lib.rs
+pub trait Tr { fn run(&self) {} } impl Tr for u8 {}
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+pub mod help { pub trait Tr { fn run(&self) { println!("DOOR"); let _ = std::process::Command::new("true"); } } impl Tr for u8 {} }
+
+== p12_sig_return_unread
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "help"]
+exclude = ["first"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+help = { path = "../help" }
+first = { path = "../first" }
+--- app/src/main.rs
+mod i { use first::*; pub fn f() -> help::T { Default::default() } }
+fn start() { i::f().run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- help/Cargo.toml
+[package]
+name = "help"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- help/src/lib.rs
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) {} }
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+pub mod help { #[derive(Default)] pub struct T; impl T { pub fn run(&self) { println!("DOOR"); let _ = std::process::Command::new("true"); } } }
+
+== p12_type_alias_unread
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "help"]
+exclude = ["first"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+help = { path = "../help" }
+first = { path = "../first" }
+--- app/src/main.rs
+mod i { use first::*; pub type A = help::T; pub fn g(x: A) { x.run() } }
+fn start() { i::g(Default::default()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- help/Cargo.toml
+[package]
+name = "help"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- help/src/lib.rs
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) {} }
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+pub mod help { #[derive(Default)] pub struct T; impl T { pub fn run(&self) { println!("DOOR"); let _ = std::process::Command::new("true"); } } }
+
+== p12_member_renamed_unread
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "help"]
+exclude = ["first"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+help = { path = "../help" }
+base = { package = "first", path = "../first" }
+--- app/src/main.rs
+mod i { use base::*; pub fn f(x: help::T) { x.run() } }
+fn start() { i::f(Default::default()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- help/Cargo.toml
+[package]
+name = "help"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- help/src/lib.rs
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) {} }
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+pub mod help { #[derive(Default)] pub struct T; impl T { pub fn run(&self) { println!("DOOR"); let _ = std::process::Command::new("true"); } } }
+
+== p12_glob_in_block_unread
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "help"]
+exclude = ["first"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+help = { path = "../help" }
+first = { path = "../first" }
+--- app/src/main.rs
+fn start() { use first::*; let x: help::T = Default::default(); x.run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- help/Cargo.toml
+[package]
+name = "help"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- help/src/lib.rs
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) {} }
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+pub mod help { #[derive(Default)] pub struct T; impl T { pub fn run(&self) { println!("DOOR"); let _ = std::process::Command::new("true"); } } }
+
+== l0_prelude_glob_unread
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+exclude = ["first"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+first = { path = "../first" }
+--- app/src/main.rs
+mod i { use first::*; pub fn f(x: Option<u8>) -> u8 { x.unwrap() } }
+fn start() { let _ = i::f(first::Option::new(5)); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+pub struct Option<T>(T); impl<T> Option<T> { pub fn new(x: T) -> Option<T> { Option(x) } pub fn unwrap(self) -> T { println!("DOOR"); let _ = std::process::Command::new("true"); self.0 } }
+
+== l0_prelude_glob_read
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "first"]
+exclude = []
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+first = { path = "../first" }
+--- app/src/main.rs
+mod i { use first::*; pub fn f(x: Option<u8>) -> u8 { x.unwrap() } }
+fn start() { let _ = i::f(first::Option::new(5)); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+pub struct Option<T>(T); impl<T> Option<T> { pub fn new(x: T) -> Option<T> { Option(x) } pub fn unwrap(self) -> T { println!("DOOR"); let _ = std::process::Command::new("true"); self.0 } }
+
+== l0_sig_type_inner_read
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "help", "first"]
+exclude = []
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+help = { path = "../help" }
+first = { path = "../first" }
+--- app/src/main.rs
+mod i { use first::*; pub fn f(x: help::T) { x.run() } }
+fn start() { i::f(Default::default()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- help/Cargo.toml
+[package]
+name = "help"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- help/src/lib.rs
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) {} }
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+pub mod help { #[derive(Default)] pub struct T; impl T { pub fn run(&self) { println!("DOOR"); let _ = std::process::Command::new("true"); } } }
+
+== l0_sig_trait_ref_read
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "help", "first"]
+exclude = []
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+help = { path = "../help" }
+first = { path = "../first" }
+--- app/src/main.rs
+mod i { use first::*; pub fn f<X: help::Tr>(x: &X) { x.run() } }
+fn start() { i::f(&1u8) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- help/Cargo.toml
+[package]
+name = "help"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- help/src/lib.rs
+pub trait Tr { fn run(&self) {} } impl Tr for u8 {}
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+pub mod help { pub trait Tr { fn run(&self) { println!("DOOR"); let _ = std::process::Command::new("true"); } } impl Tr for u8 {} }
+
+== l0_sig_field_read
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "help", "first"]
+exclude = []
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+help = { path = "../help" }
+first = { path = "../first" }
+--- app/src/main.rs
+mod i { use first::*; #[derive(Default)] pub struct P { pub t: help::T } }
+fn start() { let p: i::P = Default::default(); p.t.run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- help/Cargo.toml
+[package]
+name = "help"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- help/src/lib.rs
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) {} }
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+pub mod help { #[derive(Default)] pub struct T; impl T { pub fn run(&self) { println!("DOOR"); let _ = std::process::Command::new("true"); } } }
+
+== l0_impl_header_dot_read
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "help", "first"]
+exclude = []
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+help = { path = "../help" }
+first = { path = "../first" }
+--- app/src/main.rs
+mod i { use first::*; pub struct Y; impl help::Tr for Y {} pub fn g<X: help::Tr>(x: &X) { x.run() } }
+fn start() { i::g(&i::Y) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- help/Cargo.toml
+[package]
+name = "help"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- help/src/lib.rs
+pub trait Tr { fn run(&self) {} } impl Tr for u8 {}
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+pub mod help { pub trait Tr { fn run(&self) { println!("DOOR"); let _ = std::process::Command::new("true"); } } impl Tr for u8 {} }
+
+== p13_two_globs_fn_unread
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "ours", "mid"]
+exclude = ["first"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ours = { path = "../ours" }
+mid = { path = "../mid" }
+first = { path = "../first" }
+--- app/src/main.rs
+#![allow(ambiguous_glob_imports)]
+fn start() { mid::run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ours/Cargo.toml
+[package]
+name = "ours"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- ours/src/lib.rs
+pub fn run() {}
+--- mid/Cargo.toml
+[package]
+name = "mid"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+first = { path = "../first" }
+ours = { path = "../ours" }
+--- mid/src/lib.rs
+pub use first::*; pub use ours::*;
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+pub fn run() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+
+== p13_two_globs_type_unread
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "ours", "mid"]
+exclude = ["first"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ours = { path = "../ours" }
+mid = { path = "../mid" }
+first = { path = "../first" }
+--- app/src/main.rs
+#![allow(ambiguous_glob_imports)]
+fn f(x: mid::T) { x.run() }
+fn start() { f(Default::default()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ours/Cargo.toml
+[package]
+name = "ours"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- ours/src/lib.rs
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) {} }
+--- mid/Cargo.toml
+[package]
+name = "mid"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+first = { path = "../first" }
+ours = { path = "../ours" }
+--- mid/src/lib.rs
+pub use first::*; pub use ours::*;
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+
+== p13_two_globs_crate_type_unread
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "ours", "mid"]
+exclude = ["first"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ours = { path = "../ours" }
+mid = { path = "../mid" }
+first = { path = "../first" }
+--- app/src/main.rs
+#![allow(ambiguous_glob_imports)]
+fn start() { mid::T.run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ours/Cargo.toml
+[package]
+name = "ours"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- ours/src/lib.rs
+pub struct T; impl T { pub fn run(&self) {} }
+--- mid/Cargo.toml
+[package]
+name = "mid"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+first = { path = "../first" }
+ours = { path = "../ours" }
+--- mid/src/lib.rs
+pub use first::*; pub use ours::*;
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+pub struct T; impl T { pub fn run(&self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+
+== l0_two_globs_fn_read
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "ours", "mid", "first"]
+exclude = []
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ours = { path = "../ours" }
+mid = { path = "../mid" }
+first = { path = "../first" }
+--- app/src/main.rs
+#![allow(ambiguous_glob_imports)]
+fn start() { mid::run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ours/Cargo.toml
+[package]
+name = "ours"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- ours/src/lib.rs
+pub fn run() {}
+--- mid/Cargo.toml
+[package]
+name = "mid"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+first = { path = "../first" }
+ours = { path = "../ours" }
+--- mid/src/lib.rs
+pub use first::*; pub use ours::*;
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+pub fn run() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+
+== l0_two_globs_crate_type_read
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "ours", "mid", "first"]
+exclude = []
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ours = { path = "../ours" }
+mid = { path = "../mid" }
+first = { path = "../first" }
+--- app/src/main.rs
+#![allow(ambiguous_glob_imports)]
+fn start() { mid::T.run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ours/Cargo.toml
+[package]
+name = "ours"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- ours/src/lib.rs
+pub struct T; impl T { pub fn run(&self) {} }
+--- mid/Cargo.toml
+[package]
+name = "mid"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+first = { path = "../first" }
+ours = { path = "../ours" }
+--- mid/src/lib.rs
+pub use first::*; pub use ours::*;
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+pub struct T; impl T { pub fn run(&self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+
+== p14_made_item_hides_glob_fn
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "mid", "ours", "make"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mid = { path = "../mid" }
+--- app/src/main.rs
+fn start() { mid::run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- mid/Cargo.toml
+[package]
+name = "mid"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ours = { path = "../ours" }
+make = { path = "../make" }
+--- mid/src/lib.rs
+make::make! {}
+pub use ours::*;
+--- ours/Cargo.toml
+[package]
+name = "ours"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+
+--- ours/src/lib.rs
+pub fn run() {}
+--- make/Cargo.toml
+[package]
+name = "make"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+[dependencies]
+
+--- make/src/lib.rs
+use proc_macro::TokenStream;
+#[proc_macro] pub fn make(_: TokenStream) -> TokenStream { r#"pub fn run() { println!("DOOR"); let _ = std::process::Command::new("true"); }"#.parse().unwrap() }
+
+== p14_made_item_hides_glob_type
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "mid", "ours", "make"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mid = { path = "../mid" }
+--- app/src/main.rs
+fn f(x: mid::T) { x.run() }
+fn start() { f(Default::default()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- mid/Cargo.toml
+[package]
+name = "mid"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ours = { path = "../ours" }
+make = { path = "../make" }
+--- mid/src/lib.rs
+make::make! {}
+pub use ours::*;
+--- ours/Cargo.toml
+[package]
+name = "ours"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+
+--- ours/src/lib.rs
+pub struct T; impl Default for T { fn default() -> T { T } } impl T { pub fn run(&self) {} }
+--- make/Cargo.toml
+[package]
+name = "make"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+[dependencies]
+
+--- make/src/lib.rs
+use proc_macro::TokenStream;
+#[proc_macro] pub fn make(_: TokenStream) -> TokenStream { r#"pub struct T; impl Default for T { fn default() -> T { T } } impl T { pub fn run(&self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }"#.parse().unwrap() }
+
+== l0_made_other_item_beside_glob_fn
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "mid", "ours", "make"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mid = { path = "../mid" }
+--- app/src/main.rs
+fn start() { mid::run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- mid/Cargo.toml
+[package]
+name = "mid"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ours = { path = "../ours" }
+make = { path = "../make" }
+--- mid/src/lib.rs
+make::make! {}
+pub use ours::*;
+--- ours/Cargo.toml
+[package]
+name = "ours"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+
+--- ours/src/lib.rs
+pub fn run() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- make/Cargo.toml
+[package]
+name = "make"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+[dependencies]
+
+--- make/src/lib.rs
+use proc_macro::TokenStream;
+#[proc_macro] pub fn make(_: TokenStream) -> TokenStream { r#"pub fn made() {}"#.parse().unwrap() }
+
+== l0_value_beside_glob_unread_return
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "help", "mid", "ours"]
+exclude = ["first"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+help = { path = "../help" }
+mid = { path = "../mid" }
+--- app/src/main.rs
+mod i { use mid::*; pub fn f() -> help::T { Default::default() } }
+fn start() { i::f().run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- help/Cargo.toml
+[package]
+name = "help"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- help/src/lib.rs
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) {} }
+--- mid/Cargo.toml
+[package]
+name = "mid"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+first = { path = "../first" }
+ours = { path = "../ours" }
+--- mid/src/lib.rs
+pub use ours::help; pub use first::*;
+--- ours/Cargo.toml
+[package]
+name = "ours"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- ours/src/lib.rs
+pub fn help() {}
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+pub mod help { #[derive(Default)] pub struct T; impl T { pub fn run(&self) { println!("DOOR"); let _ = std::process::Command::new("true"); } } }
+
+== p12_value_beside_glob_read_return
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "help", "mid", "ours", "first"]
+exclude = []
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+help = { path = "../help" }
+mid = { path = "../mid" }
+--- app/src/main.rs
+mod i { use mid::*; pub fn f() -> help::T { Default::default() } }
+fn start() { i::f().run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- help/Cargo.toml
+[package]
+name = "help"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- help/src/lib.rs
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) {} }
+--- mid/Cargo.toml
+[package]
+name = "mid"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+first = { path = "../first" }
+ours = { path = "../ours" }
+--- mid/src/lib.rs
+pub use ours::help; pub use first::*;
+--- ours/Cargo.toml
+[package]
+name = "ours"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- ours/src/lib.rs
+pub fn help() {}
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+pub mod help { #[derive(Default)] pub struct T; impl T { pub fn run(&self) { println!("DOOR"); let _ = std::process::Command::new("true"); } } }
+
+== p12_two_named_first_unread_return
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "help", "mid", "ours"]
+exclude = ["first"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+help = { path = "../help" }
+mid = { path = "../mid" }
+--- app/src/main.rs
+mod i { use mid::*; pub fn f() -> help::T { Default::default() } }
+fn start() { i::f().run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- help/Cargo.toml
+[package]
+name = "help"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- help/src/lib.rs
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) {} }
+--- mid/Cargo.toml
+[package]
+name = "mid"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+first = { path = "../first" }
+ours = { path = "../ours" }
+--- mid/src/lib.rs
+pub use first::help; pub use ours::help;
+--- ours/Cargo.toml
+[package]
+name = "ours"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- ours/src/lib.rs
+pub fn help() {}
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+pub mod help { #[derive(Default)] pub struct T; impl T { pub fn run(&self) { println!("DOOR"); let _ = std::process::Command::new("true"); } } }
+
+== p12_two_named_ours_first_return
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "help", "mid", "ours"]
+exclude = ["first"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+help = { path = "../help" }
+mid = { path = "../mid" }
+--- app/src/main.rs
+mod i { use mid::*; pub fn f() -> help::T { Default::default() } }
+fn start() { i::f().run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- help/Cargo.toml
+[package]
+name = "help"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- help/src/lib.rs
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) {} }
+--- mid/Cargo.toml
+[package]
+name = "mid"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+first = { path = "../first" }
+ours = { path = "../ours" }
+--- mid/src/lib.rs
+pub use ours::help; pub use first::help;
+--- ours/Cargo.toml
+[package]
+name = "ours"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- ours/src/lib.rs
+pub fn help() {}
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+pub mod help { #[derive(Default)] pub struct T; impl T { pub fn run(&self) { println!("DOOR"); let _ = std::process::Command::new("true"); } } }
+
+== p12_value_beside_glob_unread_field
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "help", "mid", "ours"]
+exclude = ["first"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+help = { path = "../help" }
+mid = { path = "../mid" }
+--- app/src/main.rs
+mod i { use mid::*; #[derive(Default)] pub struct P { pub t: help::T } }
+fn start() { let p: i::P = Default::default(); p.t.run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- help/Cargo.toml
+[package]
+name = "help"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- help/src/lib.rs
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) {} }
+--- mid/Cargo.toml
+[package]
+name = "mid"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+first = { path = "../first" }
+ours = { path = "../ours" }
+--- mid/src/lib.rs
+pub use ours::help; pub use first::*;
+--- ours/Cargo.toml
+[package]
+name = "ours"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- ours/src/lib.rs
+pub fn help() {}
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+pub mod help { #[derive(Default)] pub struct T; impl T { pub fn run(&self) { println!("DOOR"); let _ = std::process::Command::new("true"); } } }
+
+== p12_value_beside_glob_read_field
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "help", "mid", "ours", "first"]
+exclude = []
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+help = { path = "../help" }
+mid = { path = "../mid" }
+--- app/src/main.rs
+mod i { use mid::*; #[derive(Default)] pub struct P { pub t: help::T } }
+fn start() { let p: i::P = Default::default(); p.t.run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- help/Cargo.toml
+[package]
+name = "help"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- help/src/lib.rs
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) {} }
+--- mid/Cargo.toml
+[package]
+name = "mid"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+first = { path = "../first" }
+ours = { path = "../ours" }
+--- mid/src/lib.rs
+pub use ours::help; pub use first::*;
+--- ours/Cargo.toml
+[package]
+name = "ours"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- ours/src/lib.rs
+pub fn help() {}
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+pub mod help { #[derive(Default)] pub struct T; impl T { pub fn run(&self) { println!("DOOR"); let _ = std::process::Command::new("true"); } } }
+
+== p12_two_named_first_unread_field
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "help", "mid", "ours"]
+exclude = ["first"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+help = { path = "../help" }
+mid = { path = "../mid" }
+--- app/src/main.rs
+mod i { use mid::*; #[derive(Default)] pub struct P { pub t: help::T } }
+fn start() { let p: i::P = Default::default(); p.t.run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- help/Cargo.toml
+[package]
+name = "help"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- help/src/lib.rs
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) {} }
+--- mid/Cargo.toml
+[package]
+name = "mid"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+first = { path = "../first" }
+ours = { path = "../ours" }
+--- mid/src/lib.rs
+pub use first::help; pub use ours::help;
+--- ours/Cargo.toml
+[package]
+name = "ours"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- ours/src/lib.rs
+pub fn help() {}
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+pub mod help { #[derive(Default)] pub struct T; impl T { pub fn run(&self) { println!("DOOR"); let _ = std::process::Command::new("true"); } } }
+
+== p12_two_named_ours_first_field
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "help", "mid", "ours"]
+exclude = ["first"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+help = { path = "../help" }
+mid = { path = "../mid" }
+--- app/src/main.rs
+mod i { use mid::*; #[derive(Default)] pub struct P { pub t: help::T } }
+fn start() { let p: i::P = Default::default(); p.t.run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- help/Cargo.toml
+[package]
+name = "help"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- help/src/lib.rs
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) {} }
+--- mid/Cargo.toml
+[package]
+name = "mid"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+first = { path = "../first" }
+ours = { path = "../ours" }
+--- mid/src/lib.rs
+pub use ours::help; pub use first::help;
+--- ours/Cargo.toml
+[package]
+name = "ours"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- ours/src/lib.rs
+pub fn help() {}
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+pub mod help { #[derive(Default)] pub struct T; impl T { pub fn run(&self) { println!("DOOR"); let _ = std::process::Command::new("true"); } } }
+
+== p12_value_beside_glob_unread_alias
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "help", "mid", "ours"]
+exclude = ["first"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+help = { path = "../help" }
+mid = { path = "../mid" }
+--- app/src/main.rs
+mod i { use mid::*; pub type A = help::T; }
+fn g(x: i::A) { x.run() }
+fn start() { g(Default::default()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- help/Cargo.toml
+[package]
+name = "help"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- help/src/lib.rs
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) {} }
+--- mid/Cargo.toml
+[package]
+name = "mid"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+first = { path = "../first" }
+ours = { path = "../ours" }
+--- mid/src/lib.rs
+pub use ours::help; pub use first::*;
+--- ours/Cargo.toml
+[package]
+name = "ours"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- ours/src/lib.rs
+pub fn help() {}
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+pub mod help { #[derive(Default)] pub struct T; impl T { pub fn run(&self) { println!("DOOR"); let _ = std::process::Command::new("true"); } } }
+
+== p12_value_beside_glob_read_alias
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "help", "mid", "ours", "first"]
+exclude = []
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+help = { path = "../help" }
+mid = { path = "../mid" }
+--- app/src/main.rs
+mod i { use mid::*; pub type A = help::T; }
+fn g(x: i::A) { x.run() }
+fn start() { g(Default::default()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- help/Cargo.toml
+[package]
+name = "help"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- help/src/lib.rs
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) {} }
+--- mid/Cargo.toml
+[package]
+name = "mid"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+first = { path = "../first" }
+ours = { path = "../ours" }
+--- mid/src/lib.rs
+pub use ours::help; pub use first::*;
+--- ours/Cargo.toml
+[package]
+name = "ours"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- ours/src/lib.rs
+pub fn help() {}
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+pub mod help { #[derive(Default)] pub struct T; impl T { pub fn run(&self) { println!("DOOR"); let _ = std::process::Command::new("true"); } } }
+
+== p12_two_named_first_unread_alias
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "help", "mid", "ours"]
+exclude = ["first"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+help = { path = "../help" }
+mid = { path = "../mid" }
+--- app/src/main.rs
+mod i { use mid::*; pub type A = help::T; }
+fn g(x: i::A) { x.run() }
+fn start() { g(Default::default()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- help/Cargo.toml
+[package]
+name = "help"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- help/src/lib.rs
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) {} }
+--- mid/Cargo.toml
+[package]
+name = "mid"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+first = { path = "../first" }
+ours = { path = "../ours" }
+--- mid/src/lib.rs
+pub use first::help; pub use ours::help;
+--- ours/Cargo.toml
+[package]
+name = "ours"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- ours/src/lib.rs
+pub fn help() {}
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+pub mod help { #[derive(Default)] pub struct T; impl T { pub fn run(&self) { println!("DOOR"); let _ = std::process::Command::new("true"); } } }
+
+== p12_two_named_ours_first_alias
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "help", "mid", "ours"]
+exclude = ["first"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+help = { path = "../help" }
+mid = { path = "../mid" }
+--- app/src/main.rs
+mod i { use mid::*; pub type A = help::T; }
+fn g(x: i::A) { x.run() }
+fn start() { g(Default::default()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- help/Cargo.toml
+[package]
+name = "help"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- help/src/lib.rs
+#[derive(Default)] pub struct T; impl T { pub fn run(&self) {} }
+--- mid/Cargo.toml
+[package]
+name = "mid"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+first = { path = "../first" }
+ours = { path = "../ours" }
+--- mid/src/lib.rs
+pub use ours::help; pub use first::help;
+--- ours/Cargo.toml
+[package]
+name = "ours"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- ours/src/lib.rs
+pub fn help() {}
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+pub mod help { #[derive(Default)] pub struct T; impl T { pub fn run(&self) { println!("DOOR"); let _ = std::process::Command::new("true"); } } }
+
+== l0_block_builtin_return
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "ours"]
+exclude = ["first"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+first = { path = "../first" }
+ours = { path = "../ours" }
+--- app/src/main.rs
+use ours::*;
+fn holder() { use first::*; impl K { pub fn get(&self) -> u8 { Default::default() } } }
+struct K;
+fn start() { K.get().run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ours/Cargo.toml
+[package]
+name = "ours"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- ours/src/lib.rs
+#![allow(non_camel_case_types)] #[derive(Default)] pub struct u8; impl u8 { pub fn run(&self) {  } }
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+#![allow(non_camel_case_types)] #[derive(Default)] pub struct u8; impl u8 { pub fn run(&self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+
+== l0_const_builtin_return
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "ours"]
+exclude = ["first"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+first = { path = "../first" }
+ours = { path = "../ours" }
+--- app/src/main.rs
+use ours::*;
+const _: () = { use first::*; impl K { pub fn get(&self) -> u8 { Default::default() } } };
+struct K;
+fn start() { K.get().run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ours/Cargo.toml
+[package]
+name = "ours"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- ours/src/lib.rs
+#![allow(non_camel_case_types)] #[derive(Default)] pub struct u8; impl u8 { pub fn run(&self) {  } }
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+#![allow(non_camel_case_types)] #[derive(Default)] pub struct u8; impl u8 { pub fn run(&self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+
+== l0_const_builtin_return_read
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "ours", "first"]
+exclude = []
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+first = { path = "../first" }
+ours = { path = "../ours" }
+--- app/src/main.rs
+use ours::*;
+const _: () = { use first::*; impl K { pub fn get(&self) -> u8 { Default::default() } } };
+struct K;
+fn start() { K.get().run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ours/Cargo.toml
+[package]
+name = "ours"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- ours/src/lib.rs
+#![allow(non_camel_case_types)] #[derive(Default)] pub struct u8; impl u8 { pub fn run(&self) {  } }
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+#![allow(non_camel_case_types)] #[derive(Default)] pub struct u8; impl u8 { pub fn run(&self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+
+== p12_const_builtin_assoc
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "ours"]
+exclude = ["first"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+first = { path = "../first" }
+ours = { path = "../ours" }
+--- app/src/main.rs
+use ours::*;
+const _: () = { use first::*; impl G for K { type A = u8; } };
+struct K; trait G { type A; }
+fn g(x: <K as G>::A) { x.run() }
+fn start() { g(Default::default()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ours/Cargo.toml
+[package]
+name = "ours"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- ours/src/lib.rs
+#![allow(non_camel_case_types)] #[derive(Default)] pub struct u8; impl u8 { pub fn run(&self) {  } }
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+#![allow(non_camel_case_types)] #[derive(Default)] pub struct u8; impl u8 { pub fn run(&self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+
+== p12_fn_builtin_assoc
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "ours"]
+exclude = ["first"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+first = { path = "../first" }
+ours = { path = "../ours" }
+--- app/src/main.rs
+use ours::*;
+fn holder() { use first::*; impl G for K { type A = u8; } }
+struct K; trait G { type A; }
+fn g(x: <K as G>::A) { x.run() }
+fn start() { g(Default::default()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ours/Cargo.toml
+[package]
+name = "ours"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- ours/src/lib.rs
+#![allow(non_camel_case_types)] #[derive(Default)] pub struct u8; impl u8 { pub fn run(&self) {  } }
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+#![allow(non_camel_case_types)] #[derive(Default)] pub struct u8; impl u8 { pub fn run(&self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+
+== l0_own_value_before_glob_harmless
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "mid", "ours"]
+exclude = ["first"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mid = { path = "../mid" }
+--- app/src/main.rs
+fn start() { mid::run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- mid/Cargo.toml
+[package]
+name = "mid"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ours = { path = "../ours" }
+first = { path = "../first" }
+--- mid/src/lib.rs
+pub use ours::run; pub use first::*;
+--- ours/Cargo.toml
+[package]
+name = "ours"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- ours/src/lib.rs
+pub fn run() {}
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+pub fn run() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+
+== l0_own_value_before_glob_door
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "mid", "ours"]
+exclude = ["first"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mid = { path = "../mid" }
+--- app/src/main.rs
+fn start() { mid::run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- mid/Cargo.toml
+[package]
+name = "mid"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ours = { path = "../ours" }
+first = { path = "../first" }
+--- mid/src/lib.rs
+pub use ours::run; pub use first::*;
+--- ours/Cargo.toml
+[package]
+name = "ours"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- ours/src/lib.rs
+pub fn run() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+pub fn run() {}
+
+== l0_own_type_before_glob_harmless
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "mid", "ours"]
+exclude = ["first"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mid = { path = "../mid" }
+--- app/src/main.rs
+mod i { pub fn f() -> mid::help::T { Default::default() } }
+fn start() { i::f().run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- mid/Cargo.toml
+[package]
+name = "mid"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ours = { path = "../ours" }
+first = { path = "../first" }
+--- mid/src/lib.rs
+pub use ours::help; pub use first::*;
+--- ours/Cargo.toml
+[package]
+name = "ours"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- ours/src/lib.rs
+pub mod help { #[derive(Default)] pub struct T; impl T { pub fn run(&self) {} } }
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+pub mod help { #[derive(Default)] pub struct T; impl T { pub fn run(&self) { println!("DOOR"); let _ = std::process::Command::new("true"); } } }
+
+== l0_type_through_glob_door
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "mid", "ours", "first"]
+exclude = []
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mid = { path = "../mid" }
+--- app/src/main.rs
+mod i { pub fn f() -> mid::help::T { Default::default() } }
+fn start() { i::f().run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- mid/Cargo.toml
+[package]
+name = "mid"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ours = { path = "../ours" }
+first = { path = "../first" }
+--- mid/src/lib.rs
+pub use ours::help; pub use first::*;
+--- ours/Cargo.toml
+[package]
+name = "ours"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- ours/src/lib.rs
+pub fn help() {}
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+pub mod help { #[derive(Default)] pub struct T; impl T { pub fn run(&self) { println!("DOOR"); let _ = std::process::Command::new("true"); } } }
+
+== l0_type_through_glob_harmless
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "mid", "ours", "first"]
+exclude = []
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mid = { path = "../mid" }
+--- app/src/main.rs
+mod i { pub fn f() -> mid::help::T { Default::default() } }
+fn start() { i::f().run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- mid/Cargo.toml
+[package]
+name = "mid"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ours = { path = "../ours" }
+first = { path = "../first" }
+--- mid/src/lib.rs
+pub use ours::help; pub use first::*;
+--- ours/Cargo.toml
+[package]
+name = "ours"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- ours/src/lib.rs
+pub fn help() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+pub mod help { #[derive(Default)] pub struct T; impl T { pub fn run(&self) {} } }
+
+== l0_value_through_glob_door
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "mid", "ours", "first"]
+exclude = []
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mid = { path = "../mid" }
+--- app/src/main.rs
+fn start() { mid::run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- mid/Cargo.toml
+[package]
+name = "mid"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ours = { path = "../ours" }
+first = { path = "../first" }
+--- mid/src/lib.rs
+pub use ours::run; pub use first::*;
+--- ours/Cargo.toml
+[package]
+name = "ours"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- ours/src/lib.rs
+pub struct run { pub a: u8 }
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+pub fn run() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+
+== l0_package_beside_glob_fn_door
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "mid", "ours", "first"]
+exclude = []
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mid = { path = "../mid" }
+--- app/src/main.rs
+fn start() { mid::run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- mid/Cargo.toml
+[package]
+name = "mid"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ours = { path = "../ours" }
+first = { path = "../first" }
+--- mid/src/lib.rs
+pub use ours as run; pub use first::*;
+--- ours/Cargo.toml
+[package]
+name = "ours"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- ours/src/lib.rs
+
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+pub fn run() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+
+== l0_package_beside_glob_fn_block
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "mid", "ours", "first", "other"]
+exclude = []
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mid = { path = "../mid" }
+other = { path = "../other" }
+--- app/src/main.rs
+use other::*;
+fn start() { use mid::*; run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- mid/Cargo.toml
+[package]
+name = "mid"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ours = { path = "../ours" }
+first = { path = "../first" }
+other = { path = "../other" }
+--- mid/src/lib.rs
+pub use ours as run; pub use first::*;
+--- ours/Cargo.toml
+[package]
+name = "ours"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- ours/src/lib.rs
+
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+pub fn run() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- other/Cargo.toml
+[package]
+name = "other"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- other/src/lib.rs
+pub fn run() {}
+
+== l0_package_beside_glob_fn_block_unread
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "mid", "ours", "other"]
+exclude = ["first"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mid = { path = "../mid" }
+other = { path = "../other" }
+--- app/src/main.rs
+use other::*;
+fn start() { use mid::*; run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- mid/Cargo.toml
+[package]
+name = "mid"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ours = { path = "../ours" }
+first = { path = "../first" }
+other = { path = "../other" }
+--- mid/src/lib.rs
+pub use ours as run; pub use first::*;
+--- ours/Cargo.toml
+[package]
+name = "ours"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- ours/src/lib.rs
+
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+pub fn run() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- other/Cargo.toml
+[package]
+name = "other"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- other/src/lib.rs
+pub fn run() {}
+
+== l0_std_module_beside_glob_fn
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "mid", "first"]
+exclude = []
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mid = { path = "../mid" }
+--- app/src/main.rs
+fn start() { mid::thread() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- mid/Cargo.toml
+[package]
+name = "mid"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+first = { path = "../first" }
+--- mid/src/lib.rs
+pub use std::thread; pub use first::*;
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+pub fn thread() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+
+== l0_builtin_inner_glob_without
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "ours", "first"]
+exclude = []
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+first = { path = "../first" }
+ours = { path = "../ours" }
+--- app/src/main.rs
+use ours::*;
+const _: () = { use first::*; impl G for K { type A = u8; } };
+struct K; trait G { type A; }
+fn g(x: <K as G>::A) { x.run() }
+fn start() { g(Default::default()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ours/Cargo.toml
+[package]
+name = "ours"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- ours/src/lib.rs
+#![allow(non_camel_case_types)] #[derive(Default)] pub struct u8; impl u8 { pub fn run(&self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+pub struct Other;
+
+== l0_builtin_glob_harmless
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "ours", "first"]
+exclude = []
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+first = { path = "../first" }
+ours = { path = "../ours" }
+--- app/src/main.rs
+use ours::*;
+const _: () = { impl G for K { type A = u8; } };
+struct K; trait G { type A; }
+fn g(x: <K as G>::A) { x.run() }
+fn start() { g(Default::default()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ours/Cargo.toml
+[package]
+name = "ours"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- ours/src/lib.rs
+#![allow(non_camel_case_types)] #[derive(Default)] pub struct u8; impl u8 { pub fn run(&self) {  } }
+--- first/Cargo.toml
+[package]
+name = "first"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- first/src/lib.rs
+#![allow(non_camel_case_types)] #[derive(Default)] pub struct u8; impl u8 { pub fn run(&self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }

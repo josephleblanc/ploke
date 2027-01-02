@@ -240,25 +240,6 @@ fn names_of(one: &Use) -> Result<Vec<String>, TransformError> {
         .ok_or_else(|| unreadable("a path"))
 }
 
-/// Whether nothing can have the name at this path. Then another meaning of the same use is the right one.
-pub(super) fn is_nowhere(gap: &Gap) -> bool {
-    match gap {
-        Gap::NotExported(_) | Gap::OtherKind(_) => true,
-        // A type gets the name from a trait. A trait has it or not.
-        Gap::OfTrait(item) => item.table == "trait",
-        Gap::StandardLibrary(_)
-        | Gap::NotStored(_)
-        | Gap::NoLibrary(_)
-        | Gap::MaybeFromGlob(_)
-        | Gap::MaybeFromFeature(_)
-        | Gap::MaybeFromMacro(_)
-        | Gap::MaybeHidden(_)
-        | Gap::InsideItem(_)
-        | Gap::Ambiguous
-        | Gap::Circle(_) => false,
-    }
-}
-
 /// The rows of `open_code_at` and `open_code_total` for one crate, without the crate.
 #[derive(Default)]
 struct OpenCode {
@@ -409,7 +390,7 @@ pub(super) fn link_code(
                     },
                     open: Vec::new(),
                 };
-                let found = lookup.first_of(user, std::slice::from_ref(&asked.1))?;
+                let found = lookup.first_of(user, std::slice::from_ref(&asked.1), Rival::Open)?;
                 let found = found.and_then(|found| target_of(one.kind, found));
                 known.insert(asked.clone(), found);
             }

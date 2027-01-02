@@ -19,6 +19,7 @@ mod links_of_items;
 mod lock_file;
 mod made_items;
 pub mod method_embeddable;
+mod names_beside_unread;
 mod no_network;
 #[cfg(feature = "typed_type_graph")]
 mod nodes_as_rows;

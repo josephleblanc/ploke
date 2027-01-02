@@ -1117,3 +1117,54 @@ p00_clone_by_derive_in_a_module_beside_an_open_macro_2015	door	<Bad as std::clon
 p00_clone_by_hand_beside_an_open_macro_2021	door	<C<u8> as std::clone::Clone>::clone; door; f; main; start
 p00_clone_by_derive_beside_an_open_macro_2021	door	<Bad as std::clone::Clone>::clone; <C<Bad> as std::clone::Clone>::clone; door; f; main; start
 p00_clone_by_derive_in_a_module_beside_an_open_macro_2021	door	<Bad as std::clone::Clone>::clone; <C<Bad> as std::clone::Clone>::clone; door; m::f; main; start
+p12_sig_type_inner_unread	door	i::f; main; start
+p12_sig_trait_ref_unread	door	i::f::<u8>; main; start
+p12_sig_field_unread	door	<i::P as std::default::Default>::default; main; start
+p12_impl_header_dot_unread	door	<i::Y as first::help::Tr>::run; i::g::<i::Y>; main; start
+p12_sig_return_unread	door	i::f; main; start
+p12_type_alias_unread	door	i::g; main; start
+p12_member_renamed_unread	door	i::f; main; start
+p12_glob_in_block_unread	door	main; start
+l0_prelude_glob_unread	door	i::f; main; start
+l0_prelude_glob_read	door	first::Option::<u8>::new; first::Option::<u8>::unwrap; i::f; main; start
+l0_sig_type_inner_read	door	<first::help::T as std::default::Default>::default; i::f; main; start
+l0_sig_trait_ref_read	door	<u8 as first::help::Tr>::run; i::f::<u8>; main; start
+l0_sig_field_read	door	<first::help::T as std::default::Default>::default; <i::P as std::default::Default>::default; main; start
+l0_impl_header_dot_read	door	<i::Y as first::help::Tr>::run; i::g::<i::Y>; main; start
+p13_two_globs_fn_unread	door	main; start
+p13_two_globs_type_unread	door	f; main; start
+p13_two_globs_crate_type_unread	door	main; start
+l0_two_globs_fn_read	door	main; start
+l0_two_globs_crate_type_read	door	main; start
+p14_made_item_hides_glob_fn	door	main; start
+p14_made_item_hides_glob_type	door	f; main; start
+l0_made_other_item_beside_glob_fn	door	main; start
+l0_value_beside_glob_unread_return	door	<mid::help::T as std::default::Default>::default; i::f; main; start
+p12_value_beside_glob_read_return	door	<mid::help::T as std::default::Default>::default; i::f; main; start
+p12_two_named_first_unread_return	door	<mid::help::T as std::default::Default>::default; i::f; main; start
+p12_two_named_ours_first_return	door	<mid::help::T as std::default::Default>::default; i::f; main; start
+p12_value_beside_glob_unread_field	door	<i::P as std::default::Default>::default; <mid::help::T as std::default::Default>::default; main; start
+p12_value_beside_glob_read_field	door	<i::P as std::default::Default>::default; <mid::help::T as std::default::Default>::default; main; start
+p12_two_named_first_unread_field	door	<i::P as std::default::Default>::default; <mid::help::T as std::default::Default>::default; main; start
+p12_two_named_ours_first_field	door	<i::P as std::default::Default>::default; <mid::help::T as std::default::Default>::default; main; start
+p12_value_beside_glob_unread_alias	door	<mid::help::T as std::default::Default>::default; g; main; start
+p12_value_beside_glob_read_alias	door	<mid::help::T as std::default::Default>::default; g; main; start
+p12_two_named_first_unread_alias	door	<mid::help::T as std::default::Default>::default; g; main; start
+p12_two_named_ours_first_alias	door	<mid::help::T as std::default::Default>::default; g; main; start
+l0_block_builtin_return	door	holder::<impl K>::get; main; start
+l0_const_builtin_return	door	_::<impl K>::get; main; start
+l0_const_builtin_return_read	door	<first::u8 as std::default::Default>::default; _::<impl K>::get; main; start
+p12_const_builtin_assoc	door	g; main; start
+p12_fn_builtin_assoc	door	g; main; start
+l0_own_value_before_glob_harmless	-	main; start
+l0_own_value_before_glob_door	door	main; start
+l0_own_type_before_glob_harmless	-	<mid::help::T as std::default::Default>::default; i::f; main; start
+l0_type_through_glob_door	door	<mid::help::T as std::default::Default>::default; i::f; main; start
+l0_type_through_glob_harmless	-	<mid::help::T as std::default::Default>::default; i::f; main; start
+l0_value_through_glob_door	door	main; start
+l0_package_beside_glob_fn_door	door	main; start
+l0_package_beside_glob_fn_block	door	main; start
+l0_package_beside_glob_fn_block_unread	door	main; start
+l0_std_module_beside_glob_fn	door	main; start
+l0_builtin_inner_glob_without	door	<ours::u8 as std::default::Default>::default; g; main; start
+l0_builtin_glob_harmless	-	<ours::u8 as std::default::Default>::default; g; main; start
