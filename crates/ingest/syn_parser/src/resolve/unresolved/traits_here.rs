@@ -1,7 +1,7 @@
 //! Which traits are in scope at a place, as only their methods can be called with a dot.
 
 use super::{
-    outside::{Hidden, OutsideGlob},
+    outside::{Hidden, OutsideGlob, OutsidePath},
     *,
 };
 use crate::parser::code::Front;
@@ -47,6 +47,13 @@ fn is_hidden(names: &HiddenNames<'_>, name: &str) -> Option<bool> {
         }
     }
     is_known.then_some(false)
+}
+
+/// Whether what hides `name` can only be the thing at `path`. Then one that leads there too is hidden if it is a type, and is no
+/// trait if it is none.
+fn is_same(names: &HiddenNames<'_>, name: &str, path: &OutsidePath) -> bool {
+    let is_it = |hidden: &Hidden| matches!(hidden, Hidden::Outside(own) if own == path);
+    names.get(name).is_some_and(|all| all.iter().all(is_it))
 }
 
 /// A module whose names come through, and by which glob imports.
@@ -436,6 +443,7 @@ impl<'a> Place<'a> {
                     && binding.is_open()
                 {
                     let ends = self.names.ends_of_import(id)?.into_iter();
+                    let ends = ends.filter(|path| !is_same(hidden, name, path));
                     found.outside.extend(ends.map(|path| (Some(id), path)));
                 }
             }

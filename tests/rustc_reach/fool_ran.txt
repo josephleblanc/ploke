@@ -748,8 +748,8 @@ p11_type_call_variant	door	main; start
 p11_type_call_alias	door	f; main; start
 p11_type_call_const	door	main; start
 p11_type_call_static	door	main; start
-p11_type_call_inside_type	door	f; main; start
-p11_type_call_inside_made_type	door	f; main; start
+p11_type_call_within_type	door	f; main; start
+p11_type_call_within_made_type	door	f; main; start
 p11_type_call_call_in_made_type	door	f; main; start
 p11_type_call_in_made_item	door	i::f; main; start
 p11_type_call_after_long_item	door	i::f; main; start
@@ -801,3 +801,8 @@ p18_right_alias	-	<u8 as q::Soft>::b; main; start
 p18_right_fn_and_type	-	<u8 as q::Soft>::b; main; start
 p02_static_in_method	door	<X as m::Shape>::a; <X as m::Shape>::a::F::inner; <u8 as m::Shape>::b; door; main; start
 p02_static_in_method_closure	door	<X as m::Shape>::a; <X as m::Shape>::a::F::{closure#0}; <u8 as m::Shape>::b; door; main; start
+p18_same_twice	door	<u8 as old::Shine>::b; i::go; main; start
+p18_same_private_hides	-	<u8 as q::Soft>::b; main; start
+p18_same_fn_twice_and_trait	door	<u8 as m::Shine>::b; door; i::go; main; start
+p18_same_other_path	door	<u8 as old::t::Shine>::b; i::go; main; start
+p18_same_by_reexport	door	<u8 as old::Shine>::b; i::go; main; start
