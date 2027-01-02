@@ -309,9 +309,8 @@ pub fn crates_of(parsed: &ParsedWorkspace) -> Result<Vec<Parsed<'_>>, XtaskError
 pub struct Trees {
     /// The code of each owner.
     by_owner: HashMap<Id, Tree>,
-    /// The names of the packages that the code can call into and that are not ours, the standard library included. Filled when the
-    /// rows are there, in [`Graph::read`].
-    outside: OnceLock<BTreeSet<String>>,
+    /// The names that mean a package that is not ours ([`unsafety::Outside`]). Filled when the rows are there, in [`facts`].
+    outside: OnceLock<unsafety::Outside>,
     /// For each item of a trait that is declared here, what a call of it can run where only the trait is known.
     of_traits: HashMap<Id, OfTrait>,
 }
@@ -403,6 +402,74 @@ pub fn trees(
 /// How many packages have their code read at once. More fills no thread, and each holds its report until it is read.
 const AT_ONCE: usize = 2;
 
+/// The names that mean a package that is not ours, as the code writes them ([`unsafety::Outside`]). The packages that the build
+/// depends on and the standard library, each under the name that the code has for it, without a dependency that is one of ours
+/// under another name (`fancy = { package = "ours" }`: the row says `package` and, when it is stored, the namespace). After a
+/// leading `::` only an `extern crate .. as name` of ours can put our package behind such a name. Without `::`, a module of ours
+/// and an import of ours under another name can have it too, so each of those names is taken out. A bare name is ours when a
+/// `macro_rules!` of ours has it, or an import of ours with `as` from a path that does not lead outside. That refuses more than
+/// rustc would: a `mod core` in one file makes `core::some_macro!` of another file refused. It never refuses less, which is what
+/// matters.
+fn outside(rows: &Rows, graph: &Graph) -> Result<unsafety::Outside, XtaskError> {
+    let underscore = |name: String| name.replace('-', "_");
+    let own: BTreeSet<String> = graph
+        .packages
+        .values()
+        .map(|package| underscore(package.name.clone()))
+        .collect();
+    let mut crates: BTreeSet<String> = STANDARD_LIBRARY
+        .iter()
+        .map(|name| name.to_string())
+        .collect();
+    for row in
+        rows.of("?[name, package, of] := *dependency{ name, package, package_id: of @ 'NOW' }")?
+    {
+        let (name, package) = (underscore(text(&row[0])), underscore(text(&row[1])));
+        let stored = id(&row[2]).is_ok_and(|of| graph.packages.contains_key(&of));
+        if own.contains(&package) || stored {
+            crates.remove(&name);
+        } else {
+            crates.insert(name);
+        }
+    }
+    let mut names = crates.clone();
+    for row in rows.of("?[name] := *module{ name @ 'NOW' }")? {
+        names.remove(&text(&row[0]));
+    }
+    // Only an import with `as` has its `original_name`.
+    let mut renamed = Vec::new();
+    for row in rows.of(
+        "?[visible, kind, path] := *import{ visible_name: visible, original_name: original, import_kind: kind, source_path: path @ 'NOW' }, !is_null(original)",
+    )? {
+        let visible = text(&row[0]);
+        names.remove(&visible);
+        if text(&row[1]) == "ExternCrate" {
+            crates.remove(&visible);
+        }
+        renamed.push((visible, texts(&row[2])));
+    }
+    // A bare name that ours can be: each `macro_rules!` of ours, and the name that an import of ours gives with `as` to
+    // something that is not outside.
+    let mut bare: BTreeSet<String> = rows
+        .of("?[name] := *macro{ name, proc_kind: kind @ 'NOW' }, is_null(kind)")?
+        .iter()
+        .map(|row| text(&row[0]))
+        .collect();
+    for (visible, path) in renamed {
+        let leads_out = path
+            .first()
+            .is_some_and(|first| crates.contains(first) || names.contains(first));
+        if !leads_out {
+            bare.insert(visible);
+        }
+    }
+    Ok(unsafety::Outside {
+        crates,
+        names,
+        bare,
+    })
+}
+
 pub fn facts(db: &Database, trees: &Trees, forbidden: &Forbidden) -> Result<Facts, XtaskError> {
     let (graph, known, list) =
         tracing::info_span!("facts/read back").in_scope(|| -> Result<_, XtaskError> {
@@ -414,21 +481,8 @@ pub fn facts(db: &Database, trees: &Trees, forbidden: &Forbidden) -> Result<Fact
             };
             Ok((graph, known, list))
         })?;
-    // What the code can call into and is not ours: the packages that it depends on and the standard library.
-    {
-        let rows = Rows(db);
-        let mut outside: BTreeSet<String> = STANDARD_LIBRARY
-            .iter()
-            .map(|name| name.to_string())
-            .collect();
-        for row in rows.of("?[name] := *dependency{ name @ 'NOW' }")? {
-            outside.insert(text(&row[0]).replace('-', "_"));
-        }
-        for package in graph.packages.values() {
-            outside.remove(&package.name);
-        }
-        let _ = trees.outside.set(outside);
-    }
+    let outside = tracing::info_span!("facts/outside").in_scope(|| outside(&Rows(db), &graph))?;
+    let _ = trees.outside.set(outside);
     let workers = std::thread::available_parallelism().map_or(1, usize::from);
     let part = graph.owners.len().div_ceil(workers).max(1);
     let drafts: Vec<Vec<Draft>> = tracing::info_span!("facts/draft").in_scope(|| {

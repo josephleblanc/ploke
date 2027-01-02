@@ -105,20 +105,66 @@ pub fn is_asm(path: &str) -> bool {
     matches!(last, "asm" | "global_asm" | "naked_asm")
 }
 
-/// Whether an `unsafe` block that a macro made is outside code. The lint `unsafe_code` of rustc reports what stands in the file that
-/// it compiles, in the arguments of a macro too, and what the body of a macro of the same crate made, at its definition. What the
-/// body of a macro of another crate made, it does not report: tried with 1.101 on `std::pin::pin!`, whose `unsafe` is in
-/// `library/core/src/pin.rs` and has no `#[allow_internal_unsafe]`, and on a `macro_rules!` of a library that was compiled first.
-/// `written` is the path of the call as it stands, `outside` the names of the packages that the code can call into and that are
-/// not ours, the standard library included. Only a call with one of them in front is outside code: `pin!` after a `use`, a macro of
-/// ours, `crate::m!` and a module of ours in front are not, so their block is refused.
-pub fn is_outside(written: &str, outside: &BTreeSet<String>) -> bool {
-    let written = written.trim_start_matches("::");
-    written.contains("::")
-        && written
-            .split("::")
-            .next()
-            .is_some_and(|first| outside.contains(first))
+/// The names that mean a package that is not ours, as the code of the build can write them.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Outside {
+    /// After a leading `::`: nothing of ours can stand in front of such a name, so a module or an import cannot have it.
+    pub crates: BTreeSet<String>,
+    /// Without `::` in front: a module of ours, or an import of ours under another name, can have the name too. Each of those
+    /// names is taken out.
+    pub names: BTreeSet<String>,
+    /// A bare name that something of ours can be: the name of a `macro_rules!` of ours, or the name that an import of ours gives
+    /// with `as` to something that is not outside. rustc resolves a bare macro name where the expansion stands, so a `panic!`
+    /// that the body of `tokio::select!` writes is ours when a `macro_rules! panic` of ours is in scope there (tried with 1.101:
+    /// the error names the rules of our macro). Any other bare name is one of std: a prelude macro, or one brought by an import
+    /// from another package (`use tokio::select;`).
+    pub bare: BTreeSet<String>,
+}
+
+/// Whether a name that the code writes, or that a macro wrote in it, leads into another package. The lint `unsafe_code` of rustc
+/// reports what stands in the file that it compiles, in the arguments of a macro too, and what the body of a macro of the same
+/// crate made, at its definition. What the body of a macro of another crate made, it does not report: tried with 1.101 on
+/// `std::pin::pin!`, whose `unsafe` is in `library/core/src/pin.rs` and has no `#[allow_internal_unsafe]`, and on a `macro_rules!`
+/// of a library that was compiled first. So a block whose place is that of a call is outside code only when the call leads into
+/// another package: a path with the name of such a package in front, or a bare name that nothing of ours can be. `pin!` after
+/// `use std::pin::pin;` is outside code, as rustc takes it; `crate::m!`, `mod core { .. }` with `core::wrap!`, `use crate::mine as
+/// std;` with `std::wrap!`, a dependency of ours under another name and a bare `wrap!` of ours are not, so their block is refused.
+/// The resolver of the check is not asked: this goes by the name as it is written and by what of ours can have that name
+/// ([`Outside`]). `taken` says whether an import inside the code of the piece brings a name: `use crate::mine as std;` in a body
+/// makes `std::wrap!` a macro of ours there. After a leading `::` an import of a body changes nothing.
+pub fn is_outside(written: &str, outside: &Outside, taken: impl Fn(&str) -> bool) -> bool {
+    let taken = |name: &str| !taken(name);
+    match written.strip_prefix("::") {
+        Some(rest) => first_of(rest).is_some_and(|first| outside.crates.contains(first)),
+        None => match first_of(written) {
+            Some(first) => outside.names.contains(first) && taken(first),
+            None => {
+                !written.is_empty()
+                    && !written.contains("::")
+                    && !outside.bare.contains(written)
+                    && taken(written)
+            }
+        },
+    }
+}
+
+/// The first word of a path of at least two words, or `None`: a bare name says nothing of whose it is by itself.
+fn first_of(written: &str) -> Option<&str> {
+    let (first, rest) = written.split_once("::")?;
+    (!first.is_empty() && !rest.is_empty()).then_some(first)
+}
+
+/// Whether every macro whose call stands at a place is of another package, and at least one is. Several calls can share a place
+/// when one macro's body calls another by name, as a callback into ours: what that made has the same place, so one call of ours
+/// among them is enough to refuse the block.
+pub fn all_outside<I>(written: I, outside: &Outside, taken: impl Fn(&str) -> bool) -> bool
+where
+    I: IntoIterator,
+    I::Item: AsRef<str>,
+{
+    let mut written = written.into_iter();
+    let is = |one: I::Item| is_outside(one.as_ref(), outside, &taken);
+    written.next().is_some_and(is) && written.all(is)
 }
 
 /// What one attribute refuses, from its text: `#[unsafe(..)]` and what is in it, what a `cfg_attr` adds, and the attributes that
@@ -932,30 +978,106 @@ core::arch::asm!(\"nop\");
         assert_eq!(from_row("serde", &args(&["rename = \"x\""])), []);
     }
 
-    /// What a macro of another package made is outside code; a macro of ours, one behind a `use`, or one of a module of ours is not.
+    fn outside() -> Outside {
+        let crates: BTreeSet<String> = ["std", "core", "alloc", "tokio"].map(String::from).into();
+        // `core` is a module of ours, `tokio` an import of ours under another name; `wrap` and `select` are names of ours.
+        let names: BTreeSet<String> = ["std", "alloc"].map(String::from).into();
+        let bare: BTreeSet<String> = ["wrap", "select"].map(String::from).into();
+        Outside {
+            crates,
+            names,
+            bare,
+        }
+    }
+
+    /// A call is outside code only with the name of another package in front, and after a leading `::` nothing of ours can have
+    /// that name; without it, a module or a renamed import of ours can. A bare name is outside code when nothing of ours has it.
     #[test]
     fn a_block_that_a_macro_of_another_package_made_is_outside_code() {
-        let outside: BTreeSet<String> = ["std", "core", "alloc", "tokio"].map(String::from).into();
+        let outside = outside();
+        let none = |_: &str| false;
         for path in [
             "std::pin::pin",
-            "core::format_args",
-            "::std::thread_local",
-            "tokio::pin",
+            "::core::format_args",
+            "::tokio::pin",
+            "alloc::vec",
+            "pin",
+            "thread_local",
         ] {
-            assert!(is_outside(path, &outside), "{path}");
+            assert!(is_outside(path, &outside, none), "{path}");
         }
         for path in [
-            "pin",
             "wrap",
             "app::wrap",
             "ploke_db::macros::quiet",
             "crate::m::wrap",
             "self::wrap",
             "",
-            "std",
+            "std::",
             "macros::wrap",
+            "core::wrap",
+            "tokio::pin",
+            "::",
         ] {
-            assert!(!is_outside(path, &outside), "{path}");
+            assert!(!is_outside(path, &outside, none), "{path}");
         }
+        // An import in the body itself: `use crate::mine as std;`. With `::` it changes nothing.
+        let taken = |name: &str| name == "std";
+        assert!(!is_outside("std::pin::pin", &outside, taken));
+        assert!(is_outside("::std::pin::pin", &outside, taken));
+        assert!(is_outside("alloc::vec", &outside, taken));
+    }
+
+    /// A bare name is a macro of std when nothing of ours has it (`panic!` in the body of `tokio::select!`, `select!` after
+    /// `use tokio::select;`), and ours otherwise: a `macro_rules!` of ours with that name catches what the body of a macro of
+    /// another package writes.
+    #[test]
+    fn a_bare_name_is_outside_code_only_when_nothing_of_ours_has_it() {
+        let outside = outside();
+        let none = |_: &str| false;
+        assert!(is_outside("panic", &outside, none));
+        assert!(is_outside("unreachable", &outside, none));
+        // A name that no macro of std has compiles only when it is ours, and then it is in `bare`.
+        assert!(is_outside("std", &outside, none));
+        assert!(!is_outside("wrap", &outside, none));
+        assert!(!is_outside("select", &outside, none));
+        assert!(!is_outside("panic", &outside, |name: &str| name == "panic"));
+    }
+
+    /// Of several calls at a place, every one has to be of another package, and at least one: a callback into a macro of ours
+    /// makes the block ours, and so does a bare name that ours can be.
+    #[test]
+    fn of_several_calls_at_a_place_all_have_to_be_outside() {
+        let outside = outside();
+        let none = |_: &str| false;
+        assert!(all_outside(["std::pin::pin"], &outside, none));
+        assert!(
+            !all_outside(["tokio::pin", "std::pin::pin"], &outside, none),
+            "`tokio` is a name of ours here"
+        );
+        assert!(all_outside(
+            ["::tokio::pin", "std::pin::pin"],
+            &outside,
+            none
+        ));
+        assert!(!all_outside(["std::each", "app::ours"], &outside, none));
+        assert!(!all_outside(std::iter::empty::<&str>(), &outside, none));
+        assert!(!all_outside(
+            ["std::pin::pin", "tokio::pin"],
+            &outside,
+            |name: &str| name == "tokio"
+        ));
+        // What `tokio::select!` writes in the code: its own macros by path, and `panic!` bare.
+        let tokio = [
+            "::tokio::select",
+            "::tokio::count",
+            "::core::panic",
+            "panic",
+            "unreachable",
+        ];
+        assert!(all_outside(tokio, &outside, none));
+        assert!(!all_outside(tokio, &outside, |name: &str| name == "panic"));
+        // A `macro_rules! wrap` of ours catches a bare `wrap` there.
+        assert!(!all_outside(["::tokio::select", "wrap"], &outside, none));
     }
 }

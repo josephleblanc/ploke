@@ -43,6 +43,17 @@ allow_internal_unsafe_on_a_macro	door	main; start
 quiet_macro_without_the_attribute	-	main; start
 global_asm	door	main; start
 asm_in_a_body	door	main; start
+module_named_core	door	main; start
+import_named_std	door	main; start
+module_named_like_a_dependency	door	main; start
+use_in_the_body	door	main; start
+package_of_ours_under_another_name	door	main; start
+extern_crate_of_ours_under_another_name	door	main; start
+quiet_tokio_pin_in_a_body	-	<&mut {async block@src/main.rs:2:18: 2:23} as std::ops::DerefMut>::deref_mut; main; start
+quiet_bare_pin_after_a_use	-	main; start
+unsafe_in_the_argument_of_pin	door	main; start
+quiet_words_in_a_string	-	main; start
+quiet_module_named_core	-	main; start
 quiet_forbid_unsafe_code	-	main; start
 quiet_thread_local_in_a_body	-	main; start; start::HELD::__rust_std_internal_init_fn; start::HELD::{constant#0}::{closure#1}; start::HELD::{constant#0}::{closure#1}::{closure#0}; start::{closure#0}
 quiet_pin_in_a_body	-	main; start

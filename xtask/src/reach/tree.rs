@@ -7,7 +7,9 @@ use std::sync::Arc;
 
 use ploke_core::Answer;
 use syn_parser::parser::bodies::BodyPlace;
-use syn_parser::parser::code::{Code, Expr, ExprId, MathOp, OperatorKind, PathId, PathStart};
+use syn_parser::parser::code::{
+    Brings, Code, Expr, ExprId, MathOp, OperatorKind, PathId, PathStart,
+};
 use syn_parser::parser::nodes::AnyNodeId;
 use syn_parser::resolve::impls::{CodeOf, Declared, Doubt, Method, Runs, Ty};
 use syn_parser::resolve::type_resolution_v2::bodies::BodyReport;
@@ -17,7 +19,7 @@ use super::builds::can_have;
 use super::facts::{Reason, Unsafe};
 use super::source::{Closure, Found, Seen, Written};
 use super::stored::Id;
-use super::unsafety::{self, Decided};
+use super::unsafety::{self, Decided, Outside};
 
 /// The code of one owner, kept until all packages are stored.
 pub struct Tree {
@@ -25,6 +27,7 @@ pub struct Tree {
     pub(super) sites: Sites,
     /// The names of the uses of the sites, by path.
     written: HashMap<PathId, String>,
+    taken: BTreeSet<String>,
     /// For each call of a closure of the same code the number of its expression, by the place of `f` in `f()`.
     called: HashMap<BodyPlace, usize>,
     /// By the place of the call, as the graph has it.
@@ -121,13 +124,29 @@ impl Tree {
             *open.entry(key(place)).or_default() += 1;
         }
         handed.retain(|place, _| open[place] == 0);
+        // What an import in this code brings, `use crate::mine as std;` too: the name can be one of a package then.
+        let taken = code
+            .blocks
+            .iter()
+            .flat_map(|(_, block)| block.imports.iter())
+            .filter_map(|import| match import.brings {
+                Brings::Name(name) => Some(code.text(name).to_string()),
+                Brings::Nameless | Brings::All => None,
+            })
+            .collect();
         Ok(Self {
             handed,
             written: names.collect(),
             called: called.collect(),
+            taken,
             code,
             sites,
         })
+    }
+
+    /// The names that an import inside this code brings ([`unsafety::is_outside`]).
+    fn takes(&self, name: &str) -> bool {
+        self.taken.contains(name)
     }
 
     /// Nothing is known if it is `None`.
@@ -149,10 +168,9 @@ impl Tree {
         }
     }
 
-    /// The macros whose call stands exactly at `place`: what they made is there. A written `unsafe` block inside the arguments
-    /// of a macro has a place of its own, inside the call, so it is not one of these.
     /// The macros whose call stands exactly at `place`, as they are written: what they made is there. A written `unsafe` block
-    /// inside the arguments of a macro has a place of its own, inside the call, so it is not one of these.
+    /// inside the arguments of a macro has a place of its own, inside the call, so it is not one of these. Several can share a
+    /// place when the body of one macro calls another.
     fn calls_at(&self, place: BodyPlace) -> impl Iterator<Item = String> + '_ {
         self.code
             .macro_calls
@@ -170,9 +188,9 @@ struct Reader<'a> {
     text: &'a str,
     /// The code is what a derive of the standard library made: its `unsafe` is trusted.
     is_derived: bool,
-    /// The names of the packages that the code can call into and that are not ours, the standard library included. A macro that
-    /// is written with one of them in front made code that is outside.
-    outside: &'a BTreeSet<String>,
+    /// The names that mean a package that is not ours. A macro that is written with one of them in front made code that is
+    /// outside ([`unsafety::is_outside`]).
+    outside: &'a Outside,
     written: Written,
 }
 
@@ -188,7 +206,7 @@ pub fn read(
     is_derived: bool,
     features: &HashSet<String>,
     text: &str,
-    outside: &BTreeSet<String>,
+    outside: &Outside,
 ) -> Written {
     let code = &*tree.code;
     let mut reader = Reader {
@@ -246,13 +264,14 @@ impl Reader<'_> {
         }
     }
 
-    /// An `unsafe` block as the tree has it. It is refused unless a macro of another package made it: rustc's lint does not report
-    /// what the body of such a macro wrote ([`unsafety::is_outside`]), and here that is a block whose place is that of the call.
+    /// An `unsafe` block as the tree has it. It is refused unless macros of other packages alone made it: rustc's lint does not
+    /// report what the body of such a macro wrote ([`unsafety::is_outside`]), and here that is a block whose place is that of the
+    /// calls. Of several calls at that place, each has to be of another package ([`unsafety::all_outside`]): the ones written
+    /// there, and the ones that their bodies wrote there (`tokio::select!` writes `::tokio::count!` and a bare `panic!`).
     fn unsafe_block(&mut self, place: BodyPlace, inside: Inside) {
-        let trusted = self
-            .tree
-            .calls_at(place)
-            .any(|name| unsafety::is_outside(&name, self.outside));
+        let trusted = unsafety::all_outside(self.tree.calls_at(place), self.outside, |name| {
+            self.tree.takes(name)
+        });
         if !trusted {
             self.refuse(Unsafe::Block, "unsafe block", place, inside);
         }
@@ -272,7 +291,7 @@ impl Reader<'_> {
             return unsafety::attribute(text);
         }
         match unsafety::decide(path) {
-            Some(Decided::Refused(kind)) => vec![(kind, format!("#{path}"))],
+            Some(Decided::Refused(kind)) => vec![(kind, format!("[#{path}]"))],
             _ => Vec::new(),
         }
     }

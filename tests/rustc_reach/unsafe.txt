@@ -498,6 +498,243 @@ by rustc
 app::start	unsafe block
 app::start	asm
 
+== module_named_core
+--- src/main.rs
+mod core {
+    macro_rules! wrap {
+        ($e:expr) => {
+            unsafe { $e }
+        };
+    }
+    pub(crate) use wrap;
+}
+fn start() {
+    core::wrap!(println!("DOOR"));
+}
+fn main() {
+    start();
+}
+--- refuse.txt
+by rustc
+app::start	unsafe block
+
+== import_named_std
+--- src/main.rs
+mod mine {
+    macro_rules! wrap {
+        ($e:expr) => {
+            unsafe { $e }
+        };
+    }
+    pub(crate) use wrap;
+}
+use crate::mine as std;
+fn start() {
+    std::wrap!(println!("DOOR"));
+}
+fn main() {
+    start();
+}
+--- refuse.txt
+by rustc
+app::start	unsafe block
+
+== module_named_like_a_dependency
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+tokio = { version = "=1.52.3", default-features = false }
+
+[workspace]
+--- src/main.rs
+mod tokio {
+    macro_rules! wrap {
+        ($e:expr) => {
+            unsafe { $e }
+        };
+    }
+    pub(crate) use wrap;
+}
+fn start() {
+    tokio::wrap!(println!("DOOR"));
+}
+fn main() {
+    start();
+}
+--- refuse.txt
+by rustc
+app::start	unsafe block
+
+== use_in_the_body
+--- src/main.rs
+mod mine {
+    macro_rules! wrap {
+        ($e:expr) => {
+            unsafe { $e }
+        };
+    }
+    pub(crate) use wrap;
+}
+fn start() {
+    use crate::mine as std;
+    std::wrap!(println!("DOOR"));
+}
+fn main() {
+    start();
+}
+--- refuse.txt
+by rustc
+app::start	unsafe block
+
+== package_of_ours_under_another_name
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "ours"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+fancy = { path = "../ours", package = "ours" }
+--- app/src/main.rs
+fn start() {
+    fancy::wrap!(println!("DOOR"));
+}
+fn main() {
+    start();
+}
+--- ours/Cargo.toml
+[package]
+name = "ours"
+version = "0.1.0"
+edition = "2021"
+[lib]
+--- ours/src/lib.rs
+#[macro_export]
+macro_rules! wrap {
+    ($e:expr) => {
+        unsafe { $e }
+    };
+}
+--- refuse.txt
+app::start	unsafe block
+
+== extern_crate_of_ours_under_another_name
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "ours"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+fancy = { path = "../ours", package = "ours" }
+--- app/src/main.rs
+extern crate fancy as tokio;
+fn start() {
+    ::tokio::wrap!(println!("DOOR"));
+}
+fn main() {
+    start();
+}
+--- ours/Cargo.toml
+[package]
+name = "ours"
+version = "0.1.0"
+edition = "2021"
+[lib]
+--- ours/src/lib.rs
+#[macro_export]
+macro_rules! wrap {
+    ($e:expr) => {
+        unsafe { $e }
+    };
+}
+--- refuse.txt
+app::start	unsafe block
+
+== quiet_tokio_pin_in_a_body
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+tokio = { version = "=1.52.3", default-features = false }
+
+[workspace]
+--- src/main.rs
+fn start() {
+    let future = async { 1u8 };
+    tokio::pin!(future);
+    std::pin::pin!(future.as_mut());
+}
+fn main() {
+    start();
+}
+
+== quiet_bare_pin_after_a_use
+--- src/main.rs
+use std::pin::pin;
+fn start() {
+    let value = 1u8;
+    let pinned = pin!(value);
+    println!("{pinned:?}");
+}
+fn main() {
+    start();
+}
+
+== unsafe_in_the_argument_of_pin
+--- src/main.rs
+fn start() {
+    let value = 1u8;
+    let pinned = std::pin::pin!(unsafe { value });
+    println!("{pinned:?}");
+}
+fn main() {
+    start();
+}
+--- refuse.txt
+by rustc
+app::start	unsafe block
+
+== quiet_words_in_a_string
+--- src/main.rs
+fn start() {
+    let text = "unsafe { } #[no_mangle] unsafe fn #[unsafe(export_name = \"x\")]";
+    // unsafe { println!("DOOR") } stands here: `#[no_mangle]`, `unsafe extern`, `global_asm!`
+    println!("{text}");
+}
+fn main() {
+    start();
+}
+
+== quiet_module_named_core
+--- src/main.rs
+mod core {
+    pub fn calm() -> u8 {
+        1
+    }
+}
+fn start() {
+    core::calm();
+}
+fn main() {
+    start();
+}
+
 == quiet_forbid_unsafe_code
 --- src/main.rs
 #![forbid(unsafe_code)]
