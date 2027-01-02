@@ -171,7 +171,12 @@ impl Workspace {
             &package("echo", "[lib]\nproc-macro = true\n"),
         );
         made.write("echo/src/lib.rs", MACROS);
-        let needs = "[dependencies]\necho = { path = \"../echo\" }\n";
+        // Cargo leaves the program out when it builds the tests.
+        let needs = "[dependencies]\necho = { path = \"../echo\" }\n\
+            [[bin]]\nname = \"alone\"\ntest = false\n";
+        let alone = "trait Name { fn name(&self) -> String; }\nfn other() {}\nfn main() {}\n\
+            #[derive(echo::Beside)] struct Alone;\n";
+        made.write("user/src/bin/alone.rs", alone);
         made.write("user/Cargo.toml", &package("user", needs));
         made.write("user/src/lib.rs", USER);
         // All build scripts have one name
@@ -267,6 +272,7 @@ fn assert_derives(workspace: &Workspace, expected: &[(&str, &str)]) {
         ("Plain", BOTH),
         ("Local", BOTH),
         ("Ways", "runs other"),
+        ("Alone", "runs other"),
         ("Short", "runs other"),
         ("Long", "runs other"),
         ("Both", "runs other"),
@@ -295,7 +301,7 @@ fn assert_derives(workspace: &Workspace, expected: &[(&str, &str)]) {
 #[track_caller]
 fn assert_no_record(workspace: &Workspace) {
     let found = derives(&workspace.read());
-    assert_eq!(found.len(), 12);
+    assert_eq!(found.len(), 13);
     assert!(found.values().all(|it| it == "no record"), "{found:?}");
 }
 

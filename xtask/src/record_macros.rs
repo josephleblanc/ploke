@@ -1,7 +1,7 @@
 //! `cargo xtask record-macros [folder]`: builds the workspace in the folder, by default that of the current one, and writes down
 //! what each of its procedural macros gets and makes. Reading its packages then finds the code that they make.
 //!
-//! The build is `cargo check --workspace --tests` in a target folder of its own. This program stands in for rustc: a package
+//! The build is `cargo check --workspace --all-targets` in a target folder of its own. This program stands in for rustc: a package
 //! with macros is compiled with a recorder around each of them (`record_macros/wrapper.rs`), and all else as it is.
 //!
 //! The design is `docs/active/agents/2026-12-27_project-survey/design-recorded-macros.md`.
@@ -202,7 +202,7 @@ fn own_folders(metadata: &Metadata, package: &PackageId) -> Result<Vec<PathBuf>,
 fn build(metadata: &Metadata, work: &Path) -> Result<BTreeMap<String, String>, XtaskError> {
     let this = std::env::current_exe().map_err(|e| failed("this program", e))?;
     let mut cargo = Command::new("cargo")
-        .args(["check", "--workspace", "--tests"])
+        .args(["check", "--workspace", "--all-targets"])
         .arg("--message-format=json-render-diagnostics")
         .arg("--target-dir")
         .arg(work.join("target"))
@@ -238,7 +238,7 @@ fn build(metadata: &Metadata, work: &Path) -> Result<BTreeMap<String, String>, X
     }
     let status = cargo.wait().map_err(|e| failed("cargo", e))?;
     if !status.success() {
-        return Err(failed("cargo check --workspace --tests", "failed"));
+        return Err(failed("cargo check --workspace --all-targets", "failed"));
     }
     let mut calls: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for (caller, unit) in units {
