@@ -1,0 +1,211 @@
+Programs that try the bottom of `std`: C functions, intrinsics, `unsafe`. Written for box H3 of `design-std-bodies.md`.
+The form is that of `tests/rustc_reach/cases.txt`. The first line of each `main.rs` says what really runs while `start` runs.
+All were built and run with rustc 1.101.0, edition 2021, on Linux x86-64. `bottom_*`: aims at a door, and all but `bottom_size_hint` open it.
+`quiet_*`: the same code of `std` with nothing of ours behind it. None opens a door.
+
+== bottom_truncate
+--- src/main.rs
+// DOOR: `drop_glue` of `core` has an empty body: rustc puts the drop of an `L` in its place
+struct L; impl Drop for L { fn drop(&mut self) { door() } } fn start() { let mut v = vec![L]; v.truncate(0); std::mem::forget(v) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== bottom_truncate_param
+--- src/main.rs
+// DOOR: the same, through a parameter of ours
+struct L; impl Drop for L { fn drop(&mut self) { door() } } fn cut<T>(v: &mut Vec<T>) { v.truncate(0) } fn start() { let mut v = vec![L]; cut(&mut v); std::mem::forget(v) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== bottom_arc_last
+--- src/main.rs
+// DOOR: the last `Arc` drops the value, in an `unsafe` block
+struct L; impl Drop for L { fn drop(&mut self) { door() } } fn start() { drop(std::sync::Arc::new(L)) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== bottom_mem_take
+--- src/main.rs
+// DOOR: `mem::take` makes an `L`, then works with pointers
+struct L(u8); impl Default for L { fn default() -> L { door(); L(1) } } fn start() { let mut x = L(2); let y = std::mem::take(&mut x); std::hint::black_box((x.0, y.0)); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== bottom_mem_replace
+--- src/main.rs
+// DOOR: `ptr::read` gives the old `L` back
+struct L; impl Drop for L { fn drop(&mut self) { door() } } fn start() { let mut x = std::mem::ManuallyDrop::new(L); let _ = std::mem::replace(&mut *x, L); std::hint::black_box(&x); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== bottom_catch_unwind
+--- src/main.rs
+// DOOR: an intrinsic runs the function that it is given
+fn run() { door() } fn start() { let _ = std::panic::catch_unwind(run); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== bottom_once
+--- src/main.rs
+// DOOR: `std` makes a `dyn FnMut` around `run`
+fn run() { door() } static O: std::sync::Once = std::sync::Once::new(); fn start() { O.call_once(run) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== bottom_lazy
+--- src/main.rs
+// DOOR: the function lies in a `union` of `std`, as a `fn` pointer
+fn run() -> u8 { door(); 1 } static X: std::sync::LazyLock<u8> = std::sync::LazyLock::new(run); fn start() -> u8 { *X }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== bottom_from_fn
+--- src/main.rs
+// DOOR: `array::from_fn` writes through pointers
+fn run(_: usize) -> u8 { door(); 1 } fn start() { let x: [u8; 2] = std::array::from_fn(run); std::hint::black_box(x); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== bottom_size_hint
+--- src/main.rs
+// QUIET: only the code of `extend_desugared` says that it asks for the size. `next` ends at once, so the size is not asked there
+struct I(u8); impl Iterator for I { type Item = u8; fn next(&mut self) -> Option<u8> { None } fn size_hint(&self) -> (usize, Option<usize>) { door(); (0, None) } } fn start() { let mut v: Vec<u8> = vec![1]; v.extend(I(1)); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== bottom_size_hint_asked
+--- src/main.rs
+// DOOR: the same, where it is asked
+struct I(u8); impl Iterator for I { type Item = u8; fn next(&mut self) -> Option<u8> { self.0 += 1; (self.0 < 9).then_some(1) } fn size_hint(&self) -> (usize, Option<usize>) { door(); (0, None) } } fn start() { let mut v: Vec<u8> = Vec::new(); v.extend(I(1)); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== bottom_dedup
+--- src/main.rs
+// DOOR: `eq` is called on `&mut *ptr`
+#[derive(Clone)] struct L(u8); impl PartialEq for L { fn eq(&self, o: &L) -> bool { door(); self.0 == o.0 } } fn start() { let mut v = vec![L(1), L(2)]; v.dedup(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== bottom_sort
+--- src/main.rs
+// DOOR: `cmp` is called on elements behind raw pointers
+#[derive(PartialEq, Eq)] struct L(u8); impl PartialOrd for L { fn partial_cmp(&self, o: &L) -> Option<std::cmp::Ordering> { Some(self.cmp(o)) } } impl Ord for L { fn cmp(&self, o: &L) -> std::cmp::Ordering { door(); self.0.cmp(&o.0) } } fn start() { let mut v = vec![L(2), L(1)]; v.sort_unstable(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== bottom_sum_panics
+--- src/main.rs
+// DOOR: `core` was built without checks, and still panics here
+fn start(v: &[u8]) -> u8 { v.iter().sum() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { std::panic::set_hook(Box::new(|_| door())); let _ = std::panic::catch_unwind(|| start(&[255, 1])); }
+
+== bottom_thread_local_end
+--- src/main.rs
+// DOOR: C runs the drop at the end of the thread: `__cxa_thread_atexit_impl`
+struct L; impl Drop for L { fn drop(&mut self) { door() } } thread_local! { static X: std::cell::Cell<Option<L>> = const { std::cell::Cell::new(None) }; } fn start() { X.set(Some(L)) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let _ = std::thread::spawn(start).join(); }
+
+== bottom_error_dropped
+--- src/main.rs
+// DOOR: `io::Error` keeps its own `fn` pointers for the drop
+struct L; impl Drop for L { fn drop(&mut self) { door() } } impl std::fmt::Debug for L { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { Ok(()) } } impl std::fmt::Display for L { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { Ok(()) } } impl std::error::Error for L {} fn start(e: std::io::Error) { drop(e) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(std::io::Error::other(L)) }
+
+== bottom_wake
+--- src/main.rs
+// DOOR: a table of `fn(*const ())`
+struct K; impl std::task::Wake for K { fn wake(self: std::sync::Arc<Self>) { door() } } fn start(w: std::task::Waker) { w.wake() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(std::task::Waker::from(std::sync::Arc::new(K))) }
+
+== bottom_name_replaced
+--- src/main.rs
+// DOOR: `getenv` of this program takes the place of that of C
+#[unsafe(no_mangle)] extern "C" fn getenv(_: *const std::ffi::c_char) -> *mut std::ffi::c_char { door(); std::ptr::null_mut() } fn start() { let _ = std::env::var_os("A"); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== bottom_getpid_replaced
+--- src/main.rs
+// DOOR: `getpid` of this program takes the place of that of C
+#[unsafe(no_mangle)] extern "C" fn getpid() -> i32 { door(); 1 } fn start() -> u32 { std::process::id() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== bottom_getpid_replaced_by_name
+--- src/main.rs
+// DOOR: the same, under another name in Rust
+#[unsafe(export_name = "getpid")] extern "C" fn other() -> i32 { door(); 1 } fn start() -> u32 { std::process::id() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+
+== quiet_bottom_getpid
+--- src/main.rs
+fn start() -> u32 { std::process::id() }
+fn main() { start(); }
+
+== quiet_bottom_clone_from
+--- src/main.rs
+fn start() { let a = vec![1u8]; let mut b = Vec::new(); b.clone_from(&a); }
+fn main() { start() }
+
+== quiet_bottom_arc_clone
+--- src/main.rs
+fn start(a: &std::sync::Arc<u8>) { std::hint::black_box(a.clone()); }
+fn main() { start(&std::sync::Arc::new(1)) }
+
+== quiet_bottom_truncate
+--- src/main.rs
+fn start() { let mut v = vec![1u8]; v.truncate(0); }
+fn main() { start() }
+
+== quiet_bottom_arc_last
+--- src/main.rs
+fn start() { drop(std::sync::Arc::new(1u8)) }
+fn main() { start() }
+
+== quiet_bottom_mem_take
+--- src/main.rs
+fn start() { let mut x = 2u8; std::hint::black_box(std::mem::take(&mut x)); }
+fn main() { start() }
+
+== quiet_bottom_sort
+--- src/main.rs
+fn start() { let mut v = vec![2u8, 1]; v.sort_unstable(); }
+fn main() { start() }
+
+== quiet_bottom_string_clone
+--- src/main.rs
+fn start() { let s = String::from("a"); let t = s.clone(); std::hint::black_box(s == t); }
+fn main() { start() }
+
+== quiet_bottom_len
+--- src/main.rs
+fn start(v: &Vec<u8>) -> usize { v.len() }
+fn main() { start(&vec![1]); }
+
+== quiet_bottom_max
+--- src/main.rs
+fn start(a: u32, b: u32) -> u32 { a.max(b) }
+fn main() { start(1, 2); }
+
+== quiet_bottom_map_new
+--- src/main.rs
+// asks for random numbers
+fn start() { let m: std::collections::HashMap<u8, u8> = std::collections::HashMap::new(); std::hint::black_box(&m); }
+fn main() { start() }
+
+== quiet_bottom_catch_unwind
+--- src/main.rs
+fn run() {} fn start() { let _ = std::panic::catch_unwind(run); }
+fn main() { start() }
+
+== quiet_bottom_once
+--- src/main.rs
+fn run() {} static O: std::sync::Once = std::sync::Once::new(); fn start() { O.call_once(run) }
+fn main() { start() }
+

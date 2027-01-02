@@ -1,6 +1,6 @@
 # Design: what the functions of the standard library do
 
-2026-12-30, lane `std`. Second half of [design-std.md](design-std.md). Built are [the steps that need no judgement of the bottom](#built-the-steps-of-a-function-2027-01-01): what a function of `std` calls, drops and is given to call, answered at our call. Question: for a function of `std` that ploke or one of its packages calls, what does it reach by itself, down to the foreign functions, intrinsics and assembly at the bottom? Until its body is read, `std::cmp::max` is "can't tell" like an unknown function.
+2026-12-30, lane `std`. Second half of [design-std.md](design-std.md). Built are [the steps that need no judgement of the bottom](#built-the-steps-of-a-function-2027-01-01): what a function of `std` calls, drops and is given to call, answered at our call. Where its Rust code ends is designed and not built: [the bottom](#the-bottom-of-std-box-h3). Question: for a function of `std` that ploke or one of its packages calls, what does it reach by itself, down to the foreign functions, intrinsics and assembly at the bottom? Until its body is read, `std::cmp::max` is "can't tell" like an unknown function.
 
 ## The idea
 
@@ -26,7 +26,7 @@ So the bottom is a list of a few hundred lines.
 |---|---|
 | Arithmetic and memory only | 842 |
 | The same, and they call what we give them (`T: Ord`, a closure) | 192 |
-| A call through a pointer or `dyn`, no other ground | 355 |
+| A call through a pointer or `dyn`, nothing else at the bottom | 355 |
 | Reach another foreign function: files, time, locks, random numbers, threads | 68 |
 
 For 177 of them the answer differs with the types they are called with. The third line is too high: it counts a function as reached when only its address is taken, and some calls of `memcpy` as calls through a pointer. The next section has the right numbers.
@@ -104,20 +104,20 @@ Each function stands under the worst of **its own** steps. What the functions th
 **What follows for step 2:**
 
 - Types are not the obstacle. Most of the open ones have one cause, and it has a design.
-- An intrinsic without a body must be a line of the ground and never "has no steps".
+- An intrinsic, with a body or without, is a name of [the bottom](#the-bottom-of-std-box-h3) and never "has no steps".
 - The leads of our code have to name the impl of `std` and not only the trait's method, or a third of the calls cannot use the record.
 - Judged by nothing yet: rustc's MIR of `std` is the witness for it, in step 2.
 
 ## What is stored
 
-For each function one of: *steps*, *not read*, *has none* (foreign, intrinsic). A step is one of:
+For each function one of: *steps*, *not read*, *each impl has to give it*, *a name of [the bottom](#the-bottom-of-std-box-h3)*. A step is one of:
 
 1. a known function, with its type arguments in terms of the parameters around it;
 2. a method of a trait on a type that has a parameter in it (`T::cmp`, `<Vec<T> as SpecExtend<T, I>>::spec_extend`), so also each choice between special impls;
 3. a call through `dyn` or a function pointer, with where that comes from: an own parameter, a field, a constant;
 4. a value that is dropped, with its type;
-5. panic, allocator, or allocation error;
-6. a name of the ground;
+5. a name of the bottom, also those of a panic and the allocator;
+6. a value that becomes a `dyn`, with its type (not built: a function that does this is not read);
 7. a function that is handed on and not called;
 8. a gap, with the same reasons and places as in our own code.
 
@@ -129,16 +129,12 @@ The form of the record goes to version 2. It stays one file for each toolchain a
 
 ## How an answer is made
 
-- **Inside `std`, once:** functions that can call each other form a group (as in `design-check-reach.md`). Each group gets the ground, the edges and the gaps below it, and the open questions of kinds 2 to 4 in terms of its own parameters.
+- **Inside `std`, once:** functions that can call each other form a group (as in `design-check-reach.md`). Each group gets the names of the bottom, the edges and the gaps below it, and the open questions of kinds 2 to 4 in terms of its own parameters.
 - **At our call:** the arguments are put in, and only the questions are asked, by the solver that answers for our code. Walking every function with its types, as rustc does, would be 171,006 walks for ploke. If questions grow without end (a function that calls itself with a larger type), the answer is a gap.
 - **`dyn`:** every type that is turned into this `dyn` in the program, the rule of lane `runs`. It is needed inside `std` too: `fs::read` opens the file in a closure that it hands on as `&dyn Fn`, and its machine code shows `read` but not `open64`. `core::fmt` is one of the largest cases: 69 of the 1,457 go through `Formatter`, which writes to a `dyn Write`.
 - **Three answers of different types:** reaches these, clear, open for these reasons. "Can panic" and "can allocate" stay in each of them.
 
-**Panic, allocator, its error** end the walk at a closed list of functions. Each is then checked once for the whole program: who calls `set_hook` and with what, `#[global_allocator]`, and the hook of `std` itself. Two things stay with the caller: the drops that run while a panic goes up, and `Display` of a value of ours in the message, which the hook runs.
-
-**The ground** is a list with one line for each name and what it can do: nothing, reads, changes files, starts something, waits, ends the program. A name without a line is open. Intrinsics that run what they are given (`catch_unwind`, `const_eval_select`) are steps of kind 1 or 2.
-
-**Doors stay at the top**, since `File::open` and `File::create` both end in `open64`. The bottom proves that the list of doors is whole: each way up from a line that is not harmless has to meet a door or a reviewed exception, such as `HashMap::new` (random numbers) or `Mutex::lock` (waits). The 68 above are the size of that work for ploke's own calls. An exception holds for one version of `std`.
+**Panic and the allocator** are names of [the bottom](#the-bottom-of-std-box-h3). What a program has once is checked once for the whole program: who calls `set_hook` and with what, `#[global_allocator]`, and the hook of `std` itself. Two things stay with the caller: the drops that run while a panic goes up, and `Display` of a value of ours in the message, which the hook runs.
 
 **Links that no path shows:** `extern "Rust"` names (16 in this program, such as `__rust_alloc` and `rust_begin_unwind`) and lang items are found by a closed list and by `#[lang]`. A new one is an error when the record is made. `cfg` is decided for the target, as today.
 
@@ -188,7 +184,7 @@ What rustc and rust-analyzer do, read in their source (rustc at the commit of 1.
 - **How well ploke works out types inside `std` is not known.** `std` uses special impls, `unsafe` and nightly forms more than any package. Step 1 measures it.
 - **Solved: the prelude led out of the source (2027-01-01).** While `core` itself was read, `Some`, `None`, `Ok` and `Err` led to the table of `std` that is written by hand, and the signature around them to the source: two types that have to be equal and were not. Now the bodies are read in a second pass, after the record is made, and each type and trait of the source has its key in the record (`Keys`, `impls/known.rs`). So `Some`, `core::option::Option::Some`, `crate::prelude::v1::Some` and the signature have one type, and the traits of operators and of the prelude are those of the source too. Private fields and methods, which the record shows to nobody else, are seen in this pass by who may name them.
 - **Special impls.** ploke's solver does not know that one impl can be more special than another. Where two of `std` fit, both have to count as steps.
-- The ground is judged by hand, and that `unsafe` in `std` does what it says is trusted.
+- [The bottom](#the-bottom-of-std-box-h3) is judged by hand, and `unsafe` in `std` is trusted.
 - All counts are for one program, one target, and a debug build with its extra checks.
 - What this settles of ploke's own functions is not known. The limit today is 686 of 3,734 in eight packages.
 
@@ -208,7 +204,7 @@ Both readers of `std` use this one table (`Keys`, `known/keys.rs`): the one that
 
 ## What a step is (step 2, first part)
 
-**This is a list for `count-calls --std`, and no answer of `check-reach` comes from it.** Its steps (`StdRun`) are not those that the record keeps (`Code::Steps`, see "Built" below), which are the only ones with a verdict. The list covers more forms (`?`, `a..=b`, special impls, `unsafe`) and is compared with the MIR of rustc; the record is stricter, and asks nothing about `unsafe`. To make one of the two needs box H3, since most of what only the list has ends in `unsafe`.
+**This is a list for `count-calls --std`, and no answer of `check-reach` comes from it.** Its steps (`StdRun`) are not those that the record keeps (`Code::Steps`, see "Built" below), which are the only ones with a verdict. The list covers more forms (`?`, `a..=b`, special impls, `unsafe`) and is compared with the MIR of rustc; the record is stricter, and reads no `unsafe`. Step 6 of [the bottom](#the-bottom-of-std-box-h3) makes one of the two.
 
 `impls/std_runs.rs` and `bodies/std_runs.rs`. Only when the code of `std` itself is read to be listed (`Impls::lists_runs`), each place in a body lists the function of `std` that runs there. No answer about other packages changes. A step (`StdRun`) is one of three:
 
@@ -221,19 +217,19 @@ Both readers of `std` use this one table (`Keys`, `known/keys.rs`): the one that
 - **A parameter gives no step.** In `fn f<T: Display>(t: T) { t.fmt(..) }` the function is chosen by whoever calls `f` with a `T`. When `std` does it, the caller's step names the impls for that type. When our code does it, the answer for our call has to (step 3). The same holds for the drop of a `T`.
 - **Special impls.** `std` has impls that overlap (`default fn`). rustc takes the most special one that fits, after it knows all types. The solver does not know this and takes the first. A step therefore lists every impl of `std` whose header fits once its parameters are open. This can only name too much.
 - **What is not known is a gap**, with its cause, never an empty list. A function with a gap is "can't tell".
-- **A function without code** (one of C, or an intrinsic of the compiler) is a line of the ground.
+- **A function without code** (one of C, or an intrinsic of the compiler) is a name of [the bottom](#the-bottom-of-std-box-h3).
 
 ## Steps
 
 1. **Measure before the format is fixed.** The best case is measured, see above; it does not need our types. What is left needs the types of expressions (lane `calls`). Read the macros above, work out the types in the bodies of the 5,897 functions, count known, asked at our call, and open. Each is reported by how many of the 1,457 functions it concerns, not only by steps. Done on 2027-01-01, see above. The owner has said since that open designs do not hold up the work, so step 2 goes on and the numbers stand here for their review. The independent design is written (`design-outside-independent.md`).
-2. Steps in the record, the closed lists of edges and ground. A test fails for a name without a line. In work: the record has the steps of functions without `unsafe` (see "Built"). The wider list of `count-calls --std` is not stored.
-3. Answers for groups, used by `check-reach` in place of "a path outside".
+2. Steps in the record, and [the bottom](#the-bottom-of-std-box-h3), which has steps of its own. In work: the record has the steps of functions without `unsafe` (see "Built"). The wider list of `count-calls --std` is not stored.
+3. Answers for groups (one summary for each function, step 4 of the bottom), used by `check-reach` in place of "a path outside".
 4. The other packages linked into `std` (`object`, `addr2line`, `unwind`, ..). `hashbrown` and `libc` are in the record.
-5. Both witnesses with planted faults, then the ways up from the ground against the list of doors.
+5. Both witnesses with planted faults.
 
 ## Built: the steps of a function (2027-01-01)
 
-`Option::map` is a `match`, a call of `f`, and the drop of what it was given. Its author did not know `T` and `F`, so these are questions: what does this closure do, what does this `T` drop? The record keeps them (`Code::Steps`, `impls/known.rs`), and each call of ours answers them with its types (`impls/steps.rs`). `x.clone()` of an `Option<Own>` then leads to `Own::clone` for certain, and to `Option::clone` as `quiet`: code that was read and that adds nothing. An empty list, as for the `clone` of `u8`, is the simplest case. It needs no ground and no answer of a person.
+`Option::map` is a `match`, a call of `f`, and the drop of what it was given. Its author did not know `T` and `F`, so these are questions: what does this closure do, what does this `T` drop? The record keeps them (`Code::Steps`, `impls/known.rs`), and each call of ours answers them with its types (`impls/steps.rs`). `x.clone()` of an `Option<Own>` then leads to `Own::clone` for certain, and to `Option::clone` as `quiet`: code that was read and that adds nothing. An empty list, as for the `clone` of `u8`, is the simplest case. It needs no name of the bottom and no answer of a person.
 
 **A question that has no answer leaves the whole call as it was**, one of a function that nobody has read. That holds for each function of `std` below it too.
 
@@ -248,7 +244,7 @@ Both readers of `std` use this one table (`Keys`, `known/keys.rs`): the one that
 
 | Read | Not read, so the call stays open |
 |---|---|
-| `if`, `match`, `&&`, `loop`, `while`, `for`, `break`, `return`, closures | `unsafe`, also as an empty block; `unsafe fn`, intrinsics, a foreign ABI: this is box H3 |
+| `if`, `match`, `&&`, `loop`, `while`, `for`, `break`, `return`, closures | `unsafe`, also as an empty block; `unsafe fn`, intrinsics, a foreign ABI: read with step 4 of [the bottom](#the-bottom-of-std-box-h3) |
 | Fields, private ones too, `&`, `*`, casts, tuples, arrays, structs, `=` | What can panic: arithmetic, `x[i]`, `-x`; and `panic!` itself, which ends in `unsafe` |
 | `==`, `<`, `!`, calls and methods, private ones too | `?`, `a..b`, `[x; n]`, `async`, `const` and `try` blocks: nobody has looked at them yet |
 | Macros that ploke expands | Other macros, an item inside of the code |
@@ -257,7 +253,7 @@ Both readers of `std` use this one table (`Keys`, `known/keys.rs`): the one that
 
 For a tuple rustc makes the code of `clone`, one call for each part (`build_clone_shim`, `rustc_mir_transform/src/shim.rs`), and so does ploke.
 
-**A closure that `std` makes** is in the steps with what it holds (`StepArg::Closure`), and a function that drops it has one step for each type held. rustc drops a closure as the tuple of what it took from around it, wherever it is dropped (`open_drop`, `rustc_mir_transform/src/elaborate_drop.rs`; `NeedsDropTypes::next`, `rustc_ty_utils/src/needs_drop.rs`); a part that is only a reference drops nothing, and a function named as a value holds nothing. So `Option::get_or_insert(value)`, which is `get_or_insert_with(|| value)`, asks our call for the drop of that value, as a `Drop` of a `T` does; before 2 Jan that closure was dropped without a word (case 39). A part that is not known makes the function one that is not read. In 1.101 every closure that is read holds a reference at most (`a_closure_in_the_steps_of_std_holds_a_reference_at_most` in `tests/whole.rs`): the functions whose closure holds a `T` by value, such as `Option::get_or_insert`, `Iterator::eq_by` and `Intersperse::fold`, are not read for an `unsafe` block or a function inside of their code, so their programs stay "can't tell" until H3 is answered. A `yes` on line 1 of H3 then finds them, and does not clear them wrongly.
+**A closure that `std` makes** is in the steps with what it holds (`StepArg::Closure`), and a function that drops it has one step for each type held. rustc drops a closure as the tuple of what it took from around it, wherever it is dropped (`open_drop`, `rustc_mir_transform/src/elaborate_drop.rs`; `NeedsDropTypes::next`, `rustc_ty_utils/src/needs_drop.rs`); a part that is only a reference drops nothing, and a function named as a value holds nothing. So `Option::get_or_insert(value)`, which is `get_or_insert_with(|| value)`, asks our call for the drop of that value, as a `Drop` of a `T` does; before 2 Jan that closure was dropped without a word (case 39). A part that is not known makes the function one that is not read. In 1.101 every closure that is read holds a reference at most (`a_closure_in_the_steps_of_std_holds_a_reference_at_most` in `tests/whole.rs`): the functions whose closure holds a `T` by value, such as `Option::get_or_insert`, `Iterator::eq_by` and `Intersperse::fold`, are not read for an `unsafe` block or a function inside of their code, so their programs stay "can't tell" until step 4 of [the bottom](#the-bottom-of-std-box-h3). Then they are found, and not cleared wrongly.
 
 **How it is judged.** `tests/steps.rs` has over 90 calls of `std` with types of ours. For each, rustc prints what it makes code for (`-Zprint-mono-items`): each function of ours in that list has to be in the answer, and each one of `std` has to be one that was read. The same file has the calls that must stay open. This judge found two faults while this was built: `==` of an `Option<Own>` lost `Own::eq`, since both have the path `PartialEq::eq`, and what a `for` makes and drops was no step. `tests/quiet.rs` has each kind of expression, for a `std` of a few items. `tests/closures.rs` has each side of what a closure of `std` holds, for a `std` of a few items. Since 2 Jan (case 41) all of these run in the suite: the record of the real `std` comes from the cache of the user, as `with-std` keeps it, and is made from `rust-src` if it is not there, so a machine without that component fails and says so instead of skipping them.
 
@@ -267,10 +263,10 @@ For a tuple rustc makes the code of `clone`, one call for each part (`build_clon
 
 | | Reason |
 |---|---|
-| `Result: PartialEq`, `partial_cmp` of a tuple, `max` and `<` by `cmp`, `Hash` of an `Option`, a `Hasher`, the allocator | H3: an intrinsic or `unsafe` |
+| `Result: PartialEq`, `partial_cmp` of a tuple, `max` and `<` by `cmp`, `Hash` of an `Option`, a `Hasher`, the allocator | An intrinsic or `unsafe`: [the bottom](#the-bottom-of-std-box-h3) |
 | The drop inside of an `Option` or `Result` | In the programs with a door only: it counts as possible, not as certain |
 | A `T` of our function, a `fn` pointer | Only the caller knows it |
-| `hash` of a reference with `DefaultHasher` | Its code is `unsafe` |
+| `hash` of a reference with `DefaultHasher` | Its code is `unsafe`: the same |
 
 Since 2 Jan (case 40) the suite judges these programs, and the eleven below, with the record of `std`, as `cargo xtask with-std check-reach --programs` does: `what_std_runs_of_ours_is_judged_with_the_record` in `xtask/src/reach/programs.rs` expects each answer (22 found, 13 "can't tell"; 21 cleared, 17 not), so a change that makes the steps of `std` answer nothing turns it red. Without the record the same command ends with "not missed any more, take them out of `KNOWN_MISSED`: quiet_inside_option_clone_from": that entry is missed only with the record. Four programs `inside_closure_*` and seven twins `quiet_inside_closure_*` are the sides of the closure rule with the real `std`: `get_or_insert` of a value and of a reference, `Intersperse::fold` with a separator that holds a `T`, `eq_by` with a closure of ours, `OnceCell::get_or_init`, `slice::fill`, and `get_or_insert_default` (a function handed on by name). With the record (`with-std check-reach --programs`, 2 Jan) the four that open the door are `can't tell` and the seven twins are not cleared, each for a function that is not read.
 
@@ -294,7 +290,7 @@ Members are the same: `#[cfg(loud)] fn fill(&self)` in an impl without a trait l
 
 The last box is open on purpose: to fill it would change what 13 tests expect, and is for the owner or the orchestrator to decide.
 
-## What more of `std` is worth, and what box H3 is worth (2027-01-01)
+## What more of `std` is worth, and what the bottom is worth (2027-01-01)
 
 Measured with `check-reach` on ploke itself, at 36e29c019. For each piece of code, all doubts on all its ways were written down, each with the type: `String: Clone`. The clone of an `Option<String>` counts as two, `Option: Clone` and `String: Clone`. 55,898 pieces are "can't tell". **17,095 of them have no other reason than `trait-item` and `std`**; the rest of this section is about these. 2,485 of them are tests.
 
@@ -308,7 +304,7 @@ Measured with `check-reach` on ploke itself, at 36e29c019. For each piece of cod
 | and locks, `Once`, time, environment, `Formatter`, files | the system, or a pointer that hides what it calls | 15,359 | 621 |
 | and traits of other packages, or of ours with an open type | not `std` | 17,095 | 1,736 |
 
-**So H3 is worth 13,935 pieces (the four lines after group a), and everything below it 803.** 9,669 of the 13,935 need nothing of group a. Without an answer to H3, 95% of these doubts stay, however well `std` is read.
+**So what ends at the bottom is worth up to 13,935 pieces (the four lines after group a), and everything below it 803.** 9,669 of the 13,935 need nothing of group a. Without an answer for the bottom, 95% of these doubts stay, however well `std` is read. The reverse holds too: with the bottom alone few of them go, see [what the trials say](#steps-of-the-bottom).
 
 These are upper limits. A group counts as known for all types; where our own `Hash` or a closure with a door is behind it, the piece becomes "forbidden" or stays open. Each function was sorted by its path and not followed by a tool: of group a I read `Option` and `Result` in the source, the others I know by what they do. Pieces that also have `drop`, `deref` or `operator` as a reason are not counted here, and H3 takes `std` away from those too.
 
@@ -359,38 +355,192 @@ These are upper limits. A group counts as known for all types; where our own `Ha
 | `Arc: Deref` | pointers | 257 | 49 | 8,049 |
 | `HashMap::get` | pointers, and calls `Hash` and `Hasher` | 232 | 39 | 8,154 |
 
-The list is long and flat after that: what H3 has to answer is the kinds of the bottom (may a call of the allocator, an intrinsic, a raw pointer in `std` count as running nothing of ours?), and not single functions.
+The list is long and flat after that. So the kinds of the bottom are to be answered, and not single functions.
 
-### What could go wrong with each line (for the owner)
+**Special impls come on top.** About 140 functions of `core`, `alloc` and `std` are `default fn`. Which one runs depends on the type, and ploke leaves all of them open. Among them are the ways to compare, clone and search slices, and `to_string`. So `String: PartialEq`, `Vec: Clone` and `slice::contains` need the bottom **and** this choice (`specialization_graph`, `Ancestors::leaf_def` in rustc).
 
-**A "yes" trusts what the compiler and the allocator do by themselves, and not a function.** `HashMap::get` would still be read. Its `unsafe` blocks would be read like other code, and each `T: Hash`, closure or drop in them stays a question to our call. So code of ours that `std` runs openly is found with a yes too. What a yes can miss is code that is run without a trace in the source of `std`. The third column is the list of those cases.
+## The bottom of `std` (box H3)
 
-| Line | Pieces more | What could run ours all the same | What guards it | My advice |
+2027-01-02. **Nothing of this section is built.** It says how `check-reach` answers where the Rust code of `std` ends. Words: the **bottom** is what has no Rust code to read: a C function, a system call by its number, an *intrinsic* (a function that the compiler makes itself), assembly. A **door** is a forbidden function.
+
+### The question
+
+```rust
+struct Lamp;
+impl Drop for Lamp { fn drop(&mut self) { door() } }
+fn start(all: &mut Vec<Lamp>) { all.truncate(0) }   // `unsafe { ptr::drop_in_place(rest) }` inside of `std`
+fn calm(all: &mut Vec<u8>) { all.truncate(0) }      // the same code of `std`, and nothing of ours
+```
+
+rustc 1.101.0 ran both: `start` opens the door, `calm` runs nothing of ours. ploke says "can't tell" to both, since it reads no function of `std` with `unsafe` in it. Two easy answers are wrong. "`unsafe` in `std` is trusted, so it is harmless" clears `start`. Reading the code as it stands can do so too: `drop_in_place` calls `drop_glue`, and the body of that is **empty**, with the comment "Code here does not matter - this is replaced by the real drop glue by the compiler" (`core/src/ptr/mod.rs`).
+
+The owner has settled: `unsafe` of the pinned `std` is trusted, as long as what of ours it can run is still followed. A name at the bottom without a line is an error. Only Linux on x86-64.
+
+### How Rust defines it, and what rustc and rust-analyzer do
+
+- **`unsafe` gives rights to the author and no new way to run code.** The Reference lists what it allows ([unsafety](https://doc.rust-lang.org/reference/unsafety.html)): follow a raw pointer, a `static mut`, a field of a `union`, call an `unsafe fn`, and a few more. rustc checks the word before it makes MIR, its form for the next steps (dev guide, "Unsafety checking"), and then drops it: `let Block { .., safety_mode: _ }` in `rustc_mir_build/src/builder/block.rs`. In MIR only a call, a drop, a failed `assert` and `asm!` run something (`TerminatorKind`, `rustc_middle/src/mir/syntax.rs`).
+- **What runs in place of the source** is a closed list: `resolve_instance_raw` (`rustc_ty_utils/src/instance.rs`) gives an intrinsic, drop glue, or a shim (`InstanceKind`, `ShimKind` in `rustc_middle/src/ty/instance.rs`), and only then the item. An intrinsic *with* a body can still be replaced by the backend's own version (`visit_instance_use` in the collector).
+- **rust-analyzer's interpreter has the same order** (`detect_and_exec_special_function`, `hir-ty/src/mir/eval/shim.rs`): intrinsics, `extern "C"`, the allocator by its attributes, lang items (`drop_in_place` runs the drop of its type), `Clone` of tuples and closures; then the body. An unknown C name is an error there ("unknown external function"), never nothing.
+- **What a C function does, no text of Rust says** ([external blocks](https://doc.rust-lang.org/reference/items/external-blocks.html): it is the author's promise). The list is our own design.
+
+### The rule
+
+> **The word `unsafe` changes no step. A body of `std` with it is read like any other. What is trusted is that types and pointers are what they claim to be, and nothing else. Where the source ends, a name is kept, and each name needs a line with a reason.**
+
+| # | Rule | Otherwise | Checked by |
+|---|---|---|---|
+| 1 | An `unsafe` block, an `unsafe fn` and a raw pointer are read with the steps that there are: a call, a called value, a drop. `*p = v` drops the old value, for a raw `p` too | A kind of expression that nobody named: not read | The MIR of `std` (`count-calls --std --mir`); programs |
+| 2 | **Before its source is read, a function is looked up in the closed list of those whose source is not what runs:** `drop_glue::<T>` is the drop of `T`; an intrinsic is a name of the bottom, with a body or without; a function by `lang` or an allocator attribute that is not on the list is not read | Not read | A test over all of `std`: each function with `lang`, `rustc_intrinsic` or an allocator attribute is on the list or counted as not read |
+| 3 | A name of the bottom is a step. The record says *which*, never *whether it is harmless*. So a changed line needs no new record | | |
+| 4 | **The check asks the list, with the name and who calls: `std` or a package.** `std` chooses what it hands over (`ioctl` with two fixed orders), a package hands on what it gets | No line: open, with the name as the cause, and a test fails | `each_name_at_the_bottom_has_a_line`; `check-reach --binary --bottom` |
+| 5 | **A function given to the bottom counts where it is named.** That is the rule for closures today, and rustc's (`ReifyFnPointer` in the collector). `pthread_create(.., thread_start, ..)` has the step `thread_start` | A pointer that the function got from elsewhere and hands on: a called value, so open | A test: an `extern` function or intrinsic with a `fn` in a parameter has to be on a line of the kind *runs what it is given* |
+| 6 | A call of a pointer or `dyn` stays open, wherever the pointer comes from: a field, a static, a number, `transmute` | The rule for makers (G2, G3) closes it later, and not this box | `bottom_error_dropped`, `bottom_wake` |
+| 7 | An exception takes away **one door of one function**. What the types ask, the drops and every other door stay | | `File::open(name)` runs our `as_ref` |
+| 8 | What can panic says so (`x[i]`, `+` in a function with `#[rustc_inherit_overflow_checks]`, a call of `core::panicking`), and no verdict changes, as in our own code. Both branches of `ub_checks()` and `overflow_checks()` count, since our build decides them | If code outside of protected places sets a panic hook, each piece that can panic leads to that hook | `bottom_sum_panics`, `outside_panic_hook_from_before` |
+| 9 | A name is that of C only if no package of the build defines it (`no_mangle`, `export_name`, `#[global_allocator]`). Else it leads to that function. In editable code these are refused already ([design-clear](design-clear.md)) | The attributes of each package of the build are searched for these, which needs no body. A package that was not read at all: open | `bottom_getpid_replaced`, `outside_global_allocator` |
+
+**Kinds of a line.** Each has a reason in the same line, which is read with it: a line without one is an error.
+
+| Kind | Example | What it does to the answer |
+|---|---|---|
+| harmless | `strlen`, `getrandom`, `intrinsic:size_of`, `intrinsic:atomic_xadd` | Nothing |
+| waits | `syscall:202` (a lock), `poll`, `waitpid` | Open, with "waits" as the cause, until the owner has answered question 1. Then nothing |
+| ends | `abort`, `_Unwind_RaiseException` | "Can panic or end the process", beside the verdict. For a package `abort` is a door. A Rust function may be on such a line only if no type is asked in it: `core::panicking::panic`, and not `unwrap_failed` |
+| runs what it is given | `pthread_key_create`, `__cxa_thread_atexit_impl`, `dl_iterate_phdr`, `intrinsic:catch_unwind`, `intrinsic:const_eval_select` | Nothing by itself: rule 5 has the function |
+| door | `open64`, `unlink`, `pthread_create`, `getpwuid_r` | Forbidden, with the kind of door, unless an exception names the function on the way |
+
+`pthread_create` is a door *and* runs what it is given. The kind is the worse one; rule 5 needs no kind.
+
+**Doors stay at the top.** `File::open` stops the walk before `open64` is asked. So a door at the bottom is met only if a function of `std` has no line in `forbidden.txt` and should have one, or needs an exception. That proves from below that the list of doors is whole.
+
+**The lines of `forbidden.txt` inside of `std`.** They go on counting there, since a door can lack a C name (`set_hook`). One thing changes: the lines of the kinds *ends the process* and *foreign code* (`abort_immediate`, `std::arch`, `transmute`) are meant for our code. For a call from `std`, the line of the bottom answers. Otherwise each `Arc::clone` "ends the process" by name.
+
+### What is not seen, and what answers there
+
+| In `std` | Why no step has it | What answers |
+|---|---|---|
+| `transmute::<*const (), fn()>(this)()` in the table of a `Waker`; `rust_oom`, which makes a function of an `AtomicPtr<()>` | The type was taken away | The *call* is seen and is open (rule 6). `transmute` itself is a harmless line |
+| The drop of what is in an `io::Error` (`outer_drop`, a pointer in a struct) | As above | As above |
+| Destructors of thread locals, run by C at the end of a thread | No caller | `destroy::<T>` is named where it is registered, and drops a `T` (rule 5) |
+| `f` and the value behind `catch_unwind(do_call::<F, R>, data, ..)`, a `union` | The value goes through a raw pointer | `do_call` is named, and its own body calls `f` |
+| `weak!` and `dlsym!`: a C function behind a pointer that the linker or `dlsym` fills | The pointer comes from a static | Open, until step 5 reads the name in the macro as a name of the bottom |
+| `signal_handler`, `atexit` | C runs it at any time | `std` names only its own handler; it has neither `atexit` nor `qsort` |
+| `memcpy` or `__udivti3`, which LLVM adds; C in `compiler-builtins` | In no source of `std` | Trusted by name, with rustc and LLVM |
+| A fault in an `unsafe` block of `std` | | Trusted (the owner) |
+
+### Form
+
+```rust
+// syn_parser, in the record of std: says which, never whether
+enum Code {
+    NotRead,
+    Required,                                  // each impl has to give it. Today `None` means this and the next one
+    Bottom(BottomName),                        // no source that counts
+    Steps { steps: Vec<Step>, can_panic: bool },
+}
+enum Step { Call(..), Value(..), Drop(..), DropGiven(..), Bottom(BottomName) }   // `syscall(202, ..)`, `asm!`, `weak!`
+pub struct BottomName(Name);                   // private. Made only from an `extern` item, an intrinsic, a constant number, or `asm!`
+
+// resolve/impls/steps.rs: what a call of ours runs in `std`
+pub struct Ran { methods, dropped, bottom: BTreeSet<BottomName>, can_panic: bool }
+
+// xtask/src/reach/bottom.rs: says whether. The only reader of `bottom.txt`
+pub struct Bottom { lines: .. }                // private; only `Bottom::read` makes one
+pub struct Line { kind: Kind, reason: Reason } // private; `Reason` only from a text that is not empty
+pub enum Kind { Harmless, Waits, Ends, RunsGiven, Door(DoorKind) }
+impl Bottom { fn of(&self, name: &BottomName, by: Caller) -> Result<&Line, NoLine>; }
+```
+
+- **There is no way to "nothing" past the list.** `Ran` gives its methods only together with its names, `of` has an error and no default, `Kind` is matched without `_`. `Code::None` goes away: whoever treats a C function like a method without a body does not compile (the style of [ADR-014](/docs/design/adrs/accepted/ADR-014-strict-private-typed-ids.md)).
+- **Where it runs:** names come from the maker of the record. The resolver hands them on with the call. Only `xtask` knows the list.
+- **One summary for each function of `std`.** What a function reaches without a question (names, "can panic", functions of `std` on the way) is joined once when the record is loaded. At our call only the questions are asked. Today a call is walked anew each time, gives up after 200 functions (`MOST`), and notes each of them as a lead. With `unsafe` read, the ways get longer.
+- **After an edit** of ours nothing here changes: the record belongs to the toolchain. After an edit of the list only the check runs again.
+
+### One list for both checks
+
+`bottom.txt` exists on the branch `reach-rustc`, where it was checked line by line: none of its 544 C names and 51 other lines is wrong. It is a provisional start.
+
+| There today | What happens to it |
+|---|---|
+| `xtask/reach/bottom.txt` (`reach-rustc`) | **Moves** to `xtask/reach/` of the main line and is the only list. Both checks read this file. New in it: a reason in each line, the kinds *waits* and *runs what it is given*, and the lines that are missing |
+| Its parts `[given]`, `[direct]`, `[never made]` | No bottom, but help for that tool's way to follow values. They go to a file of its own, so that `check-reach` cannot take them over. `[given] core::fmt::Write` is a **known fault**: it frees every call on a `dyn fmt::Write`, also of a log that protected code hands out. Program `fmt_handed_dyn`: clear there, and the door opens; ploke says "can't tell", and that stays |
+| `[passes]` | Becomes exceptions of rule 7: function, door, reason |
+| Its reader (`reach-rustc`, `src/lists.rs`) | Gives up the part for `bottom.txt`. The new reader has no dependency, and the other tool includes the same file by `#[path]` |
+| `proposed-harmless.txt` | Its reasons move into the lines. **The file goes away** |
+| `xtask/reach/cut.txt` | Its C names in `[panic]` and `[memory]` go away: that judge asks `bottom.txt`. Its Rust paths stay |
+| `xtask/src/reach/binary/bottom.rs` | Stays, and becomes a judge: a name in the machine code of `std` without a line is a failure |
+| The record (`Code::Steps`), `impls/steps.rs` | Stay, with the form above. In `known/quiet.rs` the arm for `BlockKind::Unsafe` and the question `is_unsafe` go away |
+| `forbidden.txt` | Stays as it is, for the top |
+
+**To repair in the list:** `getpwuid_r` is a door (glibc can load a module that `/etc/nsswitch.conf` names), with two exceptions that ask only for the own user: `std::env::home_dir` (which has a line at the top too, as it reads the environment) and `dirs-sys`. `flock` is harmless there, while `File::lock` is a door since 1 January: it becomes a door, with an exception for `File::unlock`. Better reasons: `sqlite3_step` and `sqlite3_close` (they run the SQL; `prepare` and `exec` are the doors), `TempPath` (any path; making one is a door), rayon's `Job` (also `install`, `scope_fifo`, `in_place_scope`), `SSL_*free` (closes, and runs functions that were stored), `onig_sys::*` (a pattern can take all compute), `ioctl` (`std` sends only `FIONBIO` and `PIDFD_GET_INFO` on Linux), and `core::result::unwrap_failed` (see the trials below). Missing: `intrinsic:transmute` and `transmute_unchecked`, `breakpoint`, the ten helpers of `posix_spawn`, `__umodti3`.
+
+### Other ways
+
+| | Why not |
+|---|---|
+| **Name harmless functions at the top**: `Vec::truncate`, `String::clone` | Hundreds of lines, and `Vec::truncate` is harmless for `u8` only. The list would need types |
+| **Stop at each `unsafe`**, as today | Safe, and 95% of the doubts about `std` stay |
+| **Trust a whole function of `std` that has `unsafe`** and ask only for the traits in its signature | `truncate` has no bound, and drops a `T`. The drop would have to be guessed from the signature |
+| **Say "harmless" in the record** | A changed line would need a new record, and two versions of ploke would judge differently by what lies in a cache |
+| **Take the calls from rustc's MIR** | Above, "Other ways": no nightly rustc in the product. It is the judge |
+| **Names by hand in code**, as rust-analyzer | Its nine names run a few tests. A list for a person has to be read by a person |
+
+### Could a wrong "clear" come from it?
+
+33 small programs, [counterexamples-std-bottom.txt](counterexamples-std-bottom.txt), run with rustc 1.101.0, with today's `check-reach` and the record of `std`, and with the check of `reach-rustc`. 20 reach for a door through the bottom, 13 are calm twins.
+
+| | Programs | Today | `reach-rustc` |
+|---|---|---|---|
+| A drop or a trait of ours behind `unsafe`: `truncate`, the last `Arc`, `mem::take`, `mem::replace`, `dedup`, `sort_unstable`, `size_hint`, the end of a thread | 10 | No clear: "can't tell", most with the way to the door | Forbidden |
+| A function that `std` keeps in a raw pointer or hands to an intrinsic: `catch_unwind`, `Once`, `LazyLock`, `array::from_fn` | 4 | Found | Found |
+| What only a pointer knows: the error in an `io::Error`, a `Waker` | 2 | Can't tell | Can't tell |
+| `sum()` that panics, with a hook of ours | 1 | Can't tell | Clear, "can panic" (rule 8) |
+| **A function of ours takes the name of one of C**: `#[no_mangle] fn getpid`, called by `process::id()` | 3 | The door is not seen. None is clear, by luck: `env::var_os` has a line, and `process::id` is not read | **Clear, and the door opens.** Editable code may not do this, a package may |
+| Calm twins | 13 | None is clear | All are clear |
+
+**Two trials show where a careless step would be wrong.** ploke was changed for them only, and nothing of that is kept. The small programs of the suite were run:
+
+- *`unsafe`, arithmetic and intrinsics read like other code.* `v.clear()` of a `Vec<L>` became **clear**, though rustc runs `L::drop` (`drop_behind_reference_only`): the empty body of `drop_glue`, so rule 2. Today its attribute `lang` keeps it from being read, and nothing says why.
+- *Each function that is called `.._failed` taken as the end of the program.* `r.unwrap()` became **clear**, though rustc runs our `Debug` (`outside_unwrap_prints_error`): in 1.101 `unwrap_failed<T: Debug>(msg, error: T)` gets the error itself. The line for it in `bottom.txt` gives a reason that is no longer true ("gets the error as `dyn Debug`").
+
+In both, a piece with `v[i]` became clear in a program whose `main` sets a hook with a door (`outside_panic_hook_from_before`): rule 8.
+
+Stays open, and is never "clear": a pointer or `dyn` that is called (rule 6), a function of `std` in which a value becomes a `dyn`, `default fn`, `asm!` in a package.
+
+### Steps of the bottom
+
+**`unsafe` alone is not what keeps most functions open.** Measured on ploke itself, at 8e19349ee, 77,687 pieces of code:
+
+| | Clear | Can't tell | Of these, for `trait-item` and `std` only |
+|---|---|---|---|
+| Today | 12,337 | 55,479 | 21,964 |
+| First trial: `unsafe`, arithmetic and intrinsics count as read | 14,696 | 53,128 | 19,609 |
+| Second trial: ranges, `const` blocks, values of consts, unknown attributes and what a `cfg` left out as well; a panic ends the walk | 15,902 | 51,921 | 18,425 |
+
+Both trials clear too much, as the two cases above show, and still only 2,357 and 3,562 pieces more, not 13,935. In the second one 7,332 functions of `std` stay unread because something in them has no type. The names that hold up most others are `ptr::sub`, `is_null`, `copy_nonoverlapping`, `NonNull::new_unchecked` and the panics. What these share, read in the source: a function or an `extern` block inside of the body, mostly written by the macros `assert_unsafe_precondition!` and `const_eval_select!`. That most of the other functions wait for the same is a guess. So step 3 comes before step 4, and the gain of both is not known before step 3 is measured.
+
+Each step is measured with `check-reach --pieces` before and after, on the same commit and after `cargo check --workspace --tests`; then `--against` names each piece that changed. `check-reach --programs` has to clear no program with a door. And `reach-rustc` judges the same commit: a piece that is clear here and forbidden there is a fault of one of the two, and is looked at by hand.
+
+| | What | Fails first | Goes away | Risk |
 |---|---|---|---|---|
-| **0. `discriminant_value` and arithmetic intrinsics**: `Ordering::is_lt`, `cmp` of numbers | part of line 1 | Nothing. It reads a number, or makes one | A closed list of the intrinsics by name. An unknown one stays open. `<`, `max` and `min` of our own types end here | Yes |
-| **1. `unsafe` on pointers**: `String: PartialEq`, `Vec: Deref`, `slice::iter`, `Option::take` | 6,517 | A pointer with its type taken away: `*const ()` that is cast back and called, as in a `Waker` or a `dyn`. `drop_in_place(p)` and `ptr::read(p)` run or make a `Drop` of an element | A call through a pointer or `dyn` stays open, as today. `drop_in_place` has to be a step, the drop of its `T`. `transmute` and a cast to a `fn` stay open. Programs: `drop_waker`, `outside_wake_by_table`, `drop_behind_reference_only` | Yes, with these three rules |
-| | | A panic inside (`x[i]`, `unwrap`): the **hook** of `set_hook`, then drops of what is alive | As in our own code: "can panic" stays in the answer, and the report lists who sets a hook. Program: `outside_panic_hook_from_before` | |
-| **2. The allocator**: `String: Clone`, `Vec: Drop` | 6,354 | Our own **`#[global_allocator]`**, or that of any package in the program. For a library, one in a program that we never see | Only "yes" if no read package has the attribute. If one has it, or a package is not read, each allocation leads to its `alloc`. A library gets the sentence "with the allocator of `std`". Program: `outside_global_allocator` | Yes, but the guard first |
-| | | Too little memory: `handle_alloc_error` ends the program. Its hook needs nightly | A nightly attribute or `set_alloc_error_hook` in the program leaves it open | |
-| | | **`Drop` of an element**: of a `Vec<Own>`, of a key | The drop of a `T` is a question, as above. Program: `drop_items_inside_std` | |
-| **3. Atomics**: `Arc: Clone`, `Arc: Drop` | 656 | `Arc: Drop` drops our value if it is the last. ploke cannot know if it is | It counts as dropped, always. The atomic number itself runs nothing | Yes |
-| **4. `HashMap`, `HashSet`** | 408 | Our own **`Hash`, `Eq`, `Borrow`**, and our own **`Hasher` or `BuildHasher`** | Questions to our types, as built for `Option`. `hashbrown` has to be read like `std`. Programs: `outside_hasher_of_builder`, `outside_borrowed_key` | Yes, after 1 and 2 |
-| | | `RandomState::new` asks the system for random numbers | It is foreign code, so a line for `getrandom`: "reads, changes nothing" | That line is a decision of its own |
-| `BTreeMap` (in 1 and 2) | | Our own **`Ord` or `Borrow`**, also one that breaks the rules of `Ord`. It can make the map wrong, but not run other code | `key.cmp(k.borrow())` is a question | As 1 and 2 |
-| **A closure** (in all) | | `retain(\|x\| ..)`, `sort_by`: it is run by `std`. A closure that `std` makes around a value of ours drops it uncalled: `Option::get_or_insert(v)`, `Intersperse::fold` | It counts as run where it stands in our code, as today. A `fn` pointer or a parameter of ours stays open. What a closure of `std` holds is in the steps of `std`, and its drop is asked of our call (case 39, built) | No decision needed |
+| 1 | **The one list**, with kinds and reasons, its reader, the repairs above. No answer of `check-reach` changes | `a_line_without_a_reason_is_refused`; `--binary --bottom` with the names that have no line | `proposed-harmless.txt`, the C names of `cut.txt`, the part for `bottom.txt` in `reach-rustc`'s `lists.rs` | Small. `reach-rustc` has to answer as before, but for `getpwuid_r` and `flock` |
+| 2 | **The record says which**: `Code::Bottom`, also for an `extern` block inside of a body (`panic_impl` in `panic_fmt`), the closed list of rule 2, `can_panic`. No piece may change | `each_name_at_the_bottom_has_a_line`, over all of `std` | `Code::None` | Small |
+| 3 | **What stands in the way and is no `unsafe`**: functions that `assert_unsafe_precondition!` and `const_eval_select!` write into a body count for the code around them (rule 5 of [design-items-in-code](design-items-in-code.md)), if they have no parameters of their own; the value of a const or `const` block runs while rustc compiles, so its name is no step; what a `cfg` left out of `std` is not there | In `tests/quiet.rs`, one of each for a `std` of a few items | The arms for these in `is_quiet_expr` and `is_quiet_code` | Middle: each is a rule of its own |
+| 4 | **`unsafe` is read**, rules 1 to 8, exceptions, one summary for each function. Names of the allocator stay open | `quiet_bottom_mem_take` and `quiet_bottom_max` are not cleared. Planted: without the line for `drop_glue`, `drop_behind_reference_only` has to fail | The arm `BlockKind::Unsafe`, `is_unsafe` in `can_be_read`, `MOST` | **The largest.** A wrong "clear" can come from here. All new bodies are compared with the MIR (`count-calls --std --mir`), and somebody else reviews it |
+| 5 | **The allocator**, behind rule 9; `weak!` names | `quiet_bottom_string_clone`, `_arc_last`, `_map_new`. `outside_global_allocator` stays not clear | | Middle: the guard comes first |
+| 6 | **One list of steps.** The MIR is compared with those that the record keeps | | `StdRun`: `impls/std_runs.rs`, `bodies/std_runs.rs` | None for the answers |
 
-Two things that a yes does not settle:
+One thing that the judge has to learn in step 4: rustc names `<C as Ord>::max` among the functions of ours, though the code is that of the trait in `std`. In the trials it called seven such functions "not reached". `KNOWN_MISSED` has one more by name (`clone_from`); it needs the rule.
 
-- **Trust in `unsafe` itself.** If a block of `std` has a fault, anything can happen. The same is true for rustc. Nothing in ploke can guard it.
-- **Special impls.** About 140 functions of `core`, `alloc` and `std` are `default fn`. Which one runs depends on the type, and ploke leaves all of them open. Among them are the ways to compare, clone and search slices, and `to_string`. So `String: PartialEq`, `Vec: Clone` and `slice::contains` need H3 **and** this choice. It is my work and no decision: rustc's rule is `specialization_graph`, `Ancestors::leaf_def`.
+### Cost
 
-## The bottom: what a second tool does (2027-01-01)
+- **The record** grows from 4.44 to 4.58 MB in the first trial and to 4.68 MB in the second.
+- **Time:** `check-reach` on ploke took 39 and 41 s in the trials (release build). Today's run cannot be compared, since its cache was empty. That the summaries cost less than the walk at each call is a guess.
+- **By hand:** the reasons for about 600 names, most of which exist in `proposed-harmless.txt` and in the review of the list; the exceptions, for which the 68 functions of "What was measured" are the upper limit for ploke's own calls. A new release of Rust needs a look at each new name; the test of step 2 names them.
 
-The check of another agent that is built on rustc ("The deny list through rustc: dependency graph", a Claude doc; its code is not on our GitHub, this is from its text) has such a list, `bottom.txt`, in use. For box H3, which still waits for the owner:
+### To decide by the owner
 
-- **Three answers** for each C function, with a reason in the same line: harmless, panic, door. One that nobody judged is "can't tell". As planned here.
-- **The answer can depend on who calls:** `std`, or another package. This page does not have that, and should.
-- **Lines of trust** for single functions above the bottom, such as `File::open`. The function is not read, but what the types of the call bring still counts (`as_ref` of the path). This is stronger than "harmless" and needs a reason of its own.
-- **"Given":** for a trait such as `fmt::Write`, only the maker of the value is charged. A `Display` impl writes to a target that it does not choose. Without such a line, every impl that prints reaches every writer.
+Nothing holds the steps up. Two points need a yes or no later; until then the careful way holds.
 
-If its list can be fetched, each line is to be reviewed before ploke uses it. A wrong line says "clear".
+1. **Waiting.** `Mutex::lock` twice in one thread waits for ever. Nothing starts and nothing is deleted. That is harmless only if whoever starts a child ends it after a time (Q1 in the [list of gaps](/docs/active/agents/2026-12-30_protection-gaps.md)). *May a function that can wait be cleared before that limit exists?* My advice: yes, since an endless `loop {}` of ours is cleared too ([design-clear](design-clear.md), last part). Until you answer: "can't tell", with "waits" as the cause.
+2. **The allocator of a library.** If ploke judges a library alone, it cannot see which allocator the final program sets. *Is "clear, with the allocator of `std`" enough there?* Until you answer: for a program yes, since all its packages are seen; for a library alone "can't tell".
