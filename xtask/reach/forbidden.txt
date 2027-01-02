@@ -227,7 +227,6 @@ libloading
 # Make, write or load files through SQLite, which is C code, so nothing further down catches them. `sqlite` can also load a library
 # (`load_extension`). Scripts that are run are a rule of their own (case 10).
 sqlite
-cozo
 cozo::DbInstance::new
 cozo::DbInstance::new_with_str
 cozo::DbInstance::backup_db
