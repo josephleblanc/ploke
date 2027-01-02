@@ -45,6 +45,9 @@ const FORMATS: &[&str] = &[
     "bfed6c4a-ba93-5f09-a5c7-c490e9ce8161",
     // `$crate` of another package is the first word of a path, where the empty word of `::` was.
     "6c2f0972-1cbc-5b80-a603-46a5e2767838",
+    // So is `$crate` for the paths that derives of `std` and serde write. A path that a macro of another edition wrote has a first
+    // word that says where it starts.
+    "ac0cb5a2-2771-56f6-976f-5cb28532580f",
 ];
 
 /// What the stored rows mean, IDs and values, and which columns there are. Tables and columns are also compared by themselves.

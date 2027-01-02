@@ -14,7 +14,7 @@ use syn::ext::IdentExt;
 use syn::parse::Parser;
 use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
-use syn_parser::parser::code::DOLLAR_CRATE;
+use syn_parser::parser::code::Front;
 use syn_parser::parser::is_standard;
 
 use super::facts::Unsafe;
@@ -152,12 +152,16 @@ pub fn gives_symbol(path: &str) -> bool {
 /// The names that mean a package that is not ours, as the code of the build can write them.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Outside {
-    /// After a leading `::`: nothing of ours can stand in front of such a name, so a module or an import cannot have it.
+    /// After a leading `::` of an edition after 2015: nothing of ours can stand in front of such a name, so a module or an import
+    /// cannot have it.
     pub crates: BTreeSet<String>,
     /// Without `::` in front: a module of ours, or an import of ours under another name, can have the name too. Each of those
     /// names is taken out.
     pub names: BTreeSet<String>,
     pub bare: Bare,
+    /// Whether a package of ours has edition 2015. There [`Self::names`] are those after `::` too. The name as it is written does
+    /// not say of which package it is.
+    pub has_2015: bool,
 }
 
 /// What a macro name without a path can be. rustc resolves it where the expansion stands, so a `panic!` that the body of
@@ -187,12 +191,19 @@ impl Bare {
 /// std;` with `std::wrap!`, a dependency of ours under another name and a bare `wrap!` of ours are not, so their block is refused.
 /// The resolver of the check is not asked: this goes by the name as it is written and by what of ours can have that name
 /// ([`Outside`]). `taken` says whether an import inside the code of the piece brings a name: `use crate::mine as std;` in a body
-/// makes `std::wrap!` a macro of ours there. After a leading `::` or `$crate::` an import of a body changes nothing.
+/// makes `std::wrap!` a macro of ours there. After a leading `::` or `$crate::` an import of a body changes nothing. In edition
+/// 2015 a module in the root of ours comes first after `::`: `mod old { .. }` with `::old::m!`.
 pub fn is_outside(written: &str, outside: &Outside, taken: impl Fn(&str) -> bool) -> bool {
-    let crate_of_macro = || written.strip_prefix(DOLLAR_CRATE)?.strip_prefix("::");
-    match written.strip_prefix("::").or_else(crate_of_macro) {
-        Some(rest) => first_of(rest).is_some_and(|first| outside.crates.contains(first)),
-        None => match first_of(written) {
+    let (word, rest) = written.split_once("::").unwrap_or((written, ""));
+    let is_in =
+        |names: &BTreeSet<String>| first_of(rest).is_some_and(|first| names.contains(first));
+    match Front::of_word(word) {
+        // What the root module of ours has comes before the packages.
+        Front::Root => is_in(&outside.names),
+        Front::Colons if outside.has_2015 => is_in(&outside.names),
+        Front::Colons | Front::Packages | Front::Crate => is_in(&outside.crates),
+        // No path of a call has the word of `Front::Scope`.
+        Front::Nothing | Front::Scope => match first_of(written) {
             Some(first) => outside.names.contains(first) && !taken(first),
             None => !written.contains("::") && outside.bare.is_outside(written) && !taken(written),
         },
@@ -1072,6 +1083,7 @@ core::arch::asm!(\"nop\");
             crates,
             names,
             bare,
+            has_2015: false,
         }
     }
 
@@ -1111,6 +1123,26 @@ core::arch::asm!(\"nop\");
         assert!(!is_outside("std::pin::pin", &outside, taken));
         assert!(is_outside("::std::pin::pin", &outside, taken));
         assert!(is_outside("alloc::vec", &outside, taken));
+    }
+
+    /// Edition 2015 looks after `::` in the root module first, and `core` is a module of ours.
+    #[test]
+    fn a_name_after_colons_can_be_ours_in_edition_2015() {
+        let none = |_: &str| false;
+        let mut outside = outside();
+        for (written, before, after) in [
+            ("::core::wrap", true, false),
+            ("::std::pin::pin", true, true),
+            ("$root::core::wrap", false, false),
+            ("$root::std::pin::pin", true, true),
+            ("$packages::core::wrap", true, true),
+            ("$crate::core::wrap", true, true),
+        ] {
+            outside.has_2015 = false;
+            assert_eq!(is_outside(written, &outside, none), before, "{written}");
+            outside.has_2015 = true;
+            assert_eq!(is_outside(written, &outside, none), after, "{written}");
+        }
     }
 
     /// `panic!` in the body of `tokio::select!` is a macro of `std`, and `select!` comes from `use tokio::select;`. A

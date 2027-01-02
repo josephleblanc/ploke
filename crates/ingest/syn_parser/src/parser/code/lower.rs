@@ -41,6 +41,8 @@ pub(in crate::parser) struct Lowering<'a> {
     /// Where the item starts.
     start: usize,
     active_cfg: &'a ActiveCfg,
+    /// Whether the package has edition 2015.
+    in_2015: bool,
     known: HashMap<Box<str>, Name>,
     /// Where the value of the pattern comes from that is being read.
     from: Origin,
@@ -173,7 +175,13 @@ fn calls_in(tokens: TokenStream, is_item: bool) -> Option<Vec<(Vec<String>, usiz
 }
 
 impl<'a> Lowering<'a> {
-    fn new(owner: BodyOwnerId, start: usize, active_cfg: &'a ActiveCfg, code: TokenStream) -> Self {
+    /// Of the package: its conditions, and whether it has edition 2015.
+    fn new(
+        owner: BodyOwnerId,
+        start: usize,
+        (active_cfg, in_2015): (&'a ActiveCfg, bool),
+        code: TokenStream,
+    ) -> Self {
         Self {
             code: Code::unread(owner),
             ids: Maker::new(owner, start, code),
@@ -183,6 +191,7 @@ impl<'a> Lowering<'a> {
             numbers: HashMap::new(),
             start,
             active_cfg,
+            in_2015,
             known: HashMap::new(),
             from: Origin::Param,
             first_attribute: 0,
@@ -196,14 +205,14 @@ impl<'a> Lowering<'a> {
     pub(in crate::parser) fn function(
         owner: BodyOwnerId,
         start: usize,
-        active_cfg: &'a ActiveCfg,
+        package: (&'a ActiveCfg, bool),
         inputs: &Inputs,
         block: &syn::Block,
         item: Option<MadeItem>,
         has_nodes: bool,
     ) -> (Code, OpenCode, Vec<InnerStep>) {
         let code = quote::quote!(#inputs #block);
-        let mut lowering = Self::new(owner, start, active_cfg, code);
+        let mut lowering = Self::new(owner, start, package, code);
         lowering.has_nodes = has_nodes;
         let end = block.brace_token.span.close().byte_range().end;
         lowering.stand_in(item, end, |declared| {
@@ -226,12 +235,12 @@ impl<'a> Lowering<'a> {
     pub(in crate::parser) fn value(
         owner: BodyOwnerId,
         start: usize,
-        active_cfg: &'a ActiveCfg,
+        package: (&'a ActiveCfg, bool),
         value: &syn::Expr,
         item: Option<MadeItem>,
         has_nodes: bool,
     ) -> (Code, OpenCode, Vec<InnerStep>) {
-        let mut lowering = Self::new(owner, start, active_cfg, value.to_token_stream());
+        let mut lowering = Self::new(owner, start, package, value.to_token_stream());
         lowering.has_nodes = has_nodes;
         let end = value.span().byte_range().end;
         lowering.stand_in(item, end, |declared| declared.visit_expr(value));
@@ -1398,7 +1407,7 @@ impl<'a> Lowering<'a> {
                 && self.is_active(&own.attrs)
             {
                 let front = own.leading_colon.map(|_| self.front(own.leading_colon));
-                self.imports(&own.tree, front, None, &mut Vec::new(), &mut imports);
+                self.imports(&own.tree, front, &mut Vec::new(), &mut imports);
             }
         }
         self.link_block(all);
@@ -1519,29 +1528,21 @@ impl<'a> Lowering<'a> {
         &mut self,
         tree: &syn::UseTree,
         front: Option<Front>,
-        first: Option<Span>,
         path: &mut Vec<Name>,
         found: &mut Vec<Import>,
     ) {
         let known = path.len();
-        let first = first.or_else(|| match tree {
-            syn::UseTree::Path(own) => Some(own.ident.span()),
-            syn::UseTree::Name(own) => Some(own.ident.span()),
-            syn::UseTree::Rename(own) => Some(own.ident.span()),
-            syn::UseTree::Glob(own) => Some(own.star_token.span()),
-            syn::UseTree::Group(_) => None,
-        });
         let front = front.or_else(|| self.front_in_use(tree).map(|(front, _)| front));
         let brings = match tree {
             syn::UseTree::Path(own) => {
                 path.push(self.name(&own.ident));
-                self.imports(&own.tree, front, first, path, found);
+                self.imports(&own.tree, front, path, found);
                 path.truncate(known);
                 return;
             }
             syn::UseTree::Group(own) => {
                 for tree in &own.items {
-                    self.imports(tree, front, first, path, found);
+                    self.imports(tree, front, path, found);
                 }
                 return;
             }
@@ -1568,7 +1569,6 @@ impl<'a> Lowering<'a> {
         found.push(Import {
             // `use *;` has no first name.
             front: front.unwrap_or(Front::Nothing),
-            edition: first.and_then(|first| self.edition_at(first)),
             path: path[..].into(),
             brings,
         });
@@ -2187,7 +2187,7 @@ mod tests {
         let code: syn::ItemFn = syn::parse_str(text).expect("a function");
         let owner = FunctionNodeId::new_test(ploke_core::NodeId::Synthetic(Uuid::nil()));
         let (inputs, block) = (&code.sig.inputs, &code.block);
-        Lowering::function(owner.into(), 0, &cfg, inputs, block, None, false).0
+        Lowering::function(owner.into(), 0, (&cfg, false), inputs, block, None, false).0
     }
 
     #[test]

@@ -4,7 +4,6 @@ use super::{
     outside::{Hidden, OutsideGlob, OutsidePath},
     *,
 };
-use crate::parser::code::Front;
 use crate::parser::nodes::TraitNodeId;
 use std::{collections::VecDeque, rc::Rc};
 
@@ -18,18 +17,6 @@ enum Used {
     /// Something of another package.
     Outside,
     Unknown,
-}
-
-/// Where the path of such a `use` starts.
-enum Start<'a, 'p> {
-    /// Here, with the names that are left.
-    Here(Place<'a>, &'p [String]),
-    Outside,
-    Unknown,
-}
-
-pub(super) fn is_path_word(name: &str) -> bool {
-    matches!(name, "crate" | "self" | "super")
 }
 
 /// The names that mean something else in front of a glob import, among the types.
@@ -519,55 +506,21 @@ impl<'a> Place<'a> {
         Ok(())
     }
 
-    /// Where the path of a `use` starts that is not in the graph.
-    fn start_of_perhaps<'p>(self, path: &'p [String]) -> Result<Start<'a, 'p>, SynParserError> {
-        let (front, mut path) = Front::of(path);
-        let front = match front {
-            // That of a `use` in edition 2015
-            Front::Nothing if self.names.tree.paths_from_root() => Front::Colons,
-            Front::Nothing | Front::Colons | Front::Crate => front,
-        };
-        let mut place = self;
-        let words = path.iter().take_while(|name| is_path_word(name)).count();
-        if words > 0 {
-            for word in &path[..words] {
-                place = match &word[..] {
-                    "crate" => place.names.at(place.names.tree.root()),
-                    "super" => {
-                        let tree = place.names.tree;
-                        let around = tree.declaration_of(place.module).unwrap_or(place.module);
-                        match tree.get_parent_module_id(around) {
-                            Some(around) => place.names.at(around),
-                            None => return Ok(Start::Unknown),
-                        }
-                    }
-                    _ => place,
-                };
-                place = place.definition();
-            }
-            path = &path[words..];
-        } else if let Some(first) = path.first() {
-            match self.names.first_word(self, first, front, None)? {
-                FirstWord::Here(here) => place = here,
-                FirstWord::Crate(root) => (place, path) = (root, &path[1..]),
-                FirstWord::Elsewhere => return Ok(Start::Outside),
-            }
-        }
-        Ok(Start::Here(place, path))
-    }
-
     /// The module that `path`, which stands before the `*` of a `use` that is not in the graph, leads to. `None` if it is not one
     /// of this package for certain.
     pub(super) fn perhaps_module(
         self,
         path: &[String],
     ) -> Result<Option<Place<'a>>, SynParserError> {
-        let Start::Here(mut place, names) = self.start_of_perhaps(path)? else {
+        let Ok(asked) = Asked::new(self, path, true) else {
             return Ok(None);
         };
-        let start = path.len() - names.len();
-        for (at, name) in names.iter().enumerate() {
-            let found = place.lookup(name, Namespace::Type, self.at_name(start + at), None)?;
+        let Some((start, mut place)) = self.names.start_of(self, &asked, None)? else {
+            return Ok(None);
+        };
+        for (at, name) in path.iter().enumerate().skip(start) {
+            let user = asked.user_at(self, at);
+            let found = place.lookup(name, Namespace::Type, user, None)?;
             place = match &found[..] {
                 [one] if !one.is_open() => match one.items[..] {
                     [(names, Importable::Item(PrimaryNodeId::Module(id)))] => {
@@ -582,15 +535,15 @@ impl<'a> Place<'a> {
     }
 
     fn perhaps_used(self, path: &[String]) -> Result<Used, SynParserError> {
-        let all = path.len();
-        let (mut place, path) = match self.start_of_perhaps(path)? {
-            Start::Here(place, path) => (place, path),
-            Start::Outside => return Ok(Used::Outside),
-            Start::Unknown => return Ok(Used::Unknown),
+        let Ok(asked) = Asked::new(self, path, true) else {
+            return Ok(Used::Unknown);
+        };
+        let Some((start, mut place)) = self.names.start_of(self, &asked, None)? else {
+            return Ok(Used::Outside);
         };
         let mut traits = Vec::new();
-        for (at, name) in path.iter().enumerate() {
-            let user = self.at_name(all - path.len() + at);
+        for (at, name) in path.iter().enumerate().skip(start) {
+            let user = asked.user_at(self, at);
             let found = place.lookup(name, Namespace::Type, user, None)?;
             let is_known = !found.is_empty() && found.iter().all(|one| !one.is_open());
             let items: Vec<_> = found.iter().flat_map(|one| &one.items).collect();

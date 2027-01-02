@@ -4,7 +4,7 @@ use super::*;
 use crate::schema::body_uses::{GapCause, Limit, METHOD_CALL, Meant, TARGET_TABLES, is_of_std};
 use std::collections::HashSet;
 use syn_parser::parser::bodies::UseKind;
-use syn_parser::parser::code::DOLLAR_CRATE;
+use syn_parser::parser::code::Front;
 use syn_parser::resolve::impls::{is_beside_type, is_in_std_trait, items_of_std_traits};
 
 impl Offers {
@@ -240,25 +240,6 @@ fn names_of(one: &Use) -> Result<Vec<String>, TransformError> {
         .ok_or_else(|| unreadable("a path"))
 }
 
-/// Whether nothing can have the name at this path. Then another meaning of the same use is the right one.
-pub(super) fn is_nowhere(gap: &Gap) -> bool {
-    match gap {
-        Gap::NotExported(_) | Gap::OtherKind(_) => true,
-        // A type gets the name from a trait. A trait has it or not.
-        Gap::OfTrait(item) => item.table == "trait",
-        Gap::StandardLibrary(_)
-        | Gap::NotStored(_)
-        | Gap::NoLibrary(_)
-        | Gap::MaybeFromGlob(_)
-        | Gap::MaybeFromFeature(_)
-        | Gap::MaybeFromMacro(_)
-        | Gap::MaybeHidden(_)
-        | Gap::InsideItem(_)
-        | Gap::Ambiguous
-        | Gap::Circle(_) => false,
-    }
-}
-
 /// The rows of `open_code_at` and `open_code_total` for one crate, without the crate.
 #[derive(Default)]
 struct OpenCode {
@@ -278,7 +259,7 @@ impl OpenCode {
     ) {
         let is_named = matches!(limit, Limit::SameName | Limit::Renamed);
         // The words of a `Front` are no names.
-        let is_name = |name: &&str| !matches!(*name, "" | DOLLAR_CRATE);
+        let is_name = |name: &&str| Front::of_word(name) == Front::Nothing;
         for name in path.into_iter().filter(|name| is_named && is_name(name)) {
             let name = match kind == UseKind::MethodCall.as_str() {
                 true => format!("{METHOD_CALL}{name}"),
@@ -409,7 +390,7 @@ pub(super) fn link_code(
                     },
                     open: Vec::new(),
                 };
-                let found = lookup.first_of(user, std::slice::from_ref(&asked.1))?;
+                let found = lookup.first_of(user, std::slice::from_ref(&asked.1), Rival::Open)?;
                 let found = found.and_then(|found| target_of(one.kind, found));
                 known.insert(asked.clone(), found);
             }

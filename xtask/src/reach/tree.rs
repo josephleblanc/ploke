@@ -8,8 +8,7 @@ use std::sync::Arc;
 use ploke_core::Answer;
 use syn_parser::parser::bodies::BodyPlace;
 use syn_parser::parser::code::{
-    Code, DOLLAR_CRATE, Expanded, Expr, ExprId, Front, MathOp, NotExpanded, OperatorKind, PathId,
-    PathStart,
+    Code, Expanded, Expr, ExprId, MathOp, NotExpanded, OperatorKind, PathId, PathStart,
 };
 use syn_parser::parser::nodes::AnyNodeId;
 use syn_parser::resolve::impls::{CodeOf, Declared, Doubt, Method, Runs, Ty};
@@ -165,13 +164,11 @@ impl Tree {
         let own = &self.code[path];
         let names = own.names.iter().map(|name| self.code.text(*name));
         let names = names.collect::<Vec<_>>().join("::");
-        match own.start {
-            PathStart::Names(Front::Nothing) | PathStart::Type(_) | PathStart::Trait { .. } => {
-                names
-            }
-            PathStart::Names(Front::Colons) => format!("::{names}"),
-            PathStart::Names(Front::Crate) => format!("{DOLLAR_CRATE}::{names}"),
-        }
+        let front = match own.start {
+            PathStart::Names(front) => front.word(),
+            PathStart::Type(_) | PathStart::Trait { .. } => None,
+        };
+        front.map_or(names.clone(), |word| format!("{word}::{names}"))
     }
 
     /// The macros whose call stands exactly at `place`, as they are written: what they made is there. A written `unsafe` block

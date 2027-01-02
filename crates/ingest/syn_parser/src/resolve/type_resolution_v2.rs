@@ -24,7 +24,6 @@
 //! source. Internal contradictions are returned as [`SynParserError`]; external
 //! or currently unsupported targets are listed as [`UnresolvedType`], with the cause.
 
-use cargo_toml::Edition;
 use itertools::Itertools;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -33,7 +32,6 @@ use crate::{
     error::SynParserError,
     parser::{
         ParsedCodeGraph,
-        code::Front,
         graph::{GraphAccess, GraphNode},
         nodes::{
             AnyNodeId, AnyTypeId, AsAnyNodeId, AssocConstNode, AssocConstNodeId, AssocTypeNode,
@@ -54,8 +52,10 @@ use super::{
     impls::{ConstPlace, ConstText, angle},
     module_tree::ModuleTree,
     unresolved::{
-        AskedBy, BUILTIN_TYPES, Binding, Cause, FirstWord, GraphIndex, Importable, ModuleNames,
-        Namespace, Namespaces, Place, Targets, UnresolvedType, UnresolvedTypeSource, has_own_names,
+        AskedBy, BUILTIN_TYPES, Binding, Cause, GraphIndex, Importable, ModuleNames, Namespace,
+        Namespaces, Place, Targets, UnresolvedType, UnresolvedTypeSource,
+        asked::{Asked, NoParent},
+        has_own_names,
         outside::{Exports, OutsidePath},
         traits_here::TraitsHere,
     },
@@ -456,7 +456,7 @@ impl<'a> TypeRelationResolver<'a> {
         module: ModuleNodeId,
         import: &ImportNode,
     ) -> Result<Vec<OutsidePath>, SynParserError> {
-        let user = self.names.base_of(module, import);
+        let user = self.names.around(import.id.into(), module);
         let skip = Some(import.id);
         self.names
             .outside(user, import.source_path(), skip, &Namespace::ALL)
@@ -602,9 +602,6 @@ impl<'a> TypeRelationResolver<'a> {
         context: ResolutionContext,
         path: &[String],
     ) -> Result<Option<ConstNodeId>, SynParserError> {
-        if !self.knows_own_consts() {
-            return Ok(None);
-        }
         let Some((place, name, user)) = self.end_of_path(context, path)? else {
             return Ok(None);
         };
@@ -617,16 +614,6 @@ impl<'a> TypeRelationResolver<'a> {
             },
             _ => None,
         })
-    }
-
-    /// Whether a name that leads to a `const` of this package surely means that one. Where a word is of edition 2015, `held` in
-    /// `use held::MAX;` is a module of this package, and in a later one it can be a package. So each word needs its own edition
-    /// for that, and ploke takes the one of the target (step L2b of `design-names.md`).
-    pub(super) fn knows_own_consts(&self) -> bool {
-        let is_old = |tree: &ModuleTree| tree.edition() == Edition::E2015;
-        !is_old(self.tree)
-            && !self.library.is_some_and(|library| is_old(library.tree))
-            && !self.index.has_foreign_use
     }
 
     /// The place where the last name of `path` is to be looked up, that name, and the place that names it.
@@ -648,7 +635,8 @@ impl<'a> TypeRelationResolver<'a> {
             return Ok(None);
         };
         let user = self.user(context, module);
-        let Some((start, mut place)) = self.start_of_path(path, user, None)? else {
+        let asked = self.asked(user, path, false)?;
+        let Some((start, mut place)) = self.names.start_of(user, &asked, None)? else {
             return Ok(None);
         };
         let Some((name, modules)) = path[start..].split_last() else {
@@ -745,42 +733,6 @@ impl<'a> TypeRelationResolver<'a> {
         Ok(true)
     }
 
-    /// Where the names of `path` start to be looked up, and in which module. `None` if the path starts in
-    /// another package, or if it can.
-    fn start_of_path<'n>(
-        &'n self,
-        path: &[String],
-        user: Place<'n>,
-        skip: Option<ImportNodeId>,
-    ) -> Result<Option<(usize, Place<'n>)>, SynParserError> {
-        let (front, names) = Front::of(path);
-        let first = path.len() - names.len();
-        if let Some(name) = names.first()
-            && !matches!(name.as_str(), "crate" | "self" | "super")
-        {
-            return Ok(match self.names.first_word(user, name, front, skip)? {
-                FirstWord::Here(place) => Some((first, place)),
-                FirstWord::Crate(root) => Some((first + 1, root)),
-                FirstWord::Elsewhere => None,
-            });
-        }
-        let is_package = match front {
-            Front::Nothing => false,
-            Front::Colons => !self.tree.paths_from_root(),
-            Front::Crate => true,
-        };
-        if is_package {
-            return Ok(None);
-        }
-        let mut module = user.module;
-        let start = self.skip_keywords(path, &mut module)?;
-        let place = match start {
-            0 => user,
-            _ => self.names.at(module),
-        };
-        Ok(Some((start, place)))
-    }
-
     /// The traits that code of `item` can use, which stands in `module`. See [`ModuleNames::traits_at`].
     pub(super) fn traits_around(
         &self,
@@ -806,14 +758,14 @@ impl<'a> TypeRelationResolver<'a> {
         self.names.why_empty(module)
     }
 
-    /// Why `import`, whose path starts in `base`, leads nowhere.
+    /// Why `import`, written in `module`, leads nowhere.
     pub(super) fn explain_unlinked(
         &self,
-        base: ModuleNodeId,
+        module: ModuleNodeId,
         import: &ImportNode,
     ) -> Result<Cause, SynParserError> {
         self.names.explain(
-            self.names.at(base),
+            self.names.at(module),
             (import.source_path(), &Namespace::ALL),
             Some(import.id),
             |id| !import.is_self_import || has_own_names(id),
@@ -829,12 +781,12 @@ impl<'a> TypeRelationResolver<'a> {
         let user = self.names.around(import.id.into(), module);
         // An import does not hide what its own path goes through: `use error::error;`.
         let skip = Some(import.id);
-        let Some((start, mut place)) = self.start_of_import(module, import)? else {
+        let Some((asked, start, mut place)) = self.start_of_use(user, import)? else {
             return Ok(None);
         };
         let names = import.source_path()[start..].iter();
         for (at, name) in names.filter(|name| *name != "self").enumerate() {
-            match self.resolve_module(place, name, user.at_name(start + at), skip)? {
+            match self.resolve_module(place, name, asked.user_at(user, start + at), skip)? {
                 Inner::One(inner) => place = inner,
                 Inner::None | Inner::Several => return Ok(None),
             }
@@ -854,14 +806,17 @@ impl<'a> TypeRelationResolver<'a> {
         Ok(all)
     }
 
-    /// Where the path of `import`, written in `module`, starts to be looked up.
-    fn start_of_import<'n>(
+    /// What the path of `import` asks for, and where its names start to be looked up. `None` if that is in another package, or if it
+    /// can be.
+    fn start_of_use<'n, 'p>(
         &'n self,
-        module: ModuleNodeId,
-        import: &ImportNode,
-    ) -> Result<Option<(usize, Place<'n>)>, SynParserError> {
-        let base = self.names.base_of(module, import);
-        self.start_of_path(import.source_path(), base, Some(import.id))
+        user: Place<'n>,
+        import: &'p ImportNode,
+    ) -> Result<Option<(Asked<'p>, usize, Place<'n>)>, SynParserError> {
+        let asked = self.asked(user, import.source_path(), true)?;
+        // An import does not hide what its own path goes through: `use error::error;`.
+        let start = self.names.start_of(user, &asked, Some(import.id))?;
+        Ok(start.map(|(start, place)| (asked, start, place)))
     }
 
     /// What `import`, written in `module`, brings in. A glob import can also name an enum or trait, and then
@@ -880,13 +835,14 @@ impl<'a> TypeRelationResolver<'a> {
         let user = self.names.around(import.id.into(), module);
         // An import does not hide what its own path goes through: `use error::error;`.
         let skip = Some(import.id);
-        let Some((start, mut place)) = self.start_of_import(module, import)? else {
+        let Some((asked, start, mut place)) = self.start_of_use(user, import)? else {
             return Ok(Targets::default());
         };
-        let mut user = user.at_name(start);
+        let mut at = start;
         let mut names = path[start..].iter().filter(|name| *name != "self");
         let last = names.next_back();
         while let Some(name) = names.next() {
+            let user = asked.user_at(user, at);
             match self.resolve_module(place, name, user, skip)? {
                 Inner::One(inner) => place = inner,
                 // `use Mode::Off;`
@@ -905,8 +861,9 @@ impl<'a> TypeRelationResolver<'a> {
                 }
                 Inner::None | Inner::Several => return Ok(Targets::default()),
             }
-            user = user.at_name(1);
+            at += 1;
         }
+        let user = asked.user_at(user, at);
         if import.is_glob {
             let Some(name) = last else {
                 return Ok(Targets::default());
@@ -933,8 +890,8 @@ impl<'a> TypeRelationResolver<'a> {
             return Ok(Targets::known([Importable::Item(place.module.into())]));
         };
         let is_self = import.is_self_import;
-        // In edition 2015 a single name is a path from the root.
-        let by_text = match path.len() == 1 && !is_self && !self.tree.paths_from_root() {
+        // Not for a path from the root, as a single name in edition 2015.
+        let by_text = match asked.is_name() && !is_self {
             true => self.names.macro_before(import, name),
             false => None,
         };
@@ -1022,30 +979,19 @@ impl<'a> TypeRelationResolver<'a> {
         }
     }
 
-    /// Follows `crate`, `self` and `super` at the start of `path`, and `::` in edition 2015.
-    fn skip_keywords(
+    /// `is_use`: whether it is the path of a `use`.
+    fn asked<'p>(
         &self,
-        path: &[String],
-        module: &mut ModuleNodeId,
-    ) -> Result<usize, SynParserError> {
-        let mut idx = 0usize;
-        while let Some(segment) = path.get(idx).map(String::as_str) {
-            match segment {
-                "" | "crate" => *module = self.tree.root(),
-                "self" => {}
-                "super" => {
-                    *module = self.tree.get_parent_module_id(*module).ok_or_else(|| {
-                        SynParserError::InternalState(format!(
-                            "type resolution could not find parent module for {module} while resolving {}",
-                            path.join("::")
-                        ))
-                    })?;
-                }
-                _ => break,
-            }
-            idx += 1;
-        }
-        Ok(idx)
+        user: Place<'_>,
+        path: &'p [String],
+        is_use: bool,
+    ) -> Result<Asked<'p>, SynParserError> {
+        Asked::new(user, path, is_use).map_err(|NoParent(module)| {
+            SynParserError::InternalState(format!(
+                "type resolution could not find parent module for {module} while resolving {}",
+                path.join("::")
+            ))
+        })
     }
 
     /// The module that `name` stands for in `place` when `user` names it. In one build it can be a module, and in another one an

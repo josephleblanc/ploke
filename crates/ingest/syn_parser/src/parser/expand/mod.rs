@@ -31,8 +31,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use ploke_mbe::{
-    BuiltinDerive, ComparedRustc, Context, DeriveFault, DeriveItem, Edition, ModelledDerive, Piece,
-    Tokens,
+    BuiltinDerive, ComparedRustc, Context, DeriveFault, DeriveItem, Edition, ModelledDerive,
+    PathsOfDerive, Piece, Tokens,
 };
 use rayon::prelude::*;
 
@@ -43,8 +43,8 @@ use super::nodes::{
 };
 use super::visitor::{MadePlace, OpenFile, visit_made_items, with_texts};
 use crate::discovery::{CrateContext, TargetKind};
-use crate::parser::code::DOLLAR_CRATE;
 use crate::parser::code::lower::{calls_in_item, calls_without_impl};
+use crate::parser::code::{DOLLAR_CRATE, FirstToken, Front};
 use crate::parser::graph::CodeGraph;
 use crate::parser::nodes::LocalStatic;
 use crate::parser::std_source::has_same_names;
@@ -59,6 +59,7 @@ mod beside;
 mod bodies;
 mod built;
 mod features;
+mod fronts;
 mod include;
 mod leads;
 mod names;
@@ -78,6 +79,7 @@ use bodies::Here;
 pub(crate) use bodies::OpenBody;
 pub use built::{BuiltFile, BuiltPackage, BuiltText, TokenStream, TokenTree, Unfollowed};
 pub use features::BuildFeatures;
+use fronts::Fronts;
 pub use names::is_standard;
 use names::{Answer, BuiltIn, Elsewhere, Meant, Module, Named, Question};
 pub(crate) use names::{Home, NameKind, Names, Procedural};
@@ -114,6 +116,39 @@ impl MadeText {
     /// The crate that `$crate` means, if it starts at this byte.
     pub(crate) fn crate_at(&self, byte: usize) -> Option<Home> {
         self.tokens.crate_at(byte).map(Home::from)
+    }
+
+    /// That of who wrote the token at this byte, if it is a macro.
+    pub(super) fn edition_at(&self, byte: usize) -> Option<Edition> {
+        let mark = self.tokens.context_at(byte).0 as usize;
+        let mark = self.marks.get(mark.checked_sub(1)?)?;
+        Some(mark.edition)
+    }
+
+    /// Of a path or a `use` that starts at this byte. `in_2015`: whether the package where it stands has edition 2015.
+    pub(crate) fn first_token(&self, byte: usize, in_2015: bool) -> FirstToken {
+        let paths = self.derived.as_ref().and_then(|own| own.paths.as_ref());
+        if let Some(paths) = paths
+            && let Some(after) = self.tokens.text()[byte..].strip_prefix("::")
+        {
+            if self.tokens.is_unspaced(byte) {
+                return FirstToken {
+                    is_crate: paths.own == PathsOfDerive::Crate,
+                    is_2015: false,
+                    in_2015,
+                };
+            }
+            if let Some(of_item) = paths.of_item.of_text(after) {
+                return of_item;
+            }
+        }
+        let edition = self.edition_at(byte);
+        let of_token = edition.map_or(in_2015, |edition| edition == Edition::E2015);
+        FirstToken {
+            is_crate: self.crate_at(byte).is_some(),
+            is_2015: of_token,
+            in_2015,
+        }
     }
 }
 
@@ -196,6 +231,16 @@ pub(crate) struct Derived {
     pub(crate) params: Arc<[String]>,
     /// The calls in the types of the item that were not expanded. The impl can repeat them.
     failed: Arc<[FailedCall]>,
+    /// For a derive whose text has no marks.
+    paths: Option<PathsInDerive>,
+}
+
+/// What the `::` in front of a path means in the text of a derive.
+#[derive(Debug)]
+struct PathsInDerive {
+    /// For those that the derive has written.
+    own: PathsOfDerive,
+    of_item: Arc<Fronts>,
 }
 
 /// A call of a macro that has made items.
@@ -376,10 +421,14 @@ pub(crate) struct Derives {
     pub(crate) recorded: Option<ItemOfDerive>,
     /// For each call, whose word the name of the derive is.
     pub(crate) contexts: Vec<Context>,
+    /// For each call, the crate that `$crate` means, if its path starts with it.
+    pub(crate) homes: Vec<Option<Home>>,
     /// What these contexts and those in the item stand for.
     pub(crate) marks: Vec<ItemMark>,
     /// See [`Derived::params`].
     pub(crate) params: Arc<[String]>,
+    /// Or why a path in the item can have two meanings.
+    pub(crate) fronts: Result<Arc<Fronts>, String>,
     pub(crate) failed: Arc<[FailedCall]>,
     /// Their places in `CodeGraph::macro_calls`, in the order of the text.
     pub(crate) calls: Range<usize>,
@@ -1473,39 +1522,36 @@ impl<'a> Expansion<'a> {
         open: &mut [OpenFile],
         by_file: Vec<Vec<(Here, Derives)>>,
     ) -> Vec<(Helpers, Vec<(Here, Vec<Entry>)>)> {
-        let mut questions: HashMap<(Module, Vec<String>), Vec<Question>> = HashMap::new();
-        let mut lists: HashSet<Question> = HashSet::new();
-        let question = |module: &Module, path: &[String], derives: &Derives| Question {
+        let mut questions: HashSet<Question> = HashSet::new();
+        let question = |module: &Module,
+                        (path, home): (&[String], Option<Home>),
+                        derives: &Derives| Question {
             module: module.clone(),
             path: path.to_vec(),
-            home: None,
+            home,
             builds: derives.builds,
             kind: NameKind::Derive,
         };
         for (file, all) in open.iter().zip(&by_file) {
             for (Here { module, .. }, derives) in all {
-                for call in &file.state.code_graph.macro_calls[derives.calls.clone()] {
+                let calls = &file.state.code_graph.macro_calls[derives.calls.clone()];
+                for (call, home) in calls.iter().zip(&derives.homes) {
                     // Under another name such a derive can stay open.
                     let writes = call.path.last().map(|name| ModelledDerive::writes_by(name));
                     let writes = writes.into_iter().flatten();
                     let writes = writes.map(|name| vec![name.to_string()]);
                     // See `Names::hides_derive`.
-                    let list = question(module, &["derive".to_string()], derives);
-                    lists.insert(Question {
+                    let list = question(module, (&["derive".to_string()], None), derives);
+                    questions.insert(Question {
                         kind: NameKind::Attribute,
                         ..list
                     });
-                    for path in [call.path.clone()].into_iter().chain(writes) {
-                        let known = questions.entry((module.clone(), path.clone()));
-                        let known = known.or_default();
-                        if !known.iter().any(|known| known.builds == derives.builds) {
-                            known.push(question(module, &path, derives));
-                        }
-                    }
+                    questions.extend(writes.map(|path| question(module, (&path, None), derives)));
+                    questions.insert(question(module, (&call.path, *home), derives));
                 }
             }
         }
-        let questions: Vec<_> = questions.into_values().flatten().chain(lists).collect();
+        let questions: Vec<_> = questions.into_iter().collect();
         self.read_for(&questions);
         let (names, rules) = (&self.names, &self.rules);
         let compiler = rules.packages.known_rustc();
@@ -1522,13 +1568,14 @@ impl<'a> Expansion<'a> {
                 with_texts(|| {
                     let mut before = HashSet::new();
                     let calls = &file.state.code_graph.macro_calls[derives.calls.clone()];
-                    let meant = calls.iter().map(|call| {
-                        names.derive(rules.packages, &question(module, &call.path, &derives))
+                    let meant = calls.iter().zip(&derives.homes).map(|(call, home)| {
+                        let question = question(module, (&call.path, *home), &derives);
+                        names.derive(rules.packages, &question)
                     });
                     let meant: Vec<_> = meant.collect();
                     let all = Beside::of_each(&meant, &derives.attributes);
                     let is_built_in = |name: &str| {
-                        let question = question(module, &[name.to_string()], &derives);
+                        let question = question(module, (&[name.to_string()], None), &derives);
                         let found = names.derive(rules.packages, &question).ok();
                         found.is_some() && found == BuiltinDerive::from_name(name)
                     };
@@ -2071,7 +2118,7 @@ impl Walk {
             }
         }
         let inner = match &meant {
-            Err(CallGap::OtherPackage(_)) => self.calls_inside(&call, &question),
+            Err(CallGap::OtherPackage(_)) => self.calls_inside(&call, &question, names),
             _ => None,
         };
         let made = match meant {
@@ -2134,7 +2181,12 @@ impl Walk {
 
     /// The calls in the brackets of this one. `None` if there are none, if `impl` stands there too, or if one is of a macro in
     /// the text above.
-    fn calls_inside(&self, call: &Call, question: &Question) -> Option<(usize, Vec<Question>)> {
+    fn calls_inside(
+        &self,
+        call: &Call,
+        question: &Question,
+        names: &Names,
+    ) -> Option<(usize, Vec<Question>)> {
         let text = call.source.text(call.argument.clone());
         let calls = calls_without_impl(text.parse().ok()?)?;
         let questions = calls.into_iter().map(|(mut path, start)| {
@@ -2148,6 +2200,12 @@ impl Walk {
                     1 => path.insert(0, DOLLAR_CRATE.to_string()),
                     _ => path[0] = DOLLAR_CRATE.to_string(),
                 }
+            } else if let Source::Made(made) = &call.source
+                && path[0].is_empty()
+            {
+                let in_2015 = names.is_2015(question.module.target);
+                let token = made.first_token(call.argument.start + start, in_2015);
+                path.splice(..1, Front::read(Some(token)).words());
             }
             let inner = Question {
                 path,
@@ -2278,7 +2336,13 @@ impl Walk {
             return Err(CallGap::Definition(error));
         }
         let edition = match home {
-            Home::Own(target) => edition_of(rules.package.targets[target].edition),
+            Home::Own(target) => {
+                let edition = edition_of(rules.package.targets[target].edition);
+                match home == names.home(self.module.target) {
+                    true => definition.edition(edition),
+                    false => edition,
+                }
+            }
             Home::Package(number) => {
                 recorded.package = Some(rules.packages.label(number));
                 edition_of(rules.packages.edition(number))
@@ -2495,6 +2559,8 @@ impl<'a> KnownDerive<'a> {
         compiler: Option<ComparedRustc>,
     ) -> Result<MadeByDerive, CallGap> {
         let refused = |fault: DeriveFault| CallGap::Derive(fault.to_string());
+        let of_item = derives.fronts.clone().map_err(CallGap::Derive)?;
+        let paths = |own| Some(PathsInDerive { own, of_item });
         Ok(match self {
             Self::Builtin(derive) => {
                 let item = derives.item.as_ref();
@@ -2505,6 +2571,8 @@ impl<'a> KnownDerive<'a> {
                     tokens: Tokens::unread(text),
                     marks: Vec::new(),
                     by: DerivedBy::Compiler(code),
+                    // `std_path` in `rustc_expand/src/build.rs`
+                    paths: paths(PathsOfDerive::Crate),
                     package: None,
                 }
             }
@@ -2517,6 +2585,7 @@ impl<'a> KnownDerive<'a> {
                 tokens: Tokens::unread(derive.expand(item).map_err(refused)?),
                 marks: Vec::new(),
                 by: DerivedBy::Package,
+                paths: paths(derive.paths()),
                 package: Some((package, is_guess)),
             },
         })
@@ -2529,6 +2598,8 @@ struct MadeByDerive {
     /// See [`MadeText::marks`].
     marks: Vec<ItemMark>,
     by: DerivedBy,
+    /// See [`Derived::paths`].
+    paths: Option<PathsInDerive>,
     /// The package that has the macro, if it is none of `std`, and whether the build can have another version of it.
     package: Option<(String, bool)>,
 }
@@ -2558,6 +2629,7 @@ fn visit_derived(
             place: derives.site.owner.into(),
             params: derives.params.clone(),
             failed: derives.failed.clone(),
+            paths: made.paths,
         }),
         included: None,
     };

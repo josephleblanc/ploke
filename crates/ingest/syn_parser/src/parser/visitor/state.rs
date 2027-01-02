@@ -4,7 +4,7 @@ use crate::parser::bodies::DefnScope;
 use crate::parser::code::lower::{
     argument_can_have_impl, derived_can_have_impl, item_can_have_impl,
 };
-use crate::parser::code::{DOLLAR_CRATE, Front};
+use crate::parser::code::{DOLLAR_CRATE, FirstToken, Front};
 use crate::parser::expand::{
     AttributeCall, Call, CallKind, Definition, Derives, Entered, Entry, Hides, Home, ItemOfDerive,
     Marks, NamedType, Reserved, RestatedItems, Site, Source, Step, TypesOfCalls, Use, context_at,
@@ -84,6 +84,8 @@ pub struct VisitorState {
     pub(crate) source: Source,
     /// Where the piece that was parsed starts in it. The visitor counts from there.
     pub(crate) text_start: usize,
+    /// Whether the target of the file has edition 2015.
+    pub(crate) in_2015: bool,
     /// Of a dependency: whether its types are empty, see [`keep_names`](crate::parser::expand::keep_names).
     pub(crate) only_names: bool,
     pub(crate) types: TypesOfCalls,
@@ -159,6 +161,7 @@ impl VisitorState {
         current_file_path: PackagePath,
         active_cfg: Arc<ActiveCfg>,
         text: Arc<str>,
+        in_2015: bool,
     ) -> Self {
         let file = Arc::new(ReadFile {
             path: current_file_path.as_path().to_path_buf(),
@@ -201,6 +204,7 @@ impl VisitorState {
             active_cfg,
             source: Source::File(text),
             text_start: 0,
+            in_2015,
             only_names: false,
             types: TypesOfCalls::default(),
             reserved: None,
@@ -419,6 +423,8 @@ impl VisitorState {
         if home.is_some() && path.len() > 1 {
             path.retain(|name| !name.is_empty());
             path[0] = DOLLAR_CRATE.to_string();
+        } else if home.is_none() && path[0].is_empty() {
+            path.splice(..1, self.front(Some(start)).words());
         }
         (path, home)
     }
@@ -459,13 +465,23 @@ impl VisitorState {
                 let contexts = contexts.collect();
                 let marks = self.source.marks().to_vec();
                 let params = item.names_of_params().into();
+                let tokens = match item {
+                    DeriveInput::Struct(item) => item.to_token_stream(),
+                    DeriveInput::Enum(item) => item.to_token_stream(),
+                    DeriveInput::Union(item) => item.to_token_stream(),
+                };
+                let fronts = self.fronts_of(tokens).map(Arc::new);
                 let item = match self.types.has_some() {
                     true => self.read_with_types(item, &is_active),
                     false => DeriveItem::read(item, &is_active).map_err(|error| error.to_string()),
                 };
                 let outcome = CallOutcome::Gap(CallGap::TurnedOff);
                 let attributes = paths.iter().map(|path| path.attribute).collect();
-                let calls = paths.into_iter().map(|path| (path.names, path.bytes));
+                let named = paths.into_iter().map(|path| {
+                    let (names, home) = self.macro_path(path.names, path.bytes.start);
+                    ((names, path.bytes), home)
+                });
+                let (calls, homes): (Vec<_>, _) = named.unzip();
                 let Some((calls, site)) = self.push_derives(on, own_cfgs, calls, outcome) else {
                     return;
                 };
@@ -484,9 +500,11 @@ impl VisitorState {
                 let failed = self.failed_calls().into();
                 self.entries.push(Entry::Derives(Derives {
                     params,
+                    fronts,
                     failed,
                     recorded,
                     contexts,
+                    homes,
                     marks,
                     item,
                     text,
@@ -864,13 +882,24 @@ impl VisitorState {
 
     /// What stands in front of the names of a path. `colons`: where its `::` starts in the piece that was parsed.
     pub(crate) fn front(&self, colons: Option<usize>) -> Front {
-        let home = colons.and_then(|start| self.crate_at(start));
-        Front::read(colons.is_some(), home.is_some())
+        Front::read(colons.map(|start| self.first_token(start)))
     }
 
     /// The same for a `use` without `::`, or for a part of one in braces. `start`: where its first name starts.
     pub(crate) fn front_in_use(&self, first: &str, start: usize) -> Front {
-        Front::read_in_use(first, self.crate_at(start).is_some())
+        Front::read_in_use(first, self.first_token(start))
+    }
+
+    pub(crate) fn first_token(&self, byte: usize) -> FirstToken {
+        let in_2015 = self.in_2015;
+        match &self.source {
+            Source::File(_) => FirstToken {
+                is_crate: false,
+                is_2015: in_2015,
+                in_2015,
+            },
+            Source::Made(made) => made.first_token(byte + self.text_start, in_2015),
+        }
     }
 
     /// The crate that `$crate` means, if it stands at this byte of the piece that was parsed.

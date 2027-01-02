@@ -892,6 +892,9 @@ fn the_order_of_storing_does_not_matter() {
 #[tokio::test]
 async fn no_link_leads_to_a_removed_member() {
     let folder = workspace();
+    // No glob import stands beside this name.
+    let plain = format!("{APP}mod plain {{ pub struct Plain(renamed::Alias); }}\n");
+    write(folder.path(), "app/src/lib.rs", &plain);
     let db = index(folder.path());
     let crates = db.list_crate_context_rows().expect("crates");
     let core = crates.iter().find(|found| found.name == "core-lib");
@@ -902,20 +905,22 @@ async fn no_link_leads_to_a_removed_member() {
     assert_ways_back(&db);
 
     let outcomes = outcomes(&db);
-    let lamp = |kind: &str| {
-        let gap = "NotStored core-lib".to_string();
-        ("core_lib::light::Lamp".to_string(), kind.to_string(), gap)
-    };
+    let row = |path: &str, kind: &str, to: &str| (path.to_string(), kind.to_string(), to.into());
+    let lamp = |kind: &str| row("core_lib::light::Lamp", kind, "NotStored core-lib");
     assert!(outcomes.contains(&lamp("Import")) && outcomes.contains(&lamp("Ordinary")));
-    let alias = (
-        "renamed::Alias".into(),
-        "Ordinary".into(),
-        "type_alias crate::Alias".into(),
-    );
+    let alias = row("renamed::Alias", "Ordinary", "type_alias crate::Alias");
     assert!(outcomes.contains(&alias), "the other member is still there");
+    // `use core_lib::prelude::*` in the root is asked before the packages, and what it brings is not known now. So there the
+    // same name is a doubt, and no other link is left.
+    let open = row("renamed::Alias", "Ordinary", "NotStored core-lib");
+    assert!(outcomes.contains(&open), "{outcomes:#?}");
+    let is_gap = |end: &str| end.starts_with("NotStored ") || end.starts_with("MaybeFromGlob ");
+    let mut others = outcomes.iter().filter(|one| **one != alias);
+    assert!(others.all(|(_, _, end)| is_gap(end)), "{outcomes:#?}");
 
     db.import_namespace(&artifact).await.expect("imported");
     assert_eq!(self::outcomes(&db), before, "the links are back");
+    assert_ways_back(&db);
 }
 
 #[tokio::test]
@@ -1396,14 +1401,17 @@ pub mod kinds { #[allow(non_camel_case_types)] pub type bool = crate::light::Lam
         assert_eq!(ask(app), lines(&[]), "{app}");
     }
 
-    // `serde` is not stored. If it had a `u16` too, rustc would refuse the program.
+    // `serde` is not stored. If it had a `u16` too, rustc would refuse the first of these programs, and take that of `serde` in
+    // the second. The paths of both are the same.
     let app = "use serde::*; use core_lib::*; pub fn go(_: u16, _: u32, _: u64) {}";
     let wanted = [
-        "u16: struct crate::u16",
+        "u16: NotStored serde",
         "u32: NotStored serde",
         "u64: NotStored serde",
     ];
     assert_eq!(ask(app), lines(&wanted));
+    let app = "use core_lib::*; const _: () = { use serde::*; pub fn go(_: u16) {} };";
+    assert_eq!(ask(app), lines(&["u16: NotStored serde"]));
     write(
         root,
         "middle/src/lib.rs",

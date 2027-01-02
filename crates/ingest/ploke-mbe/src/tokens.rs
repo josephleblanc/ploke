@@ -206,6 +206,16 @@ impl Tokens {
         }
     }
 
+    /// Whether the `::` at this byte has no space after it. So a derive of this crate writes its own paths. What it takes from
+    /// the item has one, as each token of a syntax tree.
+    pub fn is_unspaced(&self, byte: usize) -> bool {
+        let after = self
+            .text
+            .get(byte..)
+            .and_then(|text| text.strip_prefix("::"));
+        after.is_some_and(|after| !after.starts_with(char::is_whitespace))
+    }
+
     /// The tokens of a syntax tree, each as the text has it from which the tree was read. `token_at` gives that by the span, or
     /// `None` for a token that is in no text.
     pub fn of_tree(

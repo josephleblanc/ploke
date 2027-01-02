@@ -152,9 +152,9 @@ fn names_that_macros_and_derives_make_lead_to_other_members() {
     assert_same(outcomes_of(&db, "lamps"), of_lamps());
     assert_same(outcomes_of(&db, "room"), of_room());
     let made = [
+        "$crate::core::clone::Clone for Lamp",
+        "$crate::core::fmt::Debug for Lamp",
         "$crate::tools::parts::Shine for Lamp",
-        "::core::clone::Clone for Lamp",
-        "::core::fmt::Debug for Lamp",
     ];
     assert_eq!(impls(&db, "lamps"), made);
 }
@@ -230,9 +230,9 @@ fn edits_in_a_row_leave_the_rows_of_a_new_database() {
     ));
     check(&db, root, [&lamps, &room]);
     let made = [
+        "$crate::core::clone::Clone for Lamp",
+        "$crate::core::cmp::PartialEq for Lamp",
         "$crate::tools::parts::Shine for Lamp",
-        "::core::clone::Clone for Lamp",
-        "::core::cmp::PartialEq for Lamp",
     ];
     assert_eq!(impls(&db, "lamps"), made);
 
@@ -263,7 +263,7 @@ fn edits_in_a_row_leave_the_rows_of_a_new_database() {
         .filter(|text| text.contains("Clone"));
     assert_eq!(
         clones.collect::<Vec<_>>(),
-        ["::core::clone::Clone for Lamp", "Clone for Lamp"]
+        ["$crate::core::clone::Clone for Lamp", "Clone for Lamp"]
     );
 
     // The struct has another name in its member, and the old one for others.
@@ -410,7 +410,7 @@ fn a_trait_and_the_derive_of_its_name_are_both_linked() {
     ]);
     assert_same(outcomes_of(&db, "lamps"), expected);
     // Only the other derive makes an impl.
-    assert_eq!(impls(&db, "lamps"), ["::core::clone::Clone for Lamp"]);
+    assert_eq!(impls(&db, "lamps"), ["$crate::core::clone::Clone for Lamp"]);
     let gaps = db.raw_query(
         "?[cause, package, name] := *macro_gap { cause, package, detail: name @ 'NOW' }",
     );

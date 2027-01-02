@@ -812,6 +812,7 @@ fn open_file_syn1(
         package_path,
         active_cfg,
         file_content.as_str().into(),
+        true,
     );
     state.new_words = new_words;
     state.decided = decided;
@@ -1330,6 +1331,7 @@ fn open_file(
         package_path,
         active_cfg,
         file_content.as_str().into(),
+        edition == Edition::E2015,
     );
     state.decided = decided;
     state.only_names = only_names;
