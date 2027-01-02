@@ -83,7 +83,7 @@ impl Row {
         let cause = match why {
             NoCode::Foreign => GapCause::Foreign,
             NoCode::Derived(DerivedBy::Compiler(_)) => GapCause::Derived,
-            NoCode::Derived(DerivedBy::Package) => GapCause::PackageDerive,
+            NoCode::Derived(DerivedBy::Package | DerivedBy::Recorded) => GapCause::PackageDerive,
             NoCode::Attribute => GapCause::Attribute,
             // The impls have the code.
             NoCode::Declared => return row,

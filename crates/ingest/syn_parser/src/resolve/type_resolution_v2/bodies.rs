@@ -324,7 +324,7 @@ fn without_code(
     let impls = impls.map(|node| {
         let why = match node.derived_by {
             None => Some(NoCode::Attribute),
-            Some(DerivedBy::Compiler(DerivedCode::Known)) => None,
+            Some(DerivedBy::Compiler(DerivedCode::Known) | DerivedBy::Recorded) => None,
             Some(by) => Some(NoCode::Derived(by)),
         };
         (&node.methods, &node.assoc_consts, why)

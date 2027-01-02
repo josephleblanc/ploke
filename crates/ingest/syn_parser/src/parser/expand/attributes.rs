@@ -46,6 +46,12 @@ impl Helpers {
         known.extend_from_slice(names);
     }
 
+    pub(super) fn extend(&mut self, others: Self) {
+        for (on, names) in others.0 {
+            self.0.entry(on).or_default().extend(names);
+        }
+    }
+
     /// Marks what the derives of a type read on its fields and variants.
     pub(super) fn mark_parts(&self, graph: &mut CodeGraph) {
         if self.0.is_empty() {

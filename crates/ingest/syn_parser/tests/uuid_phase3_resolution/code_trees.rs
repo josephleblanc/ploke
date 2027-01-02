@@ -623,3 +623,33 @@ as_is! {
 
     assert_eq!(at(tree.place_of(block)), "}");
 }
+
+/// It does nothing: no part of the code is unread, which would leave open what the whole package has.
+#[test]
+fn a_semicolon_alone_is_no_statement() {
+    use StatementEnd::{Block, Semicolon, Value};
+    for (code, wanted) in [
+        ("fn go() { ; }", &[][..]),
+        ("fn go() { ;;; run(); ; }", &[Semicolon]),
+        ("fn go() -> u8 { ; run(); ;; 1 }", &[Semicolon, Value]),
+        ("fn go() { struct Lamp; ; if on { } ;; }", &[Semicolon]),
+        (
+            "fn go() { if on { } struct Lamp; ; run() }",
+            &[Block, Value],
+        ),
+    ] {
+        let tree = tree_of(code);
+        assert!(tree.unread.is_empty(), "{code}");
+        let Root::Code(root) = tree.root else {
+            panic!("{code}")
+        };
+        let Expr::Block(_, block) = tree[root] else {
+            panic!("{code}")
+        };
+        let ends = tree[block].statements.iter().map(|one| match one {
+            Statement::Expr { end, .. } => *end,
+            other => panic!("{other:?}"),
+        });
+        assert_eq!(ends.collect::<Vec<_>>(), wanted, "{code}");
+    }
+}

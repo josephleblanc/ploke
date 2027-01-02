@@ -30,7 +30,7 @@ use super::{Expansion, LARGEST, OpenFile, Source, edition_of, select};
 use crate::discovery::CrateContext;
 use crate::parser::bodies::BodyOwnerId;
 use crate::parser::code::lower::{
-    BlockImport, Link, LinkKind, Lowering, Mark, OpenCall, OpenCode, OpenMakers,
+    BlockImport, EXTERN_CRATE, Link, LinkKind, Lowering, Mark, OpenCall, OpenCode, OpenMakers,
 };
 use crate::parser::code::{Brings, Code, ItemKind, MacroRulesId, NotExpanded};
 use crate::parser::graph::CodeGraph;
@@ -57,6 +57,7 @@ pub(crate) struct OpenBody {
 }
 
 /// Where a walk has found some code.
+#[derive(Clone)]
 pub(super) struct Here {
     pub(super) module: Module,
     pub(super) scope: Scope,
@@ -924,7 +925,7 @@ impl<'a> Body<'a> {
         at_path: &dyn Fn(&[String]) -> Result<Option<T>, Stop>,
     ) -> Result<Option<T>, Stop> {
         let first = plain(&path[0]);
-        if matches!(first, "" | "crate" | "$crate") {
+        if matches!(first, "" | "crate" | "$crate" | EXTERN_CRATE) {
             return Ok(None);
         }
         let is_name = !matches!(first, "self" | "super");
@@ -978,7 +979,10 @@ impl<'a> Body<'a> {
 
     /// In edition 2015 the path of a `use` starts at the root.
     fn path_of(&self, import: &BlockImport) -> Vec<String> {
-        let starts_there = matches!(&*import.path[0], "" | "crate" | "self" | "super");
+        let starts_there = matches!(
+            &*import.path[0],
+            "" | "crate" | "self" | "super" | EXTERN_CRATE
+        );
         let start = (self.edition == Edition::E2015 && !starts_there).then(String::new);
         start
             .into_iter()
