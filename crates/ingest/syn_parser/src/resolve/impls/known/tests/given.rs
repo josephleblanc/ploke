@@ -374,7 +374,6 @@ fn shown(impls: &Impls<'_>, runs: &[Method], gaps: &[Doubt]) -> String {
 }
 
 #[test]
-#[ignore = "needs the component `rust-src` of the toolchain"]
 fn what_std_runs_of_what_it_is_given() {
     let folder = tempfile::tempdir().expect("a folder");
     let mut text = format!("#![allow(warnings)]\n{LIBRARY}{VALUES}");
@@ -430,7 +429,7 @@ fn what_std_runs_of_what_it_is_given() {
         ran[at].extend(lines);
     }
 
-    let record = record_of(&whole());
+    let record = &*super::whole::WHOLE;
     let mut library = LIBRARY.to_string();
     for (at, (_, code, _)) in CALLS.iter().enumerate() {
         library += &format!("fn call{at}{code}\n");

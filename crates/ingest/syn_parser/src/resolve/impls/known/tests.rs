@@ -22,11 +22,7 @@ use crate::{
     parser::{
         ParsedCodeGraph,
         graph::GraphAccess,
-        std_source::{
-            LINKED, StdSource, StdVersion, UsedStd,
-            small::PACKAGES,
-            tests::{small, whole},
-        },
+        std_source::{LINKED, StdSource, StdVersion, UsedStd, small::PACKAGES, tests::small},
     },
     try_run_phases_and_merge,
 };
@@ -737,9 +733,8 @@ fn long_ways_through_std_with_an_open_type() {
 /// Each public type of the real `std`, with `Lamp` for its parameters: rustc says whether something is dropped, and ploke
 /// what of this package runs then. Nothing runs only for the types below, and somebody has looked at each.
 #[test]
-#[ignore = "needs the component `rust-src` of the toolchain"]
 fn what_is_dropped_in_each_type_of_std() {
-    let record = record_of(&whole());
+    let record = &*whole::WHOLE;
     let library = "pub struct Lamp; impl Drop for Lamp { fn drop(&mut self) {} }
         pub struct Pipe; impl std::io::Write for Pipe { fn write(&mut self, all: &[u8]) -> std::io::Result<usize> { Ok(1) } fn flush(&mut self) -> std::io::Result<()> { Ok(()) } }
         pub struct Rank; impl PartialEq for Rank { fn eq(&self, _: &Rank) -> bool { true } } impl Eq for Rank {}

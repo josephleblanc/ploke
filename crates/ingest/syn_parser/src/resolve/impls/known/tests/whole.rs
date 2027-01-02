@@ -1,6 +1,9 @@
-//! What has to hold for the record of the real `std` of the installed rustc.
+//! What has to hold for the record of the real `std` of the installed rustc. [`WHOLE`] is that record as ploke and
+//! `with-std` keep it: from the cache of the user, and made from the source, the component `rust-src`, if it is not there.
+//! So each test here runs in the suite, and fails and says so when the component is missing.
 
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 use quote::ToTokens;
 
@@ -8,13 +11,24 @@ use super::super::super::ty::{Arg, Goal, TraitKey, TypeKey};
 use super::super::{Code, Known, Step, StepArg, flat, known};
 use super::*;
 use crate::parser::bodies::UseKind;
+use crate::parser::std_source::StdRecords;
 use crate::resolve::{
     impls::impls_of_trees,
     type_resolution_v2::bodies::{How, Lead, LeadTo, resolve_types_and_bodies},
 };
 
-pub(in crate::resolve) static WHOLE: LazyLock<Arc<StdRecord>> =
-    LazyLock::new(|| record_of(&whole()));
+pub(in crate::resolve) static WHOLE: LazyLock<Arc<StdRecord>> = LazyLock::new(|| {
+    let records =
+        StdRecords::of_user().expect("`HOME` or `XDG_CACHE_HOME` says where the records are");
+    let rustc = Path::new("rustc");
+    let version = StdVersion::ask(rustc, None).expect("rustc says its version");
+    let folder = records.folder().to_path_buf();
+    let library = std::env::var_os("PLOKE_RUST_LIBRARY").map(PathBuf::from);
+    let read = || StdSource::of_toolchain(rustc, &version, library);
+    let record = StdRecord::load_or_make(&folder, &version, read)
+        .unwrap_or_else(|error| panic!("no record of `std`: {error}"));
+    Arc::new(record)
+});
 
 /// What stays open in the signatures of 1.101, how often, and why. Each place gives an open answer.
 ///
@@ -53,7 +67,6 @@ const MAY_STAY_OPEN: [(&str, usize); 24] = [
 
 /// Something new here is a new gap, and something less makes the list shorter. Somebody has to look at both.
 #[test]
-#[ignore = "needs the component `rust-src` of the toolchain"]
 fn only_what_is_listed_stays_open() {
     let open = WHOLE.open().iter().map(|(what, n)| (what.as_str(), *n));
     assert_eq!(open.collect::<Vec<_>>(), MAY_STAY_OPEN);
@@ -66,7 +79,6 @@ fn path_in_std(path: &str) -> Vec<String> {
 
 /// The rules compare paths of `std` with texts. One that is not in the record is a rule that never applies.
 #[test]
-#[ignore = "needs the component `rust-src` of the toolchain"]
 fn each_path_in_the_rules_is_in_the_record() {
     fn add(tokens: proc_macro2::TokenStream, found: &mut Vec<String>) {
         for token in tokens {
@@ -164,7 +176,6 @@ fn with_std(item: &impl ToTokens) -> String {
 
 /// `std_items.rs` was written by hand. Each trait, type, method, impl and associated type in it has to be in the source, too.
 #[test]
-#[ignore = "needs the component `rust-src` of the toolchain"]
 fn each_line_of_the_list_follows_from_the_source() {
     let record = &WHOLE.0;
     let mut faults = Vec::new();
@@ -329,7 +340,6 @@ fn impls_by_type(of: &Known) -> BTreeMap<(&str, &str), usize> {
 /// Where the source has one impl, that one is meant, and says what is not known yet. Written once for each number, as in
 /// `Range<u8>` and `Range<u16>`, several could be, and a number in the code would fall back to `i32`.
 #[test]
-#[ignore = "needs the component `rust-src` of the toolchain"]
 fn the_list_has_no_impl_in_more_pieces_than_the_source() {
     let whole = impls_by_type(&WHOLE.0);
     let mut listed = impls_by_type(known());
@@ -399,7 +409,6 @@ fn with_param(text: &str) -> String {
 
 /// The types of the names in code. What a closure captures is still open.
 #[test]
-#[ignore = "needs the component `rust-src` of the toolchain"]
 fn names_in_code_have_the_types_of_the_record() {
     let folder = tempfile::tempdir().expect("a folder");
     std::fs::create_dir(folder.path().join("src")).expect("a folder");
@@ -531,7 +540,6 @@ fn quiet() -> BTreeMap<(String, String), Vec<&'static str>> {
 /// Each group of types, and what runs nothing for it. What is missing calls something: an intrinsic for `cmp` of a number, the
 /// `Hasher` for `hash`, or `std` for `cmp` of a `bool`.
 #[test]
-#[ignore = "needs the component `rust-src` of the toolchain"]
 fn what_scalars_run_is_read_from_their_code() {
     let mut groups: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for ((of_trait, ty), names) in quiet() {
@@ -561,7 +569,6 @@ fn what_scalars_run_is_read_from_their_code() {
 
 /// rustc makes the code for all of these in one package. If one of them called or dropped something, that would be there too.
 #[test]
-#[ignore = "needs the component `rust-src` of the toolchain"]
 fn rustc_makes_nothing_else_for_what_runs_nothing() {
     let quiet = quiet();
     let mut names = Vec::new();
@@ -618,7 +625,6 @@ fn rustc_makes_nothing_else_for_what_runs_nothing() {
 
 /// What each use of a trait leads to: `quiet` if its code runs nothing else.
 #[test]
-#[ignore = "needs the component `rust-src` of the toolchain"]
 fn code_that_runs_only_what_scalars_have_is_known() {
     let quiet = [
         ("fn a(x: &u8) { x.clone(); }", "clone::Clone::clone"),
@@ -789,7 +795,6 @@ fn leads_with_std(code: &str) -> Vec<String> {
 /// nothing. The functions whose closure holds a `T` by value, such as `Option::get_or_insert` and `Iterator::eq_by`, are not
 /// read: for an `unsafe` block, or a function inside of their code. Something here that holds more is a new case to judge.
 #[test]
-#[ignore = "needs the component `rust-src` of the toolchain"]
 fn a_closure_in_the_steps_of_std_holds_a_reference_at_most() {
     let mut closures: BTreeMap<String, (Vec<String>, Vec<String>)> = BTreeMap::new();
     with_code(("2021", &WHOLE), "", &[], |impls, _, _| {

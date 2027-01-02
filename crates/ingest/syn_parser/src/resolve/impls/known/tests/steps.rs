@@ -609,7 +609,6 @@ const OPEN: &[&str] = &[
 ];
 
 #[test]
-#[ignore = "needs the component `rust-src` of the toolchain"]
 fn the_types_of_a_call_answer_what_std_asks() {
     let mut wrong = Vec::new();
     for (code, expected) in ANSWERED {
@@ -632,7 +631,6 @@ fn the_types_of_a_call_answer_what_std_asks() {
 }
 
 #[test]
-#[ignore = "needs the component `rust-src` of the toolchain"]
 fn a_question_without_an_answer_leaves_the_call_open() {
     let is_open = |code: &&&str| !ran_with_std(code).open.is_empty();
     let clear: Vec<_> = OPEN.iter().filter(|code| !is_open(code)).collect();
