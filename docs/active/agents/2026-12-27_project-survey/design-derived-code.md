@@ -193,20 +193,20 @@ with `derived` and nothing else; nothing clear but a function that formats nothi
    `<&T as Debug>::fmt` and `Box<T>`, `Vec<T>`, `Option<T>` by their bounds, without their bodies. For `Formatter` it asks for
    the `dyn Write` in it, which is the next point.
 4. **The writer.** `Formatter.buf` is `&mut dyn Write`, a group with every `fmt::Write` in the program: `String`, `Formatter`
-   itself, `PadAdapter`, `Adapter<W>` for each `W: io::Write` (`File`, `Stdout`, `TcpStream`, ..), and ours. By the rule of
-   design-calls-through-values the caller's link leads to the whole group, so nothing that formats would be clear until `std` and
-   all packages are read. Under "The bottom" design-std-bodies notes the rule of the second tool: **"Given": for a trait such as
-   `fmt::Write`, only the maker of the value is charged; a `Display` impl writes to a target that it does not choose.** That is the
-   sentence of this task ("which whoever made it has chosen"), and it is the maker's link again: `format!` charges nobody in our
-   code, since `std` makes the `Formatter`; a value of ours that reaches a `Formatter` is charged to the function that hands it
-   over (G4). **To decide by the owner** (step 6 of design-calls-through-values, H3): the whole group, or "Given" for `fmt::Write`
-   and `io::Write`. With "Given", a writer of ours that opens a door in `write_str` is forbidden where it is converted, and
-   whoever hands it to `std` with a bound (`W: fmt::Write`) too.
+   itself, `PadAdapter`, `Adapter<W>` for each `W: io::Write` (`File`, `Stdout`, `TcpStream`, ..), and ours. **Settled by the owner
+   on 2027-01-02: "Given", and not the whole group, for `fmt::Write` and `io::Write`.** It is the rule for every `dyn`
+   ("The rule in use" in design-calls-through-values): the maker of the writer answers for all that it can run, and a `Display` impl
+   that only gets a `Formatter` does not, as it writes to a target that it does not choose. So a writer of ours that opens a door in
+   `write_str` is forbidden where it is converted, and whoever hands it to `std` with a bound (`W: fmt::Write`) too (G4).
+   The exception stays: if the writer was made by protected code, by a package, or by what runs before `main`, the caller is asked.
+   So `fn start(w: &mut dyn fmt::Write) { w.write_str(..) }`, given the log of protected code, may not be clear (program
+   `fmt_handed_dyn`), nor a `Display` whose `Formatter` stands over that log (`fmt_through_formatter`). Until those makers are found
+   (G5) and `std` is read (H2, H3), such a call is "can't tell".
 5. **Scalars.** `<u8 as Debug>::fmt`, `bool`, `char`, `str`, `String`: bodies of `std` that write through the writer and run
    nothing of ours. They need no rule of their own: once `core::fmt` is read they are steps of `std` as any other. Without H2 a
    line of trust for the `Debug` impls of the scalars ("writes; runs nothing of ours") would settle them, and is a list by hand.
 
-So no derived `Debug::fmt` can be clear tonight, whatever is built in `reach/`: points 3 and 4 are not ours to settle. What can be
+So no derived `Debug::fmt` can be clear tonight, whatever is built in `reach/`: points 3 and 4 wait for G5, H2 and H3. What can be
 built is point 2, the general rule for every conversion to `dyn`, which makes doors behind the fields forbidden. It is left to the
 lane that wires G2 and G3 into `check-reach`, so that `Debug` gets no path of its own that the general rule has to undo.
 
