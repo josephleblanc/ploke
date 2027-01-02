@@ -35,6 +35,7 @@ mod packages;
 mod process;
 mod quiet;
 mod steps;
+mod traits_in_scope;
 pub(in crate::resolve) mod whole;
 
 fn small_source() -> (tempfile::TempDir, StdSource) {

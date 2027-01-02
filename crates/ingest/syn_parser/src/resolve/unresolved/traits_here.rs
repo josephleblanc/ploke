@@ -46,14 +46,83 @@ pub(in crate::resolve) struct TraitsHere {
     pub(in crate::resolve) outside: Vec<OutsideImport>,
     /// Modules of other packages whose names are all here.
     pub(in crate::resolve) globs: Vec<(Option<ImportNodeId>, OutsideGlob)>,
-    /// What only one of the two builds of the code here has in scope, and what nobody knows to be there.
+    /// What only one of the two builds of the code here has in scope. There it is certain, so a trait among these is known by
+    /// its name.
     pub(in crate::resolve) in_one: Option<Box<TraitsHere>>,
+    /// What nobody knows to be there. It can also be another trait than the one that its path leads to.
+    pub(in crate::resolve) perhaps: Option<Box<TraitsHere>>,
+}
+
+/// A glob import that the code has in scope, with the line that has it.
+type GlobHere = (Option<ImportNodeId>, OutsideGlob);
+
+/// What both builds have, and what only one has.
+struct Split<T> {
+    both: Vec<T>,
+    one: Vec<T>,
+}
+
+impl<T: Clone + PartialEq> Split<T> {
+    fn of(one: Vec<T>, other: Vec<T>) -> Self {
+        let more = other.iter().filter(|own| !one.contains(own)).cloned();
+        let more: Vec<T> = more.collect();
+        let (both, mut some): (Vec<T>, Vec<T>) =
+            one.into_iter().partition(|own| other.contains(own));
+        some.extend(more);
+        Self { both, one: some }
+    }
+}
+
+impl Split<GlobHere> {
+    /// The same line is in both builds also if an item that only one of them has hides one of its names, such as `mod tests`. Then
+    /// both have all its other names: `resolve_glob_import` in `rustc_resolve/src/imports.rs` takes name by name, and `best_decl`
+    /// there puts what the module has itself before the glob import for this one name. What just one of them hides is in `one`.
+    fn of_globs(one: Vec<GlobHere>, mut other: Vec<GlobHere>) -> Self {
+        let (mut both, mut some) = (Vec::new(), Vec::new());
+        for (id, glob) in one {
+            let same = other
+                .iter()
+                .position(|(own, of)| *own == id && of.path == glob.path);
+            let Some(at) = same else {
+                some.push((id, glob));
+                continue;
+            };
+            let (_, twin) = other.swap_remove(at);
+            if twin == glob {
+                both.push((id, glob));
+                continue;
+            }
+            let mut without = [&glob.without[..], &twin.without].concat();
+            without.sort_unstable();
+            without.dedup();
+            let path = glob.path.clone();
+            both.push((id, OutsideGlob { path, without }));
+            some.extend([(id, glob), (id, twin)]);
+        }
+        some.extend(other);
+        Self { both, one: some }
+    }
 }
 
 impl TraitsHere {
     /// What is perhaps in scope.
     fn perhaps(&mut self) -> &mut Self {
-        self.in_one.get_or_insert_default()
+        self.perhaps.get_or_insert_default()
+    }
+
+    fn is_empty(&self) -> bool {
+        let Self {
+            own,
+            outside,
+            globs,
+            in_one,
+            perhaps,
+        } = self;
+        let more = in_one.iter().chain(perhaps);
+        own.is_empty()
+            && outside.is_empty()
+            && globs.is_empty()
+            && more.into_iter().all(|more| more.is_empty())
     }
 
     fn sort(&mut self) {
@@ -63,43 +132,39 @@ impl TraitsHere {
         self.outside.dedup();
         self.globs.sort_unstable();
         self.globs.dedup();
-        if let Some(perhaps) = &mut self.in_one {
-            perhaps.sort();
+        for more in self.in_one.iter_mut().chain(&mut self.perhaps) {
+            more.sort();
         }
     }
 
-    /// What both have, and the rest in `in_one`.
+    /// What both have, and what only one has in `in_one`.
     fn of_both([mut one, mut other]: [Self; 2]) -> Self {
-        let perhaps = [one.in_one.take(), other.in_one.take()];
-        fn split<T: Clone + PartialEq>(one: Vec<T>, other: Vec<T>) -> (Vec<T>, Vec<T>) {
-            let more = other.iter().filter(|own| !one.contains(own)).cloned();
-            let more: Vec<T> = more.collect();
-            let (both, mut some): (Vec<T>, Vec<T>) =
-                one.into_iter().partition(|own| other.contains(own));
-            some.extend(more);
-            (both, some)
+        let mut perhaps = Self::default();
+        for of_one in [one.perhaps.take(), other.perhaps.take()] {
+            let of_one = of_one.map(|of_one| *of_one).unwrap_or_default();
+            perhaps.own.extend(of_one.own);
+            perhaps.outside.extend(of_one.outside);
+            perhaps.globs.extend(of_one.globs);
         }
-        let (own, some_own) = split(one.own, other.own);
-        let (outside, some_outside) = split(one.outside, other.outside);
-        let (globs, some_globs) = split(one.globs, other.globs);
-        let mut some = Self {
-            own: some_own,
-            outside: some_outside,
-            globs: some_globs,
+        perhaps.sort();
+        let own = Split::of(one.own, other.own);
+        let outside = Split::of(one.outside, other.outside);
+        let globs = Split::of_globs(one.globs, other.globs);
+        let mut in_one = Self {
+            own: own.one,
+            outside: outside.one,
+            globs: globs.one,
             in_one: None,
+            perhaps: None,
         };
-        for perhaps in perhaps.into_iter().flatten() {
-            some.own.extend(perhaps.own);
-            some.outside.extend(perhaps.outside);
-            some.globs.extend(perhaps.globs);
-        }
-        some.sort();
-        let is_empty = some.own.is_empty() && some.outside.is_empty() && some.globs.is_empty();
+        in_one.sort();
+        let if_any = |more: Self| (!more.is_empty()).then(|| Box::new(more));
         Self {
-            own,
-            outside,
-            globs,
-            in_one: (!is_empty).then(|| Box::new(some)),
+            own: own.both,
+            outside: outside.both,
+            globs: globs.both,
+            in_one: if_any(in_one),
+            perhaps: if_any(perhaps),
         }
     }
 }

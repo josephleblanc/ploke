@@ -928,6 +928,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         }
         let around = self.site_at(&ribs[..at])?;
         let (mut own, mut outside, mut globs) = (Vec::new(), Vec::new(), Vec::new());
+        let mut in_one = Vec::new();
         if let Some(key) = self.key_of(block) {
             own.extend(self.names.names.names.traits_of_block(key));
         }
@@ -941,8 +942,9 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                     own.extend(here.own);
                     outside.extend(here.outside.into_iter().map(|(_, path)| path));
                     globs.extend(here.globs.into_iter().map(|(_, glob)| glob));
-                    // What it brings to only one build can be any trait.
-                    globs.extend(here.in_one.map(|_| OutsideGlob::all(path.to_vec())));
+                    // What is perhaps among its names can be any trait.
+                    globs.extend(here.perhaps.map(|_| OutsideGlob::all(path.to_vec())));
+                    in_one.extend(here.in_one.map(|some| *some));
                     continue;
                 }
             }
@@ -980,7 +982,8 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                         own.extend(here.own);
                         outside.extend(here.outside.into_iter().map(|(_, path)| path));
                         globs.extend(here.globs.into_iter().map(|(_, glob)| glob));
-                        globs.extend(here.in_one.map(|_| OutsideGlob::all(path.clone())));
+                        globs.extend(here.perhaps.map(|_| OutsideGlob::all(path.clone())));
+                        in_one.extend(here.in_one.map(|some| *some));
                     }
                     // It can be any trait.
                     end @ End::Gap(_) if !end.is_nothing() => match import.brings {
@@ -991,7 +994,8 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 }
             }
         }
-        let site = self.names.impls.site_with(&around, &own, &outside, &globs);
+        let impls = self.names.impls;
+        let site = impls.site_with(&around, &own, &outside, &globs, &in_one);
         let site = Rc::new(site);
         self.inside.borrow_mut().insert(block, site.clone());
         Ok(site)
