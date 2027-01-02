@@ -33,7 +33,7 @@ pub(crate) struct ModuleFiles {
 }
 
 /// Where the files of the modules declared in a module are.
-#[derive(Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Place {
     dir: PathBuf,
     /// `a` for the file `a.rs`: `mod b;` in it is `a/b.rs`, but a `#[path]` starts at `dir`.
@@ -81,9 +81,14 @@ impl Place {
 
     /// Where the files of the modules declared in `mod name { .. }` are.
     pub(crate) fn of_inline(&self, module: &ModuleNode) -> Self {
-        let dir = match extract_path_attr_from_node(module) {
+        self.of_inline_named(&module.name, extract_path_attr_from_node(module))
+    }
+
+    /// The same by the name and the `#[path]` alone, for who has no node.
+    pub(crate) fn of_inline_named(&self, name: &str, path: Option<&str>) -> Self {
+        let dir = match path {
             Some(attr) => self.dir.join(attr),
-            None => self.inside().join(file_stem(module)),
+            None => self.inside().join(file_stem(name)),
         };
         Self {
             dir,
@@ -98,12 +103,21 @@ impl Place {
         &self,
         module: &ModuleNode,
     ) -> Result<Vec<(PathBuf, Self)>, ModuleTreeError> {
-        if let Some(attr) = extract_path_attr_from_node(module) {
+        self.files_named(&module.name, extract_path_attr_from_node(module))
+    }
+
+    /// The same by the name and the `#[path]` alone, for who has no node.
+    pub(crate) fn files_named(
+        &self,
+        name: &str,
+        path: Option<&str>,
+    ) -> Result<Vec<(PathBuf, Self)>, ModuleTreeError> {
+        if let Some(attr) = path {
             let file = self.dir.join(attr).normalize();
             let place = Self::of_file(&file, None)?;
             return Ok(vec![(file, place)]);
         }
-        let stem = file_stem(module);
+        let stem = file_stem(name);
         let beside = self.inside().join(format!("{stem}.rs")).normalize();
         let within = self.inside().join(stem).join("mod.rs").normalize();
         let of_beside = Self::of_file(&beside, Some(stem.to_string()))?;
@@ -112,8 +126,8 @@ impl Place {
     }
 }
 
-fn file_stem(module: &ModuleNode) -> &str {
-    module.name.trim_start_matches("r#")
+fn file_stem(name: &str) -> &str {
+    name.trim_start_matches("r#")
 }
 
 type Children<'a> = FxHashMap<ModuleNodeId, Vec<&'a ModuleNode>>;

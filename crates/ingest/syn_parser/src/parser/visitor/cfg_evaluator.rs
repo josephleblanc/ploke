@@ -459,6 +459,26 @@ impl ActiveCfg {
         builds.all(|in_tests| conditions.iter().any(|text| is_false(text, in_tests)))
     }
 
+    /// Whether a build of the package can have something with this `cfg` condition, whatever the profile says. The build script
+    /// counts by what it said; if nobody knows that, or the condition cannot be read, the answer is yes. That somebody passes
+    /// `--cfg` to rustc by hand is not looked at.
+    ///
+    /// `in_tests`: with the features of its tests. `has_own_tests`: whether `cfg(test)` can hold, as it does only in a member
+    /// of the workspace.
+    pub(crate) fn can_have(&self, condition: &str, in_tests: bool, has_own_tests: bool) -> bool {
+        let Ok(condition) = parse_condition(condition) else {
+            return true;
+        };
+        let holds = condition.eval(|predicate| match predicate {
+            Predicate::Test => (!(in_tests && has_own_tests)).then_some(false),
+            Predicate::DebugAssertions
+            | Predicate::TargetFeature(_)
+            | Predicate::Target(TargetPredicate::Panic(_)) => None,
+            other => self.holds(other, in_tests, Unknown::Open),
+        });
+        holds != Some(false)
+    }
+
     /// Whether the answer for this name is the same with every profile and every `--cfg` and `-C` for rustc.
     fn is_sure(&self, predicate: &Predicate<'_>) -> bool {
         let is_set =

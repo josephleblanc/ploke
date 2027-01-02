@@ -19,7 +19,8 @@ pub mod visitor;
 // Re-export key items
 pub use self::channel::{ParserMessage, create_parser_channel};
 pub use self::expand::{
-    BuildFeatures, KnownPackages, Lost, ScriptProblem, UnreadFile, Unrecorded, is_standard,
+    BuildFeatures, BuiltFile, BuiltPackage, BuiltText, KnownPackages, Lost, ScriptProblem,
+    TokenStream, TokenTree, Unfollowed, UnreadFile, Unrecorded, is_standard,
 };
 pub use self::graph::{CodeGraph, ParsedCodeGraph};
 pub use self::utils::ExtractSpan;
