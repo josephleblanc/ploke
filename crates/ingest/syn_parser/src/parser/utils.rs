@@ -197,10 +197,12 @@ pub fn convert_type_syn1_to_syn2(ty: &syn1::Type) -> syn::Type {
     }
 }
 
-/// Converts a syn1::Path to a syn::Path.
+/// Converts a syn1::Path to a syn::Path. The place of its `::` stays: a `$crate` can stand there (`VisitorState::front`).
 pub(crate) fn convert_path_syn1_to_syn2(path: &syn1::Path) -> syn::Path {
     syn::Path {
-        leading_colon: path.leading_colon.map(|_| syn::token::PathSep::default()),
+        leading_colon: path.leading_colon.map(|colons| syn::token::PathSep {
+            spans: colons.spans,
+        }),
         segments: path
             .segments
             .iter()

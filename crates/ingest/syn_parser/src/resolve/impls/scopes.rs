@@ -176,6 +176,19 @@ impl<'a> Scopes<'a> {
         Ok((module, own.unwrap_or(around)))
     }
 
+    /// See [`ModuleTree::code_around`].
+    pub(super) fn code_around(&self, item: AnyNodeId) -> Vec<AnyNodeId> {
+        let is_in_code = self
+            .homes
+            .get(&item)
+            .is_some_and(|(_, block)| block.is_some());
+        let Some(item) = PrimaryNodeId::try_from(item).ok().filter(|_| is_in_code) else {
+            return Vec::new();
+        };
+        let mut all = self.trees.iter().map(|tree| tree.code_around(item));
+        all.find(|around| !around.is_empty()).unwrap_or_default()
+    }
+
     /// Whether code in `user` may name something in `home` with this visibility.
     pub(super) fn is_visible(
         &self,

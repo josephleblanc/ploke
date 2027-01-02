@@ -39,7 +39,7 @@ use super::{
     module_tree::ModuleTree,
     type_resolution_v2::{BUILT_IN, TypeRelationReport, TypeRelationResolver, exports_of_library},
     unresolved::{
-        GraphIndex, Importable, Namespace, UnresolvedTypeSource,
+        Cause, GraphIndex, Importable, Namespace, UnresolvedTypeSource,
         outside::{ExportTo, Exports, Hidden, MoreNames, OutsideGlob},
         traits_here::TraitsHere,
     },
@@ -69,6 +69,7 @@ fn has_no_call(ty: &Ty) -> bool {
     }
 }
 
+mod args;
 mod ask;
 pub mod counts;
 mod drops;
@@ -99,6 +100,8 @@ mod written;
 use super::builds::{Doubts, Has, OfModules, There, has, is_guess, not_in_all, span_of};
 use super::switched_off::{switched_off, undecided};
 use crate::parser::expand::Builds;
+pub use args::{ConstPlace, ConstValue, Literal, ParamKind, WrittenArg};
+pub(crate) use args::{ConstText, angle};
 pub use ask::{Holds, Reply, VarKind};
 pub use drops::Drops;
 pub use erased::Erased;
@@ -127,8 +130,8 @@ pub use std_runs::StdRun;
 pub use steps::Ran;
 pub use table::{ConstAt, Kind, Part, Table, TyAt, Types};
 pub use ty::{
-    Arg, AssocOf, CallAsked, CallKind, CodeId, CodeOf, CodeTy, Const, Doubt, Goal, Head, Hole,
-    OpaqueId, OpenId, ParamKey, PutPart, StdId, TraitKey, TraitRef, Ty, TypeKey,
+    Arg, AssocOf, CallAsked, CallKind, CodeId, CodeOf, CodePlace, CodeTy, Const, Doubt, Goal, Head,
+    Hole, OpaqueId, OpenId, ParamKey, PutPart, StdId, TraitKey, TraitRef, Ty, TypeKey,
 };
 pub use values::{Called, FieldTypes};
 pub use written::Missing;
@@ -423,6 +426,7 @@ impl<'a> Links<'a> {
             targets: HashMap::new(),
             traits: HashMap::new(),
             unlinked: HashMap::new(),
+            constants: HashMap::new(),
             defs: HashMap::new(),
             trait_nodes: HashMap::new(),
             impl_nodes: HashMap::new(),
@@ -566,6 +570,13 @@ impl<'a> Links<'a> {
                     let target = TraitNodeId::try_from(target).map_err(internal)?;
                     self.traits.entry(source.into()).or_insert(target);
                 }
+            }
+        }
+        for (at, found) in &report.constants {
+            // The same file can belong to two targets, and name another `const` in each.
+            let known = self.constants.entry(*at).or_insert(*found);
+            if known != found {
+                *known = None;
             }
         }
         for missed in &report.unresolved {
@@ -1137,7 +1148,7 @@ impl<'a> Impls<'a> {
                     // Of the library beside a target, the types can be in its tests, which that target does not have.
                     let types = target.report.unresolved.iter().filter(|_| at == 0);
                     found.extend(types.filter_map(|missed| match &missed.cause {
-                        crate::resolve::unresolved::Cause::OtherCrate(name) => Some(name.clone()),
+                        Cause::OtherCrate(name) => Some(name.clone()),
                         _ => None,
                     }));
                     words.push(found);
@@ -1473,7 +1484,7 @@ impl<'a> Impls<'a> {
                         impls.unread.in_traits.entry(id).or_insert_with(doubt);
                     }
                     // See `traits_at`
-                    MacroCallOwner::Module(_) if item.perhaps_used().is_some() => {}
+                    MacroCallOwner::Module(_) if item.perhaps_used.is_some() => {}
                     MacroCallOwner::Module(_)
                     | MacroCallOwner::Initializer(_)
                     | MacroCallOwner::Code(_) => {
@@ -2096,7 +2107,22 @@ impl<'a> Impls<'a> {
         let id = match id {
             Some(OpenId::Written(id)) => id,
             Some(OpenId::Std(id)) => return self.links.known.gap(id).clone(),
-            Some(OpenId::Code(_) | OpenId::Unread | OpenId::Macro(_)) | None => return Gap::Form,
+            // As a type it has a better reason: `Lamp` in `other::Shade<Lamp>`, of which nobody knows what it takes.
+            Some(OpenId::Const(ConstPlace::Word(id)))
+                if let Some(missed) = self.links.unlinked.get(&id)
+                    && !matches!(
+                        missed.cause,
+                        Cause::NotFound { .. } | Cause::OtherKind(_) | Cause::ConstParam(_)
+                    ) =>
+            {
+                id
+            }
+            Some(OpenId::Const(at)) => {
+                let text = self.links.const_text(at);
+                return text.map_or(Gap::Form, |text| Gap::constant(&text));
+            }
+            Some(OpenId::Code(_) | OpenId::Unread | OpenId::Macro(_) | OpenId::InCode(_))
+            | None => return Gap::Form,
         };
         if let Some(missed) = self.links.unlinked.get(&id) {
             return Gap::Name(missed.path.join("::"), missed.cause.label().to_string());
@@ -2121,6 +2147,7 @@ impl<'a> Impls<'a> {
             }
             Doubt::Type(id) => self.gap_of(*id).to_string(),
             Doubt::Consts(..) => "constants".to_string(),
+            Doubt::Kinds => "a type or a constant?".to_string(),
             Doubt::Paths(a, b) if b.is_empty() => format!("which type? {}", a.join("::")),
             Doubt::Paths(a, b) => format!("same type? {} and {}", a.join("::"), b.join("::")),
             Doubt::ForeignTrait(TraitKey::Unnamed(id)) => {
@@ -2210,13 +2237,13 @@ impl<'a> Impls<'a> {
     }
 
     /// The trait of `std` at `path`, such as `fmt::Debug`. `None` if ploke does not know it.
-    pub fn std_trait(&self, path: &str, args: Vec<Arg>, subject: &Ty) -> Option<TraitRef> {
+    pub fn std_trait(&self, path: &str, args: Vec<Ty>, subject: &Ty) -> Option<TraitRef> {
         let path = format!("std::{path}");
         let path: Vec<_> = path.split("::").map(str::to_string).collect();
         let id = self.links.known.trait_at(&path)?;
         Some(TraitRef {
             key: TraitKey::Std(id),
-            args: self.links.known.trait_args(id, args, subject),
+            args: self.links.known.trait_args_of(id, args, subject),
             lives: lives::Lives::NONE,
         })
     }

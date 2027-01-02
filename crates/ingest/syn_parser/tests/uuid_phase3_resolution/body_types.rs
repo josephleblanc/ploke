@@ -332,6 +332,47 @@ let g = lamp.level as u32 + same(3); // g: u32",
     );
 }
 
+/// `&P<8, u8>` becomes a `&P<MAX, i32>` by its `Deref` if `MAX` is not 8, and nobody works that out. So the other argument is
+/// not learned from it: rule 5 in section 12 of `design-outside-signatures.md`.
+#[test]
+fn a_constant_that_is_not_known_teaches_nothing() {
+    check_in(
+        &format!(
+            "{ITEMS}pub struct P<const N: usize, T>(pub T); pub const MAX: usize = 9; pub const LEN: usize = 8;
+static NINE: P<9, i32> = P(1);
+impl std::ops::Deref for P<8, u8> {{ type Target = P<9, i32>; fn deref(&self) -> &P<9, i32> {{ &NINE }} }}
+pub fn go(own: &P<8, u8>, len: &P<LEN, u8>, all: &[u8; LEN])"
+        ),
+        "\
+let a: &P<MAX, _> = own; let b = a.0; // b: ? doubt about a type = i32
+let c: &P<{ 4 + 5 }, _> = own; let d = c.0; // d: ? doubt about a type = i32
+let e: &P<8, _> = own; let f = e.0; // f: u8
+let g: &P<LEN, _> = len; let h = g.0; // h: u8
+let i: &[_; LEN] = all; let j = i[0]; // j: u8",
+    );
+}
+
+/// The constant of an alias whose arguments are left out is an unknown like a type.
+#[test]
+fn a_constant_that_is_left_out_follows_from_the_rest() {
+    check_in(
+        &format!(
+            "{ITEMS}pub struct Of<I, X>(pub I, pub X); impl<I, X> Of<I, X> {{ pub fn new(i: I, x: X) -> Self {{ Of(i, x) }} }}
+pub type Row<I, const K: usize> = Of<I, [usize; K]>;
+pub type Many<I, X> = Of<I, [X; 1]>;
+pub fn made<T, const N: usize>(x: T) -> [T; N] {{ loop {{}} }}
+pub fn go<const K: usize>(own: [usize; 3], any: [usize; K])"
+        ),
+        "\
+let a = Row::new(1u8, own); // a: Of<u8, [usize; 3]>
+let b = Row::new(1u8, any); let g = b.1[0]; // g: usize
+let c: Row<u8, 4> = Row::new(1u8, made(1)); // c: Of<u8, [usize; 4]>
+let d = Row::new(1u8, made(1)); // d: Of<u8, [usize; 5]>
+let e: &Of<u8, [usize; 5]> = &d;
+let f = Many::new(1u8, [1u16]); // f: Of<u8, [u16; 1]>",
+    );
+}
+
 /// A `!` that is pushed says nothing of the elements, whatever says it later: rule R2 of `design-inference.md`.
 #[test]
 fn a_value_that_never_comes_says_nothing() {
@@ -464,6 +505,52 @@ fn outside(lamp: Lamp) { lamp.area(); }
         "area MethodCall ? no such item",
     ];
     assert_eq!(found, wanted);
+}
+
+/// Each way through glob imports can let other names through, and there are far more ways than modules.
+#[test]
+fn many_ways_through_glob_imports_come_to_an_end() {
+    let has_shine = "pub trait Shine { fn shine(&self) {} } impl Shine for crate::Lamp {}";
+    let kinds = |kind| matches!(kind, UseKind::MethodCall | UseKind::Call);
+    // Each of the modules brings the names of all others.
+    let numbers = 0..12;
+    let modules = numbers.clone().map(|number| {
+        let others = numbers.clone().filter(|other| *other != number);
+        let globs: String = others
+            .map(|other| format!("pub use super::m{other}::*; "))
+            .collect();
+        let own = if number == 11 { has_shine } else { "" };
+        format!("pub mod m{number} {{ {globs} pub fn f{number}() {{}} {own} }}\n")
+    });
+    let modules: String = modules.collect();
+    let code =
+        format!("use m0::*;\nfn go() {{ f11(); Lamp.shine(); }} pub struct Lamp;\n{modules}");
+    let found = uses_of_parsed(&parse_in("2021", &code), &code, kinds);
+    assert_eq!(
+        found,
+        ["f11 Call Function@14", "shine MethodCall Method@14"]
+    );
+
+    // Each layer doubles the ways, and each way hides other names. Of so many, not all are followed.
+    for (layers, wanted) in [(3, "Method@6"), (9, "Method@12, ? doubt")] {
+        let layer = |number: usize| {
+            let module = |name: &str| {
+                let next = number + 1;
+                let globs = match next == layers {
+                    true => "pub use crate::last::*;".to_string(),
+                    false => format!("pub use crate::a{next}::*; pub use crate::b{next}::*;"),
+                };
+                format!("pub mod {name}{number} {{ pub struct {name}{number}Own; {globs} }} ")
+            };
+            format!("{}{}\n", module("a"), module("b"))
+        };
+        let modules: String = (0..layers).map(layer).collect();
+        let code = format!(
+            "use a0::*; use b0::*;\nfn go() {{ Lamp.shine(); }} pub struct Lamp;\n{modules}pub mod last {{ {has_shine} }}\n"
+        );
+        let found = uses_of_parsed(&parse_in("2021", &code), &code, kinds);
+        assert_eq!(found, [format!("shine MethodCall {wanted}")], "{layers}");
+    }
 }
 
 /// It is known from the bound of `IntoIter` in `IntoIterator`, and then from that of `I`.

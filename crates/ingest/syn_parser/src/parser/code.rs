@@ -261,16 +261,75 @@ pub struct Path {
     pub has_lifetime: bool,
 }
 
+/// The word in front of a path that starts with `$crate`, in each list of names. The library of that package comes after it.
+pub const DOLLAR_CRATE: &str = "$crate";
+
+/// What stands in front of the first name of a path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Front {
+    /// `a::b`, and `$crate::b` of the crate where it stands, which is `crate::b`.
+    Nothing,
+    /// `::a::b`, with an empty word.
+    Colons,
+    /// `$crate::b` of another crate, with [`DOLLAR_CRATE`] and the name of its library. That is the library whatever else has
+    /// this name here: a module, a glob import, or `extern crate other as a;` (`resolve_crate_root` in
+    /// `rustc_resolve/src/lib.rs`).
+    Crate,
+}
+
+impl Front {
+    /// What the text of a path has in front of its names. `is_crate`: whether a `$crate` starts there. Its text is `::` and the
+    /// name of the library, or `crate` (`Tokens::with_crate_names`).
+    pub(crate) fn read(has_colons: bool, is_crate: bool) -> Self {
+        match (has_colons, is_crate) {
+            (false, _) => Self::Nothing,
+            (true, true) => Self::Crate,
+            (true, false) => Self::Colons,
+        }
+    }
+
+    /// The same for a `use` without `::`, or for a part of `use {$crate::a, b::c}`, where the text has the name of the library
+    /// alone: `syn` takes no `::` there.
+    pub(crate) fn read_in_use(first: &str, is_crate: bool) -> Self {
+        match is_crate && first != "crate" {
+            true => Self::Crate,
+            false => Self::Nothing,
+        }
+    }
+
+    /// And the names behind it.
+    pub fn of(path: &[String]) -> (Self, &[String]) {
+        match path {
+            [first, names @ ..] if first.is_empty() => (Self::Colons, names),
+            [first, names @ ..] if first == DOLLAR_CRATE => (Self::Crate, names),
+            _ => (Self::Nothing, path),
+        }
+    }
+
+    pub fn word(self) -> Option<&'static str> {
+        match self {
+            Self::Nothing => None,
+            Self::Colons => Some(""),
+            Self::Crate => Some(DOLLAR_CRATE),
+        }
+    }
+
+    /// The start of a list of names.
+    pub fn words(self) -> Vec<String> {
+        self.word().into_iter().map(str::to_string).collect()
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PathStart {
-    Names,
-    /// `::a::b`
-    Colons,
+    /// No type is in front.
+    Names(Front),
     /// `<[u8]>::len`
     Type(TypeRefId),
-    /// `<Lamp as a::Shape>::new`, where the first `names` are the path of the trait.
+    /// `<Lamp as a::Shape>::new`, where the first `names` are the path of the trait, with this in front.
     Trait {
         of: TypeRefId,
+        front: Front,
         names: u32,
     },
 }
@@ -734,7 +793,10 @@ pub enum StatementEnd {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Import {
-    pub has_colons: bool,
+    pub front: Front,
+    /// That of who has written the first word, if it is another one than that of the target. In edition 2015 the path starts at
+    /// the root of the crate.
+    pub edition: Option<Edition>,
     pub path: Box<[Name]>,
     pub brings: Brings,
 }
@@ -743,10 +805,23 @@ pub struct Import {
 pub enum Brings {
     /// The last name of the path, or the one after `as`.
     Name(Name),
+    /// The same for `a::{self}`, `a::self` and `a::{self as b}`, which bring the module or type `a` and no function or macro of
+    /// that name. The path ends with `a`.
+    OnlyType(Name),
     /// `as _`
     Nameless,
     /// `*`
     All,
+}
+
+impl Brings {
+    /// The one name that it brings, in any namespace.
+    pub fn name(self) -> Option<Name> {
+        match self {
+            Self::Name(name) | Self::OnlyType(name) => Some(name),
+            Self::Nameless | Self::All => None,
+        }
+    }
 }
 
 /// An item in the code. But for [`ItemKind::InGraph`] there is no node for it, and its code counts for the owner.

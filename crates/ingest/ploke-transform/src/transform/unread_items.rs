@@ -9,7 +9,7 @@ pub(super) fn transform_unread_items(
     let schema = &UnreadItemSchema::SCHEMA;
     let mut counts = BTreeMap::<AnyNodeId, i64>::new();
     for item in items {
-        // `CrateChange` has the file, which the module around the item has too.
+        // `CrateChange` has the file, which the module around the item has too. Which traits a `use` may bring is asked before.
         let UnreadItem {
             text,
             file: _,
@@ -17,6 +17,7 @@ pub(super) fn transform_unread_items(
             span,
             cfgs,
             cause,
+            perhaps_used: _,
         } = item;
         let owner = AnyNodeId::from(*owner);
         let count = counts.entry(owner).or_default();

@@ -203,13 +203,12 @@ fn dollar_crate_in_braces_is_the_library() {
         ("app/src/lib.rs", lib),
         ("app/tests/it.rs", test),
     ]);
-    let expected = ["Thing -> library", "use ::app::t::Thing -> library"];
+    let expected = ["Thing -> library", "use $crate::app::t::Thing -> library"];
     assert_eq!(found, all(&expected));
 }
 
 /// In edition 2015 `::tools` can be a module in the root, but not if it was written as `$crate`.
 #[test]
-#[ignore = "in edition 2015 `::tools` is also a path to a module, and a made path looks the same"]
 fn dollar_crate_in_edition_2015_is_not_a_module_of_the_root() {
     let tools = "pub mod t { pub struct Thing; }\n#[macro_export]\nmacro_rules! make { () => {\n\
         pub struct Made(pub $crate::t::Thing);\npub mod inner { use $crate::t::Thing; pub fn f(_: Thing) {} } } }\n";
@@ -225,4 +224,49 @@ fn dollar_crate_in_edition_2015_is_not_a_module_of_the_root() {
     ]);
     let wrong: Vec<_> = found.iter().filter(|line| line.ends_with("own")).collect();
     assert_eq!(wrong, Vec::<&String>::new(), "{found:?}");
+}
+
+/// Each item that can have a path, in a test of edition 2015 and of 2021 with a module of the library's name. In 2015 the items are
+/// read with `syn` 1. rustc ran the same as programs, `p11_*` in tests/rustc_reach/fool.txt.
+#[test]
+fn dollar_crate_in_each_item_is_the_library() {
+    let kinds = [
+        "pub fn f(_: $crate::t::Thing) {}",
+        "pub fn f() -> Option<$crate::t::Thing> { None }",
+        "pub struct Made { pub field: [$crate::t::Thing; 1] }",
+        "pub type Made = $crate::t::Thing;",
+        "pub const C: &'static [$crate::t::Thing] = &[];",
+        "pub trait Has { type Of; } impl Has for u8 { type Of = $crate::t::Thing; }",
+        "use $crate::t::Thing; pub fn f(_: Thing) {}",
+        "use $crate::t::Thing as Other; pub fn f(_: Other) {}",
+        "use $crate::t::*; pub fn f(_: Thing) {}",
+        "use $crate::t::{self}; pub fn f(_: t::Thing) {}",
+        "use $crate::{t as u}; pub fn f(_: u::Thing) {}",
+        "use {$crate as c}; pub fn f(_: c::t::Thing) {}",
+        "use {std::fmt, $crate::t::{Thing as Other}}; pub fn f(_: Other, _: &fmt::Debug) {}",
+        // What a macro in the place of a type makes has a text of its own.
+        "pub fn f(_: $crate::ty!()) {}",
+        "pub struct Made { pub field: Option<$crate::ty!()> }",
+        "pub type Made = $crate::ty!($crate::ty!());",
+        "pub fn f(_: $crate::ty!($crate::t::Thing)) {}",
+    ];
+    for edition in ["2015", "2021"] {
+        for kind in kinds {
+            let lib = format!(
+                "pub mod t {{\n/// library\npub struct Thing; }}\n#[macro_export]\nmacro_rules! make {{ () => {{ {kind} }} }}\n\
+                 #[macro_export]\nmacro_rules! ty {{ () => {{ $crate::t::Thing }}; ($t:ty) => {{ $t }} }}\n"
+            );
+            let test = "#[macro_use] extern crate app as other;\n\
+                pub mod app { pub mod t {\n/// test\npub struct Thing; } }\nmod inner { make! {} }\n";
+            let own = manifest("app", "").replace("2021", edition);
+            let found = links(&[
+                ("app/Cargo.toml", &own),
+                ("app/src/lib.rs", &lib),
+                ("app/tests/it.rs", test),
+            ]);
+            let ends = |end: &str| found.iter().filter(|line| line.ends_with(end)).count();
+            assert_ne!(ends("-> library"), 0, "{edition}, {kind}: {found:?}");
+            assert_eq!(ends("-> test"), 0, "{edition}, {kind}: {found:?}");
+        }
+    }
 }

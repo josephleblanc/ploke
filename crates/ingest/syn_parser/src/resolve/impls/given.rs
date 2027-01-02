@@ -68,6 +68,7 @@ pub struct StdCall {
 fn types_in(args: Vec<Arg>) -> impl Iterator<Item = Ty> {
     args.into_iter().filter_map(|arg| match arg {
         Arg::Type(ty) => Some(ty),
+        Arg::Open(id) => Some(Ty::Open(id)),
         Arg::Const(_) => None,
     })
 }
@@ -95,8 +96,8 @@ impl<'a> Impls<'a> {
         let mut solver = Solver::new(self, site.known());
         let is_same = |arg: &Option<Arg>| match arg {
             Some(Arg::Type(ty)) => is_same_everywhere(ty),
-            Some(Arg::Const(length)) => matches!(length, Const::Written(_)),
-            None => false,
+            Some(Arg::Const(length)) => matches!(length, Const::Value(_) | Const::Item(_)),
+            Some(Arg::Open(_)) | None => false,
         };
         let is_shared = solver.is_general && args.iter().all(is_same);
         let key = (item, args);

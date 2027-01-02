@@ -4,9 +4,10 @@ use crate::parser::bodies::DefnScope;
 use crate::parser::code::lower::{
     argument_can_have_impl, derived_can_have_impl, item_can_have_impl,
 };
+use crate::parser::code::{DOLLAR_CRATE, Front};
 use crate::parser::expand::{
     AttributeCall, Call, CallKind, Definition, Derives, Entered, Entry, Hides, Home, ItemOfDerive,
-    Marks, Reserved, RestatedItems, Site, Source, Step, TypesOfCalls, Use, context_at,
+    Marks, NamedType, Reserved, RestatedItems, Site, Source, Step, TypesOfCalls, Use, context_at,
 };
 use crate::parser::graph::CodeGraph;
 use crate::parser::nodes::{
@@ -15,7 +16,7 @@ use crate::parser::nodes::{
 use crate::parser::nodes::{
     AnyTypeId, AssociatedItemNodeId, AttributeInputId, CallGap, CallOutcome, CallPlace,
     DeriveInputId, ItemSpan, MacroCall, MacroCallOwner, MacroNodeId, PrimaryNodeId, ReadFile,
-    UnreadCause, UnreadItem,
+    UnreadCause, UnreadItem, paths_of_use,
 };
 use crate::parser::types::{
     GenericParamKind, GenericParamNode, TypeWherePredicate, VisibilityKind, WherePredicate,
@@ -83,6 +84,8 @@ pub struct VisitorState {
     pub(crate) source: Source,
     /// Where the piece that was parsed starts in it. The visitor counts from there.
     pub(crate) text_start: usize,
+    /// Of a dependency: whether its types are empty, see [`keep_names`](crate::parser::expand::keep_names).
+    pub(crate) only_names: bool,
     pub(crate) types: TypesOfCalls,
     /// For the item that is visited, see [`Self::repeatable_node_id`].
     pub(crate) reserved: Option<Reserved>,
@@ -198,6 +201,7 @@ impl VisitorState {
             active_cfg,
             source: Source::File(text),
             text_start: 0,
+            only_names: false,
             types: TypesOfCalls::default(),
             reserved: None,
             file,
@@ -414,7 +418,7 @@ impl VisitorState {
         // The text has `crate` or the name of the crate for it.
         if home.is_some() && path.len() > 1 {
             path.retain(|name| !name.is_empty());
-            path[0] = "$crate".to_string();
+            path[0] = DOLLAR_CRATE.to_string();
         }
         (path, home)
     }
@@ -616,6 +620,19 @@ impl VisitorState {
         let Some(owner) = scope.and_then(MacroCallOwner::in_scope) else {
             return;
         };
+        let used = match syn::parse2(code.clone()) {
+            Ok(syn::Item::Use(item)) if cause == UnreadCause::Script => {
+                let colons = item.leading_colon;
+                let front = self.front(colons.map(|colons| colons.spans[0].byte_range().start));
+                let of_part = |first: &syn::Ident| {
+                    self.front_in_use(&first.to_string(), first.span().byte_range().start)
+                };
+                let mut paths = Vec::new();
+                paths_of_use(&item.tree, front.words(), &of_part, &mut paths);
+                Some(paths)
+            }
+            _ => None,
+        };
         let is_doc = |attribute: &&Attribute| attribute.path().is_ident("doc");
         let shown = attributes.iter().filter(|attribute| !is_doc(attribute));
         let shown = shown.map(ToTokens::to_token_stream).chain([code]);
@@ -626,6 +643,7 @@ impl VisitorState {
             span: self.item_span(range),
             cfgs: [&self.current_scope_cfgs[..], &own_cfgs].concat(),
             cause,
+            perhaps_used: used,
         };
         self.code_graph.unread_items.push(item);
     }
@@ -713,17 +731,19 @@ impl VisitorState {
                 names
             }
             Ok(
+                syn::Item::Enum(syn::ItemEnum { ident, .. })
+                | syn::Item::Struct(syn::ItemStruct { ident, .. })
+                | syn::Item::Trait(syn::ItemTrait { ident, .. })
+                | syn::Item::TraitAlias(syn::ItemTraitAlias { ident, .. })
+                | syn::Item::Type(syn::ItemType { ident, .. })
+                | syn::Item::Union(syn::ItemUnion { ident, .. }),
+            ) => vec![Hides::Type(ident.to_string())],
+            Ok(
                 syn::Item::Const(_)
-                | syn::Item::Enum(_)
                 | syn::Item::Fn(_)
                 | syn::Item::ForeignMod(_)
                 | syn::Item::Impl(_)
-                | syn::Item::Static(_)
-                | syn::Item::Struct(_)
-                | syn::Item::Trait(_)
-                | syn::Item::TraitAlias(_)
-                | syn::Item::Type(_)
-                | syn::Item::Union(_),
+                | syn::Item::Static(_),
             ) => Vec::new(),
             _ => vec![any, Hides::Any, Hides::Prelude],
         };
@@ -786,6 +806,34 @@ impl VisitorState {
         ))));
     }
 
+    /// Records the name of a type or trait: no glob brings a module of this name past it.
+    pub(super) fn record_type(
+        &mut self,
+        name: String,
+        visibility: VisibilityKind,
+        attributes: &[syn::Attribute],
+    ) {
+        let cfgs = self.with_call_cfgs(extract_cfg_strings(attributes));
+        let is_made = matches!(self.source, Source::Made(_));
+        if !self.active_cfg.includes(&cfgs) {
+            if self.active_cfg.is_by_script(&cfgs) {
+                let hides = Hides::Type(name);
+                self.entries
+                    .push(Entry::Step(Step::Hide { hides, is_made }));
+            }
+            return;
+        }
+        let cfgs = [&self.current_scope_cfgs[..], &cfgs].concat();
+        self.entries.push(Entry::Step(Step::Type(NamedType {
+            name,
+            visibility,
+            builds: self.active_cfg.builds(&cfgs),
+            // An attribute macro could give it another name.
+            is_open: self.active_cfg.is_by_script(&cfgs) || !self.is_as_written(attributes),
+            is_made,
+        })));
+    }
+
     /// Records the last nodes of `use_statements`, from the number `first` on. `parts`: how many of them share a
     /// path, and where it starts in the text.
     pub(crate) fn record_uses(
@@ -812,6 +860,17 @@ impl VisitorState {
             })));
             first = last;
         }
+    }
+
+    /// What stands in front of the names of a path. `colons`: where its `::` starts in the piece that was parsed.
+    pub(crate) fn front(&self, colons: Option<usize>) -> Front {
+        let home = colons.and_then(|start| self.crate_at(start));
+        Front::read(colons.is_some(), home.is_some())
+    }
+
+    /// The same for a `use` without `::`, or for a part of one in braces. `start`: where its first name starts.
+    pub(crate) fn front_in_use(&self, first: &str, start: usize) -> Front {
+        Front::read_in_use(first, self.crate_at(start).is_some())
     }
 
     /// The crate that `$crate` means, if it stands at this byte of the piece that was parsed.

@@ -50,7 +50,7 @@ A and C separate every pair below but do not make the node store the difference.
 | `~const Tr` / `Tr` | `constness` |
 | `use<'a, T>` / without | `Bound::Captures` |
 
-`A<N>` stays a type argument: `syn` cannot tell it from a const.
+In the tree, `A<N>` stays a type argument: `syn` cannot tell it from a const. Who works out the type decides it by the parameter of `A`: [design-outside-signatures.md](design-outside-signatures.md), section 12.
 
 ## 3. Node types
 

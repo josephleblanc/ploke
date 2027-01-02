@@ -20,9 +20,10 @@ use ploke_core::Answer;
 use ploke_mbe::BuiltValue;
 
 use super::super::super::impls::{
-    self, Arg, AssocOf, CallAsked, CallKind, Called, Candidates, CodeId, CodeOf, CodeSite, Const,
-    ConstAt, Declared, Doubt, Erased, FieldLookup, Head, Impls, Kind, Life, MethodName, OpenId,
-    Operation, Outcome, Part, Runs, Scheme, SchemeOf, Table, Ty, TyAt, TypeKey, Types, VarKind,
+    self, Arg, AssocOf, CallAsked, CallKind, Called, Candidates, CodeId, CodeOf, CodePlace,
+    CodeSite, Const, ConstAt, ConstValue, Declared, Doubt, Erased, FieldLookup, Head, Impls, Kind,
+    Life, MethodName, OpenId, Operation, Outcome, Part, Runs, Scheme, SchemeOf, Table, Ty, TyAt,
+    TypeKey, Types, VarKind, WrittenArg,
 };
 use super::names::Constructor;
 use super::*;
@@ -243,9 +244,12 @@ impl CodeTypes {
             },
             Part::Const(at) => {
                 let value = self.table.length(*at).clone();
-                let is_open = matches!(&value, Const::Written(text) if text == "_");
-                let gaps = is_open.then_some(&TypeGap::Written);
-                Answer::new(Arg::Const(value), gaps.into_iter().collect())
+                let gap = match &value {
+                    Const::Open(Some(OpenId::Code(number))) => Some(&self.gaps[*number as usize]),
+                    Const::Open(_) => Some(&TypeGap::Written),
+                    _ => None,
+                };
+                Answer::new(Arg::Const(value), gap.into_iter().collect())
             }
         });
         args.collect()
@@ -371,9 +375,9 @@ pub(super) struct ItemAt(pub(super) BlockId, pub(super) usize);
 pub(super) struct OfItem {
     pub(super) scheme: Arc<Scheme>,
     /// `Shape::<..>::f`
-    pub(super) of_trait: Vec<Arg>,
+    pub(super) of_trait: Vec<WrittenArg>,
     /// `f::<..>`
-    pub(super) args: Vec<Arg>,
+    pub(super) args: Vec<WrittenArg>,
     /// The type before the name, with the arguments of the trait. `None` if it can be any: `Default::default()`.
     pub(super) on: Option<(Ty, Vec<Arg>)>,
 }
@@ -389,7 +393,7 @@ pub(super) struct Meant<'a> {
     pub(super) constants: Vec<PatId>,
     pub(super) types: HashMap<TypeRefId, Ty>,
     pub(super) sites: HashMap<BlockId, Rc<CodeSite<'a>>>,
-    pub(super) args: HashMap<MethodCallId, Vec<Arg>>,
+    pub(super) args: HashMap<MethodCallId, Vec<WrittenArg>>,
     /// Code that stands for itself, the owner first.
     pub(super) roots: Vec<CodeStart<'a>>,
     /// The macro calls that stand among the items of a `mod`, so they are no values.
@@ -1228,7 +1232,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                     self.join(&mut types, Some(*id), ty)?;
                 }
                 let ty = self.joined(types);
-                self.array(ty, Const::Written(parts.len().to_string()))
+                self.array(ty, Const::Value(ConstValue::length(parts.len())))
             }
             Expr::Repeat { value, len } => {
                 // Without a hint, unlike a list (`check_expr_repeat`, `rustc_hir_typeck/src/expr.rs`).
@@ -1577,7 +1581,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
     }
 
     /// The type of the standard library at this path.
-    fn std_type(&mut self, path: &str, args: Vec<Arg>) -> TyAt {
+    fn std_type(&mut self, path: &str, args: Vec<Ty>) -> TyAt {
         let ty = self.impls.type_of_std(path, args);
         self.take(&ty, &TypeGap::Std)
     }
@@ -1593,11 +1597,14 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 self.table.reference(false, self.basic.str)
             }
             Literal::Bytes(count) => {
-                let bytes = self.array(self.basic.u8, Const::Written(count.to_string()));
+                let bytes = self.array(
+                    self.basic.u8,
+                    Const::Value(ConstValue::length(count as usize)),
+                );
                 self.table.reference(false, bytes)
             }
             Literal::Built(BuiltValue::Bytes) => {
-                let bytes = self.array(self.basic.u8, Const::Written("_".to_string()));
+                let bytes = self.array(self.basic.u8, Const::Open(None));
                 self.table.reference(false, bytes)
             }
             Literal::CText => {
@@ -1629,7 +1636,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             Literal::Built(BuiltValue::Number) => self.basic.u32,
             Literal::Built(BuiltValue::MaybeText) => {
                 let text = Ty::Reference(false, Ty::Builtin("str").into());
-                self.std_type("option::Option", vec![Arg::Type(text)])
+                self.std_type("option::Option", vec![text])
             }
             Literal::Unread => self.hole(TypeGap::Unread),
         })
@@ -1765,7 +1772,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         };
         // Its fields are converted to one type, as in a struct literal.
         let part = self.open();
-        let part_tree = Arg::Type(self.tree(part));
+        let part_tree = self.tree(part);
         let ty = self.std_type(name, vec![part_tree]);
         self.shaped_as(ty, expected)?;
         for id in start.into_iter().chain(end) {
@@ -2836,7 +2843,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                     // The length of the rest is not written anywhere.
                     Kind::Array => {
                         let part = self.inner(ty);
-                        let len = Const::Written(format!("{id:?}"));
+                        let len = Const::Open(Some(OpenId::InCode(CodePlace::Rest(id))));
                         Ok((part, self.array(part, len)))
                     }
                     _ => Err(self.gap_of_part(ty)),

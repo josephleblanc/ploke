@@ -14,7 +14,7 @@ use ploke_core::Answer;
 use ploke_mbe::Edition;
 
 use super::{
-    By, Choice, ImplDef, ImplKey, Impls, VarKind, counts,
+    By, Choice, ImplDef, ImplKey, Impls, VarKind, WrittenArg, counts,
     known::{Known, StdItem},
     lives::Lives,
     lower::{Place, internal, own_args},
@@ -79,11 +79,31 @@ pub struct CodeSite<'a> {
     unread: Vec<Doubt>,
     /// Traits that only one of the two builds has in scope. Their methods are known: see [`Impls::in_one_with`].
     in_one: Vec<TraitKey>,
+    of_impl: OfImpl,
     /// Each `impl Shape` in the parameters of the function: a type parameter in other words.
     pub(super) arguments: Vec<OpaqueId>,
 }
 
+/// The trait of the innermost impl around the code, by its key or by why nobody knows its methods. In `impl fmt::Display for Lamp`,
+/// `Display` is in scope, also if only `fmt` has a name. It is apart from the others, as an impl in the code takes its place.
+#[derive(Clone, Default)]
+struct OfImpl {
+    traits: Vec<TraitKey>,
+    unread: Vec<Doubt>,
+}
+
 impl<'a> CodeSite<'a> {
+    /// The traits that are in scope for certain.
+    fn traits(&self) -> impl Iterator<Item = &TraitKey> {
+        let of_impl = self.of_impl.traits.iter();
+        let more = of_impl.filter(|key| !self.traits.contains(key));
+        self.traits.iter().chain(more)
+    }
+
+    fn unread(&self) -> impl Iterator<Item = &Doubt> {
+        self.unread.iter().chain(&self.of_impl.unread)
+    }
+
     /// Whether `ty` has the methods of its bounds without a `use` of the trait. As in rustc, `T` has them, and `T::Out`, a
     /// returned `impl Shape` or a `Vec<T>` with bounds of its own do not.
     fn has_bounds_of(&self, ty: &Ty) -> bool {
@@ -98,7 +118,7 @@ impl<'a> CodeSite<'a> {
     fn has_name_of(&self, of_trait: &TraitKey) -> bool {
         let is_prelude = matches!(of_trait, TraitKey::Outside { path } if path.starts_with(&["std".into(), "prelude".into()]));
         let asked = of_trait.has_method();
-        is_prelude || asked.is_some_and(|asked| self.unread.contains(&asked))
+        is_prelude || asked.is_some_and(|asked| self.unread().any(|own| *own == asked))
     }
 
     pub(super) fn place(&self) -> &Place<'a> {
@@ -544,7 +564,7 @@ enum Having {
 struct Search<'q, 'a> {
     name: &'q str,
     edition: Option<Edition>,
-    args: &'q [Arg],
+    args: &'q [WrittenArg],
     /// `Lamp::name` in place of `lamp.name()`
     is_path: bool,
     /// `<Lamp as Shape>::name`
@@ -568,8 +588,17 @@ struct Search<'q, 'a> {
     because: Vec<Doubt>,
 }
 
+/// The written arguments of an item of a record, which has at least that many parameters.
+fn args_of_std(known: &Known, item: StdItem, args: &[WrittenArg]) -> Vec<Arg> {
+    let kinds = known.kinds_of(item).into_iter();
+    kinds
+        .zip(args)
+        .map(|(kind, arg)| arg.for_param(kind))
+        .collect()
+}
+
 impl<'q, 'a> Search<'q, 'a> {
-    fn new(name: MethodName<'q>, args: &'q [Arg], is_path: bool) -> Self {
+    fn new(name: MethodName<'q>, args: &'q [WrittenArg], is_path: bool) -> Self {
         let MethodName {
             text: name,
             edition,
@@ -786,14 +815,17 @@ impl<'a> Impls<'a> {
             traits: self.links.known.prelude_traits(self.scopes.edition()),
             unread: Vec::new(),
             in_one: Vec::new(),
+            of_impl: OfImpl::default(),
             arguments: self.arguments_of(owner, &place)?,
             place,
         };
-        // In `impl fmt::Display for Lamp`, `Display` is in scope, also if only `fmt` has a name.
-        if let Some(of) = &site.place.of_trait {
-            match of.key.has_method() {
-                Some(doubt) => site.unread.push(doubt),
-                None => site.traits.push(of.key.clone()),
+        let around = self.trait_of_impl_around(item)?;
+        // A method of a trait has that trait too.
+        let own = site.place.of_trait.iter().map(|of| of.key.clone());
+        for key in own.chain(around) {
+            match key.has_method() {
+                Some(doubt) => site.of_impl.unread.push(doubt),
+                None => site.of_impl.traits.push(key),
             }
         }
         self.add_here(&mut site, scope);
@@ -806,6 +838,46 @@ impl<'a> Impls<'a> {
             site.unread.extend(of_any_name);
         }
         Ok(site)
+    }
+
+    /// The trait of the innermost impl around `item`, which stands in the code of its method or constant. In rustc this is
+    /// `current_trait_ref` in `rustc_resolve/src/late.rs`, which only `with_optional_trait_ref` sets, for each impl: an inner
+    /// function, module or trait keeps it, and an inner impl without a trait takes it away.
+    fn trait_of_impl_around(&self, item: AnyNodeId) -> Found<Option<TraitKey>> {
+        if ImplNodeId::try_from(item).is_ok() {
+            return Ok(None);
+        }
+        let around = self.scopes.code_around(item);
+        let mut impls = around.iter().rev();
+        let Some(id) = impls.find_map(|id| ImplNodeId::try_from(*id).ok()) else {
+            return Ok(None);
+        };
+        let of_trait = self.in_home(Home::Impl(id))?.of_trait;
+        Ok(of_trait.map(|of| of.key))
+    }
+
+    /// `site` inside of an impl in the code that has no node. `of_trait` is that of its header, as if a `use` brought it.
+    pub(in crate::resolve) fn site_in_impl(
+        &self,
+        site: &CodeSite<'a>,
+        of_trait: &[TraitNodeId],
+        outside: &[Vec<String>],
+    ) -> CodeSite<'a> {
+        let mut header = CodeSite {
+            traits: Vec::new(),
+            unread: Vec::new(),
+            ..site.clone()
+        };
+        let known = self.links.known;
+        let own = of_trait.iter().map(|id| known.key_of_trait(*id));
+        self.add_to_site(&mut header, own, outside.iter(), std::iter::empty());
+        CodeSite {
+            of_impl: OfImpl {
+                traits: header.traits,
+                unread: header.unread,
+            },
+            ..site.clone()
+        }
     }
 
     /// Adds what only one of the two builds has in scope.
@@ -823,7 +895,9 @@ impl<'a> Impls<'a> {
             ..site.clone()
         };
         self.add_here(&mut other, some);
-        other.traits.retain(|key| !site.traits.contains(key));
+        other
+            .traits
+            .retain(|key| !site.traits().any(|own| own == key));
         site.unread.extend(other.unread);
         other.traits
     }
@@ -899,6 +973,14 @@ impl<'a> Impls<'a> {
         meant.map(|(_, path)| *path).collect()
     }
 
+    /// Whether a `use` of `path`, which leads to another package, brings a type, trait or module. `None` if nobody knows.
+    pub(in crate::resolve) fn is_type_outside(&self, path: &[String]) -> Option<bool> {
+        match self.links.types_outside.contains(path) {
+            true => Some(true),
+            false => self.links.known.is_type(path),
+        }
+    }
+
     fn arguments_of(&self, owner: CodeOwner, place: &Place<'a>) -> Found<Vec<OpaqueId>> {
         let params = match owner {
             CodeOwner::Function(id) => self.functions.get(&id).map(|node| &node.parameters[..]),
@@ -934,8 +1016,9 @@ impl<'a> Impls<'a> {
         for some in in_one {
             self.add_in_one(&mut site, some);
         }
-        let CodeSite { in_one, traits, .. } = &mut site;
-        in_one.retain(|key| !traits.contains(key));
+        let mut in_one = std::mem::take(&mut site.in_one);
+        in_one.retain(|key| !site.traits().any(|own| own == key));
+        site.in_one = in_one;
         site
     }
 
@@ -1096,7 +1179,7 @@ impl<'a> Impls<'a> {
         site: &CodeSite<'a>,
         ty: &Ty,
         name: impl Into<MethodName<'q>>,
-        args: &'q [Arg],
+        args: &'q [WrittenArg],
     ) -> Found<Answer<Candidates, Doubt>> {
         self.method_with(site, (ty, &[]), name.into(), args)
     }
@@ -1107,7 +1190,7 @@ impl<'a> Impls<'a> {
         site: &CodeSite<'a>,
         (ty, vars): (&Ty, &[VarKind]),
         name: MethodName<'_>,
-        args: &[Arg],
+        args: &[WrittenArg],
     ) -> Found<Answer<Candidates, Doubt>> {
         counts::count(counts::counter(11));
         let found = self.or_unstable(|has_unstable| {
@@ -1300,7 +1383,7 @@ impl<'a> Impls<'a> {
         }
         // If nothing is known of a type, its end says more than all imported names that can be a trait.
         let is_open = steps.types.iter().any(is_anything);
-        for doubt in site.unread.iter().chain(&self.in_one_with(site, name)) {
+        for doubt in site.unread().chain(&self.in_one_with(site, name)) {
             match doubt {
                 Doubt::Names(_) | Doubt::Unnamed(_) if is_open => {}
                 Doubt::Names(path) => add(false, path.clone()),
@@ -1328,7 +1411,7 @@ impl<'a> Impls<'a> {
         ty: &Ty,
         of_trait: Option<&TraitRef>,
         name: &str,
-        args: &[Arg],
+        args: &[WrittenArg],
     ) -> Found<Answer<Candidates, Doubt>> {
         counts::count(counts::counter(12));
         let found = self.or_unstable(|has_unstable| {
@@ -1409,6 +1492,7 @@ impl<'a> Impls<'a> {
             None => self.candidates(&site, &mut solver, std::slice::from_ref(&ty), &mut search)?,
             Some(of_trait) => {
                 site.unread.clear();
+                site.of_impl.unread.clear();
                 site.in_one.clear();
                 search.in_one.clear();
                 search.has_trait = true;
@@ -1475,7 +1559,7 @@ impl<'a> Impls<'a> {
                 || self.more_items(key).is_some()
         };
         let of_bounds = |goal: &Goal| matches!(goal, Goal::Has(_, of) if has_it(&of.key));
-        if site.traits.iter().any(has_it) || site.known.iter().any(of_bounds) {
+        if site.traits().any(has_it) || site.known.iter().any(of_bounds) {
             return None;
         }
         Some(Answer::All(Candidates::outside()))
@@ -1647,7 +1731,7 @@ impl<'a> Impls<'a> {
             }
             if !is_first {
                 let in_one = search.in_one.clone();
-                for doubt in site.unread.iter().chain(&in_one) {
+                for doubt in site.unread().chain(&in_one) {
                     if !self.settles(solver, candidates, doubt, own, by, search)? {
                         search.add(doubt.clone());
                     }
@@ -2018,7 +2102,7 @@ impl<'a> Impls<'a> {
                 }
             }
         }
-        for key in &site.traits {
+        for key in site.traits() {
             let method = self.trait_method(key, name);
             if method.is_some() || self.more_items(key).is_some() {
                 let params = match key {
@@ -2042,11 +2126,11 @@ impl<'a> Impls<'a> {
         found.extend(self.foreign_methods(name, |key| match key {
             // Two that are not known can be the same.
             TraitKey::Unnamed(_) => {
-                let mut unread = site.unread.iter();
+                let mut unread = site.unread();
                 unread.any(|doubt| matches!(doubt, Doubt::Unnamed(_)))
             }
             TraitKey::Outside { .. } => site.has_name_of(key),
-            key => site.traits.contains(key),
+            key => site.traits().any(|own| own == key),
         }));
         Ok(found)
     }
@@ -2199,7 +2283,8 @@ impl<'a> Impls<'a> {
                 Ok(Some(Fit { method, doubts }))
             }
             Candidate::OfStd(item) => {
-                let of = self.signature_of_std(solver, *item, search.args, None);
+                let args = args_of_std(self.links.known, *item, search.args);
+                let of = self.signature_of_std(solver, *item, &args, None);
                 let own_type = of.self_type.expect("it is in an impl");
                 let receiver = match (search.is_path, of.receiver) {
                     (true, _) => &own_type,
@@ -2367,7 +2452,8 @@ impl<'a> Impls<'a> {
                     return Ok(None);
                 }
                 let around = Some((&subject, &of_trait));
-                let of = self.signature_of_std(solver, item, search.args, around);
+                let args = args_of_std(known, item, search.args);
+                let of = self.signature_of_std(solver, item, &args, around);
                 let path = with_name(known.trait_of(id).full_path(), search.name);
                 (of.receiver, of.output, Declared::Outside(path))
             }
@@ -2599,7 +2685,7 @@ impl<'a> Impls<'a> {
         solver: &mut Solver<'_, 'a>,
         home: Home,
         node: AssocNode<'a>,
-        args: &[Arg],
+        args: &[WrittenArg],
     ) -> Found<Written> {
         let known = &self.methods.signatures[&node.id()];
         let signature = match known.get() {
@@ -2616,7 +2702,7 @@ impl<'a> Impls<'a> {
         if params.is_empty() {
             return Ok(signature.clone());
         }
-        let (names, values) = self.arguments(solver, params, args);
+        let (names, values) = self.arguments(solver, params, args)?;
         let put = |leaf: Leaf<'_>| ty::put_for(&names, &values, &leaf);
         let receiver = signature.receiver.as_ref();
         Ok(Written {
@@ -2667,17 +2753,18 @@ impl<'a> Impls<'a> {
         &self,
         solver: &mut Solver<'_, 'a>,
         params: &'a [GenericParamNode],
-        args: &[Arg],
-    ) -> (Vec<Arg>, Vec<Arg>) {
+        args: &[WrittenArg],
+    ) -> Found<(Vec<Arg>, Vec<Arg>)> {
         let names = own_args(params);
+        let kinds = self.links.kinds_of(params)?;
         // `x.collect::<Vec<_>>()`: all or none of them are written.
         let values = names.iter().enumerate();
         let values = values.map(|(at, name)| match args.get(at) {
-            Some(arg) => arg.clone(),
+            Some(arg) => arg.for_param(kinds[at]),
             None => solver.new_var_for(name),
         });
         let values = values.collect();
-        (names, values)
+        Ok((names, values))
     }
 
     pub(super) fn output_of(
@@ -2724,7 +2811,7 @@ impl<'a> Impls<'a> {
         &self,
         id: MethodNodeId,
         subject: Option<&Ty>,
-        args: &[Arg],
+        args: &[WrittenArg],
     ) -> Found<Answer<Ty, Doubt>> {
         let output = self.method_output_among(id, subject, args)?;
         Ok(self.as_far_as_known(Answer::All(output)))
@@ -2734,7 +2821,7 @@ impl<'a> Impls<'a> {
         &self,
         id: MethodNodeId,
         subject: Option<&Ty>,
-        args: &[Arg],
+        args: &[WrittenArg],
     ) -> Found<Ty> {
         let node = self.method_node(id)?;
         let home = self.methods.owners[&AssocId::Method(id)];
@@ -2746,7 +2833,7 @@ impl<'a> Impls<'a> {
             node.header.is_async,
         )?;
         let mut solver = Solver::new(self, &[]);
-        let (names, values) = self.arguments(&mut solver, &node.generic_params, args);
+        let (names, values) = self.arguments(&mut solver, &node.generic_params, args)?;
         let output = output.replace(&|leaf| ty::put_for(&names, &values, &leaf));
         match home {
             Home::Impl(id) => {
@@ -2795,12 +2882,20 @@ impl<'a> Impls<'a> {
     }
 
     /// What `f::<args>()` gives.
-    pub fn function_output(&self, id: FunctionNodeId, args: &[Arg]) -> Found<Answer<Ty, Doubt>> {
+    pub fn function_output(
+        &self,
+        id: FunctionNodeId,
+        args: &[WrittenArg],
+    ) -> Found<Answer<Ty, Doubt>> {
         let output = self.function_output_among(id, args)?;
         Ok(self.as_far_as_known(Answer::All(output)))
     }
 
-    pub(super) fn function_output_among(&self, id: FunctionNodeId, args: &[Arg]) -> Found<Ty> {
+    pub(super) fn function_output_among(
+        &self,
+        id: FunctionNodeId,
+        args: &[WrittenArg],
+    ) -> Found<Ty> {
         let node = self.function_node(id)?;
         let place = self.links.in_function(node);
         let output = self.output_of(
@@ -2810,7 +2905,7 @@ impl<'a> Impls<'a> {
             node.header.is_async,
         )?;
         let mut solver = Solver::new(self, &[]);
-        let (names, values) = self.arguments(&mut solver, &node.generic_params, args);
+        let (names, values) = self.arguments(&mut solver, &node.generic_params, args)?;
         let output = output.replace(&|leaf| ty::put_for(&names, &values, &leaf));
         self.closed(&mut solver, &output)
     }

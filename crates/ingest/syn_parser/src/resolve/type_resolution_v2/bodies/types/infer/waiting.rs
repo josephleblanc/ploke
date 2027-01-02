@@ -125,7 +125,7 @@ pub(super) struct Waiting<'a> {
 }
 
 pub(super) enum What {
-    /// It has to hold, and can still say something. Its unknowns are [`OpenId::Code`] and [`Const::Var`], with the numbers of
+    /// It has to hold, and can still say something. Its unknowns are [`OpenId::Code`], with the numbers of
     /// the body.
     Goal(Goal),
     Convert(Convert),

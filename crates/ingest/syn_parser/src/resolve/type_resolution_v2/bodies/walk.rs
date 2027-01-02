@@ -405,7 +405,7 @@ impl<'a, 'g> Walk<'_, '_, 'a, 'g> {
         let path = &self.code[id];
         match path.start {
             PathStart::Type(of) | PathStart::Trait { of, .. } => self.ty(of)?,
-            PathStart::Names | PathStart::Colons => {}
+            PathStart::Names(_) => {}
         }
         for (_, args) in path.args.iter().flatten() {
             match args {
@@ -714,7 +714,7 @@ impl<'a, 'g> Walk<'_, '_, 'a, 'g> {
             Expr::Tuple(parts) | Expr::Array(parts) => self.all(parts, Self::expr),
             Expr::Repeat { value, len } => {
                 self.expr(*value)?;
-                self.meant.lengths.insert(*len, self.scope.constant(*len)?);
+                self.meant.lengths.insert(*len, self.scope.length(*len)?);
                 self.expr(*len)
             }
             Expr::Range { start, end, .. } => {

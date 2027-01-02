@@ -1,18 +1,18 @@
 # A record for each package: what others can see of it
 
-2026-12-30, corrected on 2026-12-31 after a [review](reviews/design-package-records.md) (last section). Records are built **in memory**, and only the measuring tools use them. Files, keys and fingerprints are not built. ploke itself reads the record of `std` and none of other packages.
+2026-12-30, corrected on 2026-12-31 after a [review](reviews/design-package-records.md) (last section). **State of 2 January 2027:** records of all outside packages are built and merged, as files with keys, and the app and `check-reach` use them (how: [design-outside-signatures.md](design-outside-signatures.md)). Not built: the two fingerprints and those of each entry (sections 4 and 5), a file of steps for packages (section 6), records of ploke's own packages, what acts without being named, and a result that is kept for each version of a package.
 
-**What for.** 57% of ploke's method calls stay open because a name comes from a package that was not read (lane `calls`). With `use serde::Serialize;` in a file, `vec.len()` is open: `Serialize` could have a `len`.
+**What for.** Before there were records, 57% of ploke's method calls stayed open because a name came from a package that was not read (lane `calls`). With `use serde::Serialize;` in a file, `vec.len()` was open: `Serialize` could have a `len`.
 The record of `std` answers such questions for `std`. This page is about the same for all other packages, and for ploke's own.
 
 **In short**
 
-1. **One form, two sources.** A record holds names, types, traits, impls and signatures. Outside packages get one for each version and build, ploke's own after each edit.
+1. **One form, two sources.** A record holds names, types, traits, impls and signatures. Outside packages get one for each version and build, ploke's own after each edit (not built: they are read as code).
 2. **It is cheap.** All 564 packages below ploke: 29 MB of files, about a minute to make, once. `ploke-core`: 9 ms after it is parsed.
 3. **An edit inside a body leaves the record the same**, byte for byte. This is so in the present form already.
 4. **A record holds only what its name covers.** Its key covers everything that was read for it, and all packages below. Two packages are the same only by identity (name, version, source, build), never by the name of the library.
-5. **What functions do (steps) goes into a second file**, since it changes with each body and the first must not.
-6. **What acts without being named is in it, as yes or no:** a global allocator, a panic handler, code that runs before `main`.
+5. **What functions do (steps) goes into a second file**, since it changes with each body and the first must not. Not built: only functions of `std` have steps, and these are in the record itself.
+6. **What acts without being named is in it, as yes or no:** a global allocator, a panic handler, code that runs before `main`. Not built.
 7. **Before the form is fixed:** in the code of five packages 60 to 70% of the expressions have a type today. Records can settle at most 9 to 18% more. As much again waits for unknowns inside a body.
 
 ## 1. The trial
@@ -66,54 +66,54 @@ Release build, 4 cores. One package after the other, each dropped before the nex
 
 Their graphs without code are 294 MB in memory (lane `calls`).
 
-**What the trial does not show**
-- Names were not followed into the packages below. They stand in the record as they are written: 210,000 places name a type or trait of another package. Section 3 says what following them needs.
+**What the trial does not show** (it is of 30 December)
+- Names were not followed into the packages below. They stood in the record as they are written: 210,000 places name a type or trait of another package. They are followed now, and section 3 says what that needs.
 - 921 macro calls in 76 packages are not expanded. Each could make an impl, so each is a gap of its record. `wayland-protocols` has the most (106), then `read-fonts` (85) and `object` (63); `cozo` has 52, `ratatui` 51.
-- Nobody has compared these records with rustc. The witness for `std` (rustdoc) has to learn to take packages, and comes first when this is built.
+- Nobody had compared these records with rustc. `compare-rustc` now compares what ploke says with them (`--methods`, `--types` and `--bodies` with `--records`). The witness for `std` (rustdoc) still takes no packages.
 
-## 2. What is in it, and what the form of `std` lacks
+## 2. What is in it, and what it lacks
 
-Lane `calls` listed what a body asks of another package. Against the form as it is:
+Lane `calls` listed what a body asks of another package. Against the form as it is on 2 January 2027:
 
 | Asked | Now |
 |---|---|
 | Types, aliases, unions, fields and variants with types, private ones too; traits; consts and statics; functions and methods with signatures | There |
 | Impls with header, bounds, associated types, names and signatures of their items; the index "impls of trait T for head H" | There |
-| Modules, and what each offers, with `pub use` | There inside one record. What comes from another package is only half there: **has to become a finished list**, see below |
-| Macros that others can call, with their text, the edition they are written in, and the package that `$crate` means | **Missing** |
-| Edition, features that are on, packages below with the name used in the code | **Missing** |
-| Macro calls that are not expanded, by the module, impl or item in which they stand, also in bodies; derives and attributes that are not expanded, on types *and traits* | **Partly.** Those in bodies, and derives, are not counted |
+| Modules, and what each offers, with `pub use` | There, as a finished list, also of what comes from another package: see below |
+| Macros that others can call, with their text, the edition they are written in, and the package that `$crate` means | Only the name. The rest is read from the source of the package when a macro is expanded |
+| Edition, features that are on, packages below with the name used in the code | Not in the record. They decide its key |
+| Macro calls that are not expanded, by the module, impl or item in which they stand, also in bodies; derives and attributes that are not expanded, on types *and traits* | There for calls outside of functions (`unread`). A type or trait with an unread derive or attribute says that it is not complete (`is_partial`). Code that is not read makes the whole package open |
 | Impls inside of functions and in `const _` | There since 31 Dec. Those in `const _` are like any other. Those in functions have header and names of items, so a question that they can answer is open, and not "no". Reading them in full comes with the types of bodies |
-| What acts without being named | **Missing**, see below |
-| Why something is not known, at the place where it is missing | **Missing.** The record has one list of texts with counts, `Ty::Outside` has only a path and `Ty::Open(None)` nothing |
+| What acts without being named | **Missing**, see below. Our own code is checked for it (`xtask/src/reach/unsafety.rs`) |
+| Why something is not known, at the place where it is missing | There: an open type or bound has a number, and `Gap` says for it which name, macro or form was not read |
 
 Not in it: bodies, positions, documentation, tests and programs of the package.
 
-What else has to change, because the code knows of one library only:
-- A number (`StdId`) has no package. It becomes the pair (package, number).
-- `Known` is one record. It becomes several, looked up by package.
+The code knew of one library only. Since then:
+- A number (`StdId`) is the pair (package, number).
+- `Known` has several records, looked up by package.
 - The names `std`, `alloc`, `core`, the preludes, and `Sized` and `Future` as things that the source must have, are true for `std` only.
 - What is not from `std` is an error there. In a package it is the usual case.
 
-**What a module offers.** This gives another function than rustc today (rustc ran it):
+**What a module offers.** Without the rule below, this gives another function than rustc (rustc ran it):
 ```rust
 // a:     pub use other::*;   fn run() {}          // private, and it hides other::run
 // ours:  fn run() { /* opens a door */ }
-fn main() { use a::*; run(); }                    // rustc: our run. ploke: other::run
+fn main() { use a::*; run(); }                    // rustc: our run, not other::run
 ```
-> **What a module offers is worked out once, in its own package, with all of its names, private ones too. The record holds the finished list.**
+> **What a module offers is worked out once, in its own package, with all of its names, private ones too. The record holds the finished list.** (Built: `known/tree.rs`.)
 
-- An entry is: name, namespace, and the item that it leads to (identity of the package, path). A name that two globs bring with different items is there with both, since using it is an error. This is how rustc writes it (`module_children_reexports`, `ambig_module_children` in `rmeta/encoder.rs`).
+- An entry is: name, namespace, and the item that it leads to (package and number). A name that two globs bring with different items is there with both, since using it is an error. This is how rustc writes it (`module_children_reexports`, `ambig_module_children` in `rmeta/encoder.rs`).
 - A link "`*` of `other`" with the names that it does *not* bring would do the same. It leaves the rule about hiding to each reader, and saves nothing once the key covers all below.
 - If a glob leads to something that is not known (no record, a macro call that is not expanded), the list says so: "there can be more, because of `other` 1.2". Then each name that is not in it is open. The private names of the module that would hide one of them go along, so that `a::run` stays a sure "no".
 - `pub use inner::Direction`, where a derive in `inner` is not expanded: `Direction` is known as a type, and the derive can also have made a function or macro of that name. The `use` brings no other name (`ImportKind::Single` in `rustc_resolve/src/imports.rs`), so the list stays finished, and only this name is unsure (`ExportTo::Hidden(Hidden::Unsure)`). If it is not known as a *type*, the list stays open, since who asks for a trait takes the list as all. Before 2027-01-01 each such name opened the whole list, and `ratatui::prelude` was open for this reason alone.
-- Private functions, consts and `use` lines are otherwise not in the record. They have done their work when the list is finished.
+- Private functions, consts and `use` lines are not needed otherwise. They have done their work when the list is finished. (The functions and consts are still in the record, see rule 1 in section 4.)
 
 **What acts without being named.** A program calls only `quiet::nothing()`, and still code of `quiet` runs (rustc ran both):
 - `#[global_allocator] static A: Loud = Loud;`, private. Each `Box::new` runs it.
 - `#[used] #[link_section = ".init_array"] static A: extern "C" fn() = before;`, private. It runs before `main`.
 
-So a record has a part that is **always there**: global allocator, handler for failed allocations, panic handler, items that others fill in (`#[eii]`), functions with an exported name (`#[no_mangle]`, `#[export_name]`), statics with `#[link_section]` or `#[used]`. Each is "none", a list of paths, or "not known" with the cause. rustc has the first four in `CrateRoot` (`has_global_allocator`, `has_alloc_error_handler`, `has_panic_handler`, `externally_implementable_items`), and the names in `exported_non_generic_symbols`. Whoever asks looks through *all* packages of the program (`inject_allocator_crate`).
+So a record needs a part that is **always there** (not built): global allocator, handler for failed allocations, panic handler, items that others fill in (`#[eii]`), functions with an exported name (`#[no_mangle]`, `#[export_name]`), statics with `#[link_section]` or `#[used]`. Each is "none", a list of paths, or "not known" with the cause. rustc has the first four in `CrateRoot` (`has_global_allocator`, `has_alloc_error_handler`, `has_panic_handler`, `externally_implementable_items`), and the names in `exported_non_generic_symbols`. Whoever asks looks through *all* packages of the program (`inject_allocator_crate`).
 
 ## 3. How a record names something in another package
 
@@ -136,10 +136,10 @@ A is right where nothing changes, and with the key of section 4 it would do for 
 // a 1: macro door => $crate::act()  (opens a door)      a 2: pub fn act()  (harmless)
 // b (on a 1): pub use a::door;                          ours (on a 2 and b):  b::door!()      rustc: act of a 1
 ```
-The code puts `::a` for `$crate`, and the reader takes its own `a`, which is a 2. So:
-- The file has a table of **all packages below**, not only the direct ones, each with identity and key. A name in the record is (place in this table, path). rustc writes all of them too (`encode_crate_deps`).
-- By which name the code of a package calls another one is a second table, and only the direct ones are in it.
-- `$crate` stays `$crate` in the text of a macro. What it means is the package of that macro. In code that a macro has made, it is a place in the table and no text.
+The code put `::a` for `$crate`, and the reader took its own `a`, which is a 2. Where the name of the library could mean another package, the made code now has a name with the version (`a·1·0·0`). What the design asks for:
+- The file has a table of **all packages below**, not only the direct ones, each with identity and key. A name in the record is (place in this table, path). rustc writes all of them too (`encode_crate_deps`). Built with less: the file has the keys of the packages that it names and of those that are loaded with it, and its key covers all.
+- By which name the code of a package calls another one is a second table, and only the direct ones are in it. Built: these names are in the key and not in the file.
+- `$crate` stays `$crate` in the text of a macro. What it means is the package of that macro. In code that a macro has made, it is a place in the table and no text. Not built: it is a name there.
 
 **Items without a path.** An item in a body is named as in rustc (`DisambiguatedDefPathData`): path of the function, kind and name, and a number among those that are equal. A private helper function moves none of these.
 
@@ -148,6 +148,8 @@ The code puts `::a` for `$crate`, and the reader takes its own `a`, which is a 2
 ## 4. The key, and two fingerprints
 
 > **A record may hold only what its key covers. Whoever uses it compares the key.**
+
+The key is built, the fingerprints are not (`known/kept.rs`, `Packages::key_text`).
 
 The first version had the *names* of the packages *directly* below in the key. Both limits were wrong (rustc ran it):
 ```rust
@@ -165,21 +167,21 @@ The same happens with a default argument, with the value of a const, and through
 | Its source | **A finished download:** the checksum or the revision in the lock file. No file is opened. **Everything else** (`path`, `[patch]`, a folder of `cargo vendor`, a changed copy): its folder, and the content of each file that was read |
 | How it is built | Features; all `cfg`s that are on, so also the target by name, `debug_assertions`, `panic` and those of `RUSTFLAGS` |
 | What its build script said and wrote | `cfg`s, variables, and the files in `OUT_DIR` by content |
-| What it reads besides | Variables of `env!` and `option_env!`; files of `include!`, `include_str!`, `include_bytes!` outside of its folder |
+| What it reads besides | Variables of `env!` and `option_env!`; files of `include!`, `include_str!`, `include_bytes!` outside of its folder. Built for files |
 | The tools | Release *and commit* of Rust, the key of the record of `std`, the hash of our reader, what stood in for a macro package |
-| **All packages below**, not only the direct ones | Of a finished download its key. Of a package that can be edited its fingerprint "All" (below). And by which names the direct ones are called |
+| **All packages below**, not only the direct ones | Of a finished download its key. Of a package that can be edited its fingerprint "All" (below); as built, its key too. And by which names the direct ones are called |
 
 This is `Fingerprint` of Cargo (`deps`, `local`) and the crate hash of rustc (`upstream_crates` in `rustc_middle/src/hir/map.rs`).
 
-- **Two steps, as in Cargo.** Which files and variables are read is only known after reading. So the *name of the file* is the hash of what is known before. The rest stands as a list with hashes in the head of the file, as in the dep-info of Cargo, and is hashed again before each use. For a finished download the list is nearly always empty. *The key* is the hash of both, and it is what others write down.
-- **On loading,** the table of packages below is compared with the keys that the build has now. One difference, and the record is not used. This is E0460 of rustc.
-- **Why "All" and not the key for our own packages:** an edit in a body of `ploke-core` changes its key, but nothing that a record above can have asked. "All" is everything that a record says, and a record above is made from records only. So it is as safe as the key and stops early. A changed signature makes all records above again. Finer is only section 5, which is rustc's way.
+- **Two steps, as in Cargo.** Which files and variables are read is only known after reading. So the *name of the file* is the hash of what is known before. The rest stands as a list with hashes in the head of the file, as in the dep-info of Cargo, and is hashed again before each use. For a finished download the list is nearly always empty. *The key* should be the hash of both, and is what others write down. As built, the key is the name of the file, without the list.
+- **On loading,** the packages below have to be those that the build has now. Their keys are in the name of the file, so with one difference the record is not found. This is E0460 of rustc.
+- **Why "All" and not the key for packages that can be edited** (not built: today such an edit makes the records above again)**:** an edit in a body of `ploke-core` changes its key, but nothing that a record above can have asked. "All" is everything that a record says, and a record above is made from records only. So it is as safe as the key and stops early. A changed signature makes all records above again. Finer is only section 5, which is rustc's way.
 - **A finished download is trusted as Cargo trusts it.** Cargo checks the archive when it unpacks it, and never the unpacked folder. That is enough in the normal run. In the check it is enough because the gate has a `CARGO_HOME` of its own that nobody else can write ([design-gate.md](design-gate.md), 4.6). A folder of `cargo vendor` is checked by Cargo, but only when it compiles, so for us it counts by content.
 - Two builds of one package share a record only if all of this is equal, also what lies below. That 97 packages have equal features in both is not enough.
 
 A file that is not there leaves the package open: never "has no such trait".
 
-**In the file, two fingerprints:**
+**In the file, two fingerprints** (not built)**:**
 
 | | Of what | Equal means |
 |---|---|---|
@@ -198,7 +200,7 @@ A third one of the names alone is gone. It was there to say "no record above has
 | A public signature | Others |
 | A private signature; a private function added, at the end or in the middle | Others |
 
-The last line must not stay so: it is the most frequent edit that nobody outside can see. The rules:
+The last line must not stay so: it is the most frequent edit that nobody outside can see. The rules for the fingerprint (not built; private functions and consts are still in the record):
 
 1. **A private function, const or static is left out**, unless a type in the record needs its value or it acts without being named (section 2). What it hides from a glob is in the finished list already. (Private *types* and fields stay: `Send` and drops depend on them.) rustc is building the same now, "what can be reached from outside" (`-Zpublic-api-hash`, a draft).
 2. **`-> impl Trait`, `async fn`:** the bounds are in it, the hidden type is not. rustc looks into the body to see whether it is `Send`. ploke says "hidden" there, and that is a gap with its cause. If steps bring the hidden type later, it goes into the second file and its fingerprint.
@@ -211,7 +213,7 @@ The fingerprint is taken from the value that is written, by patterns without `..
 
 ## 5. What a user of a record keeps
 
-Only the place for it; not part of this work.
+Only the place for it; not part of this work, and not built.
 
 A fingerprint for the whole package says *whether* to look again, not *where*. A changed signature in `ploke-core` means 15 packages again today, 22 s (lane `calls`). So **each entry has a fingerprint too**, 16 bytes: the 288,000 types, traits, impls and functions of all 887 records together need 4.6 MB (methods count with their impl).
 
@@ -225,6 +227,8 @@ Then each body can keep the questions that it asked, with the fingerprint of the
 They belong beside the types of a body, in the same cache, and not into Cozo. If the first version keeps only the package's fingerprint, it is right and only slower.
 
 ## 6. Steps: a second file
+
+Not built for packages. The record of `std` has the steps of its functions in itself (`Code::Steps`): that source changes only with the toolchain.
 
 What a function calls, drops and hands over changes with its body. In the same file, each edit would change the record. So there is a second file, under the same name, with its own fingerprint, read only by whoever asks about steps. Demands on it that must not get lost:
 - A step keeps its **type arguments** (`Vec<T>::push` with `T` as the own parameter, not "some `push`").
@@ -263,9 +267,9 @@ A record is an input of the deny list check. Whoever can write one can say "this
 - **In the check they are made by the gate** ([design-gate.md](design-gate.md), 4.8). What follows is for the time until the gate exists.
 - They lie **outside of the workspace**, in a folder of ploke's data that the settings of a workspace cannot move.
 - **The name does not protect.** It says what went in, not what is inside. The checksum in the file finds damage, not a forger.
-- A child that runs as the same user can write everywhere that the parent can. So either the system keeps it out (another user, or a folder mounted read-only), or the parent keeps the list "file, hash of its content" in memory and compares it after each run of a child. Reading and hashing 29 MB should take well below a second (not measured). **Until the first exists, the second is needed.**
-- Nothing is made in the background that a check then takes for granted: a record that is missing is a gap, the parent makes it before the check, and says how long that takes.
-- **Old files:** those of outside packages stay until no lock file names them; of ploke's own only the last few.
+- A child that runs as the same user can write everywhere that the parent can. So either the system keeps it out (another user, or a folder mounted read-only), or the parent keeps the list "file, hash of its content" in memory and compares it after each run of a child. Reading and hashing 29 MB should take well below a second (not measured). **Until the first exists, the second is needed.** Neither is built.
+- Nothing is made in the background that a check then takes for granted: a record that is missing is a gap, and `check-reach` makes it and waits before it answers.
+- **Old files:** those that nobody has used for 30 days are deleted, and those of another reader after one day (`remove_unused`).
 
 What is written in Cargo's registry folder is trusted as far as Cargo trusts it, see section 4. In the check the gate has such a folder of its own.
 
@@ -275,12 +279,12 @@ What is written in Cargo's registry folder is trusted as far as Cargo trusts it,
 
 | rustc | Here |
 |---|---|
-| `CrateHeader`: "just enough information to determine if we should load the `CrateRoot` or not": system, name, whether it is a macro package | The head of the file: name, key, two fingerprints |
-| `CrateDep`: name, hash, the hash for the host, private or not | The table of all packages below, with their keys (or "All") |
+| `CrateHeader`: "just enough information to determine if we should load the `CrateRoot` or not": system, name, whether it is a macro package | The head of the file: what it is, the reader, the keys. The key is the name of the file |
+| `CrateDep`: name, hash, the hash for the host, private or not | The keys of the packages that the record names, and of those loaded with it |
 | `LazyArray`, `LazyTable`: an entry is decoded when asked | `List<T>`, the same |
 | `TraitImpls`: for each trait its impls with the simplified self type | The index by trait and head |
-| `generics_of`, `explicit_clauses_of`, `fn_sig`, `type_of`, `impl_trait_header`, `module_children_reexports`, `visibility`, `macro_definition` | Entries of types, traits, impls, functions, macros |
-| `optimized_mir`, only for generic and inline functions | The second file, for all functions |
+| `generics_of`, `explicit_clauses_of`, `fn_sig`, `type_of`, `impl_trait_header`, `module_children_reexports`, `visibility`, `macro_definition` | Entries of types, traits, impls, functions. Of macros only the name |
+| `optimized_mir`, only for generic and inline functions | The second file, for all functions (not built) |
 | Positions, documentation, attributes, lints | Not here |
 
 Fingerprints: rustc today has one hash for a crate. The draft "relink, don't rebuild" ([issue 158844](https://github.com/rust-lang/rust/issues/158844), [PR 156940](https://github.com/rust-lang/rust/pull/156940)) makes one of what can be reached from outside.
@@ -300,18 +304,18 @@ For 4 there is a cheap test that needs no rustc: `calls` in a full index asks th
 ## 10. Order, corrected after the review
 
 1. *(done)* The causes of gaps as a type, and (package, number) in place of `StdId`.
-2. **What is wrong today, in memory and without files:** the finished list of what a module offers; a package by its identity, also for `$crate`; impls and unread places in bodies; what acts without being named. Each with its program above as the test.
+2. *(done, but for what acts without being named)* **What was wrong, in memory and without files:** the finished list of what a module offers; a package by its identity, also for `$crate`; impls and unread places in bodies; what acts without being named. Each with its program above as the test.
 3. **The judge, before anybody uses a record.** Small packages compiled by rustc: one in the middle that only passes things on, two versions of one package, an edit below. Then rustdoc for about 20 real ones. And the hashes of source files that rustc writes into the `.rmeta`, for all downloads: was that what we read what was built?
-4. Items of other packages as paths, and the table of all packages below.
-5. Files with key and fingerprints. Each part of the key has an edit as its test: the record is made again. Each line of "the bytes" in section 4 has one too: it is not. **No file is written before 2 and 4 hold.**
-6. ploke's method calls with records. (Measured in memory: from 25.6% to 80.7% with an answer.)
-7. Own packages in a rescan.
+4. *(done in another way)* Items of other packages stay numbers (section 3), and the keys of the packages below are in the file.
+5. *(files and keys done, fingerprints not)* Files with key and fingerprints. Each part of the key has an edit as its test: the record is made again. Each line of "the bytes" in section 4 has one too: it is not. **No file is written before 2 and 4 hold.**
+6. *(done)* ploke's method calls with records. (Measured in memory: from 25.6% to 80.7% with an answer.)
+7. Own packages in a rescan. Not built: they are read as code.
 
 **For the owner, not urgent:** whether a child runs as another user, which would make section 7 simple.
 
-**What I am least sure of:** how many names of other packages are found once they are followed; macros that make items (921 calls) sit in 76 packages, and `cozo` is one of them; and rule 3 of section 4, for which I have no count.
+**What I am least sure of:** macros that make items (921 calls) sit in 76 packages, and `cozo` is one of them; and rule 3 of section 4, for which I have no count.
 
-### Where the time goes, and what can be kept (measured 2026-12-31, nothing of it built)
+### Where the time goes, and what can be kept (measured 2026-12-31, before there were files)
 
 All 927 records of a full run over ploke (`count-calls --packages`), one after the other, release build, 4 cores:
 
@@ -326,13 +330,13 @@ All 927 records of a full run over ploke (`count-calls --packages`), one after t
 
 It is spread widely: the 20 slowest packages take 23 s, the 100 slowest 49 s. Some are read twice, because they are built with different features or in two versions (`chrono-tz` 3.2 and 2.9 s).
 
-**What a record depends on** is the key in section 4. For downloaded packages only the reader and the compiler change while somebody works on their own code. So a second run would have to make those of ploke's own packages alone. The numbers of packages in a record are its own (`Record::from_bytes` puts in those of the run), so a file does not depend on the order in which packages were read.
+**What a record depends on** is the key in section 4. For downloaded packages only the reader and the compiler change while somebody works on their own code. So a second run makes only those of packages that can be edited, and what is above them, if they have changed. The numbers of packages in a record are its own (`Record::from_bytes` puts in those of the run), so a file does not depend on the order in which packages were read.
 
 **Why the numbers differ from run to run** (887, 927, 701): they are runs over different lock files and different choices of packages. The lock file went from 1,110 to 1,078 packages on 2026-12-31. Counted with `cargo tree` on `c1f950ba1`: the normal build of the whole workspace has 673 packages in 697 forms (features, program or build script), with tests 746 in 775. How each run got its exact number I did not follow up.
 
 ## Found on the way
 
-- **`tokio` with the feature `fs` cannot be read as a package of its own** (`resolve_types_and_bodies`): "multiple type candidates for `JoinHandle`". `src/fs/file.rs` has `use super::mocks::JoinHandle;` under `cfg(test)` and `use crate::blocking::JoinHandle;` under `cfg(not(test))`. Both are kept for a package with tests. Without tests it is read. The same pair in a project of a user would stop its index, so this is a fault and not only a gap. It is in the lane of `calls`.
+- **`tokio` with the feature `fs` cannot be read as a package of its own** (`resolve_types_and_bodies`): "multiple type candidates for `JoinHandle`". `src/fs/file.rs` has `use super::mocks::JoinHandle;` under `cfg(test)` and `use crate::blocking::JoinHandle;` under `cfg(not(test))`. Both are kept for a package with tests. Without tests it is read. The same pair in a project of a user would have stopped its index. On 2 January a small program with such a pair is read, and the call on the type is "can't tell" (ran). `tokio` itself was not tried again.
 
 ## How it was measured
 

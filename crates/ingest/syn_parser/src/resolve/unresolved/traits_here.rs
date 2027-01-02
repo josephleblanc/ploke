@@ -1,10 +1,12 @@
 //! Which traits are in scope at a place, as only their methods can be called with a dot.
 
 use super::{
-    outside::{Hidden, OutsideGlob},
+    outside::{Hidden, OutsideGlob, OutsidePath},
     *,
 };
+use crate::parser::code::Front;
 use crate::parser::nodes::TraitNodeId;
+use std::{collections::VecDeque, rc::Rc};
 
 /// An import, if it is in the graph, and a path in another package that it can mean, from the name of that package on.
 type OutsideImport = (Option<ImportNodeId>, Vec<String>);
@@ -30,13 +32,62 @@ pub(super) fn is_path_word(name: &str) -> bool {
     matches!(name, "crate" | "self" | "super")
 }
 
-/// The names that mean something else further in, among the types.
+/// The names that mean something else in front of a glob import, among the types.
 type HiddenNames<'a> = FxHashMap<&'a str, Vec<Hidden>>;
 
-/// What is perhaps not there hides nothing.
-fn is_hidden(names: &HiddenNames<'_>, name: &str) -> bool {
-    let mut all = names.get(name).into_iter().flatten();
-    all.any(|hidden| *hidden != Hidden::Unsure)
+/// `None` if it is not known. What `use other::Glow;` brings can be a function, a const or a macro, and then the trait `Glow` of a
+/// glob import is in scope beside it: `best_decl` in `rustc_resolve/src/imports.rs` has one answer for each namespace.
+fn is_hidden(names: &HiddenNames<'_>, name: &str) -> Option<bool> {
+    let mut is_known = true;
+    for hidden in names.get(name).into_iter().flatten() {
+        match hidden {
+            Hidden::In(Namespace::Type) => return Some(true),
+            Hidden::In(Namespace::Value | Namespace::Macro) => {}
+            Hidden::Outside(_) | Hidden::Unsure => is_known = false,
+        }
+    }
+    is_known.then_some(false)
+}
+
+/// Whether what hides `name` can only be the thing at `path`. Then one that leads there too is hidden if it is a type, and is no
+/// trait if it is none.
+fn is_same(names: &HiddenNames<'_>, name: &str, path: &OutsidePath) -> bool {
+    let is_it = |hidden: &Hidden| matches!(hidden, Hidden::Outside(own) if own == path);
+    names.get(name).is_some_and(|all| all.iter().all(is_it))
+}
+
+/// A module whose names come through, and by which glob imports.
+#[derive(Clone)]
+struct Way<'a> {
+    place: Place<'a>,
+    /// See [`ways`].
+    users: Vec<Place<'a>>,
+    /// The names that hide those of the glob imports on the way.
+    hidden: Rc<HiddenNames<'a>>,
+}
+
+impl Way<'_> {
+    /// Whether all that comes through by the other way comes through by this one.
+    fn lets_through(&self, other: &Self) -> bool {
+        let is_hidden = |(name, all): (&&str, &Vec<Hidden>)| {
+            let known = other.hidden.get(name);
+            known.is_some_and(|known| all.iter().all(|hidden| known.contains(hidden)))
+        };
+        sees_all_of(&self.users, &other.users) && self.hidden.iter().all(is_hidden)
+    }
+}
+
+/// How many ways by one glob import are followed if each can let something through that those before it do not. Their number can
+/// double with each module. With more of them, the traits there are a doubt.
+const MAX_WAYS: usize = 32;
+
+/// The names that a block of code has itself, among the types. As in a module, they stand in front of those that its
+/// `use path::*` lines bring.
+#[derive(Debug, Clone, Default)]
+pub(in crate::resolve) struct InFront {
+    pub(in crate::resolve) names: Vec<(String, Hidden)>,
+    /// Whether the block can have any other name too.
+    pub(in crate::resolve) has_unread: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -80,10 +131,10 @@ impl Split<GlobHere> {
     fn of_globs(one: Vec<GlobHere>, mut other: Vec<GlobHere>) -> Self {
         let (mut both, mut some) = (Vec::new(), Vec::new());
         for (id, glob) in one {
-            let same = other
-                .iter()
-                .position(|(own, of)| *own == id && of.path == glob.path);
-            let Some(at) = same else {
+            // One line can be there several times, by several ways that each leave out other names.
+            let is_line = |(own, of): &GlobHere| *own == id && of.path == glob.path;
+            let same = other.iter().position(|(own, of)| *own == id && *of == glob);
+            let Some(at) = same.or_else(|| other.iter().position(is_line)) else {
                 some.push((id, glob));
                 continue;
             };
@@ -135,6 +186,16 @@ impl TraitsHere {
         for more in self.in_one.iter_mut().chain(&mut self.perhaps) {
             more.sort();
         }
+    }
+
+    /// For one build. What is there for certain, by one way, is not perhaps there by another one.
+    fn finish(&mut self) {
+        if let Some(perhaps) = &mut self.perhaps {
+            perhaps.own.retain(|id| !self.own.contains(id));
+            perhaps.outside.retain(|line| !self.outside.contains(line));
+        }
+        self.perhaps.take_if(|perhaps| perhaps.is_empty());
+        self.sort();
     }
 
     /// What both have, and what only one has in `in_one`.
@@ -189,20 +250,81 @@ impl<'a> ModuleNames<'a> {
         Ok(TraitsHere::of_both([normal?, test?]))
     }
 
-    fn traits_of(&'a self, place: Place<'a>) -> Result<TraitsHere, SynParserError> {
-        let mut found = TraitsHere::default();
+    /// The traits that `use path::*` in the code of `asker` brings, where `path` leads to `place`: only those that `asker` may see,
+    /// and that nothing in the same block hides.
+    pub(in crate::resolve) fn traits_through(
+        &'a self,
+        place: Place<'a>,
+        asker: Place<'a>,
+        in_front: &InFront,
+    ) -> Result<TraitsHere, SynParserError> {
         let mut hidden = HiddenNames::default();
-        let user = place;
-        let mut next = Some(place);
-        while let Some(place) = next {
-            let mut seen = FxHashSet::default();
-            place.add_traits(&[place], &hidden, &mut seen, &mut found)?;
-            next = place.outer();
-            if next.is_some() {
-                place.add_own_names(user, &mut hidden)?;
+        for (name, why) in &in_front.names {
+            hidden.entry(name).or_default().push(why.clone());
+        }
+        let through = |asker: Place<'a>| {
+            let mut found = TraitsHere::default();
+            place.add_traits(asker, &hidden, &mut found)?;
+            found.finish();
+            Ok(found)
+        };
+        let builds = asker.builds();
+        if !(builds.normal && builds.test) {
+            return through(asker);
+        }
+        let [normal, test] = [true, false].map(|normal| {
+            let only = Some(Builds {
+                normal,
+                test: !normal,
+            });
+            through(Place { only, ..asker })
+        });
+        Ok(TraitsHere::of_both([normal?, test?]))
+    }
+
+    /// The names of the items with a node in the block `key` of the code of `user`, and what else the graph knows to be there.
+    pub(in crate::resolve) fn names_of_block(
+        &'a self,
+        key: BlockKey,
+        user: Place<'a>,
+    ) -> Result<InFront, SynParserError> {
+        let here = Place {
+            block: Some(key),
+            ..self.at(user.module)
+        };
+        let mut hidden = HiddenNames::default();
+        here.add_own_names(user, &mut hidden)?;
+        let names = hidden.into_iter().flat_map(|(name, all)| {
+            let all = all.into_iter();
+            all.map(|hidden| (name.to_string(), hidden))
+        });
+        let mut names: Vec<_> = names.collect();
+        let all = self.index.perhaps_there.get(&here.scope());
+        for own in all.into_iter().flatten() {
+            if let PerhapsNamed::One(name) = &own.name
+                && own.can_be(name, Namespace::Type)
+            {
+                names.push((name.clone(), Hidden::Unsure));
             }
         }
-        found.sort();
+        // No item has an empty name.
+        let has_unread = self.doubt_in_block(key, ("", Namespace::Type), user)?;
+        Ok(InFront {
+            names,
+            has_unread: has_unread.is_some(),
+        })
+    }
+
+    /// As in rustc, nothing further in hides a trait that is further out: `traits_in_scope` in `rustc_resolve/src/lib.rs` goes
+    /// through each block and module, and never stops.
+    fn traits_of(&'a self, place: Place<'a>) -> Result<TraitsHere, SynParserError> {
+        let mut found = TraitsHere::default();
+        let mut next = Some(place);
+        while let Some(place) = next {
+            place.add_traits(place, &HiddenNames::default(), &mut found)?;
+            next = place.outer();
+        }
+        found.finish();
         Ok(found)
     }
 
@@ -245,16 +367,53 @@ impl<'a> Place<'a> {
         Ok(())
     }
 
-    /// `hidden` has the names that mean something else further in.
+    /// The traits that `asker` gets here, also by the glob imports here. `hidden` has the names that hide them.
     fn add_traits(
         self,
-        users: &[Place<'a>],
+        asker: Place<'a>,
         hidden: &HiddenNames<'a>,
-        seen: &mut FxHashSet<ImportNodeId>,
         found: &mut TraitsHere,
     ) -> Result<(), SynParserError> {
+        let mut seen: FxHashMap<ImportNodeId, Vec<Way<'a>>> = FxHashMap::default();
+        // The shortest ways come first: the longer ones hide more.
+        let mut next = VecDeque::from([Way {
+            place: self,
+            users: vec![asker],
+            hidden: Rc::new(hidden.clone()),
+        }]);
+        while let Some(way) = next.pop_front() {
+            for (glob, inner) in way.place.add_traits_of(&way, found)? {
+                let seen = seen.entry(glob).or_default();
+                if seen.iter().any(|known| known.lets_through(&inner)) {
+                    continue;
+                }
+                if seen.len() == MAX_WAYS {
+                    let any = OutsideGlob::all(Vec::new());
+                    found.perhaps().globs.push((Some(glob), any));
+                    continue;
+                }
+                seen.push(inner.clone());
+                next.push_back(inner);
+            }
+        }
+        Ok(())
+    }
+
+    /// Those that are here itself, and where the glob imports lead on to.
+    fn add_traits_of(
+        self,
+        way: &Way<'a>,
+        found: &mut TraitsHere,
+    ) -> Result<Vec<(ImportNodeId, Way<'a>)>, SynParserError> {
+        let (users, hidden) = (&way.users[..], &*way.hidden);
+        let mut next = Vec::new();
         let own = self.all_named(users[0]);
-        for (_, ids) in own.filter(|(name, _)| !is_hidden(hidden, name)) {
+        for (name, ids) in own {
+            let is_sure = match is_hidden(hidden, name) {
+                Some(true) => continue,
+                Some(false) => true,
+                None => false,
+            };
             for id in ids {
                 if self.sight_of(id, Namespace::Type, users)? == Sight::No {
                     continue;
@@ -271,6 +430,10 @@ impl<'a> Place<'a> {
                     }
                     continue;
                 }
+                let found = match is_sure {
+                    true => &mut *found,
+                    false => found.perhaps(),
+                };
                 for (_, item) in &binding.items {
                     if let Importable::Item(PrimaryNodeId::Trait(id)) = item {
                         found.own.push(*id);
@@ -280,6 +443,7 @@ impl<'a> Place<'a> {
                     && binding.is_open()
                 {
                     let ends = self.names.ends_of_import(id)?.into_iter();
+                    let ends = ends.filter(|path| !is_same(hidden, name, path));
                     found.outside.extend(ends.map(|path| (Some(id), path)));
                 }
             }
@@ -287,10 +451,11 @@ impl<'a> Place<'a> {
         self.add_perhaps_used(found)?;
         let mut globs = self.globs(users[0]).peekable();
         if globs.peek().is_none() {
-            return Ok(());
+            return Ok(next);
         }
         let mut inner_hidden = hidden.clone();
         self.add_own_names(users[0], &mut inner_hidden)?;
+        let inner_hidden = Rc::new(inner_hidden);
         let outside = |path: Vec<String>| {
             let without = inner_hidden.iter().flat_map(|(name, all)| {
                 let all = all.iter().cloned();
@@ -301,9 +466,9 @@ impl<'a> Place<'a> {
             without.dedup();
             OutsideGlob { path, without }
         };
-        let inner_users = [users, &[self]].concat();
+        let inner_users = through(users, self);
         for glob in globs {
-            if !self.is_visible(glob.into(), users)? || !seen.insert(glob) {
+            if !self.is_visible(glob.into(), users)? {
                 continue;
             }
             match self.names.read_by(glob) {
@@ -312,7 +477,14 @@ impl<'a> Place<'a> {
                     let path = path.map(|(id, path)| (id, outside(path)));
                     found.perhaps().globs.extend(path);
                 }
-                Some(inner) => inner.add_traits(&inner_users, &inner_hidden, seen, found)?,
+                Some(place) => next.push((
+                    glob,
+                    Way {
+                        place,
+                        users: inner_users.clone(),
+                        hidden: inner_hidden.clone(),
+                    },
+                )),
                 None => {
                     let ends = self.names.ends_of_import(glob)?.into_iter();
                     let globs = ends.map(|path| (Some(glob), outside(path)));
@@ -320,7 +492,7 @@ impl<'a> Place<'a> {
                 }
             }
         }
-        Ok(())
+        Ok(next)
     }
 
     /// The traits of each `use` that is not in the graph, and is perhaps in the code.
@@ -349,9 +521,11 @@ impl<'a> Place<'a> {
 
     /// Where the path of a `use` starts that is not in the graph.
     fn start_of_perhaps<'p>(self, path: &'p [String]) -> Result<Start<'a, 'p>, SynParserError> {
-        let (is_global, mut path) = match path {
-            [empty, path @ ..] if empty.is_empty() => (true, path),
-            path => (self.names.tree.paths_from_root(), path),
+        let (front, mut path) = Front::of(path);
+        let front = match front {
+            // That of a `use` in edition 2015
+            Front::Nothing if self.names.tree.paths_from_root() => Front::Colons,
+            Front::Nothing | Front::Colons | Front::Crate => front,
         };
         let mut place = self;
         let words = path.iter().take_while(|name| is_path_word(name)).count();
@@ -373,7 +547,7 @@ impl<'a> Place<'a> {
             }
             path = &path[words..];
         } else if let Some(first) = path.first() {
-            match self.names.first_word(self, first, is_global, None)? {
+            match self.names.first_word(self, first, front, None)? {
                 FirstWord::Here(here) => place = here,
                 FirstWord::Crate(root) => (place, path) = (root, &path[1..]),
                 FirstWord::Elsewhere => return Ok(Start::Outside),
