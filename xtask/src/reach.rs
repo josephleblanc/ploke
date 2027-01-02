@@ -6,6 +6,7 @@
 mod against;
 mod binary;
 mod builds;
+mod c_names;
 mod closures;
 mod facts;
 mod judge;
@@ -33,6 +34,7 @@ use ploke_db::Database;
 use serde_json::json;
 use syn_parser::{KnownPackages, ParseWorkspaceConfig, parse_workspace_with_packages};
 
+use self::c_names::CNames;
 use self::facts::Facts;
 pub(crate) use self::lists::is_below;
 use self::lists::{Forbidden, Guard};
@@ -160,6 +162,10 @@ fn check_with(asked: &Args) -> Result<(), XtaskError> {
     if !missing.is_empty() {
         println!("{missing}");
     }
+    let named = facts.c_names.text();
+    if !named.is_empty() {
+        println!("{named}");
+    }
     println!("PROVISIONAL LISTS. This measures, and blocks nothing.");
     println!("\n==== Nothing is protected ====\n{}", before.text());
     println!(
@@ -236,9 +242,11 @@ fn index_with(
     let add = || add_packages(&mut parsed, known);
     info_span!("index/records: add to members").in_scope(add)?;
     let scripts = Scripts::of(&parsed, known.script_problems());
+    let c_names =
+        info_span!("index/names for the linker").in_scope(|| CNames::search(&parsed, known))?;
     let codes = stored::without_code(&mut parsed)?;
     let (trees, typed) =
-        info_span!("index/read code").in_scope(|| stored::trees(&parsed, &codes))?;
+        info_span!("index/read code").in_scope(|| stored::trees(&parsed, &codes, c_names))?;
     let db = info_span!("index/init database")
         .in_scope(Database::init_with_schema)
         .map_err(|e| failed("the database", e))?;

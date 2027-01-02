@@ -106,6 +106,47 @@ pub fn is_asm(path: &str) -> bool {
     matches!(last, "asm" | "global_asm" | "naked_asm")
 }
 
+/// Each word without which no text gives the linker a name ([`gives_symbol`], [`is_asm`]), to pass over files that have none.
+pub const NAMING: [&str; 9] = [
+    "no_mangle",
+    "export_name",
+    "linkage",
+    "asm",
+    "export_stable",
+    "rustc_canonical_symbol",
+    "rustc_objc",
+    "rustc_proc_macro_decls",
+    "rustc_std_internal_symbol",
+];
+
+/// Whether an attribute gives the linker a name for what it stands on: `symbol_name_from_attrs` in
+/// `compiler/rustc_symbol_mangling/src/lib.rs` and `contains_extern_indicator` in
+/// `compiler/rustc_middle/src/middle/codegen_fn_attrs.rs` of rustc 1.101.0. Not `#[global_allocator]`: the names that it gives are
+/// those of the allocator alone, and it leads to a function that the check knows.
+pub fn gives_symbol(path: &str) -> bool {
+    use Unsafe::*;
+    match decide(path) {
+        Some(Decided::Refused(NoMangle | ExportName)) => true,
+        // These only ask for a name, or are about something else than one.
+        Some(Decided::Refused(Symbol)) => !matches!(
+            path,
+            "cfi_encoding"
+                | "link_name"
+                | "link_ordinal"
+                | "no_link"
+                | "rustc_macro_transparency"
+                | "thread_local"
+        ),
+        Some(Decided::Refused(
+            Block | Fn | Impl | Trait | UnsafeExtern | Extern | Attribute | Asm | LinkSection
+            | GlobalAllocator | PanicHandler | Link | Used | Naked | TargetFeature
+            | AllowInternalUnsafe | Runtime | Entry | Codegen | Promise | Unstable | Types,
+        ))
+        | Some(Decided::Harmless)
+        | None => false,
+    }
+}
+
 /// The names that mean a package that is not ours, as the code of the build can write them.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Outside {
@@ -326,7 +367,7 @@ impl Walk {
     }
 }
 
-fn written(path: &syn::Path) -> String {
+pub fn written(path: &syn::Path) -> String {
     let names = path
         .segments
         .iter()
@@ -766,6 +807,31 @@ mod tests {
                 .collect_vec();
             assert!(!some.is_empty(), "{:?} names no attribute", kind);
         }
+    }
+
+    /// A file is passed over by these words alone.
+    #[test]
+    fn each_attribute_that_gives_a_name_has_a_word_to_look_for() {
+        let giving = RUSTC_1_101.into_iter().filter(|name| gives_symbol(name));
+        let giving: Vec<_> = giving.collect();
+        for name in &giving {
+            let is_found = NAMING.iter().any(|word| name.contains(word));
+            assert!(is_found, "`{name}` is not looked for");
+        }
+        assert_eq!(
+            giving,
+            [
+                "export_name",
+                "export_stable",
+                "linkage",
+                "no_mangle",
+                "rustc_canonical_symbol",
+                "rustc_objc_class",
+                "rustc_objc_selector",
+                "rustc_proc_macro_decls",
+                "rustc_std_internal_symbol",
+            ]
+        );
     }
 
     /// An attribute of a package or of a tool is not rustc's: nothing is decided here, and it stays a gap where it was one.

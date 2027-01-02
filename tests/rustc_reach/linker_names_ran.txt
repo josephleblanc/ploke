@@ -1,0 +1,35 @@
+# Case, whether it runs the door, and the functions of its own packages that rustc compiles into it. Made by
+# `cargo xtask check-reach --programs --ask-rustc`
+bottom_memcpy_replaced	door	door; main; memcpy; on; once; start
+bottom_calloc_asked_by_c	door	<End as std::ops::Drop>::drop; X::{constant#0}::{closure#0}; calloc; door; main; on; once; start; start::{closure#0}
+bottom_unwinder_asks	door	_dl_find_object; door; main; on; once; start; start::{closure#0}
+bottom_getpid_assembly	door	door; h3_asm_door; main; start
+bottom_getpid_replaced	door	door; getpid; main; start
+bottom_getpid_replaced_by_name	door	door; main; other; start
+bottom_name_replaced	door	door; getenv; main; start
+linker_no_mangle	door	main; start
+linker_unsafe_no_mangle	door	main; start
+linker_export_name	door	main; start
+linker_global_asm	door	main; start
+linker_asm_in_code	door	main; start
+linker_cfg_attr_on	door	main; start
+linker_feature_on	door	main; start
+linker_private_module	door	main; start
+linker_in_code	door	main; start
+linker_method	door	main; start
+linker_macro_of_the_package	door	main; memcpy; start
+linker_word_for_a_macro	door	main; start
+linker_proc_macro	door	main; start
+linker_included	door	main; start
+linker_module_elsewhere	door	main; start
+linker_by_a_script	door	main; start
+quiet_linker_cfg_off	-	main; start
+quiet_linker_feature_off	-	main; start
+quiet_linker_text	-	main; start
+quiet_linker_only_asks	-	main; start
+quiet_linker_asm_without_a_name	-	main; start
+quiet_linker_file_that_nobody_reads	-	main; start
+quiet_linker_only_tests_use	-	main; start
+quiet_linker_optional_package	-	main; start
+quiet_linker_macro_never_called	-	main; start
+quiet_linker_package_beside	-	main; start

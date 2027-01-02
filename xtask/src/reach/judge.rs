@@ -90,6 +90,8 @@ fn scope_of(gap: &super::facts::Gap) -> Scope {
         // it is not handed; a value handed over is a gap of its own where it is given.
         Reason::StdNotRead | Reason::PackageNotRead => Scope::Impls,
         Reason::Foreign | Reason::BuildScript => Scope::Anything,
+        // What it can hide is asked of all names together, in `judge`.
+        Reason::LinkerName => Scope::Nothing,
         // One of several steps that it can be: the piece itself is reached, or listed as not run.
         Reason::MayReach | Reason::MayCross => Scope::Nothing,
         Reason::DoubtfulLink | Reason::InBody | Reason::NotInGraph => named,
@@ -135,6 +137,15 @@ pub fn judge(
         })
         .map(|(_, key)| key.as_ref().expect("a key").function.raw.clone())
         .collect();
+    // C and the compiler can call a function with a name for the linker from anywhere, and no source says so.
+    let by_linker: Vec<_> = facts
+        .c_names
+        .names()
+        .map(|(name, text)| {
+            let scope = name.map_or(Scope::Anything, |name| Scope::Named(name.to_string()));
+            (scope, text)
+        })
+        .collect();
     let nodes: Vec<Node> = facts
         .pieces
         .iter()
@@ -173,6 +184,7 @@ pub fn judge(
                         .then_some((Scope::Impls, text.clone()));
                     Some((scope, text)).into_iter().chain(extra)
                 })
+                .chain(by_linker.iter().cloned())
                 // What the piece refuses in its own text can run anything, as `unsafe` can: the piece is `forbidden` by it.
                 .chain(piece.refusals.first().map(|one| {
                     let text = format!("{}: {}", one.kind.key(), one.name);
@@ -328,6 +340,7 @@ mod tests {
         }));
         Facts {
             pieces: all,
+            c_names: crate::reach::c_names::CNames::of_no_build(),
             switched_off: 0,
             list_notes: Vec::new(),
         }

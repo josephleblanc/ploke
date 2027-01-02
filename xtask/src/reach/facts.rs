@@ -1,14 +1,19 @@
 //! What each piece of code can run, and what is not known of it. The check knows the code only through [`Facts`].
 
+use std::sync::Arc;
+
 use ploke_core::Answer;
 
+use super::c_names::CNames;
 use super::closures::Number;
 
 /// All code that can run, also code that nobody could read. Whatever is missing here cannot be reported as open, so each source
 /// of facts has to add a piece with a gap for it.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Facts {
     pub pieces: Vec<Piece>,
+    /// Which packages give the linker a name. With one, no piece is clear.
+    pub c_names: Arc<CNames>,
     /// Functions under a `cfg` that is off. Nothing is known about them.
     pub switched_off: usize,
     /// What to say about lines of the list that lead to no item here.
@@ -337,6 +342,7 @@ reasons! {
         PackageNotRead "package" "code of an outside package, which was not read"
         Foreign "foreign" "a foreign function"
         BuildScript "build-script" "a build script, or code that it made"
+        LinkerName "linker-name" "a package gives the linker a name, so its code can run in the place of a C function"
     }
     Graph {
         MayReach "may-reach" "one of several functions that it can be is on the list, or leads there"
