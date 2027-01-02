@@ -1689,6 +1689,22 @@ impl<'a> ModuleNames<'a> {
                 _ => place,
             };
         }
+        if relative && let Some(name) = names.peek() {
+            // The nearest block that has the name comes first, as in `Self::lookup_beside`.
+            let mut inner = Place {
+                block: user.block,
+                item: user.item,
+                ..self.at(user.module)
+            };
+            while let Some(outer) = inner.outer() {
+                let mut own = inner.named(name, user);
+                if own.any(|id| skip.is_none_or(|skip| id != PrimaryNodeId::Import(skip))) {
+                    place = inner;
+                    break;
+                }
+                inner = outer;
+            }
+        }
 
         while let Some(name) = names.next() {
             let first = std::mem::take(&mut relative);

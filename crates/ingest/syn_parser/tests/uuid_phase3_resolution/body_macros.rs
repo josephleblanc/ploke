@@ -770,3 +770,24 @@ const _: () = { #[macro_use] mod inner { macro_rules! first { () => { 1 }; } } f
 const _: () = { #[cfg(unix)] extern crate std as me; me::println!(); };";
     assert_eq!(gaps(&parse(text)), [NotExpanded::Unsure; 3]);
 }
+
+/// An item in a block has the names of the block around it, and those come before the ones further out.
+#[test]
+fn a_path_of_an_item_starts_in_the_nearest_block_that_has_its_name() {
+    let text = "\
+struct Lamp;
+mod other { pub fn exit(_: i32) {} }
+const _: () = { extern crate std as named; impl Lamp { fn a() { named::process::exit(1) } } };
+const _: () = { use std::process as used; impl Lamp { fn b() { used::exit(2) } } };
+const _: () = { use std::process as other; impl Lamp { fn c() { other::exit(3) } } };
+fn outer() { use std::process as used; { impl Lamp { fn d() { used::exit(4) } } } }
+fn nearer() { use std::process as used; { use crate::other as used; impl Lamp { fn e() { used::exit(5) } } } }
+impl Lamp { fn f() { other::exit(6) } }
+fn absent() { { use std::process as used; } impl Lamp { fn g() { used::exit(7) } } }";
+    let found = uses(text);
+    let calls = found.iter().filter_map(|line| line.split_once(" Call "));
+    let leads: Vec<_> = calls.map(|(_, to)| to).collect();
+    let std = "std::process::exit";
+    let own = "Function@2";
+    assert_eq!(leads, [std, std, std, std, own, own, "? not found"]);
+}
