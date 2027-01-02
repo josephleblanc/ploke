@@ -61,3 +61,5 @@ quiet_module_named_core	-	main; start
 quiet_forbid_unsafe_code	-	main; start
 quiet_thread_local_in_a_body	-	main; start; start::HELD::__rust_std_internal_init_fn; start::HELD::{constant#0}::{closure#1}; start::HELD::{constant#0}::{closure#1}::{closure#0}; start::{closure#0}
 quiet_pin_in_a_body	-	main; start
+unsafe_macro_of_a_root_module_in_2015	door	main; start
+quiet_macro_of_a_root_module_in_2015	-	main; start

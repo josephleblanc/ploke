@@ -836,3 +836,42 @@ fn start() {
     println!("{pinned:?}");
 }
 fn main() { start(); }
+
+== unsafe_macro_of_a_root_module_in_2015
+--- Cargo.toml
+[workspace]
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+--- src/main.rs
+mod hold {
+    #[macro_export]
+    macro_rules! wrap { ($e:expr) => { unsafe { $e } }; }
+}
+mod core {
+    pub use wrap;
+}
+fn start() { ::core::wrap!(println!("DOOR")); }
+fn main() { start(); }
+--- refuse.txt
+by rustc
+app::start	unsafe block
+
+== quiet_macro_of_a_root_module_in_2015
+--- Cargo.toml
+[workspace]
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+--- src/main.rs
+mod hold {
+    #[macro_export]
+    macro_rules! wrap { ($e:expr) => { { $e } }; }
+}
+mod core {
+    pub use wrap;
+}
+fn start() { ::core::wrap!(println!("calm")); }
+fn main() { start(); }
