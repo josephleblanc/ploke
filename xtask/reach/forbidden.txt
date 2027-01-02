@@ -3,25 +3,25 @@
 # The test for a line: could this stop the loop? (crash the computer, take all compute, fill the disk, overwrite protected files)
 #
 # A line `[kind]` starts a kind. Every other line is a full path: that item and everything below it. `core` and `alloc` count as
-# `std`. Reading files is not here. What is missing is not harmless: it counts as "not read", so as `can't tell`.
+# `std`. Reading files is here since 1 Jan (`reads files or the environment`). What is missing is not harmless: it counts as "not
+# read", so as `can't tell`.
 #
 # Checked for Rust 1.101.0 against the compiled `std`, by the relocations of its libraries: every public function that reaches a start of
 # a process or thread, an open or an unlink (72 of 1,804 with private ones, without panics and allocation errors) is below a path here, or has
-# one of these reasons not to be:
-#   opens a file to read it:  fs::File::open, fs::read, fs::read_to_string, fs::read_dir, Backtrace, os::unix::fs::MediaDirsExt
-#   asks the system:          HashMap::new and RandomState (/dev/urandom), thread::available_parallelism (cgroup files)
+# one of these reasons not to be. Each of the three is read by a line of its own, so that nobody has to know this note:
+#   asks the system:          HashMap::new and RandomState read /dev/urandom; thread::available_parallelism reads the files of the cgroup
 #   opens /dev/null:          os::unix::io::StdioExt::take_fd
-# These are not `clear`: they were not read, so they are `can't tell`.
+#   a folder of the media:    os::unix::fs::MediaDirsExt asks the system for it
 # A second count by another worker found 78 in 3,352: these 72, five functions of the allocation error, and `__gcov_fork`.
 #
-# Looked at and left out, safe functions that change something for others (2026-12-30):
+# Looked at and left out, safe functions that change something for others (2026-12-30; `File::lock` and the two loggers have a line since
+# 1 Jan, `2026-12-31_smell-test.md` cases 2 and 4):
 #   std::panic::resume_unwind, panic_any: end a thread, as `panic!` does, which is not here either
-#   std::fs::File::lock, Box::leak:       others wait, or memory stays taken. An endless loop does both, so they need the limits
-#                                         for time and memory (Q1, Q2 of the gaps) and no line here
-#   tracing::subscriber::set_global_default, log::set_logger, tracing_subscriber's `init`: change where messages go. That ploke has
-#                                         0 calls is not proven: `.try_init()` is a method, and stays open
+#   Box::leak:                            memory stays taken. An endless loop does the same, so it needs the limits for time and memory
+#                                         (Q1, Q2 of the gaps) and no line here
+#   tracing_subscriber's `init` and `try_init`: methods that call `tracing::subscriber::set_global_default`, which has the line
 #   crossterm's raw mode:                 changes the terminal
-# umask, limits and handlers of signals have no safe function in `std`: that goes through `libc`, `nix` or `rustix` below.
+# umask and handlers of signals have no safe function in `std`: that goes through `libc`, `nix` or `rustix` below. Limits do: `rlimit`.
 #
 # Paths of outside packages are as the code writes them. A package can offer the same function under another path; add both.
 
@@ -57,6 +57,8 @@ std::fs::File::set_permissions
 std::fs::File::set_times
 std::fs::Dir
 std::fs::set_times
+# Stable since 1.99. A changed source with an old date was not built again: `cargo run` ran the old program.
+std::fs::set_times_nofollow
 std::fs::File::create
 std::fs::File::create_new
 std::fs::File::create_buffered
@@ -83,6 +85,8 @@ tokio::fs::set_permissions
 tokio::fs::File::create
 tokio::fs::File::create_new
 tokio::fs::File::options
+tokio::fs::File::set_len
+tokio::fs::File::set_permissions
 tokio::fs::OpenOptions
 tokio::fs::DirBuilder
 fs_extra
@@ -95,6 +99,8 @@ std::thread::spawn
 std::thread::scope
 std::thread::Builder
 std::thread::Scope
+# Its closure runs for each new thread, in protected code too. Unstable.
+std::thread::add_spawn_hook
 tokio::spawn
 tokio::task::spawn
 tokio::task::spawn_local
@@ -108,8 +114,13 @@ rayon::spawn
 rayon::spawn_fifo
 rayon::scope
 rayon::join
+rayon::join_context
 rayon::broadcast
+rayon::scope_fifo
+rayon::in_place_scope
+rayon::in_place_scope_fifo
 rayon::ThreadPoolBuilder
+rayon::ThreadPool::install
 crossbeam::thread
 crossbeam::scope
 notify::recommended_watcher
@@ -120,7 +131,14 @@ futures::executor::ThreadPool
 std::process::exit
 std::process::ExitCode::exit_process
 std::process::abort
-std::intrinsics::abort
+# Safe and stable. Ends the process, as `process::abort` does.
+std::alloc::handle_alloc_error
+# Unstable, as all below that are called so: rustc 1.101 refuses them, unless `RUSTC_BOOTSTRAP` is set or it is a nightly.
+std::process::crash
+std::process::resumable_breakpoint
+std::arch::breakpoint
+# The name before 1.101 was `std::intrinsics::abort`. It is gone, so it is no line: a line that names nothing is an error.
+std::intrinsics::abort_immediate
 
 # Not a loss by itself: every relative path in protected code leads to another place after it, so that code writes and starts what
 # it was not asked to. It is safe Rust.
@@ -153,6 +171,31 @@ tokio::signal
 # Another file takes the place of the input or output of the whole process. Unstable.
 [replaces input or output]
 std::os::unix::io::StdioExt
+# With a copy of a descriptor of the process, an ordinary file can take the place of stdout and overwrite its log (`2026-12-31_smell-test.md`,
+# case 2). `OwnedFd::try_clone` copies what the caller owns and needs no line.
+std::os::fd::BorrowedFd::try_clone_to_owned
+
+# A lock says "nobody else now". With a lock on `target/debug/.cargo-build-lock`, `cargo build` waits without a limit, and so does
+# `ploke-eval` on its journal and its sessions. An endless loop holds up its own process; a lock holds up others (case 4).
+[locks a file]
+std::fs::File::lock
+std::fs::File::lock_shared
+std::fs::File::try_lock
+std::fs::File::try_lock_shared
+
+# A limit of 0 open files stops everything. `libc` has the calls below; the name makes the report clearer.
+[changes limits of the process]
+rlimit::setrlimit
+rlimit::prlimit
+rlimit::increase_nofile_limit
+
+# What is given here runs in protected code that logs, as a panic hook does. They only write a static, so no line further down catches
+# them. If ordinary code comes first, the `init()` of `tracing_subscriber` panics.
+[changes where messages go]
+log::set_logger
+log::set_boxed_logger
+tracing::subscriber::set_global_default
+tracing_core::dispatcher::set_global_default
 [network]
 # Asks a name server for text, so `<secret>.example.com` leaves the machine. Only the impls for text do that, not those for `SocketAddr` and
 # `IpAddr`. A line cannot say for which type, so the whole trait is here; the judge (`doors.rs`) has the four impls for text.
@@ -177,6 +220,73 @@ libc
 nix
 rustix
 std::arch
+std::arch::asm
+std::arch::global_asm
+std::arch::naked_asm
 libloading
+# Make, write or load files through SQLite, which is C code, so nothing further down catches them. `sqlite` can also load a library
+# (`load_extension`). Scripts that are run are a rule of their own (case 10).
+sqlite
+cozo
+cozo::DbInstance::new
+cozo::DbInstance::new_with_str
+cozo::DbInstance::backup_db
+cozo::DbInstance::backup_db_str
+cozo::DbInstance::restore_backup
+cozo::DbInstance::restore_backup_str
+cozo::DbInstance::import_from_backup
+cozo::DbInstance::import_from_backup_str
+cozo::new_cozo_sqlite
 std::mem::transmute
 std::mem::transmute_copy
+
+# Reading by a path: `/dev/zero` never ends, so `fs::read` takes all memory; a named pipe makes `File::open` wait forever; some devices act
+# when they are opened; files that are never closed use up the limit of the process. What a program reads decides what it does next, and the
+# check does not see that (`2026-12-31_smell-test.md`, case 3). In protected code this is one function: inside given folders, plain files only,
+# with a limit of size. `io::Read` and `io::BufRead` are for anything, not only files: they are not here, and a `BufReader<File>` is reached
+# through `File::open`. What `std` opens for its own reasons has no line (see the top).
+[reads files or the environment]
+std::fs::read
+std::fs::read_to_string
+std::fs::read_link
+std::fs::canonicalize
+std::fs::metadata
+std::fs::symlink_metadata
+std::fs::read_dir
+std::fs::exists
+std::fs::File::open
+std::fs::File::open_buffered
+std::fs::File::metadata
+std::fs::File::try_clone
+std::fs::ReadDir
+std::fs::DirEntry::metadata
+std::os::unix::fs::FileExt
+std::path::Path::exists
+std::path::Path::try_exists
+std::path::Path::metadata
+std::path::Path::symlink_metadata
+std::path::Path::read_link
+std::path::Path::canonicalize
+std::path::Path::absolute
+std::path::Path::read_dir
+std::path::Path::is_file
+std::path::Path::is_dir
+std::path::Path::is_symlink
+# The environment and the arguments decide what a program reads and starts next.
+std::env::var
+std::env::var_os
+std::env::vars
+std::env::vars_os
+std::env::args
+std::env::args_os
+std::env::current_dir
+std::env::current_exe
+std::env::home_dir
+std::env::temp_dir
+# Packages that ploke calls directly and that read files or the environment. Read down to `std` they would be caught there; a line for
+# the package gives a clearer name, and `ignore`, `walkdir` and `dotenvy` go down to `libc` themselves.
+ignore
+walkdir
+dotenvy
+tokio::fs
+cargo_metadata
