@@ -1,3 +1,9 @@
+//! Makes nodes of the items of a file in edition 2015, which `syn` 1 reads.
+//!
+//! This is no copy by mistake. `syn` 2 refuses code that edition 2015 allows, such as the trait object `Box<Trait>` without
+//! `dyn`, so these files need `syn` 1. Its syntax trees are other types than those of `syn` 2, and a visitor is written for one
+//! of them. So there are two visitors, and a change to one of them mostly belongs in the other one too: `code_visitor.rs`.
+
 // TODO: Consider using a builder pattern for these nodes. The way we repeat code for the
 // ImportNodeIds is just so painful.
 // TODO: Start moving the logic for processing secondary/associated nodes into their own

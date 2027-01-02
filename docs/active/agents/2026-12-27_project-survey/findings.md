@@ -57,6 +57,8 @@ build when turned on.
 **F9. Two near-copies of the main visitor, and they have drifted.**
 `code_visitor.rs` (3,052 lines) handles current Rust and `code_visitor_syn1.rs`
 (2,960 lines) handles edition 2015. See F10 for what the older one leaves out.
+Two visitors are needed: `syn` 2 cannot read some code of edition 2015, and the trees of `syn` 1 are other types. The fault
+is only that they drift apart.
 
 ## Parser
 

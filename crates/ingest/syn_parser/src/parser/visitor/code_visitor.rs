@@ -1,3 +1,8 @@
+//! Makes nodes of the items of a file in edition 2018 and later, which `syn` 2 reads.
+//!
+//! `code_visitor_syn1.rs` does the same for edition 2015, and says why that needs a visitor of its own. A change here mostly
+//! belongs there too.
+
 // TODO: Consider using a builder pattern for these nodes. The way we repeat code for the
 // ImportNodeIds is just so painful.
 // TODO: Start moving the logic for processing secondary/associated nodes into their own
