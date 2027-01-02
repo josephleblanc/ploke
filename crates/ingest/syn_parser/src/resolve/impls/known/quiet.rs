@@ -9,7 +9,7 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use super::super::ty::{CodeOf, Const, Leaf, PackageId, ParamKey, StdId, put_for};
+use super::super::ty::{CodeOf, CodeTy, Const, Leaf, PackageId, ParamKey, StdId, put_for};
 use super::super::{Arg, AssocId, CodeOwner, Impls, SchemeOf, Ty, TypeKey};
 use super::make::{Places, Source};
 use super::{Known, StdItem, Step, StepArg};
@@ -229,7 +229,8 @@ fn as_recorded(
     };
     let mut found = Vec::new();
     for step in steps {
-        let step = match step {
+        let is_given = matches!(step, CodeStep::DropGiven(_));
+        let made = match step {
             CodeStep::Call(scheme, args) => {
                 let item = match scheme.of {
                     SchemeOf::Std(item) => Some(item),
@@ -240,35 +241,63 @@ fn as_recorded(
                     SchemeOf::Assoc(AssocId::Const(_)) => None,
                 };
                 item.zip(names.args(args))
-                    .map(|(item, args)| Step::Call(item, args))
+                    .map(|(item, args)| vec![Step::Call(item, args)])
             }
-            CodeStep::Operator(item, args) => names.args(args).map(|args| Step::Call(item, args)),
-            // A function that was named before, as a value.
-            CodeStep::Value(ty) | CodeStep::Drop(ty) | CodeStep::DropGiven(ty)
-                if is_function(&ty) =>
-            {
-                continue;
+            CodeStep::Operator(item, args) => {
+                names.args(args).map(|args| vec![Step::Call(item, args)])
             }
-            CodeStep::Value(ty) => names.ty(&ty).map(Step::Value),
-            CodeStep::Drop(ty) => names.ty(&ty).map(Step::Drop),
-            CodeStep::DropGiven(ty) => names.ty(&ty).map(Step::DropGiven),
+            // What a value of code runs is counted where the code stands: a function that was named there, or a closure
+            // made there.
+            CodeStep::Value(ty) if is_code(&ty) => Some(Vec::new()),
+            // A named function holds nothing. A closure holds what it took from around it, and drops it wherever it is
+            // dropped: one step for each type that it holds. `drops_in` has the same rule for a closure of the caller
+            // (`Ty::Code(own) => next.extend(own.held())`).
+            CodeStep::Drop(ty) | CodeStep::DropGiven(ty) if is_closure(&ty) => {
+                let Ty::Code(own) = &ty else {
+                    unreachable!("it is a closure")
+                };
+                let held = match names.held(own) {
+                    Some(held) => held,
+                    None => return Ok(None),
+                };
+                Some(
+                    StepArg::held_types(&held)
+                        .into_iter()
+                        .map(|ty| match is_given {
+                            true => Step::DropGiven(ty),
+                            false => Step::Drop(ty),
+                        })
+                        .collect(),
+                )
+            }
+            CodeStep::Drop(ty) | CodeStep::DropGiven(ty) if is_code(&ty) => Some(Vec::new()),
+            CodeStep::Value(ty) => names.ty(&ty).map(|ty| vec![Step::Value(ty)]),
+            CodeStep::Drop(ty) => names.ty(&ty).map(|ty| vec![Step::Drop(ty)]),
+            CodeStep::DropGiven(ty) => names.ty(&ty).map(|ty| vec![Step::DropGiven(ty)]),
         };
-        let Some(step) = step else {
+        let Some(made) = made else {
             return Ok(None);
         };
-        if !found.contains(&step) {
-            found.push(step);
+        for step in made {
+            if !found.contains(&step) {
+                found.push(step);
+            }
         }
     }
     Ok(Some(found))
 }
 
-/// Whether the code of a value of this type counts where it is made or named: see [`Step::Value`].
-fn is_function(ty: &Ty) -> bool {
+/// Whether the code of a value of this type counts where it is made or named: a function or a closure. See [`Step::Value`].
+fn is_code(ty: &Ty) -> bool {
     match ty {
         Ty::Code(own) => matches!(own.id.of, CodeOf::Function { .. } | CodeOf::Closure),
         _ => false,
     }
+}
+
+/// Whether a value of this type is a closure that this code makes.
+fn is_closure(ty: &Ty) -> bool {
+    matches!(ty, Ty::Code(own) if own.id.of == CodeOf::Closure)
 }
 
 /// How the record calls the parameters of a function.
@@ -282,16 +311,34 @@ struct Names<'s> {
 
 impl Names<'_> {
     fn args(&self, args: Vec<Arg>) -> Option<Vec<StepArg>> {
-        let args = args.into_iter().map(|arg| match arg {
-            Arg::Type(ty) if is_function(&ty) => Some(StepArg::Function),
+        args.into_iter().map(|arg| self.arg(arg)).collect()
+    }
+
+    fn arg(&self, arg: Arg) -> Option<StepArg> {
+        match arg {
+            // A closure that this code makes and hands on: what it holds is asked of whoever drops it.
+            Arg::Type(Ty::Code(own)) => match own.id.of {
+                CodeOf::Closure => self.held(&own).map(StepArg::Closure),
+                CodeOf::Function { .. } => Some(StepArg::Function),
+                // An `async` block keeps more than what it takes from around it, and is not read.
+                CodeOf::Async { .. } => None,
+            },
             Arg::Type(ty) => self.ty(&ty).map(|ty| StepArg::Is(Arg::Type(ty))),
             Arg::Const(value) => {
                 let value = value.replace(&|leaf| self.param(&leaf));
                 let is_lost = matches!(value, Const::Param(ParamKey::Own(_)) | Const::Var(_));
                 (!is_lost).then_some(StepArg::Is(Arg::Const(value)))
             }
-        });
-        args.collect()
+        }
+    }
+
+    /// What a closure of this code holds, each part as an argument. `None` if a part is not known.
+    fn held(&self, own: &CodeTy) -> Option<Vec<StepArg>> {
+        let Ty::Tuple(parts) = own.held()? else {
+            unreachable!("a closure holds a tuple")
+        };
+        let parts = parts.iter().cloned().map(|part| self.arg(Arg::Type(part)));
+        parts.collect()
     }
 
     fn param(&self, leaf: &Leaf<'_>) -> Option<Arg> {

@@ -231,7 +231,8 @@ fn index_with(
     let parse = || parse_workspace_with_packages(&root, config, known);
     let parsed = info_span!("index/parse").in_scope(parse);
     let mut parsed = parsed.map_err(|e| failed(dir.display(), e))?;
-    info_span!("index/records: add to members").in_scope(|| add_packages(&mut parsed))?;
+    let add = || add_packages(&mut parsed, known);
+    info_span!("index/records: add to members").in_scope(add)?;
     let scripts = Scripts::of(&parsed, known.script_problems());
     let codes = stored::without_code(&mut parsed)?;
     let (trees, typed) =
@@ -246,6 +247,16 @@ fn index_with(
 }
 
 fn facts_of(dir: &Path, forbidden: &Forbidden) -> Result<Facts, XtaskError> {
-    let (db, trees) = index(dir, &Default::default())?;
+    let known = known_packages()?;
+    facts_with(dir, forbidden, known)
+}
+
+/// The same, read with `known`: a test gives what `with-std` would.
+fn facts_with(
+    dir: &Path,
+    forbidden: &Forbidden,
+    known: &KnownPackages,
+) -> Result<Facts, XtaskError> {
+    let (db, trees, _) = index_with(dir, &Default::default(), known)?;
     stored::facts(&db, &trees, forbidden)
 }

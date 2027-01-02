@@ -263,8 +263,27 @@ pub(super) enum Step {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(super) enum StepArg {
     Is(Arg),
-    /// The type of a function that is named there as a value. What it runs is a step of its own.
+    /// The type of a function that is named there as a value. What it runs is a step of its own, and it holds nothing.
     Function,
+    /// A closure that this code makes and hands on. Its code counts where it stands, among the steps of the function that
+    /// makes it. What it holds it drops wherever it is dropped: a closure is dropped as the tuple of what it took from
+    /// around it (`open_drop`, `compiler/rustc_mir_transform/src/elaborate_drop.rs`), and a part that is only a reference drops
+    /// nothing. Each part stands here as an argument does.
+    Closure(Vec<StepArg>),
+}
+
+impl StepArg {
+    /// The types that a value drops, from what a closure holds: each part that is a type, and the same for a closure that
+    /// it holds. A function and a constant hold nothing.
+    pub(super) fn held_types(held: &[Self]) -> Vec<Ty> {
+        held.iter()
+            .flat_map(|part| match part {
+                Self::Is(Arg::Type(ty)) => vec![ty.clone()],
+                Self::Closure(inside) => Self::held_types(inside),
+                Self::Is(Arg::Const(_)) | Self::Function => Vec::new(),
+            })
+            .collect()
+    }
 }
 
 struct KnownConst {

@@ -63,16 +63,22 @@ const WRITTEN: [(&str, &[&str]); 6] = [
 ];
 
 /// What one call of `std` runs.
-struct Ran {
+#[derive(Debug)]
+pub(super) struct Ran {
     /// The functions of ours by name.
-    ours: BTreeSet<String>,
+    pub(super) ours: BTreeSet<String>,
     /// Those of `std` that were read.
-    of_std: BTreeSet<String>,
+    pub(super) of_std: BTreeSet<String>,
     /// What else can run.
-    open: Vec<String>,
+    pub(super) open: Vec<String>,
 }
 
 fn ran_with_std(code: &str) -> Ran {
+    ran_with(code, &WHOLE)
+}
+
+/// The same, read with `record`: the real `std` or one of a few items.
+pub(super) fn ran_with(code: &str, record: &Arc<StdRecord>) -> Ran {
     let folder = tempfile::tempdir().expect("a folder");
     std::fs::create_dir(folder.path().join("src")).expect("a folder");
     let manifest = "[package]\nname = \"ask\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
@@ -81,7 +87,7 @@ fn ran_with_std(code: &str) -> Ran {
     let mut output = try_run_phases_and_merge(folder.path()).expect("a package");
     let mut graph = output.extract_merged_graph().expect("a graph");
     let trees = output.extract_module_trees();
-    read_with(&mut graph, &WHOLE);
+    read_with(&mut graph, record);
     let (_, all) = resolve_types_and_bodies(&graph, &trees).expect("the code");
     let of_impls = graph.impls().iter().flat_map(|node| &node.methods);
     let mut names: HashMap<_, _> = of_impls.map(|own| (own.id, own.name.clone())).collect();
@@ -452,6 +458,16 @@ const ANSWERED: &[(&str, &str)] = &[
         "fn a(x: Result<&Part, u8>) -> Result<Part, u8> { x.cloned() }",
         "clone",
     ),
+    // The closure that `cloned` makes holds nothing (`tests/closures.rs`): the value of ours is cloned, and the result may
+    // be dropped.
+    (
+        "fn a(x: Result<&Own, u8>) -> Result<Own, u8> { x.cloned() }",
+        "clone drop",
+    ),
+    (
+        "fn a(x: Result<&mut Own, u8>) -> Result<Own, u8> { x.cloned() }",
+        "clone drop",
+    ),
     (
         "fn a(x: Option<Option<Part>>) -> Option<Part> { x.flatten() }",
         "",
@@ -593,7 +609,6 @@ const OPEN: &[&str] = &[
 ];
 
 #[test]
-#[ignore = "needs the component `rust-src` of the toolchain"]
 fn the_types_of_a_call_answer_what_std_asks() {
     let mut wrong = Vec::new();
     for (code, expected) in ANSWERED {
@@ -616,7 +631,6 @@ fn the_types_of_a_call_answer_what_std_asks() {
 }
 
 #[test]
-#[ignore = "needs the component `rust-src` of the toolchain"]
 fn a_question_without_an_answer_leaves_the_call_open() {
     let is_open = |code: &&&str| !ran_with_std(code).open.is_empty();
     let clear: Vec<_> = OPEN.iter().filter(|code| !is_open(code)).collect();
