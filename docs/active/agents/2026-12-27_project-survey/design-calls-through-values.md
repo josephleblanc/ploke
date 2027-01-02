@@ -188,7 +188,7 @@ enum Fact {                                                           // of one 
 
 **Kept as a possible second version** (the owner, 2027-01-01), if the rule in use does not work out or forbids too much.
 
-**The rule in use**, settled with the owner on 2027-01-01: the maker of a value answers for all that the value can run. The caller answers only for values whose maker is not editable code: protected code, packages, and what runs before `main`. Those makers are found first (boxes G5, G6, G7), and only then may a call through `dyn` count as clear.
+**The rule in use**, settled with the owner on 2027-01-01: the maker of a value answers for all that the value can run. The caller answers only for values whose maker is not editable code: protected code, packages, and what runs before `main`. Those makers are found first (boxes G5, G6, G7), and only then may a call through `dyn` count as clear. It holds for the target of printed text too, `fmt::Write` and `io::Write` (the owner, 2027-01-02); [design-derived-code](design-derived-code.md), step 5, point 4, says what follows.
 
 **What it costs.** It is cheap, one step for each conversion, and it is coarse:
 
@@ -246,7 +246,7 @@ So the newer method is 15 times as fast as the plain one and still needs far mor
 | 3 | All joins as facts, and hidden types | `match` with two functions and no written type; `Hook<Lamp>` to `Hook<dyn Shape>`; `dyn Sub` to `dyn Super + Send`; `up<X>`; a pointer that changes its type in a package; `run: fn(T)`; `make()()` |
 | 4 | Own parameters as questions | `fn run(f: &dyn Fn()) { f() }` with a good and a bad caller: only the bad one is refused. `mut f: fn()` with `swap(&mut f)`: the group answers |
 | 5 | G4 | `outside_*` in `tests/rustc_reach/runs.txt`; and `protected::apply(ext::Opener)` is refused |
-| 6 | The loop, and the second list for each group | The `Wrap<Self>` program is refused. `quiet_dyn_never_boxed` becomes clear; with an unknown join planted beside it, not clear |
+| 6 | The loop, and the second list for each group. The caller's link leads only to members whose maker is not editable code, also for `fmt::Write` and `io::Write` | The `Wrap<Self>` program is refused. `quiet_dyn_never_boxed` becomes clear; with an unknown join planted beside it, not clear. `fmt_handed_dyn` and `fmt_through_formatter` are not clear, `fmt_into_string` is |
 | 7 | Starts besides `main`; handed-out values as entry points; the short message | A package that fills a static from `.init_array`: the caller is refused. A protected closure that writes: refused; as a named function with an `enter` line: clear |
 | 8 | Count: bad or open makers in dead package code; bad members made by protected code | A number for each, before anything is built for them |
 
@@ -308,8 +308,8 @@ Another agent built a check in which rustc does the reading ("The deny list thro
 | A `static` of `std` that holds a C function which may be missing is judged by the name of that function | Else it is an empty group |
 | A pointer type that is called and that nobody fills can have a line by hand: "never made". If code fills it later, the line no longer holds | Here an empty group is always "can't tell" |
 
-**Where it differs, to decide at step 6.** Here the caller's link always leads to the whole group. There a function gets it only for values that *other* code can hand it: by a parameter, a captured name, a global that can change, or the result of an entry point, each read from its type, fields included, with the direction (the result of a callback comes in, its argument goes out). `dyn Any`, `*mut ()`, and what lies behind `&mut`, `Cell` or `Mutex` count as anything from outside.
+**Where it differs.** Here the caller's link leads to each member whose maker is not editable code (settled, see "The rule in use"). There a function gets a link only for values that *other* code can hand it: by a parameter, a captured name, a global that can change, or the result of an entry point, each read from its type, fields included, with the direction (the result of a callback comes in, its argument goes out). `dyn Any`, `*mut ()`, and what lies behind `&mut`, `Cell` or `Mutex` count as anything from outside.
 This is not the "first version" that section 6 turned down. That one left the link out by looking at the *maker*. This one looks at what the *caller* can have, and a static that a package fills before `main` is still seen.
-For it: fewer "can't tell", and the measured numbers above. Against it: a way in that the list lacks is a wrong "clear", and it needs the types of all fields without a gap. So the whole group comes first, and this only as a step that makes it smaller, with the programs of both tools as the test.
+For it: fewer "can't tell", and the measured numbers above. Against it: a way in that the list lacks is a wrong "clear", and it needs the types of all fields without a gap. So the rule in use comes first, and this only as a later step that makes it smaller, with the programs of both tools as the test.
 
 **Known holes there, which assumption c has here as well:** function pointers read back from raw memory in packages, casts of them inside constants, `Box::from_raw` on a `&mut dyn`.
