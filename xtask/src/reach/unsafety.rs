@@ -339,27 +339,15 @@ impl Walk {
 
     fn meta(&mut self, meta: &syn::Meta, at: usize, item: Option<String>) {
         let path = written(meta.path());
-        if path == "cfg_attr" {
-            let syn::Meta::List(list) = meta else { return };
-            let parser = syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated;
-            // What it adds cannot be read: rustc refuses that.
-            if let Ok(added) = list.parse_args_with(parser) {
-                for one in added.iter().skip(1) {
-                    self.meta(one, at, item.clone());
-                }
+        if let Some((list, inner)) = attributes_in(meta) {
+            if path == "unsafe" {
+                // The word is refused, and what is in it is decided as written without the word.
+                let name = format!("#[unsafe({})]", list.tokens);
+                self.push(Unsafe::Attribute, name, at, item.clone());
             }
-            return;
-        }
-        if path == "unsafe" {
-            // `#[unsafe(no_mangle)]`: the word is refused, and what is in it is decided as written without the word.
-            let syn::Meta::List(list) = meta else { return };
-            let name = format!("#[unsafe({})]", list.tokens);
-            self.push(Unsafe::Attribute, name, at, item.clone());
-            let parser = syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated;
-            if let Ok(inner) = list.parse_args_with(parser) {
-                for one in inner {
-                    self.meta(&one, at, item.clone());
-                }
+            // What cannot be read rustc refuses.
+            for one in inner.into_iter().flatten() {
+                self.meta(&one, at, item.clone());
             }
             return;
         }
@@ -367,6 +355,23 @@ impl Walk {
             self.push(kind, format!("#[{path}]"), at, item);
         }
     }
+}
+
+/// The attributes that `#[cfg_attr(..)]` adds or that stand in `#[unsafe(no_mangle)]`, with the whole list. `None` for all others.
+pub fn attributes_in(meta: &syn::Meta) -> Option<(&syn::MetaList, syn::Result<Vec<syn::Meta>>)> {
+    let syn::Meta::List(list) = meta else {
+        return None;
+    };
+    // The first one in a `cfg_attr` is its condition.
+    let conditions = match written(&list.path).as_str() {
+        "cfg_attr" => 1,
+        "unsafe" => 0,
+        _ => return None,
+    };
+    let parser = syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated;
+    let inner = list.parse_args_with(parser);
+    let inner = inner.map(|all| all.into_iter().skip(conditions).collect());
+    Some((list, inner))
 }
 
 pub fn written(path: &syn::Path) -> String {

@@ -17,7 +17,7 @@ use syn_parser::parser::{BuiltFile, BuiltPackage, BuiltText, TokenStream, TokenT
 use syn_parser::{KnownPackages, ParsedWorkspace};
 
 use super::facts::{Gap, Piece, Reason};
-use super::unsafety::{NAMING, gives_symbol, is_asm, written};
+use super::unsafety::{NAMING, attributes_in, gives_symbol, is_asm, written};
 use crate::XtaskError;
 use crate::compare_rustc::failed;
 
@@ -282,6 +282,14 @@ impl Finder<'_> {
     fn meta(&mut self, meta: &syn::Meta) {
         let path = written(meta.path());
         let line = meta.span().start().line;
+        // One that is still there is a `cfg_attr` that nobody could decide.
+        if let Some((list, inner)) = attributes_in(meta) {
+            match inner {
+                Ok(inner) => inner.iter().for_each(|one| self.meta(one)),
+                Err(_) => self.tokens(list.tokens.clone()),
+            }
+            return;
+        }
         match meta {
             _ if gives_symbol(&path) => {
                 let name = match meta {
@@ -298,18 +306,8 @@ impl Finder<'_> {
             }
             _ if path == "doc" || path == "cfg" => {}
             syn::Meta::Path(_) => {}
-            // `#[unsafe(no_mangle)]`, a `cfg_attr` that nobody could decide, and what an attribute macro is given
-            syn::Meta::List(list) => {
-                let parser =
-                    syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated;
-                match path == "unsafe" || path == "cfg_attr" {
-                    true => match list.parse_args_with(parser) {
-                        Ok(inner) => inner.iter().for_each(|one| self.meta(one)),
-                        Err(_) => self.tokens(list.tokens.clone()),
-                    },
-                    false => self.tokens(list.tokens.clone()),
-                }
-            }
+            // What an attribute macro is given
+            syn::Meta::List(list) => self.tokens(list.tokens.clone()),
             syn::Meta::NameValue(value) => self.visit_expr(&value.value),
         }
     }
