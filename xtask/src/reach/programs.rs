@@ -118,7 +118,7 @@ pub const FILES: [(&str, &str, &str); 15] = [
 
 /// The programs of this file are judged whole: a door program has to refuse each piece that its `refuse.txt` names, and in a twin no
 /// piece may be forbidden. Elsewhere only `start` is judged.
-const WHOLE: &str = "tests/rustc_reach/unsafe.txt";
+pub const WHOLE: &str = "tests/rustc_reach/unsafe.txt";
 
 /// What a program says in `refuse.txt`: a piece as the check names it, and what it is refused for. `by rustc`: rustc refuses the
 /// program too.
