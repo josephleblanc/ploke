@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::OnceLock;
 
 use cozo::DataValue;
 use itertools::Itertools;
@@ -23,12 +24,13 @@ use syn_parser::resolve::impls::take_codes;
 use syn_parser::{ParsedWorkspace, in_parallel};
 
 use super::closures::{self, Number};
-use super::facts::{Facts, Gap, Piece, PieceId, PieceKind, Reason, Step, Target};
+use super::facts::{Facts, Gap, Piece, PieceId, PieceKind, Reason, Refusal, Step, Target, Unsafe};
 use super::listed::{Ends, Listed};
 use super::lists::Forbidden;
 use super::source::{self, Code, Header, Seen, Written};
 use super::tree::{self, Handed, Tree, id_of};
 use super::unread_features;
+use super::unsafety;
 use crate::XtaskError;
 use crate::compare_rustc::failed;
 
@@ -286,6 +288,8 @@ struct Draft {
     /// Where each item in `steps` is. For `x.fmt()` there can be thousands, and code has many such calls.
     items: HashMap<Id, usize>,
     gaps: Vec<(Reason, String, usize)>,
+    /// What its own text refuses, also what the tree says of code.
+    refusals: Vec<(Unsafe, String, usize)>,
     can_panic: bool,
 }
 
@@ -305,6 +309,9 @@ pub fn crates_of(parsed: &ParsedWorkspace) -> Result<Vec<Parsed<'_>>, XtaskError
 pub struct Trees {
     /// The code of each owner.
     by_owner: HashMap<Id, Tree>,
+    /// The names of the packages that the code can call into and that are not ours, the standard library included. Filled when the
+    /// rows are there, in [`Graph::read`].
+    outside: OnceLock<BTreeSet<String>>,
     /// For each item of a trait that is declared here, what a call of it can run where only the trait is known.
     of_traits: HashMap<Id, OfTrait>,
 }
@@ -407,6 +414,21 @@ pub fn facts(db: &Database, trees: &Trees, forbidden: &Forbidden) -> Result<Fact
             };
             Ok((graph, known, list))
         })?;
+    // What the code can call into and is not ours: the packages that it depends on and the standard library.
+    {
+        let rows = Rows(db);
+        let mut outside: BTreeSet<String> = STANDARD_LIBRARY
+            .iter()
+            .map(|name| name.to_string())
+            .collect();
+        for row in rows.of("?[name] := *dependency{ name @ 'NOW' }")? {
+            outside.insert(text(&row[0]).replace('-', "_"));
+        }
+        for package in graph.packages.values() {
+            outside.remove(&package.name);
+        }
+        let _ = trees.outside.set(outside);
+    }
     let workers = std::thread::available_parallelism().map_or(1, usize::from);
     let part = graph.owners.len().div_ceil(workers).max(1);
     let drafts: Vec<Vec<Draft>> = tracing::info_span!("facts/draft").in_scope(|| {
@@ -433,6 +455,8 @@ pub fn facts(db: &Database, trees: &Trees, forbidden: &Forbidden) -> Result<Fact
         .in_scope(|| graph.unread(&Rows(db), &known, &mut facts))?;
     tracing::info_span!("facts/unread features")
         .in_scope(|| unread_features::mark(db, &mut facts))?;
+    tracing::info_span!("facts/refused")
+        .in_scope(|| graph.refused(&Rows(db), &known, &mut facts))?;
     facts.list_notes = list.listed.notes;
     Ok(facts)
 }
@@ -784,6 +808,10 @@ impl Graph {
 
     /// The owner, then its closures.
     fn draft(&self, owner: &Owner, known: &Items, trees: &Trees, list: &List) -> Vec<Draft> {
+        let outside = trees
+            .outside
+            .get()
+            .expect("the rows were read before a body is");
         let tree = trees.by_owner.get(&owner.id);
         let mut draft = Draft::default();
         if let Some(line) = list.listed.line_of(&owner.id) {
@@ -818,9 +846,8 @@ impl Graph {
             draft.gaps.push(gap);
             &empty
         });
-        let code = self
-            .text_of(owner.id, &owner.span, &home)
-            .map(|(text, _)| parse(owner, text));
+        let text = self.text_of(owner.id, &owner.span, &home);
+        let code = text.as_ref().map(|(text, _)| parse(owner, text));
         let mut numbers = Vec::new();
         let written = match (code, tree) {
             (Some(Ok(code)), Some(tree)) => {
@@ -837,7 +864,15 @@ impl Graph {
                         .push((Reason::TraitItem, "Termination::report".to_string(), 0));
                 }
                 let is_unsafe = code.signature().is_some_and(|own| own.unsafety.is_some());
-                tree::read(tree, is_unsafe, &known.features)
+                let text = text.as_ref().map_or("", |(text, _)| &text[..]);
+                tree::read(
+                    tree,
+                    is_unsafe,
+                    self.is_derived(owner),
+                    &known.features,
+                    text,
+                    outside,
+                )
             }
             _ => {
                 draft.gaps.push((Reason::Unread, owner.name.clone(), 0));
@@ -910,6 +945,22 @@ impl Graph {
                     name,
                     line: line(at),
                 });
+                // Each kind once, at the first place where it is written.
+                let mut seen = 0;
+                let refusals: Vec<_> = draft
+                    .refusals
+                    .into_iter()
+                    .filter(|(kind, ..)| {
+                        let first = seen & kind.bit() == 0;
+                        seen |= kind.bit();
+                        first
+                    })
+                    .map(|(kind, name, at)| Refusal {
+                        kind,
+                        name,
+                        line: line(at),
+                    })
+                    .collect();
                 let piece = Piece {
                     kind: match (number, owner.table) {
                         (1.., _) => PieceKind::Closure,
@@ -934,6 +985,7 @@ impl Graph {
                     is_test,
                     closure: draft.closure,
                     can_panic: draft.can_panic,
+                    refusals,
                     runs: Answer::new(steps.collect(), gaps.collect()),
                 };
                 if number == 0 {
@@ -1004,6 +1056,7 @@ impl Graph {
                 is_test,
                 closure: None,
                 can_panic: false,
+                refusals: Vec::new(),
                 runs: Answer::new(Vec::new(), vec![gap]),
             });
         };
@@ -1112,6 +1165,192 @@ impl Graph {
             }
         }
         facts.switched_off = off;
+        Ok(())
+    }
+
+    /// What the text refuses outside of code ([`unsafety::read`]): the words `unsafe` and `extern` on items, and the attributes. In
+    /// code the tree said it (`tree.rs`). Each belongs to the piece of the item it is on or in, the innermost around it; an item without
+    /// code gets a piece of its own. What `build.rs` refuses belongs to the piece of the script, and what a macro wrote on an item it
+    /// made is read from the table `attribute`, since it is in no file.
+    fn refused(&self, rows: &Rows, known: &Items, facts: &mut Facts) -> Result<(), XtaskError> {
+        let add = |piece: &mut Piece, kind: Unsafe, name: String, line: usize| {
+            let is_new = !piece.refusals.iter().any(|one| one.kind == kind);
+            if is_new {
+                piece.refusals.push(Refusal { kind, name, line });
+            }
+        };
+        // The owners of each file, by the start of their span.
+        let mut around: HashMap<Id, Vec<(usize, usize, usize)>> = HashMap::new();
+        for (number, owner) in self.owners.iter().enumerate() {
+            if let (Some(span), home) = (&owner.span, self.home(owner.id))
+                && let Some(file) = home.file
+            {
+                around
+                    .entry(file)
+                    .or_default()
+                    .push((span.start, span.end, number));
+            }
+        }
+        for spans in around.values_mut() {
+            spans.sort_unstable();
+        }
+        let line_of = |text: &str, at: usize| text[..at].matches('\n').count() + 1;
+        for (of, file) in &self.files {
+            let package = &self.packages[&file.package];
+            // A file that cannot be read has a gap from `unread`.
+            let Ok(found) = unsafety::read(&file.text) else {
+                continue;
+            };
+            let own = Path::new(&file.path).strip_prefix(&package.root);
+            let is_test =
+                own.is_ok_and(|own| own.starts_with("tests") || own.starts_with("benches"));
+            let spans = around.get(of).map(Vec::as_slice).unwrap_or_default();
+            for one in found {
+                let inner = spans
+                    .iter()
+                    .filter(|(start, end, _)| *start <= one.at && one.at < *end)
+                    .max_by_key(|(start, _, _)| *start)
+                    .map(|(.., number)| number);
+                let line = file.line(one.at);
+                match inner {
+                    Some(number) => add(&mut facts.pieces[*number], one.kind, one.name, line),
+                    // A macro in the place of an item has a piece of its own: the refusal belongs to it.
+                    None if facts.pieces.iter().any(|piece| {
+                        piece.kind == PieceKind::ItemMacro
+                            && piece.file == short(&file.path, &package.root)
+                            && piece.line == line
+                    }) =>
+                    {
+                        let piece = facts
+                            .pieces
+                            .iter_mut()
+                            .find(|piece| {
+                                piece.kind == PieceKind::ItemMacro
+                                    && piece.file == short(&file.path, &package.root)
+                                    && piece.line == line
+                            })
+                            .expect("it is there");
+                        add(piece, one.kind, one.name, line);
+                    }
+                    None => {
+                        // `<Type as Trait>` has the module before the type, as `path_in_impl` writes it.
+                        // An attribute of the file itself names the package alone.
+                        let mut path = package.name.clone();
+                        if let Some((last, above)) = one.path.split_last() {
+                            for part in above {
+                                path.push_str("::");
+                                path.push_str(part);
+                            }
+                            match last.strip_prefix('<') {
+                                Some(rest) => path = format!("<{path}::{rest}"),
+                                None => {
+                                    path.push_str("::");
+                                    path.push_str(last);
+                                }
+                            }
+                        }
+                        facts.pieces.push(Piece {
+                            kind: PieceKind::Item,
+                            package: package.name.clone(),
+                            path,
+                            file: short(&file.path, &package.root),
+                            line,
+                            is_test,
+                            closure: None,
+                            can_panic: false,
+                            refusals: vec![Refusal {
+                                kind: one.kind,
+                                name: one.name,
+                                line,
+                            }],
+                            runs: Answer::new(Vec::new(), Vec::new()),
+                        });
+                    }
+                }
+            }
+        }
+        for piece in facts
+            .pieces
+            .iter_mut()
+            .filter(|piece| piece.kind == PieceKind::BuildScript)
+        {
+            let Some(package) = self.packages.values().find(|own| own.name == piece.package) else {
+                continue;
+            };
+            let Ok(text) = std::fs::read_to_string(Path::new(&package.root).join("build.rs"))
+            else {
+                continue;
+            };
+            let Ok(found) = unsafety::read_code(&text) else {
+                continue;
+            };
+            for one in found {
+                add(piece, one.kind, one.name, line_of(&text, one.at));
+            }
+        }
+        // What a macro made has no file. What a derive of the standard library made is its code, which is trusted.
+        let made: HashSet<Id> = self
+            .owners
+            .iter()
+            .filter(|owner| owner.span.is_none())
+            .map(|owner| owner.id)
+            .collect();
+        for row in rows
+            .of("?[of, name, args, value] := *attribute{owner_id: of, name, args, value @ 'NOW'}")?
+        {
+            let (of, name, args) = (id(&row[0])?, text(&row[1]), texts(&row[2]));
+            let is_made = self.made.contains_key(&of) || made.contains(&of);
+            let is_derived = self.made.get(&of).is_some_and(|one| one.is_derive);
+            if !is_made || is_derived {
+                continue;
+            }
+            let refused = unsafety::from_row(&name, &args);
+            if refused.is_empty() {
+                continue;
+            }
+            let home = self.home(of);
+            match known.owners.get(&of) {
+                Some(number) => {
+                    let line = facts.pieces[*number].line;
+                    for (kind, name) in refused {
+                        add(&mut facts.pieces[*number], kind, name, line);
+                    }
+                }
+                None => {
+                    let package = home
+                        .file
+                        .and_then(|of| self.packages.get(&self.files[&of].package));
+                    let file = home.file.map_or(String::new(), |file| {
+                        short(
+                            &self.files[&file].path,
+                            &self.packages[&self.files[&file].package].root,
+                        )
+                    });
+                    let line = self.made.get(&of).map_or(0, |made| {
+                        home.file
+                            .map_or(line_of("", made.at), |file| self.files[&file].line(made.at))
+                    });
+                    for (kind, written) in refused {
+                        facts.pieces.push(Piece {
+                            kind: PieceKind::Item,
+                            package: package.map_or_else(String::new, |own| own.name.clone()),
+                            path: format!("{}::#[{name}]", path_from(&home, package)),
+                            file: file.clone(),
+                            line,
+                            is_test: home.is_test,
+                            closure: None,
+                            can_panic: false,
+                            refusals: vec![Refusal {
+                                kind,
+                                name: written,
+                                line,
+                            }],
+                            runs: Answer::new(Vec::new(), Vec::new()),
+                        });
+                    }
+                }
+            }
+        }
         Ok(())
     }
 }
@@ -1500,6 +1739,9 @@ impl Joining<'_> {
             let draft = found.closure.map_or(0, |number| number + 1);
             let at = found.bytes.start;
             match &found.seen {
+                Seen::Refused(kind, name) => {
+                    self.drafts[draft].refusals.push((*kind, name.clone(), at));
+                }
                 Seen::Gap(reason, name) => {
                     if *reason == Reason::CodeMacro {
                         seen_macros.insert(&name[..]);

@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 use itertools::Itertools;
 use serde_json::{Value, json};
 
-use super::facts::{Facts, Group, Piece, PieceId, PieceKind, Reason, Target};
+use super::facts::{Facts, Group, Piece, PieceId, PieceKind, Reason, Target, Unsafe};
 use super::lists::{Forbidden, Guard};
 use super::spread::{Spread, Verdict, parts};
 
@@ -250,6 +250,34 @@ impl Run<'_> {
             .join(", ")
     }
 
+    /// For each kind of [`Unsafe`], in written code without tests: how many pieces have it in their own text outside of protected
+    /// code, how many more are refused only because a certain way leads to one, and how many have it inside.
+    fn refusals(&self) -> Vec<(Unsafe, [usize; 3])> {
+        Unsafe::ALL
+            .iter()
+            .map(|kind| {
+                let mut counts = [0; 3];
+                for (number, piece, verdict) in self.each() {
+                    if !piece.is_counted() {
+                        continue;
+                    }
+                    let reach = self.spread.reach[number];
+                    if reach.refused & kind.bit() == 0 {
+                        continue;
+                    }
+                    let own = piece.refusals.iter().any(|one| one.kind == *kind);
+                    match (self.guard.is_protected[number], own) {
+                        (true, _) => counts[2] += 1,
+                        (false, true) => counts[0] += 1,
+                        (false, false) if verdict == Verdict::Forbidden => counts[1] += 1,
+                        (false, false) => {}
+                    }
+                }
+                (*kind, counts)
+            })
+            .collect()
+    }
+
     pub fn text(&self) -> String {
         let mut out = String::new();
         self.write(&mut out).expect("writing to a string");
@@ -370,6 +398,24 @@ impl Run<'_> {
             "  {:<32} outside {to_protected:>6}, of it without a door {only_protected}",
             "protected code, no entry point"
         )?;
+
+        writeln!(
+            out,
+            "\nRefused as written (`unsafe` and what changes what runs or is linked), in written code without tests"
+        )?;
+        writeln!(
+            out,
+            "  {:<22}{:>10}{:>10}{:>10}   what it is",
+            "", "in itself", "by a way", "inside"
+        )?;
+        for (kind, [own, by_way, inside]) in self.refusals() {
+            writeln!(
+                out,
+                "  {:<22}{own:>10}{by_way:>10}{inside:>10}   {text}",
+                kind.key(),
+                text = kind.text()
+            )?;
+        }
 
         writeln!(
             out,
@@ -534,6 +580,14 @@ impl Run<'_> {
             "clear_functions": self.clear_panics().0.0,
             "clear_that_panic": self.clear_panics().0.1,
             "reasons": Value::Object(reasons.collect()),
+            "refused": Value::Object(
+                self.refusals()
+                    .into_iter()
+                    .map(|(kind, [own, by_way, inside])| {
+                        (kind.key().to_string(), json!({ "own": own, "by_way": by_way, "inside": inside }))
+                    })
+                    .collect(),
+            ),
             "macros": blocked,
             "order": order,
             "groups": groups,
