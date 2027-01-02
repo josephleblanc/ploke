@@ -7,3 +7,4 @@ mod command_acceptance_parse;
 mod context_tests;
 mod parse_debug_commands;
 mod read_packages;
+mod record_macros;
