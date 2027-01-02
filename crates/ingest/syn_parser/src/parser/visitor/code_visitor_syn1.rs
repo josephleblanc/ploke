@@ -1,8 +1,12 @@
 //! Makes nodes of the items of a file in edition 2015, which `syn` 1 reads.
 //!
-//! This is no copy by mistake. `syn` 2 refuses code that edition 2015 allows, such as the trait object `Box<Trait>` without
-//! `dyn`, so these files need `syn` 1. Its syntax trees are other types than those of `syn` 2, and a visitor is written for one
-//! of them. So there are two visitors, and a change to one of them mostly belongs in the other one too: `code_visitor.rs`.
+//! This is no copy by mistake. `syn` 2 refuses code that edition 2015 allows: `Arc<Fn(&A) + Send>` without `dyn`, and `async`,
+//! `dyn` and `try` as names (tried with 2.0.100 and 2.0.119; 3.0.15 is the same). So these files need `syn` 1. Its syntax trees
+//! are other types than those of `syn` 2, and a visitor is written for one of them. So there are two visitors, and a change to
+//! one of them mostly belongs in the other one too: `code_visitor.rs`.
+//!
+//! What else was considered, and why it was turned down:
+//! `docs/active/bugs/2026-04-10-syn-2-fails-on-rust-2015-bare-trait-objects.md`.
 
 // TODO: Consider using a builder pattern for these nodes. The way we repeat code for the
 // ImportNodeIds is just so painful.
