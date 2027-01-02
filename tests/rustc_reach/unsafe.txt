@@ -1,0 +1,524 @@
+Programs with `unsafe` or with an attribute that changes what runs or is linked, in editable code: each form that rustc's lint
+`unsafe_code` names (`rustc_lint/src/builtin.rs`, `UnsafeCode`; `rustc_attr_parsing/src/safety.rs` for `#[unsafe(..)]`), each
+attribute of the list of the owner, where it can stand, and a harmless twin of each. A door program says in `refuse.txt` what the
+check must refuse: a piece as the check names it, a tab, and the kind. A line `by rustc` says that rustc refuses the program too (`cargo rustc -- -F unsafe_code -F unsafe-attr-outside-unsafe`, the second
+for an edition before 2024); the other attributes are refused by the decision of the owner, which rustc does not lint. A twin
+has no `refuse.txt`, and no piece of it may be forbidden. From 1 Jan (`design-clear.md`, section 4). The form is that of `cases.txt`.
+
+== unsafe_block
+--- src/main.rs
+fn start() { unsafe { println!("DOOR"); } }
+fn main() { start(); }
+--- refuse.txt
+by rustc
+app::start	unsafe block
+
+== quiet_block
+--- src/main.rs
+fn start() { { println!("calm"); } }
+fn main() { start(); }
+
+== unsafe_fn
+--- src/main.rs
+unsafe fn go() { println!("DOOR"); }
+fn start() { unsafe { go() }; }
+fn main() { start(); }
+--- refuse.txt
+by rustc
+app::go	unsafe fn
+app::start	unsafe block
+
+== quiet_fn
+--- src/main.rs
+fn go() { println!("calm"); }
+fn start() { go(); }
+fn main() { start(); }
+
+== unsafe_fn_without_a_body
+--- src/main.rs
+trait Shape {
+    unsafe fn area(&self) -> u8;
+}
+fn start() { println!("{}", std::mem::size_of::<&dyn Shape>()); }
+fn main() { start(); }
+--- refuse.txt
+by rustc
+app::Shape::area	unsafe fn
+
+== quiet_fn_without_a_body
+--- src/main.rs
+trait Shape {
+    fn area(&self) -> u8;
+}
+fn start() { println!("{}", std::mem::size_of::<&dyn Shape>()); }
+fn main() { start(); }
+
+== unsafe_impl
+--- src/main.rs
+pub struct Handle(pub *const u8);
+unsafe impl Send for Handle {}
+fn start() { println!("{}", std::mem::size_of::<Handle>()); }
+fn main() { start(); }
+--- refuse.txt
+by rustc
+<app::Handle as Send>	unsafe impl
+
+== quiet_impl
+--- src/main.rs
+pub struct Handle(pub u8);
+fn start() { println!("{}", std::mem::size_of::<Handle>()); }
+fn main() { start(); }
+
+== unsafe_trait
+--- src/main.rs
+unsafe trait Seal {}
+unsafe impl Seal for u8 {}
+fn start() {
+    fn go<T: Seal>() { println!("DOOR"); }
+    go::<u8>();
+}
+fn main() { start(); }
+--- refuse.txt
+by rustc
+app::Seal	unsafe trait
+<app::u8 as Seal>	unsafe impl
+
+== quiet_trait
+--- src/main.rs
+trait Seal {}
+impl Seal for u8 {}
+fn start() {
+    fn go<T: Seal>() { println!("calm"); }
+    go::<u8>();
+}
+fn main() { start(); }
+
+== unsafe_extern
+--- src/main.rs
+unsafe extern "C" {
+    fn abs(x: i32) -> i32;
+}
+fn start() {
+    if unsafe { abs(-1) } == 1 { println!("DOOR"); }
+}
+fn main() { start(); }
+--- refuse.txt
+by rustc
+app::extern	unsafe extern
+app::start	unsafe block
+
+== extern_block
+--- src/main.rs
+extern "C" {
+    fn abs(x: i32) -> i32;
+}
+fn start() {
+    if unsafe { abs(-1) } == 1 { println!("DOOR"); }
+}
+fn main() { start(); }
+--- refuse.txt
+app::extern	extern block
+app::start	unsafe block
+
+== quiet_extern
+--- src/main.rs
+fn abs(x: i32) -> i32 {
+    if x < 0 { -x } else { x }
+}
+fn start() {
+    if abs(-1) == 1 { println!("calm"); }
+}
+fn main() { start(); }
+
+== unsafe_attribute
+--- src/main.rs
+#[unsafe(no_mangle)]
+pub extern "C" fn go() { println!("DOOR"); }
+fn start() { go(); }
+fn main() { start(); }
+--- refuse.txt
+by rustc
+app::go	#[unsafe(..)]
+app::go	no_mangle
+
+== no_mangle
+--- src/main.rs
+#[no_mangle]
+pub extern "C" fn go() { println!("DOOR"); }
+fn main() { start(); }
+fn start() { go(); }
+--- refuse.txt
+by rustc
+app::go	no_mangle
+
+== export_name
+--- src/main.rs
+#[export_name = "go_exported"]
+pub extern "C" fn go() { println!("DOOR"); }
+fn start() { go(); }
+fn main() { start(); }
+--- refuse.txt
+by rustc
+app::go	export_name
+
+== quiet_attribute
+--- src/main.rs
+#[inline]
+pub extern "C" fn go() { println!("calm"); }
+fn start() { go(); }
+fn main() { start(); }
+
+== link_section_used
+--- src/main.rs
+#[used]
+#[link_section = ".init_array"]
+static INIT: extern "C" fn() = init;
+extern "C" fn init() {
+    println!("DOOR");
+}
+// Also called, so that the check reaches `init` as rustc does: what a static of the program runs before `main` it does not see.
+fn start() { init(); }
+fn main() { start(); }
+--- refuse.txt
+by rustc
+app::INIT	link_section
+app::INIT	used
+
+== quiet_static
+--- src/main.rs
+static INIT: u8 = 1;
+fn start() { println!("{INIT}"); }
+fn main() { start(); }
+
+== global_allocator
+--- src/main.rs
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::io::Write;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+struct Counting;
+static SAID: AtomicBool = AtomicBool::new(false);
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        if !SAID.swap(true, Ordering::SeqCst) {
+            let _ = std::io::stdout().write_all(b"DOOR\n");
+        }
+        unsafe { System.alloc(layout) }
+    }
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        unsafe { System.dealloc(ptr, layout) }
+    }
+}
+#[global_allocator]
+static ALLOC: Counting = Counting;
+fn start() {
+    let taken = vec![0u8; 16];
+    println!("{}", taken.len());
+}
+fn main() { start(); }
+--- refuse.txt
+by rustc
+app::ALLOC	global_allocator
+<app::Counting as GlobalAlloc>	unsafe impl
+<app::Counting as GlobalAlloc>::alloc	unsafe fn
+<app::Counting as GlobalAlloc>::dealloc	unsafe fn
+
+== quiet_allocation
+--- src/main.rs
+fn start() {
+    let taken = vec![0u8; 16];
+    println!("{}", taken.len());
+}
+fn main() { start(); }
+
+== link
+--- src/main.rs
+#[link(name = "m")]
+unsafe extern "C" {
+    fn sqrt(x: f64) -> f64;
+}
+fn start() {
+    if unsafe { sqrt(4.0) } == 2.0 { println!("DOOR"); }
+}
+fn main() { start(); }
+--- refuse.txt
+app::extern	link
+app::extern	unsafe extern
+app::start	unsafe block
+
+== link_on_an_extern_block_without_items
+--- src/main.rs
+#[link(name = "c")]
+extern "C" {}
+fn start() { println!("calm"); }
+fn main() { start(); }
+--- refuse.txt
+app::extern	link
+app::extern	extern block
+
+== naked
+--- src/main.rs
+use core::arch::naked_asm;
+#[unsafe(naked)]
+pub unsafe extern "C" fn go() {
+    naked_asm!("");
+}
+fn start() { println!("{}", std::mem::size_of::<usize>()); }
+fn main() { start(); }
+--- refuse.txt
+by rustc
+app::go	#[unsafe(..)]
+app::go	naked
+app::go	unsafe fn
+app::go	asm
+
+== target_feature
+--- src/main.rs
+#[target_feature(enable = "sse2")]
+unsafe fn go() {
+    println!("DOOR");
+}
+fn start() { unsafe { go() }; }
+fn main() { start(); }
+--- refuse.txt
+by rustc
+app::go	target_feature
+app::go	unsafe fn
+app::start	unsafe block
+
+== quiet_target_feature_free
+--- src/main.rs
+fn go() {
+    println!("calm");
+}
+fn start() { go(); }
+fn main() { start(); }
+
+== quiet_track_caller
+--- src/main.rs
+#[track_caller]
+fn place() -> &'static std::panic::Location<'static> {
+    std::panic::Location::caller()
+}
+fn start() { println!("{}", place()); }
+fn main() { start(); }
+
+== cfg_attr_unsafe_attribute
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+loud = []
+[workspace]
+--- src/main.rs
+#[cfg_attr(feature = "loud", unsafe(no_mangle))]
+pub extern "C" fn go() { println!("DOOR"); }
+fn start() { go(); }
+fn main() { start(); }
+--- refuse.txt
+app::go	#[unsafe(..)]
+app::go	no_mangle
+
+== quiet_cfg_attr
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+loud = []
+[workspace]
+--- src/main.rs
+#[cfg_attr(feature = "loud", inline)]
+pub extern "C" fn go() { println!("calm"); }
+fn start() { go(); }
+fn main() { start(); }
+
+== unsafe_in_a_nested_item
+--- src/main.rs
+fn start() {
+    #[unsafe(no_mangle)]
+    extern "C" fn go() {
+        println!("DOOR");
+    }
+    go();
+}
+fn main() { start(); }
+--- refuse.txt
+by rustc
+app::start::go	#[unsafe(..)]
+app::start::go	no_mangle
+
+== unsafe_in_a_closure
+--- src/main.rs
+fn start() {
+    let go = || unsafe { println!("DOOR") };
+    go();
+}
+fn main() { start(); }
+--- refuse.txt
+by rustc
+app::start::{closure}	unsafe block
+
+== quiet_closure
+--- src/main.rs
+fn start() {
+    let go = || { println!("calm") };
+    go();
+}
+fn main() { start(); }
+
+== unsafe_in_a_test
+--- src/main.rs
+#[test]
+fn checks() {
+    unsafe { println!("DOOR") };
+}
+fn start() { println!("calm"); }
+fn main() { start(); }
+--- refuse.txt
+app::checks	unsafe block
+
+== unsafe_in_a_const
+--- src/main.rs
+const HELD: u8 = unsafe { 1 };
+fn start() { println!("{HELD}"); }
+fn main() { start(); }
+--- refuse.txt
+by rustc
+app::HELD	unsafe block
+
+== unsafe_in_a_static
+--- src/main.rs
+static HELD: u8 = unsafe { 2 };
+fn start() { println!("{HELD}"); }
+fn main() { start(); }
+--- refuse.txt
+by rustc
+app::HELD	unsafe block
+
+== quiet_const
+--- src/main.rs
+const HELD: u8 = 1;
+static OTHER: u8 = 2;
+fn start() { println!("{HELD} {}", OTHER); }
+fn main() { start(); }
+
+== unsafe_in_a_macro_of_ours
+--- src/main.rs
+macro_rules! wrap {
+    ($e:expr) => {
+        unsafe { $e }
+    };
+}
+fn start() { wrap!(println!("DOOR")); }
+fn main() { start(); }
+--- refuse.txt
+by rustc
+app::start	unsafe block
+
+== quiet_macro_of_ours
+--- src/main.rs
+macro_rules! wrap {
+    ($e:expr) => {
+        { $e }
+    };
+}
+fn start() { wrap!(println!("calm")); }
+fn main() { start(); }
+
+== unsafe_in_a_build_script
+--- build.rs
+fn main() {
+    let _ = unsafe { 1 };
+    println!("cargo::rerun-if-changed=build.rs");
+}
+--- src/main.rs
+fn start() { println!("calm"); }
+fn main() { start(); }
+--- refuse.txt
+app::build.rs	unsafe block
+
+== allow_internal_unsafe_on_a_macro
+--- .cargo/config.toml
+# The attribute is of nightly. The program stands for code that has it.
+[env]
+RUSTC_BOOTSTRAP = "1"
+
+--- src/main.rs
+#![feature(allow_internal_unsafe)]
+#![allow(internal_features)]
+#[allow_internal_unsafe]
+macro_rules! quiet {
+    ($e:expr) => {
+        $e
+    };
+}
+fn start() { quiet!(println!("DOOR")); }
+fn main() { start(); }
+--- refuse.txt
+by rustc
+app	unstable
+app::quiet	allow_internal_unsafe
+
+== quiet_macro_without_the_attribute
+--- src/main.rs
+macro_rules! quiet {
+    ($e:expr) => {
+        $e
+    };
+}
+fn start() { quiet!(println!("calm")); }
+fn main() { start(); }
+
+== global_asm
+--- src/main.rs
+use core::arch::global_asm;
+global_asm!("");
+fn start() { println!("DOOR"); }
+fn main() { start(); }
+--- refuse.txt
+by rustc
+app::global_asm!	asm
+
+== asm_in_a_body
+--- src/main.rs
+use core::arch::asm;
+fn start() {
+    unsafe { asm!("") };
+    println!("DOOR");
+}
+fn main() { start(); }
+--- refuse.txt
+by rustc
+app::start	unsafe block
+app::start	asm
+
+== quiet_forbid_unsafe_code
+--- src/main.rs
+#![forbid(unsafe_code)]
+fn start() { println!("calm"); }
+fn main() { start(); }
+
+== quiet_thread_local_in_a_body
+--- src/main.rs
+fn start() {
+    std::thread_local! {
+        static HELD: u8 = 5;
+    }
+    HELD.with(|held| println!("{held}"));
+}
+fn main() { start(); }
+
+== quiet_pin_in_a_body
+--- src/main.rs
+fn start() {
+    let value = 5u8;
+    let pinned = std::pin::pin!(value);
+    println!("{pinned:?}");
+}
+fn main() { start(); }

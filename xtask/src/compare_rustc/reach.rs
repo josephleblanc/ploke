@@ -3,6 +3,7 @@
 //!
 //! rustc is asked twice: the program is run, and `-Zprint-mono-items` lists the functions that it needs. A case with a
 //! `protect.txt` has no door: there it is a door that rustc compiles a function of the protected code into the program.
+//! A case with a `refuse.txt` is a door by what it declares (`xtask/src/reach/programs.rs`).
 //!
 //! Of the functions that rustc lists, the file keeps those of the program's own packages: the one that was compiled, which
 //! rustc names without its package, and the other members of the workspace. What belongs to any other package is left out, and
@@ -99,9 +100,15 @@ pub fn record_file(cases: &str, ran_file: &str) -> Result<(), XtaskError> {
             Some(rest) => format!("<app::{rest}"),
             None => format!("app::{function}"),
         };
-        let ran = match protected.is_empty() {
-            true => cargo(&["run", "--offline", "--quiet", "-p", "app"])?.contains("DOOR"),
-            false => functions.iter().any(|function| {
+        // A program with `unsafe` says in `refuse.txt` what the check has to refuse: that is a door, whether or not it prints.
+        let declared = folder.join("refuse.txt").exists();
+        let ran = match (protected.is_empty(), declared) {
+            (true, false) => cargo(&["run", "--offline", "--quiet", "-p", "app"])?.contains("DOOR"),
+            (true, true) => {
+                cargo(&["run", "--offline", "--quiet", "-p", "app"])?;
+                true
+            }
+            (false, _) => functions.iter().any(|function| {
                 let function = as_check(function);
                 protected.iter().any(|path| is_below(&function, path))
                     && !entries.iter().any(|path| is_below(&function, path))

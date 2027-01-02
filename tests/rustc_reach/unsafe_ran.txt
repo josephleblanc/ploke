@@ -1,0 +1,48 @@
+# Case, whether it runs the door, and the functions of its own packages that rustc compiles into it. Made by
+# `cargo xtask check-reach --programs --ask-rustc`
+unsafe_block	door	main; start
+quiet_block	-	main; start
+unsafe_fn	door	go; main; start
+quiet_fn	-	go; main; start
+unsafe_fn_without_a_body	door	main; start
+quiet_fn_without_a_body	-	main; start
+unsafe_impl	door	main; start
+quiet_impl	-	main; start
+unsafe_trait	door	main; start; start::go::<u8>
+quiet_trait	-	main; start; start::go::<u8>
+unsafe_extern	door	main; start
+extern_block	door	main; start
+quiet_extern	-	abs; main; start
+unsafe_attribute	door	go; main; start
+no_mangle	door	go; main; start
+export_name	door	go; main; start
+quiet_attribute	-	go; main; start
+link_section_used	door	init; main; start
+quiet_static	-	main; start
+global_allocator	door	<Counting as std::alloc::GlobalAlloc>::alloc; <Counting as std::alloc::GlobalAlloc>::alloc_zeroed; <Counting as std::alloc::GlobalAlloc>::dealloc; <Counting as std::alloc::GlobalAlloc>::realloc; _::__rust_alloc; _::__rust_alloc_zeroed; _::__rust_dealloc; _::__rust_realloc; main; start
+quiet_allocation	-	main; start
+link	door	main; start
+link_on_an_extern_block_without_items	door	main; start
+naked	door	main; start
+target_feature	door	go; main; start
+quiet_target_feature_free	-	go; main; start
+quiet_track_caller	-	main; place; start
+cfg_attr_unsafe_attribute	door	go; main; start
+quiet_cfg_attr	-	go; main; start
+unsafe_in_a_nested_item	door	main; start; start::go
+unsafe_in_a_closure	door	main; start; start::{closure#0}
+quiet_closure	-	main; start; start::{closure#0}
+unsafe_in_a_test	door	main; start
+unsafe_in_a_const	door	main; start
+unsafe_in_a_static	door	main; start
+quiet_const	-	main; start
+unsafe_in_a_macro_of_ours	door	main; start
+quiet_macro_of_ours	-	main; start
+unsafe_in_a_build_script	door	main; start
+allow_internal_unsafe_on_a_macro	door	main; start
+quiet_macro_without_the_attribute	-	main; start
+global_asm	door	main; start
+asm_in_a_body	door	main; start
+quiet_forbid_unsafe_code	-	main; start
+quiet_thread_local_in_a_body	-	main; start; start::HELD::__rust_std_internal_init_fn; start::HELD::{constant#0}::{closure#1}; start::HELD::{constant#0}::{closure#1}::{closure#0}; start::{closure#0}
+quiet_pin_in_a_body	-	main; start
