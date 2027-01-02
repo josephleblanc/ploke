@@ -1608,22 +1608,9 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         };
         Ok(Some(match self.end_of(path, Namespace::Value)? {
             End::Param(impls::Arg::Const(own)) => own,
-            End::Own(Importable::Item(PrimaryNodeId::Const(id))) if self.knows_own_consts() => {
-                impls::Const::Item(id)
-            }
+            End::Own(Importable::Item(PrimaryNodeId::Const(id))) => impls::Const::Item(id),
             _ => open,
         }))
-    }
-
-    /// As [`TypeRelationResolver::knows_own_consts`], also for the imports in the code.
-    fn knows_own_consts(&self) -> bool {
-        let mut imports = self
-            .code
-            .blocks
-            .iter()
-            .flat_map(|(_, block)| &block.imports);
-        self.names.names.knows_own_consts()
-            && imports.all(|import| import.edition != Some(ploke_mbe::Edition::E2015))
     }
 
     // ---- What a use leads to ----

@@ -24,7 +24,6 @@
 //! source. Internal contradictions are returned as [`SynParserError`]; external
 //! or currently unsupported targets are listed as [`UnresolvedType`], with the cause.
 
-use cargo_toml::Edition;
 use itertools::Itertools;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -603,9 +602,6 @@ impl<'a> TypeRelationResolver<'a> {
         context: ResolutionContext,
         path: &[String],
     ) -> Result<Option<ConstNodeId>, SynParserError> {
-        if !self.knows_own_consts() {
-            return Ok(None);
-        }
         let Some((place, name, user)) = self.end_of_path(context, path)? else {
             return Ok(None);
         };
@@ -618,16 +614,6 @@ impl<'a> TypeRelationResolver<'a> {
             },
             _ => None,
         })
-    }
-
-    /// Whether a name that leads to a `const` of this package surely means that one. Where a word is of edition 2015, `held` in
-    /// `use held::MAX;` is a module of this package, and in a later one it can be a package. So each word needs its own edition
-    /// for that, and ploke takes the one of the target (step L2b of `design-names.md`).
-    pub(super) fn knows_own_consts(&self) -> bool {
-        let is_old = |tree: &ModuleTree| tree.edition() == Edition::E2015;
-        !is_old(self.tree)
-            && !self.library.is_some_and(|library| is_old(library.tree))
-            && !self.index.has_foreign_use
     }
 
     /// The place where the last name of `path` is to be looked up, that name, and the place that names it.

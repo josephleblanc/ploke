@@ -154,3 +154,23 @@ quiet_impl_with_a_word_leaves_string	-	main; start
 impl_with_a_word_leaves_string	door	<std::string::String as H>::go; door; main; start
 impl_with_a_word_for_this_array	door	<held::ArrayString<8> as H>::go; door; main; start
 impl_with_a_word_for_any_array	door	<held::ArrayString<8> as H>::go; door; main; start
+edition_2021_macro_group	door	<A<8> as std::ops::Deref>::deref; door; m::mk; main; start; take
+edition_2015_macro_group	door	<A<8> as std::ops::Deref>::deref; door; m::mk; main; start; take
+edition_2021_macro_field	door	<A<8> as std::ops::Deref>::deref; door; m::mk; main; start; take
+edition_2015_macro_field	door	<A<8> as std::ops::Deref>::deref; door; m::mk; main; start; take
+edition_2021_macro_alias	door	<A<8> as std::ops::Deref>::deref; door; m::mk; main; start; take
+edition_2015_macro_alias	door	<A<8> as std::ops::Deref>::deref; door; m::mk; main; start; take
+edition_2021_macro_default	door	<A<8> as std::ops::Deref>::deref; door; m::mk; main; start; take
+edition_2015_macro_default	door	<A<8> as std::ops::Deref>::deref; door; m::mk; main; start; take
+edition_2021_macro_static	door	<A<8> as std::ops::Deref>::deref; door; main; start; take
+edition_2015_macro_static	door	<A<8> as std::ops::Deref>::deref; door; main; start; take
+edition_2021_macro_reexport	door	<A<8> as std::ops::Deref>::deref; door; main; start; take
+edition_2015_macro_reexport	door	<A<8> as std::ops::Deref>::deref; door; main; start; take
+edition_2021_macro_body_use	door	<A<8> as std::ops::Deref>::deref; door; main; start; take
+edition_2015_macro_body_use	door	<A<8> as std::ops::Deref>::deref; door; m::go; m::take; main; start
+edition_2021_macro_body_glob	door	<A<8> as std::ops::Deref>::deref; door; main; start; take
+edition_2015_macro_body_glob	door	<A<8> as std::ops::Deref>::deref; door; m::go; m::take; main; start
+edition_2021_macro_given_after_colons	door	<A<8> as std::ops::Deref>::deref; door; m::mk; main; start; take
+quiet_edition_2015_macro_given_after_colons	-	m::mk; main; start; take
+quiet_edition_2015_same	-	m::mk; main; start; take
+edition_2015_near_module	door	<A<8> as std::ops::Deref>::deref; door; m::mk; main; start; take
