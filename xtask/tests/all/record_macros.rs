@@ -12,7 +12,7 @@ use syn_parser::{GraphAccess, ParserOutput, try_run_phases_and_merge};
 use tempfile::TempDir;
 
 const MACROS: &str = r##"
-use proc_macro::{TokenStream, TokenTree};
+use proc_macro::{Delimiter, Group, Span, TokenStream, TokenTree};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// The word after `struct`.
@@ -42,6 +42,28 @@ pub fn beside(_: TokenStream) -> TokenStream {
     };".parse().unwrap()
 }
 
+/// It calls with the span of the last word of the item, as `quote_spanned!` does with that of a type.
+#[proc_macro_derive(Spanned)]
+pub fn spanned(item: TokenStream) -> TokenStream {
+    fn respan(stream: TokenStream, to: Span) -> TokenStream {
+        let each = stream.into_iter().map(|mut tree| {
+            if let TokenTree::Group(group) = &tree {
+                tree = Group::new(group.delimiter(), respan(group.stream(), to)).into();
+            }
+            tree.set_span(to);
+            tree
+        });
+        each.collect()
+    }
+    fn last(stream: TokenStream) -> Option<Span> {
+        stream.into_iter().last().map(|tree| match tree {
+            TokenTree::Group(group) if group.delimiter() != Delimiter::None => last(group.stream()).unwrap_or(group.span()),
+            tree => tree.span(),
+        })
+    }
+    respan(beside(item.clone()), last(item).expect("a word"))
+}
+
 /// It makes a macro, which others below could call.
 #[proc_macro_derive(Rules)]
 pub fn rules(_: TokenStream) -> TokenStream {
@@ -64,7 +86,7 @@ pub fn same(_: TokenStream, item: TokenStream) -> TokenStream {
 "##;
 
 const USER: &str = r##"
-use echo::{Beside, Named, Rules, same};
+use echo::{Beside, Named, Rules, Spanned, same};
 
 pub trait Name { fn name(&self) -> String; }
 pub fn helper(_: u8) {}
@@ -84,6 +106,9 @@ pub struct Above { a: u8 }
 
 macro_rules! make { ($name:ident, $type:ty) => { #[derive(Named)] pub struct $name { a: $type } } }
 make!(Made, Vec<u8>);
+macro_rules! span { ($name:ident, $type:ty) => { #[derive(Spanned)] pub struct $name { a: $type } } }
+span!(Short, u8);
+span!(Long, Vec<u8>);
 
 #[derive(Clone, Beside)]
 #[repr(u8)]
@@ -149,6 +174,10 @@ impl Workspace {
         let needs = "[dependencies]\necho = { path = \"../echo\" }\n";
         made.write("user/Cargo.toml", &package("user", needs));
         made.write("user/src/lib.rs", USER);
+        // All build scripts have one name
+        for folder in ["echo", "user"] {
+            made.write(&format!("{folder}/build.rs"), "fn main() {}\n");
+        }
         made
     }
 
@@ -191,7 +220,7 @@ fn derives(output: &ParserOutput) -> BTreeMap<String, String> {
         let Some(on) = call.place.derives_on() else {
             continue;
         };
-        if !["Named", "Beside", "Rules", "Counted"].contains(&name.as_str()) {
+        if !["Named", "Beside", "Spanned", "Rules", "Counted"].contains(&name.as_str()) {
             continue;
         }
         let mut types = graph.defined_types().iter();
@@ -238,6 +267,8 @@ fn assert_derives(workspace: &Workspace, expected: &[(&str, &str)]) {
         ("Plain", BOTH),
         ("Local", BOTH),
         ("Ways", "runs other"),
+        ("Short", "runs other"),
+        ("Long", "runs other"),
         ("Both", "runs other"),
         // The macro gets another item in the tests.
         ("Split", "no record"),
@@ -264,7 +295,7 @@ fn assert_derives(workspace: &Workspace, expected: &[(&str, &str)]) {
 #[track_caller]
 fn assert_no_record(workspace: &Workspace) {
     let found = derives(&workspace.read());
-    assert_eq!(found.len(), 10);
+    assert_eq!(found.len(), 12);
     assert!(found.values().all(|it| it == "no record"), "{found:?}");
 }
 
@@ -332,13 +363,15 @@ fn what_a_derive_made_is_read_as_long_as_nothing_has_changed() {
 /// Cargo starts the program in the place of rustc. It compiles a package with macros only if the permit names it.
 #[test]
 fn a_macro_without_a_permit_does_not_run() {
+    const NAME: [&str; 2] = ["-C", "extra-filename=-1"];
     let workspace = Workspace::new();
-    let compile = |permit: &str| {
+    let compile = |permit: &str, name: &[&str]| {
         workspace.write("work/permit", permit);
         let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
             .args(["rustc", "--crate-name", "echo", "--edition=2021"])
             .args(["--crate-type", "proc-macro", "--emit=dep-info,metadata"])
             .args(["--extern", "proc_macro", "--out-dir", "work"])
+            .args(name)
             .arg("echo/src/lib.rs")
             .current_dir(&workspace.root)
             .env("PLOKE_RECORD_MACROS", workspace.root.join("work"))
@@ -350,10 +383,12 @@ fn a_macro_without_a_permit_does_not_run() {
         let text = String::from_utf8_lossy(&output.stderr).into_owned();
         (output.status.success(), text)
     };
-    let (done, text) = compile("echo 0.2.0\nother 0.1.0\n");
+    let (done, text) = compile("echo 0.2.0\nother 0.1.0\n", &NAME);
     let refused = "no permit to run the macros of echo 0.1.0";
     assert!(!done && text.contains(refused), "{text}");
     assert!(!workspace.root.join("work/macros").exists());
-    let (done, text) = compile("echo 0.1.0\n");
+    let (done, text) = compile("echo 0.1.0\n", &[]);
+    assert!(!done && text.contains("no name of its own"), "{text}");
+    let (done, text) = compile("echo 0.1.0\n", &NAME);
     assert!(done, "{text}");
 }

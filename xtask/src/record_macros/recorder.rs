@@ -82,7 +82,9 @@ mod __ploke_recorder {
             for (at, (text, span)) in given.iter().enumerate().skip(first) {
                 lines.push_str(text);
                 lines.push('\n');
-                if let Some((context, whole)) = parts(*span) {
+                // One without brackets is around what `$type:ty` has matched, and has its span. Nobody wrote it.
+                let is_group = text == "<" || text == ">";
+                if let Some((context, whole)) = parts(*span).filter(|_| !is_group) {
                     by_span.entry(whole).or_insert_with(Vec::new).push(at);
                     by_context.entry(context).or_insert(at);
                 }

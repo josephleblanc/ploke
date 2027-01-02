@@ -95,7 +95,7 @@ pub fn run(arguments: Vec<String>) -> Result<(), XtaskError> {
     let permit = RunPermit::from_build(&metadata);
     let work = records.path().join("build");
     let shown = |e| failed(work.display(), e);
-    std::fs::create_dir_all(&work).map_err(shown)?;
+    start_anew(&work, wrapper::VERSION).map_err(shown)?;
     permit.write(&work).map_err(shown)?;
     let calls = build(&metadata, &work)?;
     // An edit during the build can be in some of the records and not in others.
@@ -114,6 +114,23 @@ pub fn run(arguments: Vec<String>) -> Result<(), XtaskError> {
     records
         .write(ground, macros, &calls)
         .map_err(|e| failed(records.path().display(), e))
+}
+
+/// Empties the folder if something else than `version` has made what is in it.
+fn start_anew(work: &Path, version: &str) -> io::Result<()> {
+    let file = work.join("version");
+    match std::fs::read_to_string(&file) {
+        Ok(known) if known == version => return Ok(()),
+        Ok(_) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    match std::fs::remove_dir_all(work) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
+    std::fs::create_dir_all(work)?;
+    std::fs::write(file, version)
 }
 
 fn ground_of(metadata: &Metadata) -> Result<Ground, XtaskError> {
@@ -241,4 +258,21 @@ fn build(metadata: &Metadata, work: &Path) -> Result<BTreeMap<String, String>, X
         (caller, text)
     });
     Ok(calls.collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::start_anew;
+
+    #[test]
+    fn another_recorder_starts_anew() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let work = folder.path().join("build");
+        let made = work.join("target");
+        for (version, is_kept) in [("one", false), ("one", true), ("two", false), ("two", true)] {
+            start_anew(&work, version).expect("a folder");
+            assert_eq!(made.exists(), is_kept, "{version}");
+            std::fs::create_dir_all(&made).expect("a folder");
+        }
+    }
 }

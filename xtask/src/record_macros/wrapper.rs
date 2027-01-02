@@ -17,6 +17,9 @@ const FILE: &str = "PLOKE_RECORD_TO";
 /// Appended to the root file of a package with macros.
 const RECORDER: &str = include_str!("recorder.rs");
 
+/// What is in the folder was made by this. Cargo does not see a change of it, and would keep the macros with another recorder.
+pub(super) const VERSION: &str = concat!(include_str!("recorder.rs"), include_str!("wrapper.rs"));
+
 /// What the macros made in this unit, `name-hash`.
 pub(super) fn record_of(folder: &Path, unit: &str) -> PathBuf {
     folder.join("calls").join(format!("{unit}.calls"))
@@ -60,16 +63,13 @@ impl Call {
         self.arguments.get(at + 1).map(String::as_str)
     }
 
-    /// `name-hash`, as Cargo names the files of the unit. `None` if it only asks rustc something.
+    /// `name-hash`, as Cargo names the files of the unit. `None` if it only asks rustc something, and for a build script: all of
+    /// them have one name, and ploke does not read the macros that they call.
     fn unit(&self) -> Option<String> {
         self.value("--out-dir")?;
         let mut arguments = self.arguments.iter();
-        let hash = arguments.find_map(|it| it.strip_prefix("extra-filename="));
-        Some(format!(
-            "{}{}",
-            self.value("--crate-name")?,
-            hash.unwrap_or_default()
-        ))
+        let hash = arguments.find_map(|it| it.strip_prefix("extra-filename="))?;
+        Some(format!("{}{hash}", self.value("--crate-name")?))
     }
 
     fn run(&self, record: Option<&Path>) -> io::Result<u8> {
@@ -83,8 +83,14 @@ impl Call {
 
 fn compile(folder: &Path, arguments: Vec<OsString>) -> io::Result<u8> {
     let mut call = Call::read(arguments)?;
+    let has_macros = call.value("--crate-type") == Some("proc-macro");
     let Some(unit) = call.unit() else {
-        return call.run(None);
+        return match has_macros && call.value("--out-dir").is_some() {
+            true => Err(io::Error::other(
+                "a package with macros has no name of its own",
+            )),
+            false => call.run(None),
+        };
     };
     let record = record_of(folder, &unit);
     std::fs::create_dir_all(record.parent().expect("it has a folder"))?;
@@ -94,8 +100,8 @@ fn compile(folder: &Path, arguments: Vec<OsString>) -> io::Result<u8> {
     {
         return Err(error);
     }
-    let copy = match call.value("--crate-type") {
-        Some("proc-macro") => {
+    let copy = match has_macros {
+        true => {
             let variable = |name| std::env::var(name).map_err(io::Error::other);
             let package = format!(
                 "{} {}",
@@ -111,7 +117,7 @@ fn compile(folder: &Path, arguments: Vec<OsString>) -> io::Result<u8> {
             call.arguments[copy.argument] = copy.root.clone();
             Some(copy)
         }
-        _ => None,
+        false => None,
     };
     let new = record.with_extension("new");
     std::fs::write(&new, "")?;
