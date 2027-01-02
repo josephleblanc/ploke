@@ -201,7 +201,11 @@ impl VisitorState {
     /// The code of a derive can be a gap: see `NoCode::Derived`.
     fn keeps_bodies(&self) -> bool {
         let derived = self.source.derived();
-        let is_known = derived.is_none_or(|it| it.by == DerivedBy::Compiler(DerivedCode::Known));
+        let is_known = derived.is_none_or(|it| match it.by {
+            DerivedBy::Compiler(code) => code == DerivedCode::Known,
+            DerivedBy::Recorded => true,
+            DerivedBy::Package => false,
+        });
         cfg!(feature = "body_uses") && is_known
     }
 }

@@ -230,7 +230,7 @@ fn add_impls(items: Vec<syn::Item>, impls: &mut Impls) {
 
 /// `::core::clone::Clone`. The derives of packages also say that rustc made their impls. Two traits are for the compiler
 /// only, and ploke leaves them out.
-fn is_built_in(item: &syn::ItemImpl) -> bool {
+pub(super) fn is_built_in(item: &syn::ItemImpl) -> bool {
     let Some((_, path, _)) = &item.trait_ else {
         return false;
     };

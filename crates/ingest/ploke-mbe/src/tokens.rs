@@ -43,6 +43,19 @@ pub struct Piece {
     pub file: Range<usize>,
 }
 
+impl Token {
+    /// A token of which only the place in the file is known.
+    pub fn written_at(byte: usize) -> Self {
+        Self {
+            at: 0,
+            end: 0,
+            origin: Origin(byte as u32),
+            context: Context::ROOT,
+            kind: TokenKind::Ident,
+        }
+    }
+}
+
 /// Where a token was written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Origin(u32);
@@ -191,6 +204,17 @@ impl Tokens {
             text,
             ..Self::default()
         }
+    }
+
+    /// The tokens of a syntax tree, each as the text has it from which the tree was read. `token_at` gives that by the span, or
+    /// `None` for a token that is in no text.
+    pub fn of_tree(
+        stream: TokenStream,
+        token_at: &dyn Fn(proc_macro2::Span) -> Option<Token>,
+    ) -> Self {
+        let mut writer = Writer::default();
+        writer.tree(stream, token_at, &mut None);
+        writer.finish()
     }
 
     /// The tokens of a text that no file has, or that `include!` brings from another file.
@@ -756,6 +780,18 @@ impl Tokens {
         part.finish()
     }
 
+    /// The same without these tokens. Brackets have to go with what is between them.
+    pub fn without(&self, gone: &[Range<usize>]) -> Self {
+        let mut kept = Writer::default();
+        let mut next = 0;
+        for tokens in gone {
+            kept.copy(self, next..tokens.start, None);
+            next = tokens.end;
+        }
+        kept.copy(self, next..self.len(), None);
+        kept.finish()
+    }
+
     /// For `syn`. A fragment of an earlier call is an invisible group there.
     pub(crate) fn stream(&self) -> Result<TokenStream, LexError> {
         let stream: TokenStream = self.text.parse()?;
@@ -955,6 +991,73 @@ impl Writer {
         self.word(TokenKind::Crate(package), "crate");
     }
 
+    /// `passed`: where the last `$crate` ends, which is one token and can be several trees.
+    fn tree(
+        &mut self,
+        stream: TokenStream,
+        token_at: &dyn Fn(proc_macro2::Span) -> Option<Token>,
+        passed: &mut Option<Range<usize>>,
+    ) {
+        let mut trees = stream.into_iter();
+        while let Some(tree) = trees.next() {
+            let bytes = tree.span().byte_range();
+            if passed.as_ref().is_some_and(|it| it.contains(&bytes.start)) && !bytes.is_empty() {
+                continue;
+            }
+            let token = token_at(tree.span());
+            let origin = token.map(|token| token.origin);
+            let context = token.map_or(Context::ROOT, |token| token.context);
+            if let Some(token) = token
+                && let TokenKind::Crate(package) = token.kind
+            {
+                let length = (token.end - token.at) as usize;
+                *passed = Some(bytes.start..bytes.start + length);
+                self.word_from(TokenKind::Crate(package), "crate", origin, context);
+                continue;
+            }
+            match tree {
+                TokenTree::Group(group) => {
+                    let bracket = match group.delimiter() {
+                        Delimiter::None => Bracket::Fragment {
+                            kind: Fragment::Tt,
+                            mark: Mark::Nothing,
+                        },
+                        delimiter => Bracket::from(delimiter),
+                    };
+                    // `/// text` is `#[doc = "text"]`, and all of these tokens stand where it starts.
+                    let first = group.stream().into_iter().next();
+                    let is_comment = first.is_some_and(|it| it.span().byte_range() == bytes);
+                    let end = match is_comment {
+                        true => token,
+                        false => token_at(group.span_close()),
+                    };
+                    self.open(bracket, origin, context);
+                    self.tree(group.stream(), token_at, passed);
+                    self.close(bracket, end.map(|end| end.origin), context);
+                }
+                TokenTree::Punct(mark) if mark.as_char() == '\'' => {
+                    let name = trees.next().expect("a lifetime has a name");
+                    self.word_from(TokenKind::Lifetime, &format!("'{name}"), origin, context);
+                }
+                TokenTree::Punct(mark) => {
+                    let joint = mark.spacing() == Spacing::Joint;
+                    self.punct(
+                        mark.as_char().encode_utf8(&mut [0; 4]),
+                        joint,
+                        origin,
+                        context,
+                    );
+                }
+                TokenTree::Ident(name) => {
+                    self.word_from(TokenKind::Ident, &name.to_string(), origin, context);
+                }
+                TokenTree::Literal(literal) => {
+                    self.word_from(TokenKind::Literal, &literal.to_string(), origin, context);
+                }
+            }
+        }
+    }
+
     /// A token that stands in no text.
     pub(crate) fn word(&mut self, kind: TokenKind, text: &str) {
         self.separate(kind, text);
@@ -974,6 +1077,44 @@ impl Writer {
         let word = self.tokens.table.last_mut().expect("it was just written");
         word.origin = origin.unwrap_or(Origin::MADE);
         word.context = context;
+    }
+
+    /// A sign that the next one follows without a space, if it is `joint`.
+    pub(crate) fn punct(
+        &mut self,
+        text: &str,
+        joint: bool,
+        origin: Option<Origin>,
+        context: Context,
+    ) {
+        let is_joined = self.tokens.table.last().map(|last| last.kind)
+            == Some(TokenKind::Punct { joint: true });
+        if !is_joined {
+            self.separate(TokenKind::Punct { joint }, text);
+        }
+        let index = self.tokens.push(TokenKind::Punct { joint }, 0, text);
+        self.tokens.table[index].origin = origin.unwrap_or(Origin::MADE);
+        self.tokens.table[index].context = context;
+    }
+
+    pub(crate) fn open(&mut self, bracket: Bracket, origin: Option<Origin>, context: Context) {
+        self.word_from(
+            TokenKind::Open(bracket),
+            bracket.text(true),
+            origin,
+            context,
+        );
+        self.open.push(self.tokens.table.len() - 1);
+    }
+
+    /// Closes the last bracket that is open.
+    pub(crate) fn close(&mut self, bracket: Bracket, origin: Option<Origin>, context: Context) {
+        let open = self.open.pop().expect("a bracket that was opened");
+        self.separate(TokenKind::Close(bracket), bracket.text(false));
+        self.tokens
+            .close(open, bracket, origin.unwrap_or(Origin::MADE));
+        let close = self.tokens.table.last_mut().expect("it was just written");
+        close.context = context;
     }
 
     /// Two tokens from different places do not become one.

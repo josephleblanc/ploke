@@ -16,7 +16,7 @@ use super::*;
 
 /// Runs rustc, and once more for the source of a library after expansion. The first line of that file has the arguments.
 /// Only the second run may act as a nightly compiler: build scripts look for that.
-const WRAPPER: &str = r#"#!/bin/sh
+pub(super) const WRAPPER: &str = r#"#!/bin/sh
 "$@" || exit
 case " $* " in
     *" --test "*) exit 0;;
@@ -33,6 +33,7 @@ file="$(dirname "$0")/$CARGO_PKG_NAME-$unit.rs"
 /// The library of a member as rustc has it, with these features.
 pub(super) struct Expanded {
     pub(super) features: BTreeSet<String>,
+    pub(super) is_test: bool,
     pub(super) text: String,
 }
 
@@ -85,8 +86,13 @@ pub(super) fn expanded(folder: &Path, name: &str) -> Result<Vec<Expanded>, Xtask
         }
         let text = std::fs::read_to_string(&path).map_err(|e| failed(path.display(), e))?;
         let arguments = text.lines().next().unwrap_or_default();
+        // Cargo asks rustc for the names of files so.
+        if arguments.contains(" --crate-name ___ ") {
+            continue;
+        }
         all.push(Expanded {
             features: features_in(arguments),
+            is_test: arguments.contains(" --test "),
             text,
         });
     }

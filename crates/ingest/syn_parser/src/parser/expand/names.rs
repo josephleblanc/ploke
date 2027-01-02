@@ -17,6 +17,7 @@ use super::packages::{AsDependency, BUILT_IN, Dependent, Needed, Number, Package
 use super::scope::{Builds, Definition};
 use super::words::{declarations, words};
 use crate::discovery::{CrateContext, DependencyMap as _, DependencySpec, TargetKind};
+use crate::parser::code::lower::EXTERN_CRATE;
 use crate::parser::nodes::{ImportKind, ImportNode, ModuleNode};
 use crate::parser::types::VisibilityKind;
 use crate::parser::visitor::AskedFeatures;
@@ -1660,7 +1661,12 @@ impl<'a> Search<'a> {
     }
 
     fn extern_crate(&self, import: &Import, target: Target) -> Way {
-        match plain(&import.path[0]) {
+        self.package_itself(&import.path[0], target)
+    }
+
+    /// What `extern crate name` means: no other `extern crate` counts for it.
+    fn package_itself(&self, name: &str, target: Target) -> Way {
+        match plain(name) {
             "self" => Way::Module(Module::root(target)),
             package => {
                 let absent = || Way::Closed(Elsewhere::NotOnDisk(package.to_string()));
@@ -1743,6 +1749,11 @@ impl<'a> Search<'a> {
                 let mut module = start.module.nearest();
                 module.path.pop()?;
                 Way::Module(module)
+            }
+            EXTERN_CRATE => {
+                let (package, after) = rest.split_first()?;
+                rest = after;
+                self.package_itself(package, target)
             }
             // `::name`
             "" if rest.is_empty() => {

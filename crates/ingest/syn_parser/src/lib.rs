@@ -66,7 +66,7 @@ pub use parser::visitor::{analyze_file_phase2, in_parallel, logical_module_path_
 pub use parser::{CodeGraph, KnownPackages, ParserMessage, create_parser_channel};
 use ploke_common::fixtures_crates_dir;
 pub use ploke_core::TypeId;
-pub use ploke_mbe::ModelledDerive; // Re-export the enum/struct from ploke-core
+pub use ploke_mbe::{DeriveFault, DeriveInput, ModelledDerive}; // Re-export the enum/struct from ploke-core
 
 // test ids
 pub use parser::nodes::test_ids::TestIds;

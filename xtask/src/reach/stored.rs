@@ -957,11 +957,14 @@ impl Graph {
     ) -> String {
         // As rustc names them: what stands in code by that code, and the items of an impl by its type, also if that stands
         // elsewhere.
-        let is_beside = |of: &Id| self.in_code.get(of) == self.in_code.get(&parent);
         let code = match self.impls.contains_key(&parent) {
-            true if !self.of_type.get(&parent).is_some_and(is_beside) => None,
-            _ => home.code.and_then(|code| known.owners.get(&code)),
+            true => {
+                let of = self.of_type.get(&parent);
+                of.and_then(|of| self.in_code.get(of)).copied()
+            }
+            false => home.code,
         };
+        let code = code.and_then(|code| known.owners.get(&code));
         let module = match code.map(|number| &self.owners[*number]) {
             Some(of) => {
                 let around = self.home(of.id);
@@ -2070,6 +2073,23 @@ mod tests {
             let verdict = &found[&format!("app::{name}")];
             assert_eq!(*verdict == Verdict::Clear, is_clear, "{name}: {verdict:?}");
         }
+    }
+
+    /// Macros put an impl into a `const _`. It keeps the name of the function around its type, so a line that protects the function
+    /// covers it.
+    #[test]
+    fn an_impl_is_named_by_the_place_of_its_type() {
+        let app = "trait Go { fn go(&self) {} } struct Far;
+            fn beside() { struct A; impl Go for A { fn go(&self) {} } }
+            fn deeper() { struct B; const _: () = { impl Go for B { fn go(&self) {} } }; }
+            fn other() { impl Go for Far { fn go(&self) {} } }
+            const _: () = { struct C; impl Go for C { fn go(&self) {} } };";
+        let found = verdicts("[tasks]\nelsewhere::go", &[], app).expect("the facts");
+        let mut found: Vec<_> = found.keys().filter(|path| path.starts_with('<')).collect();
+        found.sort();
+        let wanted = ["Far", "_::C", "beside::A", "deeper::B"];
+        let wanted = wanted.map(|of| format!("<app::{of} as Go>::go"));
+        assert_eq!(found, wanted.iter().collect::<Vec<_>>());
     }
 
     /// A call of a closure leads to that closure, and not to another one or to what a caller gives under the same name.
