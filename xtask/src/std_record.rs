@@ -15,6 +15,8 @@ use syn_parser::error::SynParserError;
 use syn_parser::parser::std_source::{StdMaker, StdRecords, StdVersion};
 use syn_parser::resolve::module_tree::PathNormalize as _;
 use syn_parser::{KnownPackages, ParsedWorkspace};
+#[cfg(test)]
+use syn_parser::{parser::std_source::StdSource, resolve::impls::StdRecord};
 
 use crate::XtaskError;
 use crate::compare_rustc::failed;
@@ -28,7 +30,6 @@ pub fn known_packages() -> Result<&'static KnownPackages, XtaskError> {
     if let Some(known) = KNOWN.get() {
         return Ok(known);
     }
-    let known = KnownPackages::default();
     let known = match std::env::var_os(FOLDER).map(PathBuf::from) {
         Some(folder) => {
             let version = StdVersion::ask(Path::new("rustc"), None);
@@ -36,18 +37,38 @@ pub fn known_packages() -> Result<&'static KnownPackages, XtaskError> {
             let records = StdRecords::in_folder(folder).made_by(maker()?);
             let found = records.get(&version);
             found.map_err(|unread| failed(unread.path.display(), unread.error))?;
-            let known = known.with_records(records.folder().with_file_name("packages"));
-            known.with_std(records.for_unbuilt(version))
+            with_record(records, version)
         }
-        None => known,
+        None => KnownPackages::default(),
     };
     Ok(KNOWN.get_or_init(|| known))
 }
 
+/// The packages with the record of `std` in the folder of `records`, for the release `version`.
+fn with_record(records: StdRecords, version: StdVersion) -> KnownPackages {
+    KnownPackages::default()
+        .with_records(records.folder().with_file_name("packages"))
+        .with_std(records.for_unbuilt(version))
+}
+
+/// The same as `with-std` gives a command, for a test of this crate: what the programs make `std` run of theirs is judged
+/// with the record of the standard library of the toolchain that built this. The record is loaded from where `with-std`
+/// keeps it, and made here and now if it is not there: that takes about a minute and a gigabyte, once for each code that
+/// reads. The error says when the component `rust-src` is missing.
+#[cfg(test)]
+pub(crate) fn known_with_std() -> Result<KnownPackages, XtaskError> {
+    let records = StdRecords::of_user().ok_or_else(|| failed("HOME", "not set"))?;
+    let version = StdVersion::ask(Path::new("rustc"), None);
+    let version = version.map_err(|e| failed("rustc", e))?;
+    let folder = records.folder().to_path_buf();
+    let read = || StdSource::of_toolchain(Path::new("rustc"), &version, None);
+    StdRecord::load_or_make(&folder, &version, read).map_err(|e| failed(folder.display(), e))?;
+    Ok(with_record(records, version))
+}
+
 /// Adds what is known of outside packages to members that were read together. What has no file is made first, so nothing that
 /// ploke could still find out is missing after this. Without `with-std` nothing is added.
-pub fn add_packages(parsed: &mut ParsedWorkspace) -> Result<(), XtaskError> {
-    let known = known_packages()?;
+pub fn add_packages(parsed: &mut ParsedWorkspace, known: &KnownPackages) -> Result<(), XtaskError> {
     let error = |e: SynParserError| failed("outside packages", e);
     let members = parsed
         .crates

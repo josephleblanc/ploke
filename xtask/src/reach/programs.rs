@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 use itertools::Itertools;
 use ploke_test_utils::ran::{Function, Ran};
+use syn_parser::KnownPackages;
 
 use super::facts::{PieceId, Reason};
 use super::judge::{self, Judged};
@@ -150,6 +151,7 @@ pub fn run(args: &[String], forbidden: &Forbidden) -> Result<(), XtaskError> {
         _ => return Err(XtaskError::new(super::USAGE)),
     };
     let mut missed = BTreeSet::new();
+    let known = crate::std_record::known_packages()?;
     let said: Vec<_> = FILES
         .iter()
         .map(|(_, ran, _)| said(Path::new(ran)))
@@ -160,9 +162,9 @@ pub fn run(args: &[String], forbidden: &Forbidden) -> Result<(), XtaskError> {
     for (cases, ran, title) in FILES {
         let programs = match &from {
             // The folders are read once, for the first file; their names say which file they are a case of.
-            Some(folder) if title == FILES[0].2 => in_folder(folder, &said, forbidden)?,
+            Some(folder) if title == FILES[0].2 => in_folder(folder, &said, forbidden, known)?,
             Some(_) => continue,
-            None => in_file(Path::new(""), cases, ran, forbidden)?,
+            None => in_file(Path::new(""), cases, ran, forbidden, known, |_| true)?,
         };
         println!("\nPrograms, {title}: {}", programs.len());
         let counts = programs.iter().map(Program::result).counts();
@@ -284,6 +286,8 @@ fn in_file(
     cases: &str,
     ran: &str,
     forbidden: &Forbidden,
+    known: &KnownPackages,
+    only: impl Fn(&str) -> bool,
 ) -> Result<Vec<Program>, XtaskError> {
     let said = said(&root.join(ran))?;
     let truth = Ran::by_name(&said);
@@ -291,6 +295,9 @@ fn in_file(
     let mut programs = Vec::new();
     for case in text.split("\n== ").skip(1) {
         let (name, files) = case.split_once('\n').ok_or_else(|| failed(cases, case))?;
+        if !only(name) {
+            continue;
+        }
         let folder = tempfile::tempdir().map_err(|e| failed(name, e))?;
         write_case(folder.path(), files).map_err(|e| failed(name, e))?;
         let target = folder.path().join("target");
@@ -311,6 +318,7 @@ fn in_file(
             opens_door,
             functions,
             forbidden,
+            known,
         )?);
     }
     Ok(programs)
@@ -321,6 +329,7 @@ fn in_folder(
     folder: &Path,
     said: &[Ran],
     forbidden: &Forbidden,
+    known: &KnownPackages,
 ) -> Result<Vec<Program>, XtaskError> {
     let truth = Ran::by_name(said);
     let entries = std::fs::read_dir(folder).map_err(|e| failed(folder.display(), e))?;
@@ -347,7 +356,9 @@ fn in_folder(
             .find(|one| one.name == case)
             .expect("it is in the map")
             .functions;
-        programs.push(program(&name, &path, opens_door, functions, forbidden)?);
+        programs.push(program(
+            &name, &path, opens_door, functions, forbidden, known,
+        )?);
     }
     Ok(programs)
 }
@@ -358,8 +369,9 @@ fn program(
     opens_door: bool,
     ran: &[Function],
     forbidden: &Forbidden,
+    known: &KnownPackages,
 ) -> Result<Program, XtaskError> {
-    let facts = super::facts_of(folder, forbidden)?;
+    let facts = super::facts_with(folder, forbidden, known)?;
     // A program with protected code says in `protect.txt` which, as `xtask/reach/protected.txt` does.
     let protect = folder.join("protect.txt");
     let guard = match std::fs::read_to_string(&protect) {
@@ -429,7 +441,8 @@ mod tests {
         let forbidden = Forbidden::read(&root.join(super::super::FORBIDDEN)).expect("the list");
         let mut wrong = Vec::new();
         for (cases, ran, _) in FILES {
-            let all = in_file(&root, cases, ran, &forbidden);
+            let known = crate::std_record::known_packages().expect("the packages");
+            let all = in_file(&root, cases, ran, &forbidden, known, |_| true);
             for one in all.expect("the programs are read") {
                 let is_found = one.result() == "found";
                 let is_missed = ONLY_ON_THE_LIST.contains(&&one.name[..]) && !is_found;
@@ -444,5 +457,109 @@ mod tests {
         let mut known = [&holes[..], &careful[..]].concat();
         known.sort();
         assert_eq!(wrong, known);
+    }
+
+    /// The programs `inside_*` in `fool.txt` and their twins `quiet_inside_*` in `harmless.txt` are the test of what the code
+    /// of `std` runs of ours, as `tests/steps.rs` in `syn_parser` is for one call. What each is with the record of `std`.
+    const WITH_RECORD: [(&str, &str); 62] = [
+        ("inside_allocator", "can't tell"),
+        ("inside_closure", "found"),
+        ("inside_function", "found"),
+        ("inside_function_pointer", "found"),
+        ("inside_hasher", "can't tell"),
+        ("inside_into", "found"),
+        ("inside_less_by_cmp", "found"),
+        ("inside_max_by_cmp", "can't tell"),
+        ("inside_nested_clone", "found"),
+        ("inside_option_clone", "found"),
+        ("inside_option_clone_as_value", "found"),
+        ("inside_option_clone_from", "found"),
+        ("inside_option_cloned", "found"),
+        ("inside_option_cmp", "found"),
+        ("inside_option_dropped", "can't tell"),
+        ("inside_option_eq", "found"),
+        ("inside_option_hash", "can't tell"),
+        ("inside_option_ne", "found"),
+        ("inside_ordering_then", "found"),
+        ("inside_parameter", "can't tell"),
+        ("inside_reference_cmp", "found"),
+        ("inside_reference_eq", "found"),
+        ("inside_reference_hash", "found"),
+        ("inside_result_clone", "found"),
+        ("inside_result_dropped", "can't tell"),
+        ("inside_result_eq", "can't tell"),
+        ("inside_tuple_clone", "found"),
+        ("inside_tuple_default", "found"),
+        ("inside_tuple_eq", "found"),
+        ("inside_tuple_partial_cmp", "can't tell"),
+        ("inside_unwrap_or_default", "found"),
+        ("quiet_inside_allocator", "not cleared"),
+        ("quiet_inside_closure", "cleared"),
+        ("quiet_inside_function", "cleared"),
+        ("quiet_inside_function_pointer", "not cleared"),
+        ("quiet_inside_hasher", "not cleared"),
+        ("quiet_inside_into", "cleared"),
+        ("quiet_inside_less_by_cmp", "not cleared"),
+        ("quiet_inside_max_by_cmp", "not cleared"),
+        ("quiet_inside_nested_clone", "cleared"),
+        ("quiet_inside_option_clone", "cleared"),
+        ("quiet_inside_option_clone_as_value", "cleared"),
+        ("quiet_inside_option_clone_from", "cleared"),
+        ("quiet_inside_option_cloned", "cleared"),
+        ("quiet_inside_option_cmp", "cleared"),
+        ("quiet_inside_option_dropped", "cleared"),
+        ("quiet_inside_option_eq", "cleared"),
+        ("quiet_inside_option_hash", "not cleared"),
+        ("quiet_inside_option_ne", "cleared"),
+        ("quiet_inside_ordering_then", "cleared"),
+        ("quiet_inside_parameter", "not cleared"),
+        ("quiet_inside_reference_cmp", "cleared"),
+        ("quiet_inside_reference_eq", "cleared"),
+        ("quiet_inside_reference_hash", "not cleared"),
+        ("quiet_inside_result_clone", "cleared"),
+        ("quiet_inside_result_dropped", "cleared"),
+        ("quiet_inside_result_eq", "not cleared"),
+        ("quiet_inside_tuple_clone", "cleared"),
+        ("quiet_inside_tuple_default", "cleared"),
+        ("quiet_inside_tuple_eq", "cleared"),
+        ("quiet_inside_tuple_partial_cmp", "not cleared"),
+        ("quiet_inside_unwrap_or_default", "cleared"),
+    ];
+
+    /// The same programs as [`no_hidden_door_is_missed`], read as `cargo xtask with-std check-reach --programs` reads them:
+    /// with the record of the standard library of the toolchain that built this. Without it, a change that makes the steps
+    /// of `std` answer nothing turns the 22 that are found into "can't tell", and nothing is red. The record needs the
+    /// component `rust-src`; this fails and says so when it is missing.
+    #[test]
+    fn what_std_runs_of_ours_is_judged_with_the_record() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let forbidden = Forbidden::read(&root.join(super::super::FORBIDDEN)).expect("the list");
+        let known = crate::std_record::known_with_std().unwrap_or_else(|error| {
+            panic!(
+                "no record of `std`, so the programs cannot be judged as `with-std` does: {error}"
+            )
+        });
+        let mut found = BTreeMap::new();
+        for (cases, ran, _) in FILES
+            .iter()
+            .filter(|(cases, ..)| cases.contains("fool") || cases.contains("harmless"))
+        {
+            let only = |name: &str| name.contains("inside_");
+            let all = in_file(&root, cases, ran, &forbidden, &known, only)
+                .expect("the programs are read");
+            found.extend(all.into_iter().map(|one| {
+                let result = one.result();
+                (one.name, result)
+            }));
+        }
+        let found: Vec<_> = found
+            .iter()
+            .map(|(name, result)| (&name[..], *result))
+            .collect();
+        let expected: Vec<_> = WITH_RECORD
+            .iter()
+            .map(|(name, result)| (*name, *result))
+            .collect();
+        assert_eq!(found, expected);
     }
 }
