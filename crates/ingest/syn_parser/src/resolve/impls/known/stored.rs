@@ -916,7 +916,7 @@ stored!(enum Goal { 0 = Has(ty, of_trait), 1 = Equal(of, ty), 2 = Unknown(doubt)
 stored!(enum Home { 0 = Public(library), 1 = Private(library) });
 stored!(enum Code { 0 = NotRead, 1 = None, 2 = Steps(steps) });
 stored!(enum Step { 0 = Call(item, args), 1 = Value(ty), 2 = Drop(ty), 3 = DropGiven(ty) });
-stored!(enum StepArg { 0 = Is(arg), 1 = Function });
+stored!(enum StepArg { 0 = Is(arg), 1 = Function, 2 = Closure(held) });
 stored!(struct Param { key, is_const, default });
 stored!(struct Field { variant, name, ty, is_public });
 stored!(struct AssocType { bounds, default });

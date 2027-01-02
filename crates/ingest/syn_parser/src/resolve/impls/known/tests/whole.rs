@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 
 use quote::ToTokens;
 
-use super::super::super::ty::{Goal, TraitKey, TypeKey};
-use super::super::{Code, Known, flat, known};
+use super::super::super::ty::{Arg, Goal, TraitKey, TypeKey};
+use super::super::{Code, Known, Step, StepArg, flat, known};
 use super::*;
 use crate::parser::bodies::UseKind;
 use crate::resolve::{
@@ -781,4 +781,91 @@ fn leads_with_std(code: &str) -> Vec<String> {
         open => format!("{open:?}"),
     })
     .collect()
+}
+
+/// What the closures in the steps of `std` hold, each kind with how many there are. A closure drops what it holds, wherever
+/// it is dropped, so a closure of `std` that holds a `T` by value asks our call for the drop of that `T`: `tests/closures.rs`
+/// has each side, with a `std` of a few items. In 1.101 every closure that is read holds a reference at most, which drops
+/// nothing. The functions whose closure holds a `T` by value, such as `Option::get_or_insert` and `Iterator::eq_by`, are not
+/// read: for an `unsafe` block, or a function inside of their code. Something here that holds more is a new case to judge.
+#[test]
+#[ignore = "needs the component `rust-src` of the toolchain"]
+fn a_closure_in_the_steps_of_std_holds_a_reference_at_most() {
+    let mut closures: BTreeMap<String, (Vec<String>, Vec<String>)> = BTreeMap::new();
+    with_code(("2021", &WHOLE), "", &[], |impls, _, _| {
+        let record = impls.links.known;
+        let text = |ty: &Ty| impls.text(ty);
+        fn shown(text: &dyn Fn(&Ty) -> String, arg: &StepArg) -> String {
+            match arg {
+                StepArg::Is(Arg::Type(ty)) => text(ty),
+                StepArg::Is(Arg::Const(value)) => format!("{value:?}"),
+                StepArg::Function => "fn".to_string(),
+                StepArg::Closure(held) => format!(
+                    "closure([{}])",
+                    held.iter()
+                        .map(|arg| shown(text, arg))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            }
+        }
+        let mut add = |key: String, steps: &[Step]| {
+            for step in steps {
+                let Step::Call(_, args) = step else { continue };
+                for arg in args {
+                    let StepArg::Closure(held) = arg else {
+                        continue;
+                    };
+                    let by_value: Vec<String> = StepArg::held_types(held)
+                        .iter()
+                        .filter(|ty| !matches!(ty, Ty::Reference(..)))
+                        .map(|ty| format!("Drop({})", text(ty)))
+                        .collect();
+                    let entry = closures.entry(key.clone()).or_default();
+                    entry.0.push(shown(&text, arg));
+                    entry.1.extend(by_value);
+                }
+            }
+        };
+        for (def, items) in record.std().impls.iter().zip(record.std().items.iter()) {
+            for own in items.methods.iter() {
+                if let Code::Steps(steps) = &own.code {
+                    add(format!("{}::{}", text(&def.self_type), own.name), steps);
+                }
+            }
+        }
+        for (_, path, own) in record.std().functions.iter() {
+            if let Code::Steps(steps) = &own.code {
+                add(path.clone(), steps);
+            }
+        }
+    });
+    // The rule: what is held by value is dropped somewhere, and is asked of our call.
+    let by_value: Vec<String> = closures
+        .iter()
+        .filter(|(_, (_, by_value))| !by_value.is_empty())
+        .map(|(key, (_, by_value))| format!("{key}: {}", by_value.join(", ")))
+        .collect();
+    assert!(by_value.is_empty(), "{by_value:#?}");
+    // What 1.101 has. Something new here is a new case, and something less makes the list shorter.
+    let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
+    for shown in closures.values().flat_map(|(own, _)| own.iter()) {
+        *kinds.entry(shown.clone()).or_default() += 1;
+    }
+    assert_eq!(
+        kinds,
+        [
+            ("closure([])".to_string(), 28),
+            ("closure([&char])".to_string(), 2),
+            ("closure([&mut F])".to_string(), 14),
+            ("closure([&mut std::fmt::Formatter])".to_string(), 3),
+            ("closure([&mut &[u8]])".to_string(), 1),
+            (
+                "closure([&core::slice::iter::GenericSplitN<I>])".to_string(),
+                1
+            ),
+        ]
+        .into_iter()
+        .collect()
+    );
 }

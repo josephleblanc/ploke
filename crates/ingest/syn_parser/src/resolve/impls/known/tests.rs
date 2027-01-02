@@ -31,6 +31,7 @@ use crate::{
     try_run_phases_and_merge,
 };
 
+mod closures;
 mod given;
 mod in_folder;
 mod itself;
