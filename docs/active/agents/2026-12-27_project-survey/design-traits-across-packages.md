@@ -6,7 +6,7 @@
 |---|---|
 | C2, impls of `std` and of other packages | Built. The app uses the record of `std` if one is on the machine; the records of other packages are used only by the measuring tools. Two faults found while this was written, see 7 |
 | C3, a lifetime decides | Built: such an answer is open, never "no" |
-| C4, two bounds and an unknown type | The solver is built. **The method call that needs it is not** |
+| C4, two bounds and an unknown type | Built: the solver, and the method call that needs it |
 | C5, `Send` and `Sync` | Built for structs, enums, unions and the types of the language. Not for closures, `async` and `impl Trait` |
 
 ## 1. The question
