@@ -18,6 +18,25 @@ pub struct Ran {
     pub functions: Vec<Function>,
 }
 
+/// The names in a list of functions, apart by `; `. The one in `[Lamp; 2]` is part of a name.
+pub fn names_of(listed: &str) -> Vec<&str> {
+    let (mut names, mut open, mut start) = (Vec::new(), 0usize, 0);
+    for (at, sign) in listed.char_indices() {
+        match sign {
+            '[' => open += 1,
+            ']' => open = open.saturating_sub(1),
+            ';' if open == 0 && listed[at..].starts_with("; ") => {
+                names.push(&listed[start..at]);
+                start = at + 2;
+            }
+            _ => {}
+        }
+    }
+    names.push(&listed[start..]);
+    names.retain(|name| !name.is_empty());
+    names
+}
+
 impl Ran {
     /// All lines of a file. Lines that start with `#` say nothing.
     pub fn read(text: &str) -> Result<Vec<Self>, String> {
@@ -32,7 +51,7 @@ impl Ran {
                     _ => return Err(format!("`{line}`: no `door` or `-` after the name")),
                 };
                 let listed = parts.next().unwrap_or_default();
-                let functions = functions_in(listed)
+                let functions = names_of(listed)
                     .into_iter()
                     .map(Function::parse)
                     .collect::<Result<_, _>>()?;
@@ -49,25 +68,6 @@ impl Ran {
     pub fn by_name(all: &[Self]) -> BTreeMap<&str, bool> {
         all.iter().map(|ran| (&ran.name[..], ran.door)).collect()
     }
-}
-
-/// The functions between `; `, which also stands in `<[u8; 3] as Shape>::area`.
-fn functions_in(listed: &str) -> Vec<&str> {
-    let (mut found, mut start, mut depth) = (Vec::new(), 0, 0_usize);
-    for (at, letter) in listed.char_indices() {
-        match letter {
-            '[' => depth += 1,
-            ']' => depth = depth.saturating_sub(1),
-            ';' if depth == 0 => {
-                found.push(listed[start..at].trim());
-                start = at + 1;
-            }
-            _ => {}
-        }
-    }
-    found.push(listed[start..].trim());
-    found.retain(|function| !function.is_empty());
-    found
 }
 
 /// A part of the way to the code.
@@ -1212,6 +1212,20 @@ mod tests {
     }
 
     #[test]
+    fn the_length_of_an_array_does_not_end_a_name() {
+        let text = "a\tdoor\t<[Lamp; 2] as Drop>::drop; go::<[[u8; 2]; 3]>; door\nb\t-\t\n";
+        let all = Ran::read(text).expect("two lines");
+        let raw = |ran: &Ran| -> Vec<String> {
+            ran.functions.iter().map(|one| one.raw.clone()).collect()
+        };
+        assert_eq!(
+            raw(&all[0]),
+            ["<[Lamp; 2] as Drop>::drop", "go::<[[u8; 2]; 3]>", "door"]
+        );
+        assert_eq!(raw(&all[1]), Vec::<String>::new());
+    }
+
+    #[test]
     fn a_length_does_not_end_a_function() {
         let listed = "<[u8; 3] as Shape>::area; door; <(W<N>, [[u8; 2]; 3]) as Shape>::area";
         let found = [
@@ -1219,8 +1233,8 @@ mod tests {
             "door",
             "<(W<N>, [[u8; 2]; 3]) as Shape>::area",
         ];
-        assert_eq!(functions_in(listed), found);
-        assert!(functions_in("").is_empty());
+        assert_eq!(names_of(listed), found);
+        assert!(names_of("").is_empty());
     }
 
     #[test]

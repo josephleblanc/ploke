@@ -24,6 +24,7 @@ use syn_parser::parser::code::Code as BodyCode;
 use syn_parser::resolve::impls::take_codes;
 use syn_parser::{ParsedWorkspace, in_parallel};
 
+use super::c_names::CNames;
 use super::closures::{self, Number};
 use super::facts::{Facts, Gap, Piece, PieceId, PieceKind, Reason, Refusal, Step, Target, Unsafe};
 use super::listed::{Ends, Listed};
@@ -306,8 +307,8 @@ pub fn crates_of(parsed: &ParsedWorkspace) -> Result<Vec<Parsed<'_>>, XtaskError
 }
 
 /// What is asked of the packages before they are stored.
-#[derive(Default)]
 pub struct Trees {
+    c_names: Arc<CNames>,
     /// The code of each owner.
     by_owner: HashMap<Id, Tree>,
     /// See [`unsafety::Outside::has_2015`].
@@ -316,6 +317,18 @@ pub struct Trees {
     outside: OnceLock<unsafety::Outside>,
     /// For each item of a trait that is declared here, what a call of it can run where only the trait is known.
     of_traits: HashMap<Id, OfTrait>,
+}
+
+impl Trees {
+    fn new(c_names: Arc<CNames>) -> Self {
+        Self {
+            c_names,
+            by_owner: HashMap::new(),
+            has_2015: false,
+            outside: OnceLock::new(),
+            of_traits: HashMap::new(),
+        }
+    }
 }
 
 /// The items with code in all impls and the default. In `open` stands why there can be more.
@@ -348,6 +361,7 @@ pub fn without_code(parsed: &mut ParsedWorkspace) -> Result<Vec<Vec<Arc<BodyCode
 pub fn trees(
     parsed: &ParsedWorkspace,
     codes: &[Vec<Arc<BodyCode>>],
+    c_names: Arc<CNames>,
 ) -> Result<(Trees, Vec<Typed>), XtaskError> {
     let crates = crates_of(parsed)?;
     let (together, names) =
@@ -388,7 +402,7 @@ pub fn trees(
         .flat_map(|one| &one.crate_context.targets);
     let mut trees = Trees {
         has_2015: targets.any(|target| target.edition == Edition::E2015),
-        ..Trees::default()
+        ..Trees::new(c_names)
     };
     let mut by_number = BTreeMap::new();
     for (at, part, typed) in read {
@@ -523,7 +537,8 @@ pub fn facts(db: &Database, trees: &Trees, forbidden: &Forbidden) -> Result<Fact
                 .collect()
         })
     });
-    let mut facts = tracing::info_span!("facts/pieces").in_scope(|| graph.pieces(&known, drafts));
+    let mut facts = tracing::info_span!("facts/pieces")
+        .in_scope(|| graph.pieces(&known, drafts, trees.c_names.clone()));
     tracing::info_span!("facts/unread: what is not in the graph")
         .in_scope(|| graph.unread(&Rows(db), &known, &mut facts))?;
     tracing::info_span!("facts/unread features")
@@ -968,10 +983,15 @@ impl Graph {
         .join()
     }
 
-    fn pieces(&self, known: &Items, drafts: Vec<Vec<Draft>>) -> Facts {
+    fn pieces(&self, known: &Items, drafts: Vec<Vec<Draft>>, c_names: Arc<CNames>) -> Facts {
         // The owners come first, in their order, so that a link finds its number.
         let mut extra = self.owners.len();
-        let mut facts = Facts::default();
+        let mut facts = Facts {
+            pieces: Vec::new(),
+            c_names,
+            switched_off: 0,
+            list_notes: Vec::new(),
+        };
         let mut closures = Vec::new();
         for (owner, drafts) in self.owners.iter().zip(drafts) {
             let home = self.home(owner.id);
@@ -2586,7 +2606,11 @@ mod tests {
     #[test]
     fn all_tables_are_there() {
         let db = Database::init_with_schema().expect("the schema");
-        let found = facts(&db, &Trees::default(), &Forbidden::default());
+        let found = facts(
+            &db,
+            &Trees::new(CNames::of_no_build()),
+            &Forbidden::default(),
+        );
         let found = found.expect("each script fits the schema");
         assert!(found.pieces.is_empty());
     }

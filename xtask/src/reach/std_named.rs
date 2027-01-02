@@ -65,8 +65,10 @@ fn rustc_says(lines: &BTreeSet<&str>) -> Result<Vec<(String, bool)>, XtaskError>
             "lib",
             "--emit=metadata",
         ])
+        .arg("--out-dir")
+        .arg(folder.path())
         .arg(&file)
-        .current_dir(folder.path())
+        // Started here and not in `folder`: by the folder rustup decides which rustc it is.
         .output()
         .map_err(|e| failed("rustc", e))?;
     let said = String::from_utf8_lossy(&output.stderr);

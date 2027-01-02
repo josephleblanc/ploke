@@ -310,6 +310,7 @@ pub mod tests {
     use syn_parser::KnownPackages;
 
     use super::*;
+    use crate::reach::c_names::CNames;
     use crate::reach::facts::{Facts, PieceId, PieceKind, Reason};
     use crate::reach::lists::{Forbidden, Guard};
     use crate::reach::spread::{Verdict, spread};
@@ -365,7 +366,14 @@ pub mod tests {
         let folder = workspace(packages, app);
         let forbidden = Forbidden::parse(list).expect("a list");
         let facts = crate::reach::facts_of(folder.path(), &forbidden);
-        let facts = facts.map_err(|e| format!("{e:?}"))?;
+        let mut facts = facts.map_err(|e| format!("{e:?}"))?;
+        // Some programs name a package that is nowhere. It could give the linker a name, so nothing in them is clear
+        // (`each_package_of_the_build_is_asked` in `c_names.rs`). What these tests ask is what else is not known of a piece.
+        assert!(
+            facts.c_names.names().next().is_none(),
+            "a name for the linker"
+        );
+        facts.c_names = CNames::of_no_build();
         Ok((facts, forbidden))
     }
 

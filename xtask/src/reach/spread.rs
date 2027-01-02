@@ -144,6 +144,7 @@ pub fn spread(facts: &Facts, forbidden: &Forbidden, guard: &Guard) -> Spread {
     for (number, piece) in facts.pieces.iter().enumerate() {
         let (steps, known) = parts(&piece.runs);
         let mut known = known.to_vec();
+        known.extend(facts.c_names.gap_of(piece));
         own.panics[number] = piece.can_panic;
         let mut to = Vec::new();
         for step in steps {
@@ -587,6 +588,7 @@ impl Spread {
 mod tests {
     use super::Verdict::{Allowed, CannotTell, Clear, Forbidden};
     use super::*;
+    use crate::reach::c_names::CNames;
     use crate::reach::facts::{Piece, PieceKind};
     use crate::reach::lists::Forbidden as List;
 
@@ -635,6 +637,7 @@ mod tests {
         });
         Facts {
             pieces: pieces.collect(),
+            c_names: CNames::of_no_build(),
             switched_off: 0,
             list_notes: Vec::new(),
         }

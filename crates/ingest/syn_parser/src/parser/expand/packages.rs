@@ -20,6 +20,7 @@ use ploke_mbe::{ComparedRustc, ModelledDerive, is_same_with};
 use serde::Deserialize;
 use walkdir::WalkDir;
 
+use super::built::BuiltPackage;
 use super::features::{Build, BuildFeatures, Part, Selection};
 use super::names::{Answer, Elsewhere, Line, NameKind, Names, Question, Way, asked_of};
 use super::scope::Definition;
@@ -151,6 +152,28 @@ impl KnownPackages {
     pub fn script_problems(&self) -> Vec<ScriptProblem> {
         let kept = self.kept.lock().expect("no thread stops in between");
         kept.iter().flat_map(Packages::script_problems).collect()
+    }
+
+    /// What `of` says of each package of the builds that these members are part of, with the text that the build reads of it,
+    /// and of each that is not known. `words`: see [`BuiltPackage`].
+    pub fn in_build<'a, R: Send>(
+        &self,
+        members: impl IntoIterator<Item = &'a CrateContext>,
+        words: &[&str],
+        of: impl Fn(&BuiltPackage) -> R + Send + Sync,
+    ) -> Result<Vec<R>, SynParserError> {
+        let scan = self.scan();
+        let mut builds: Vec<Arc<Packages>> = Vec::new();
+        for member in members {
+            let packages = scan.packages_of(member);
+            if !builds.iter().any(|one| Arc::ptr_eq(one, &packages)) {
+                builds.push(packages);
+            }
+        }
+        let builds = builds.iter();
+        let found = builds.map(|packages| super::built::all(packages, words, &of));
+        let found: Vec<Vec<R>> = found.collect::<Result<_, _>>()?;
+        Ok(found.into_iter().flatten().collect())
     }
 
     /// Those in another folder of Cargo.
@@ -1185,6 +1208,11 @@ impl Packages {
                 let library = context.targets.first();
                 library.map_or(context.edition, |library| library.edition)
             })
+    }
+
+    /// The workspace that is built, or the package that is in none.
+    pub(super) fn built_in(&self) -> &Path {
+        &self.root.folder
     }
 
     pub(super) fn build(&self) -> &Build {

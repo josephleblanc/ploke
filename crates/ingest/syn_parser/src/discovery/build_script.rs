@@ -896,6 +896,21 @@ impl Unit {
         Ok(Some((record, file)))
     }
 
+    /// The flags for rustc of each record. The run of a script has none.
+    fn flags(&self) -> Result<Vec<Vec<String>>, String> {
+        let mut found = Vec::new();
+        for file in std::fs::read_dir(&self.records).into_iter().flatten() {
+            let file = file.map_err(|error| error.to_string())?.path();
+            let name = file.file_name().unwrap_or_default().to_string_lossy();
+            if name.ends_with(".json") && !name.starts_with("run-build-script-") {
+                let record: Record = serde_json::from_str(&read_text(&file)?)
+                    .map_err(|error| format!("`{}`: {error}", file.display()))?;
+                found.push(record.rustflags);
+            }
+        }
+        Ok(found)
+    }
+
     /// `None` if this is not the build of a build script.
     fn build(&self) -> Result<Option<ScriptBuild>, String> {
         let Some((record, file)) = self.record("build-script-")? else {
@@ -1034,6 +1049,62 @@ pub(crate) fn standard_of(workspace: &Path, target: &str) -> Result<StdVersion, 
             format!("The last build does not name its Rust: {error}"),
         )
     })
+}
+
+/// What `--cfg` gives rustc for a package.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Given {
+    /// Each as it stands after the word: `here`, `kind="a"`.
+    pub(crate) cfgs: Vec<String>,
+    /// `false` if there can be more.
+    pub(crate) is_all: bool,
+}
+
+impl Given {
+    /// By the flags of Cargo as they are now, and of each build of the package that is still there: nobody knows which of them
+    /// comes next. All are known if there is such a build and no flag names a file with more.
+    pub(crate) fn find(workspace: &Path, name: &str, triple: &str) -> Self {
+        let workspace = &absolute(workspace);
+        let mut settings = CargoSettings::of_process();
+        let Ok(folders) = settings.folders(workspace) else {
+            return Self::default();
+        };
+        let host = folders.host();
+        let host = host.as_deref().unwrap_or(triple);
+        let for_host = settings.host_rustflags(host, fresh::cross_built(&folders.target));
+        // If they cannot be named, they are those of the target or the ones of `[host]`.
+        let for_host = for_host.unwrap_or_else(|_| settings.flags_for(&settings.flags.host, host));
+        let now = [settings.target_rustflags(triple), for_host];
+        let places = [folders.build.join(triple), folders.build.clone()];
+        let units = places
+            .iter()
+            .flat_map(|folder| units_in(&folder.join(PROFILE), name));
+        let built: Result<Vec<_>, _> = units.map(|unit| unit.flags()).collect();
+        let mut given = Self {
+            cfgs: Vec::new(),
+            is_all: built.as_ref().is_ok_and(|built| !built.concat().is_empty()),
+        };
+        let built = built.unwrap_or_default().into_iter().flatten();
+        now.into_iter()
+            .chain(built)
+            .for_each(|flags| given.add(flags));
+        given
+    }
+
+    fn add(&mut self, flags: Vec<String>) {
+        let mut flags = flags.into_iter();
+        while let Some(flag) = flags.next() {
+            match flag.strip_prefix("--cfg") {
+                Some("") => match flags.next() {
+                    Some(cfg) => self.cfgs.push(cfg),
+                    None => self.is_all = false,
+                },
+                Some(rest) if rest.starts_with('=') => self.cfgs.push(rest[1..].to_string()),
+                _ if flag.starts_with('@') => self.is_all = false,
+                _ => {}
+            }
+        }
+    }
 }
 
 /// What `rustc --version` printed for the last build in `workspace`, without the `rustc` in front.

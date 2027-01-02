@@ -548,6 +548,16 @@ pub(crate) fn library_context(
     asked: &AskedFeatures,
     builds_in: &Path,
 ) -> Result<Option<CrateContext>, DiscoveryError> {
+    context_with(root, asked, builds_in, |kind| *kind == TargetKind::Lib)
+}
+
+/// The same with the targets that `is_wanted` takes. The first of them is in `files`. `None` if there is none.
+pub(crate) fn context_with(
+    root: &Path,
+    asked: &AskedFeatures,
+    builds_in: &Path,
+    is_wanted: impl Fn(&TargetKind) -> bool,
+) -> Result<Option<CrateContext>, DiscoveryError> {
     let manifest_path = root.join("Cargo.toml");
     let manifest = Manifest::from_path(&manifest_path).map_err(|error| {
         let context = ManifestCtx {
@@ -564,8 +574,8 @@ pub(crate) fn library_context(
         });
     };
     let mut targets = collect_targets_from_cargo_manifest(&manifest, root, package);
-    targets.retain(|target| target.kind == TargetKind::Lib);
-    let Some(library) = targets.first() else {
+    targets.retain(|target| is_wanted(&target.kind));
+    let Some(first) = targets.first() else {
         return Ok(None);
     };
     let Tables {
@@ -586,7 +596,7 @@ pub(crate) fn library_context(
         namespace: derive_crate_namespace(package.name(), package.version()),
         root_path: root.to_path_buf(),
         workspace_path: None,
-        files: vec![library.root.clone()],
+        files: vec![first.root.clone()],
         targets,
         same_root: Vec::new(),
         tables: here,

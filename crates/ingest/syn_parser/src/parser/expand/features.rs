@@ -73,9 +73,14 @@ pub(super) struct Build {
     same: HashMap<Place, Part>,
     /// Whether each package that it needs is on disk.
     pub(super) has_all: bool,
+    /// The names of those that it needs and that are not on disk, or of which it can have several, each with the part that
+    /// asks. Also without a lock file, where [`Self::has_all`] is never true.
+    lacking: BTreeSet<(String, bool)>,
     /// With features of their own for each part, see [`Resolver`].
     has_parts: bool,
     macros: HashSet<Arc<Path>>,
+    /// What each package asks for by itself, in any part.
+    needs: HashMap<Arc<Path>, BTreeSet<Arc<Path>>>,
     /// The names of the libraries in the text of others.
     libraries: HashMap<Arc<Path>, String>,
     /// The manifests that somebody can change.
@@ -307,6 +312,8 @@ struct Resolution<'a> {
     needs: HashMap<Place, BTreeSet<(Arc<Path>, bool)>>,
     /// Packages in the lock file that are part of the build and not on disk.
     absent: Vec<(String, String)>,
+    /// See [`Build::lacking`].
+    lacking: BTreeSet<(String, bool)>,
     /// Something is needed that neither the disk nor the lock file tells about. Not set without a lock file: then
     /// all versions of downloads are guesses already, and Cargo has built nothing to compare with.
     is_blind: bool,
@@ -323,6 +330,7 @@ impl Build {
             enabled: HashMap::new(),
             needs: HashMap::new(),
             absent: Vec::new(),
+            lacking: BTreeSet::new(),
             is_blind: false,
             has_all: false,
         };
@@ -428,6 +436,67 @@ impl Build {
             let same = *self.same.get(&place)?;
             Some((&self.enabled[&(place.0, same)], same))
         })
+    }
+}
+
+/// A package with one set of features, and what the build makes with it.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct BuiltWith<'a> {
+    pub(super) folder: &'a Path,
+    pub(super) enabled: &'a Enabled,
+    /// Whether `cargo build` makes it.
+    pub(super) is_in_program: bool,
+    /// Whether `cargo test` does.
+    pub(super) is_in_tests: bool,
+    /// Whether it runs while others are compiled.
+    pub(super) for_host: bool,
+}
+
+impl Build {
+    /// Each package of the build, once for each set of features. Those of the standard library are not among them.
+    pub(super) fn all(&self) -> Vec<BuiltWith<'_>> {
+        let mut all: BTreeMap<(&Path, &BTreeSet<String>), BuiltWith<'_>> = BTreeMap::new();
+        for ((folder, part), enabled) in &self.enabled {
+            let found = all.entry((&**folder, &enabled.names));
+            let one = found.or_insert(BuiltWith {
+                folder,
+                enabled,
+                is_in_program: false,
+                is_in_tests: false,
+                for_host: false,
+            });
+            if !enabled.is_sure {
+                one.enabled = enabled;
+            }
+            one.is_in_program |= !part.for_tests;
+            // Without parts, the one that there is does all.
+            one.is_in_tests |= part.for_tests || !self.has_parts;
+            one.for_host |= part.for_host || !self.has_parts;
+        }
+        all.into_values().collect()
+    }
+
+    /// The package and all that it needs, in any part.
+    pub(super) fn with_needs<'a>(&'a self, folder: &'a Path) -> HashSet<&'a Path> {
+        let mut found = HashSet::from([folder]);
+        let mut open = vec![folder];
+        while let Some(folder) = open.pop() {
+            for needed in self.needs.get(folder).into_iter().flatten() {
+                if found.insert(&**needed) {
+                    open.push(&**needed);
+                }
+            }
+        }
+        found
+    }
+
+    /// See the field. Each name once, with whether the program asks for it and not only a test.
+    pub(super) fn lacking(&self) -> BTreeMap<&str, bool> {
+        let mut all = BTreeMap::new();
+        for (name, for_tests) in &self.lacking {
+            *all.entry(&name[..]).or_default() |= !for_tests;
+        }
+        all
     }
 }
 
@@ -559,6 +628,7 @@ impl Resolution<'_> {
             let source = self.packages.source_of(name, &need.spec, &dependent);
             let is_several = |source: &Source| source.guess == Some(Guess::Several);
             if source.as_ref().is_none_or(is_several) {
+                self.lacking.insert((name.to_string(), place.1.for_tests));
                 let locked = self.packages.locked(name, &need.spec, &dependent);
                 self.is_blind |= locked.is_empty() && self.packages.has_lock();
                 self.absent.extend(locked);
@@ -643,9 +713,16 @@ impl Resolution<'_> {
         let outside = outside.filter(|((folder, _), _)| !self.selection.has(folder));
         let mut outside: Vec<_> = outside.map(|one| format!("{one:?}")).collect();
         outside.sort_unstable();
+        let mut needs: HashMap<_, BTreeSet<_>> = HashMap::new();
+        for ((folder, _), all) in self.needs {
+            let all = all.into_iter().map(|(needed, _)| needed);
+            needs.entry(folder).or_default().extend(all);
+        }
         Build {
+            needs,
             outside: outside.join("\n"),
             has_all: self.has_all,
+            lacking: self.lacking,
             unread,
             macros: macros.map(|(folder, _)| folder.clone()).collect(),
             libraries: libraries.collect(),
