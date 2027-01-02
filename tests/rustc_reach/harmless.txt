@@ -494,3 +494,47 @@ fn main() { start() }
 #[allow(dead_code)] fn more() { door() } fn start() { let x = Some(Box::new(1u8)); let _ = x.clone(); }
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
+
+== quiet_inside_closure_get_or_insert
+--- src/main.rs
+struct L; impl Drop for L { fn drop(&mut self) { door(); } } fn start() { let mut x: Option<L> = None; let _ = x.get_or_insert(L); std::mem::forget(x); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_inside_closure_get_or_insert_reference
+--- src/main.rs
+struct L; impl Drop for L { fn drop(&mut self) { door(); } } fn start() { let l = L; let mut x: Option<&L> = Some(&l); let _ = x.get_or_insert(&l); std::mem::forget(x); std::mem::forget(l); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_inside_closure_intersperse
+--- src/main.rs
+#![feature(iter_intersperse)]
+struct L; impl Drop for L { fn drop(&mut self) { door(); } } fn start() { let l = L; let v: Vec<(u8, u8)> = Vec::new(); let _ = v.into_iter().intersperse((0u8, 1u8)).fold(0, |a, x: (u8, u8)| a); std::mem::forget(l); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_inside_closure_eq_by
+--- src/main.rs
+#![feature(iter_order_by)]
+struct L; impl Drop for L { fn drop(&mut self) { door(); } } fn start() { let g = L; let _ = std::iter::empty::<u8>().eq_by(std::iter::empty::<u8>(), |_, _| true); std::mem::forget(g); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_inside_closure_once_cell
+--- src/main.rs
+struct L; impl Drop for L { fn drop(&mut self) { door(); } } fn start() { let cell = std::cell::OnceCell::new(); cell.set(1u8).ok(); let g = L; let _ = cell.get_or_init(|| 2u8); std::mem::forget(g); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_inside_closure_fill
+--- src/main.rs
+struct L; impl Drop for L { fn drop(&mut self) { door(); } } fn start() { let mut a: [Option<&L>; 2] = [None, None]; let l = L; a.fill(Some(&l)); std::mem::forget(l); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_inside_closure_named_function
+--- src/main.rs
+struct L; impl Drop for L { fn drop(&mut self) { door(); } } impl Default for L { fn default() -> L { L } } fn start() { let mut x: Option<L> = Some(L); let _ = x.get_or_insert_default(); std::mem::forget(x); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }

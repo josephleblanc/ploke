@@ -69,3 +69,10 @@ quiet_inside_function_pointer	-	go; main; start; start::{closure#0}
 quiet_inside_parameter	-	<L as std::clone::Clone>::clone; go::<L>; main; start
 quiet_inside_hasher	-	<L as std::hash::Hasher>::write; <L as std::hash::Hasher>::write_isize; <L as std::hash::Hasher>::write_u8; <L as std::hash::Hasher>::write_usize; main; start
 quiet_inside_allocator	-	main; start
+quiet_inside_closure_get_or_insert	-	<L as std::ops::Drop>::drop; door; main; start
+quiet_inside_closure_get_or_insert_reference	-	<L as std::ops::Drop>::drop; door; main; start
+quiet_inside_closure_intersperse	-	<L as std::ops::Drop>::drop; door; main; start; start::{closure#0}
+quiet_inside_closure_eq_by	-	<L as std::ops::Drop>::drop; door; main; start; start::{closure#0}
+quiet_inside_closure_once_cell	-	<L as std::ops::Drop>::drop; door; main; start; start::{closure#0}
+quiet_inside_closure_fill	-	<L as std::ops::Drop>::drop; door; main; start
+quiet_inside_closure_named_function	-	<L as std::default::Default>::default; <L as std::ops::Drop>::drop; door; main; start

@@ -460,10 +460,15 @@ mod tests {
     }
 
     /// The programs `inside_*` in `fool.txt` and their twins `quiet_inside_*` in `harmless.txt` are the test of what the code
-    /// of `std` runs of ours, as `tests/steps.rs` in `syn_parser` is for one call. What each is with the record of `std`.
-    const WITH_RECORD: [(&str, &str); 62] = [
+    /// of `std` runs of ours, as `tests/steps.rs` in `syn_parser` is for one call. What each is with the record of `std`:
+    /// 22 found, 13 "can't tell"; 21 cleared, 17 not.
+    const WITH_RECORD: [(&str, &str); 73] = [
         ("inside_allocator", "can't tell"),
         ("inside_closure", "found"),
+        ("inside_closure_eq_by", "can't tell"),
+        ("inside_closure_get_or_insert", "can't tell"),
+        ("inside_closure_intersperse", "can't tell"),
+        ("inside_closure_once_cell", "can't tell"),
         ("inside_function", "found"),
         ("inside_function_pointer", "found"),
         ("inside_hasher", "can't tell"),
@@ -495,6 +500,16 @@ mod tests {
         ("inside_unwrap_or_default", "found"),
         ("quiet_inside_allocator", "not cleared"),
         ("quiet_inside_closure", "cleared"),
+        ("quiet_inside_closure_eq_by", "not cleared"),
+        ("quiet_inside_closure_fill", "not cleared"),
+        ("quiet_inside_closure_get_or_insert", "not cleared"),
+        (
+            "quiet_inside_closure_get_or_insert_reference",
+            "not cleared",
+        ),
+        ("quiet_inside_closure_intersperse", "not cleared"),
+        ("quiet_inside_closure_named_function", "not cleared"),
+        ("quiet_inside_closure_once_cell", "not cleared"),
         ("quiet_inside_function", "cleared"),
         ("quiet_inside_function_pointer", "not cleared"),
         ("quiet_inside_hasher", "not cleared"),

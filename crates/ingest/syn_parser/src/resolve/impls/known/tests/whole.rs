@@ -874,3 +874,112 @@ fn a_closure_in_the_steps_of_std_holds_a_reference_at_most() {
         .collect()
     );
 }
+
+/// What a function of `std` says of a struct of `std` with a `T` in it, of a function handed on by name, and of the functions
+/// with an `unsafe` block. A struct is dropped as its `T`, a question to our call; a function named as a value holds nothing
+/// (`StepArg::Function`); what is not read makes the call stay open.
+#[test]
+fn a_struct_of_std_with_a_t_is_dropped_as_that_t() {
+    /// The keys asked: the type of the impl, two colons, and the name of the method.
+    const ASKED: [&str; 10] = [
+        "std::option::Option<T>::map",
+        "std::option::Option<T>::and",
+        "std::result::Result<T, E>::ok",
+        "std::option::Option<&T>::cloned",
+        "std::option::Option<T>::as_deref",
+        "std::result::Result<&T, E>::cloned",
+        "std::option::Option<T>::get_or_insert",
+        "std::option::Option<T>::insert",
+        "std::option::Option<T>::take",
+        "std::option::Option<T>::replace",
+    ];
+    let mut found: BTreeMap<&str, Option<String>> = ASKED.iter().map(|key| (*key, None)).collect();
+    with_code(("2021", &WHOLE), "", &[], |impls, _, _| {
+        let record = impls.links.known;
+        let text = |ty: &Ty| impls.text(ty);
+        fn shown_arg(text: &dyn Fn(&Ty) -> String, arg: &StepArg) -> String {
+            match arg {
+                StepArg::Is(Arg::Type(ty)) => text(ty),
+                StepArg::Is(Arg::Const(value)) => format!("{value:?}"),
+                StepArg::Function => "fn".to_string(),
+                StepArg::Closure(held) => format!(
+                    "closure([{}])",
+                    held.iter()
+                        .map(|arg| shown_arg(text, arg))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            }
+        }
+        for (def, items) in record.std().impls.iter().zip(record.std().items.iter()) {
+            for own in items.methods.iter() {
+                let key = format!("{}::{}", text(&def.self_type), own.name);
+                let Some(asked) = found.get_mut(key.as_str()) else {
+                    continue;
+                };
+                let Code::Steps(steps) = &own.code else {
+                    continue;
+                };
+                let mut lines: Vec<String> = steps
+                    .iter()
+                    .map(|step| match step {
+                        Step::Call(item, args) => format!(
+                            "Call({}, [{}])",
+                            record.text_of_item(*item, &text),
+                            args.iter()
+                                .map(|arg| shown_arg(&text, arg))
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        ),
+                        Step::Value(ty) => format!("Value({})", text(ty)),
+                        Step::Drop(ty) => format!("Drop({})", text(ty)),
+                        Step::DropGiven(ty) => format!("DropGiven({})", text(ty)),
+                    })
+                    .collect();
+                lines.sort();
+                *asked = Some(lines.join(" | "));
+            }
+        }
+    });
+    // `Some(x)` with a `T` of ours in it: whoever gets it drops that `T`.
+    assert_eq!(
+        found["std::option::Option<T>::map"].as_deref(),
+        Some(
+            "Drop(F) | Drop(U) | Drop(std::option::Option<T>) | DropGiven(std::option::Option<U>) | Value(F)"
+        )
+    );
+    assert_eq!(
+        found["std::option::Option<T>::and"].as_deref(),
+        Some(
+            "Drop(std::option::Option<T>) | Drop(std::option::Option<U>) | DropGiven(std::option::Option<U>)"
+        )
+    );
+    assert_eq!(
+        found["std::result::Result<T, E>::ok"].as_deref(),
+        Some("Drop(std::result::Result<T, E>) | DropGiven(std::option::Option<T>)")
+    );
+    // A function handed on by name holds nothing: `map(T::clone)`, `map(Deref::deref)`.
+    assert_eq!(
+        found["std::option::Option<&T>::cloned"].as_deref(),
+        Some(
+            "Call(<std::option::Option<T>>::map, [&T, T, fn]) | Call(clone::Clone::clone, [T]) | DropGiven(std::option::Option<T>)"
+        )
+    );
+    assert_eq!(
+        found["std::option::Option<T>::as_deref"].as_deref(),
+        Some(
+            "Call(<std::option::Option<T>>::as_ref, [T]) | Call(<std::option::Option<T>>::map, [&T, &<T as std::ops::Deref>::Target, fn]) | Call(ops::Deref::deref, [T])"
+        )
+    );
+    // A closure that holds nothing.
+    assert_eq!(
+        found["std::result::Result<&T, E>::cloned"].as_deref(),
+        Some(
+            "Call(<std::result::Result<T, E>>::map, [&T, E, T, closure([])]) | Call(clone::Clone::clone, [T]) | Drop(std::result::Result<&T, E>) | DropGiven(T) | DropGiven(std::result::Result<T, E>)"
+        )
+    );
+    // Not read, for an `unsafe` block: the call stays open (`tests/steps.rs`, `OPEN`).
+    for key in &ASKED[6..] {
+        assert_eq!(found[*key], None, "{key}");
+    }
+}

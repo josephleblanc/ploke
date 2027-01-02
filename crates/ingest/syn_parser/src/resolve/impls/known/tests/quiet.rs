@@ -329,6 +329,20 @@ fn each_kind_of_code_is_read_or_stays_open() {
             "pub struct Own; impl Own { fn of(&self) {} } pub fn case(x: &Own) { x.of() }",
             Some(1),
         ),
+        // A guard of `match` is not read: `steps_of` finds something it does not know there, so a function of `std` with a
+        // guard stays open. Not wrong, and a gap.
+        (
+            "a guard of `match`",
+            "pub fn case(x: bool) -> u8 { match x { y if y => read(), _ => 0 } }",
+            None,
+        ),
+        // A struct of `std` with a `T` in it is dropped as that `T`: one question for who gets it, beside the one for the
+        // parameter, which may have been moved away.
+        (
+            "a struct of `std` with a `T`",
+            "pub fn case<T>(t: T) -> Option<T> { Some(t) }",
+            Some(2),
+        ),
         // ---- Not read ----
         ("one that is not read", "pub fn case() { unread() }", None),
         (
