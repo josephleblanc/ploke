@@ -10,6 +10,7 @@ use itertools::Itertools;
 use std::collections::BTreeSet;
 
 use quote::ToTokens;
+use syn::ext::IdentExt;
 use syn::parse::Parser;
 use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
@@ -374,11 +375,12 @@ pub fn attributes_in(meta: &syn::Meta) -> Option<(&syn::MetaList, syn::Result<Ve
     Some((list, inner))
 }
 
+/// As rustc compares it: `#[r#no_mangle]` is `#[no_mangle]`.
 pub fn written(path: &syn::Path) -> String {
     let names = path
         .segments
         .iter()
-        .map(|segment| segment.ident.to_string());
+        .map(|segment| segment.ident.unraw().to_string());
     names.collect_vec().join("::")
 }
 

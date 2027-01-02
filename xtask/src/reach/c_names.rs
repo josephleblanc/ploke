@@ -694,7 +694,7 @@ mod tests {
     }
 
     /// What each program of `linker_names.txt` has to say, by package, word and name: a verdict alone could come from another gap.
-    const NAMED: [(&str, &[&str]); 65] = [
+    const NAMED: [(&str, &[&str]); 114] = [
         (
             "bottom_calloc_asked_by_c",
             &["`app` gives calloc by `no_mangle` (src/main.rs:3)"],
@@ -731,6 +731,10 @@ mod tests {
             &["`far` gives a name that is not read by `asm!` (src/lib.rs:6)"],
         ),
         (
+            "linker_attribute_gets_include",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
             "linker_attribute_macro",
             &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
         ),
@@ -748,6 +752,10 @@ mod tests {
         ),
         (
             "linker_export_name",
+            &["`far` gives memcpy by `export_name` (src/lib.rs:5)"],
+        ),
+        (
+            "linker_export_name_raw",
             &["`far` gives memcpy by `export_name` (src/lib.rs:5)"],
         ),
         (
@@ -773,6 +781,10 @@ mod tests {
         (
             "linker_in_code",
             &["`far` gives memcpy by `no_mangle` (src/lib.rs:5)"],
+        ),
+        (
+            "linker_include_raw",
+            &["`far` gives memcpy by `no_mangle` (src/extra.rs:1)"],
         ),
         (
             "linker_include_renamed",
@@ -816,11 +828,132 @@ mod tests {
             ],
         ),
         (
+            "linker_macro_gets_attribute",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
+            "linker_macro_gets_file_of_tests",
+            &[
+                "`far` can give one: memcpy by `no_mangle` in `tests/extra.rs`, of which nobody knows",
+            ],
+        ),
+        (
+            "linker_macro_gets_file_that_leads_on",
+            &[
+                "`app` can give one: memcpy by `no_mangle` in `near/extra.rs`, of which nobody knows",
+                "`far` can give one: a macro can lead to a file that is not in the package with the call",
+            ],
+        ),
+        (
+            "linker_macro_gets_folder_and_file",
+            &[
+                "`far` can give one: memcpy by `no_mangle` in `tests/extra.rs`, of which nobody knows",
+            ],
+        ),
+        (
+            "linker_macro_gets_include",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
+            "linker_macro_gets_include_and_the_rest",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
+            "linker_macro_gets_include_and_way_out",
+            &[
+                "`far` can give one: memcpy by `no_mangle` in `.../near/extra.rs`, of which nobody knows",
+            ],
+        ),
+        (
+            "linker_macro_gets_include_as_path",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
+            "linker_macro_gets_include_as_token",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
+            "linker_macro_gets_include_in_own",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
+            "linker_macro_gets_include_in_parts",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
+            "linker_macro_gets_include_other_ending",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.in`, of which nobody knows"],
+        ),
+        (
+            "linker_macro_gets_mod",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
+            "linker_macro_gets_mod_last",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
+            "linker_macro_gets_mod_without_end",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
+            "linker_macro_gets_path",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
+            "linker_macro_gets_path_and_value",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
+            "linker_macro_gets_path_from_another",
+            &[
+                "`far` can give one: memcpy by `no_mangle` in `.../near/extra.rs`, of which nobody knows",
+            ],
+        ),
+        (
+            "linker_macro_gets_path_other_ending",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.in`, of which nobody knows"],
+        ),
+        (
+            "linker_macro_gets_path_ready",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
+            "linker_macro_gets_way_out_in_parts",
+            &[
+                "`app` can give one: memcpy by `no_mangle` in `near/extra.rs`, of which nobody knows",
+                "`far` can give one: memcpy by `no_mangle` in `.../near/extra.rs`, of which nobody knows",
+                "`far` can give one: a macro can lead to a file that is not in the package with the call",
+            ],
+        ),
+        (
             "linker_macro_gives_a_path_to_it",
             &["`far` can give one: memcpy by `no_mangle` in `src/other.rs`, of which nobody knows"],
         ),
         (
+            "linker_macro_gives_block",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
+            "linker_macro_gives_macro",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
             "linker_macro_gives_path",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
+            "linker_macro_hands_include_on",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
+            "linker_macro_has_way_out",
+            &[
+                "`far` can give one: a macro can lead to a file that is not in the package with the call",
+            ],
+        ),
+        (
+            "linker_macro_in_an_inc",
             &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
         ),
         (
@@ -832,7 +965,15 @@ mod tests {
             &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
         ),
         (
+            "linker_macro_in_tests",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
             "linker_macro_includes",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
+            "linker_macro_includes_raw",
             &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
         ),
         (
@@ -852,6 +993,10 @@ mod tests {
             &[
                 "`far` can give one: memcpy by `no_mangle` in `src/inner/extra.rs`, of which nobody knows",
             ],
+        ),
+        (
+            "linker_macro_named_token",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
         ),
         (
             "linker_macro_names_a_module",
@@ -874,6 +1019,14 @@ mod tests {
             &["`far` can give one: no result of the build script is saved"],
         ),
         (
+            "linker_macro_outside",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
+            "linker_macro_outside_included",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
             "linker_macro_passes_include_on",
             &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
         ),
@@ -883,6 +1036,26 @@ mod tests {
         ),
         (
             "linker_macro_standard_name",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
+            "linker_macro_takes_mod_apart",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
+            "linker_macro_takes_mod_apart_to_the_end",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
+            "linker_macro_writes_include_alone",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
+            "linker_macro_writes_mod_alone",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
+            "linker_macro_writes_path_alone",
             &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
         ),
         (
@@ -904,12 +1077,24 @@ mod tests {
             ],
         ),
         (
+            "linker_path_raw",
+            &["`far` gives memcpy by `no_mangle` (src/extra.rs:1)"],
+        ),
+        (
             "linker_private_module",
             &["`far` gives memcpy by `no_mangle` (src/lib.rs:5)"],
         ),
         (
             "linker_proc_macro",
             &["`mac` gives memcpy by `no_mangle` (src/lib.rs:1)"],
+        ),
+        (
+            "linker_proc_macro_gets_include",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
+            "linker_proc_macro_in_an_inc",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
         ),
         (
             "linker_unsafe_no_mangle",
@@ -919,6 +1104,10 @@ mod tests {
             "linker_word_for_a_macro",
             &["`far` gives a name that is not read by `no_mangle` (src/lib.rs:6)"],
         ),
+        (
+            "linker_word_raw",
+            &["`far` gives memcpy by `no_mangle` (src/lib.rs:5)"],
+        ),
         ("quiet_linker_asm_without_a_name", &[]),
         ("quiet_linker_cfg_off", &[]),
         ("quiet_linker_feature_off", &[]),
@@ -927,9 +1116,21 @@ mod tests {
             "quiet_linker_flag_not_given",
             &["`far` gives memcpy by `no_mangle` (src/lib.rs:5)"],
         ),
+        ("quiet_linker_macro_gets_a_path_of_names", &[]),
+        ("quiet_linker_macro_gets_another", &[]),
+        (
+            "quiet_linker_macro_gets_mod_without_a_gap",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        ("quiet_linker_macro_gets_path_alone", &[]),
+        ("quiet_linker_macro_named_include", &[]),
         (
             "quiet_linker_macro_never_called",
             &["`far` gives memcpy by `no_mangle` (src/lib.rs:5)"],
+        ),
+        (
+            "quiet_linker_macro_passes_a_module_on",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
         ),
         (
             "quiet_linker_macro_with_another_file",
@@ -1093,6 +1294,16 @@ mod tests {
                 "other::load! { mod c; }",
                 b,
             ),
+            (
+                "($k:tt $n:ident $b:tt) => { $k $n; }",
+                "other::load! { mod b { } }",
+                b,
+            ),
+            (
+                "($a:ident, $i:item) => { #[$a = \"b.rs\"] $i }",
+                "other::load! { path, mod c; }",
+                b,
+            ),
             // rustc does not read these two: which file the macro means is not asked.
             ("($n:ident) => { mod $n; }", "other::load! { c }", b),
             ("() => { mod c; }", "other::load! { }", b),
@@ -1110,6 +1321,11 @@ mod tests {
             (
                 "($($a:tt)*) => { $($a)* }",
                 "#[cfg(windows)] mod b; other::load! { }",
+                None,
+            ),
+            (
+                "($(#[$a:ident $($b:tt)*])* $v:vis $i:item) => { $(#[$a $($b)*])* $i }",
+                "other::load! { #[cfg(unix)] mod c { pub fn f(path: &str) {} } }",
                 None,
             ),
             (
@@ -1156,6 +1372,72 @@ mod tests {
         let open =
             "`far` can give one: memcpy by `no_mangle` in `src/b/c.rs`, of which nobody knows";
         assert_said(&far(needs, &files), &[open], "a file behind another");
+    }
+
+    /// A macro that is given `include`, `mod` without the rest, or a `path = ..` beside a module can write the line with it, and
+    /// which macro that is nobody asks. rustc reads the file with those that are called so here.
+    #[test]
+    fn a_word_for_a_file_that_a_macro_gets_opens_the_package() {
+        let calls = [
+            ("include, \"b.rs\"", true),
+            ("::std::include, \"b.rs\"", true),
+            ("b mod", true),
+            ("mod b", true),
+            ("[path = \"b.rs\"] mod c;", true),
+            ("#[cfg(unix)] mod c { }", false),
+            ("include_str, \"b.rs\"", false),
+            ("path, \"b.rs\"", false),
+        ];
+        for (given, is_open) in calls {
+            let open =
+                "`far` can give one: memcpy by `no_mangle` in `src/b.rs`, of which nobody knows";
+            let expected: &[&str] = if is_open { &[open] } else { &[] };
+            for call in [
+                format!("one! {{ {given} }}"),
+                format!("pub fn f() {{ one!({given}) }}"),
+                format!("two! {{ a three!({given}) }}"),
+                format!("macro_rules! two {{ () => {{ one! {{ {given} }} }} }}"),
+            ] {
+                let files = format!(
+                    "--- far/src/lib.rs\n{call}\n--- far/src/c.rs\n\n--- far/src/b.rs\n{WORD}\n"
+                );
+                assert_said(&far("", &files), expected, &call);
+            }
+        }
+    }
+
+    /// A macro counts in whatever file its package has it.
+    #[test]
+    fn a_macro_is_found_in_each_file_of_its_package() {
+        let load = "#[macro_export] macro_rules! load { () => { mod b; } }";
+        let cases = [
+            ("include!(\"a.inc\");", "far/other/src/a.inc", true),
+            ("include!(\"../tests/a.rs\");", "far/other/tests/a.rs", true),
+            (
+                "#[path = \"../../near/a.rs\"] mod a;",
+                "far/near/a.rs",
+                true,
+            ),
+            ("include!(\"../../near/a.txt\");", "far/near/a.txt", true),
+            (
+                "macro_rules! own { ($f:expr) => { include!($f); } } own!(\"a.inc\");",
+                "far/other/src/a.inc",
+                true,
+            ),
+            ("", "far/other/src/a.inc", false),
+            ("", "far/other/tests/a.rs", false),
+        ];
+        for (library, file, counts) in cases {
+            let files = format!(
+                "--- far/src/lib.rs\nother::load! {{ }}\n--- far/src/b.rs\n{WORD}\n--- far/other/Cargo.toml\n[package]\n\
+                 name = \"other\"\nversion = \"0.1.0\"\n--- far/other/src/lib.rs\n{library}\n--- {file}\n{load}\n"
+            );
+            let found = far("other = { path = \"other\" }", &files);
+            let open =
+                "`far` can give one: memcpy by `no_mangle` in `src/b.rs`, of which nobody knows";
+            let expected: &[&str] = if counts { &[open] } else { &[] };
+            assert_said(&found, expected, &format!("{file} {library}"));
+        }
     }
 
     /// A condition counts as left out only if no build of this program on this platform has it.
