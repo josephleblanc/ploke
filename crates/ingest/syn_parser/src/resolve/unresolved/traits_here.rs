@@ -4,6 +4,7 @@ use super::{
     outside::{Hidden, OutsideGlob},
     *,
 };
+use crate::parser::code::Front;
 use crate::parser::nodes::TraitNodeId;
 use std::{collections::VecDeque, rc::Rc};
 
@@ -507,9 +508,11 @@ impl<'a> Place<'a> {
 
     /// Where the path of a `use` starts that is not in the graph.
     fn start_of_perhaps<'p>(self, path: &'p [String]) -> Result<Start<'a, 'p>, SynParserError> {
-        let (is_global, mut path) = match path {
-            [empty, path @ ..] if empty.is_empty() => (true, path),
-            path => (self.names.tree.paths_from_root(), path),
+        let (front, mut path) = Front::of(path);
+        let front = match front {
+            // That of a `use` in edition 2015
+            Front::Nothing if self.names.tree.paths_from_root() => Front::Colons,
+            Front::Nothing | Front::Colons | Front::Crate => front,
         };
         let mut place = self;
         let words = path.iter().take_while(|name| is_path_word(name)).count();
@@ -531,7 +534,7 @@ impl<'a> Place<'a> {
             }
             path = &path[words..];
         } else if let Some(first) = path.first() {
-            match self.names.first_word(self, first, is_global, None)? {
+            match self.names.first_word(self, first, front, None)? {
                 FirstWord::Here(here) => place = here,
                 FirstWord::Crate(root) => (place, path) = (root, &path[1..]),
                 FirstWord::Elsewhere => return Ok(Start::Outside),

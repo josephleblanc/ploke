@@ -478,7 +478,7 @@ impl Walk<'_> {
         let path = &self.code[id];
         match path.start {
             PathStart::Type(of) | PathStart::Trait { of, .. } => self.ty(of),
-            PathStart::Names | PathStart::Colons => {}
+            PathStart::Names(_) => {}
         }
         for (_, args) in path.args.iter().flatten() {
             match args {

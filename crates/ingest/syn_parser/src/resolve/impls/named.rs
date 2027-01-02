@@ -16,7 +16,7 @@ use crate::{
     parser::{
         ParsedCodeGraph,
         bodies::BodyOwnerId,
-        code::{Code, ItemKind, PathStart},
+        code::{Code, Front, ItemKind, PathStart},
         graph::{CodeWords, GraphAccess},
         nodes::{AnyNodeId, AsAnyNodeId, GraphNode},
         relations::SyntacticRelation,
@@ -133,6 +133,7 @@ fn words_of(code: &Code) -> Vec<String> {
     }
     let mut here: HashSet<&str> = HashSet::new();
     let mut used: Vec<&str> = Vec::new();
+    // What is a package whatever else has its name.
     let mut crates: HashSet<&str> = HashSet::new();
     for (_, block) in code.blocks.iter() {
         let names = block.items.iter().filter_map(|item| item.name);
@@ -144,7 +145,11 @@ fn words_of(code: &Code) -> Vec<String> {
         });
         crates.extend(externs);
         for import in &block.imports {
-            used.extend(import.path.first().map(|word| code.text(*word)));
+            let first = import.path.first().map(|word| code.text(*word));
+            match import.front {
+                Front::Nothing | Front::Colons => used.extend(first),
+                Front::Crate => crates.extend(first),
+            }
             if let Some(name) = import.brings.name()
                 && import.path[..] != [name]
             {
@@ -153,13 +158,18 @@ fn words_of(code: &Code) -> Vec<String> {
         }
     }
     for (_, path) in code.paths.iter() {
-        let is_long = match path.start {
-            PathStart::Names => path.names.len() > 1,
-            PathStart::Colons => true,
-            PathStart::Type(_) | PathStart::Trait { .. } => false,
+        let (front, is_long) = match path.start {
+            PathStart::Names(front) => (front, path.names.len() > 1),
+            PathStart::Trait { front, .. } => (front, false),
+            PathStart::Type(_) => continue,
         };
-        let first = path.names.first().filter(|_| is_long);
-        used.extend(first.map(|word| code.text(*word)));
+        let first = path.names.first().map(|word| code.text(*word));
+        match front {
+            Front::Crate => crates.extend(first),
+            Front::Colons => used.extend(first),
+            Front::Nothing if is_long => used.extend(first),
+            Front::Nothing => {}
+        }
     }
     let mut words: HashSet<&str> = used
         .into_iter()

@@ -43,6 +43,7 @@ use super::nodes::{
 };
 use super::visitor::{MadePlace, OpenFile, visit_made_items, with_texts};
 use crate::discovery::{CrateContext, TargetKind};
+use crate::parser::code::DOLLAR_CRATE;
 use crate::parser::code::lower::{calls_in_item, calls_without_impl};
 use crate::parser::graph::CodeGraph;
 use crate::parser::nodes::LocalStatic;
@@ -2007,7 +2008,7 @@ impl Walk {
         };
         // `name!` that `#[macro_export(local_inner_macros)]` makes a call of its own crate.
         if question.home.is_some() && question.path.len() == 1 {
-            question.path.insert(0, "$crate".to_string());
+            question.path.insert(0, DOLLAR_CRATE.to_string());
         }
         let is_in_text = self.in_text(&question).is_some();
         let found = match self.look_up(&question, names, rules) {
@@ -2141,8 +2142,8 @@ impl Walk {
             if home.is_some() {
                 path.retain(|name| !name.is_empty());
                 match path.len() {
-                    1 => path.insert(0, "$crate".to_string()),
-                    _ => path[0] = "$crate".to_string(),
+                    1 => path.insert(0, DOLLAR_CRATE.to_string()),
+                    _ => path[0] = DOLLAR_CRATE.to_string(),
                 }
             }
             let inner = Question {

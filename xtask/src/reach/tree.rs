@@ -8,7 +8,8 @@ use std::sync::Arc;
 use ploke_core::Answer;
 use syn_parser::parser::bodies::BodyPlace;
 use syn_parser::parser::code::{
-    Code, Expanded, Expr, ExprId, MathOp, NotExpanded, OperatorKind, PathId, PathStart,
+    Code, DOLLAR_CRATE, Expanded, Expr, ExprId, Front, MathOp, NotExpanded, OperatorKind, PathId,
+    PathStart,
 };
 use syn_parser::parser::nodes::AnyNodeId;
 use syn_parser::resolve::impls::{CodeOf, Declared, Doubt, Method, Runs, Ty};
@@ -165,8 +166,11 @@ impl Tree {
         let names = own.names.iter().map(|name| self.code.text(*name));
         let names = names.collect::<Vec<_>>().join("::");
         match own.start {
-            PathStart::Colons => format!("::{names}"),
-            _ => names,
+            PathStart::Names(Front::Nothing) | PathStart::Type(_) | PathStart::Trait { .. } => {
+                names
+            }
+            PathStart::Names(Front::Colons) => format!("::{names}"),
+            PathStart::Names(Front::Crate) => format!("{DOLLAR_CRATE}::{names}"),
         }
     }
 

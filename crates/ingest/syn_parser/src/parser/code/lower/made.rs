@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
-use ploke_mbe::{BuiltValue, Context, Edition, Tokens};
+use ploke_mbe::{BuiltValue, Context, Edition, PackageIndex, StandardCrate, Tokens};
 use proc_macro2::{Span, TokenStream};
 use syn::parse::{ParseStream, Parser as _};
 
@@ -148,8 +148,11 @@ pub(in crate::parser) const EXTERN_CRATE: &str = "extern crate";
 
 #[derive(Debug, Clone)]
 pub(in crate::parser) struct BlockImport {
-    /// Starts with an empty name for `::a`, and with [`EXTERN_CRATE`] for `extern crate a`.
+    /// Starts with an empty name for `::a`, and with [`EXTERN_CRATE`] for `extern crate a`. That of `$crate::a` is
+    /// [`DOLLAR_CRATE`] and `a`, as in `VisitorState::macro_path`.
     pub(in crate::parser) path: Vec<String>,
+    /// The crate that `$crate` means, if it starts with it and is another one.
+    pub(in crate::parser) home: Option<PackageIndex>,
     /// `None` for `*`.
     pub(in crate::parser) name: Option<String>,
     /// `a::{self}`: see `Brings::OnlyType`.
@@ -236,46 +239,64 @@ pub(super) fn in_graph(item: &syn::Item) -> Option<(bool, bool)> {
     })
 }
 
-fn imports_of(tree: &syn::UseTree, path: &mut Vec<String>, found: &mut Vec<BlockImport>) {
-    let known = path.len();
-    let is_only_type = match tree {
-        syn::UseTree::Name(own) => own.ident == "self",
-        syn::UseTree::Rename(own) => own.ident == "self",
-        syn::UseTree::Path(_) | syn::UseTree::Group(_) | syn::UseTree::Glob(_) => false,
-    };
-    let name = match tree {
-        syn::UseTree::Path(own) => {
-            path.push(own.ident.to_string());
-            imports_of(&own.tree, path, found);
-            path.truncate(known);
-            return;
-        }
-        syn::UseTree::Group(own) => {
-            own.items
-                .iter()
-                .for_each(|tree| imports_of(tree, path, found));
-            return;
-        }
-        syn::UseTree::Name(own) if own.ident == "self" => path.last().cloned(),
-        syn::UseTree::Name(own) => {
-            path.push(own.ident.to_string());
-            Some(own.ident.to_string())
-        }
-        syn::UseTree::Rename(own) => {
-            if own.ident != "self" || path.is_empty() {
+impl<'a> Lowering<'a> {
+    /// `start`: what stands in front of the names in `path`, and the crate of a `$crate`. `None` if each part of a `{..}` says it.
+    fn imports_of(
+        &self,
+        tree: &syn::UseTree,
+        start: Option<(Front, Option<PackageIndex>)>,
+        path: &mut Vec<String>,
+        found: &mut Vec<BlockImport>,
+    ) {
+        let known = path.len();
+        let start = start.or_else(|| self.front_in_use(tree));
+        let is_only_type = match tree {
+            syn::UseTree::Name(own) => own.ident == "self",
+            syn::UseTree::Rename(own) => own.ident == "self",
+            syn::UseTree::Path(_) | syn::UseTree::Group(_) | syn::UseTree::Glob(_) => false,
+        };
+        let name = match tree {
+            syn::UseTree::Path(own) => {
                 path.push(own.ident.to_string());
+                self.imports_of(&own.tree, start, path, found);
+                path.truncate(known);
+                return;
             }
-            Some(own.rename.to_string())
-        }
-        syn::UseTree::Glob(_) => None,
-    };
-    let path_of_import = path.clone();
-    path.truncate(known);
-    found.push(BlockImport {
-        path: path_of_import,
-        name,
-        is_only_type,
-    });
+            syn::UseTree::Group(own) => {
+                for tree in &own.items {
+                    self.imports_of(tree, start, path, found);
+                }
+                return;
+            }
+            syn::UseTree::Name(own) if own.ident == "self" => path.last().cloned(),
+            syn::UseTree::Name(own) => {
+                path.push(own.ident.to_string());
+                Some(own.ident.to_string())
+            }
+            syn::UseTree::Rename(own) => {
+                if own.ident != "self" || path.is_empty() {
+                    path.push(own.ident.to_string());
+                }
+                Some(own.rename.to_string())
+            }
+            syn::UseTree::Glob(_) => None,
+        };
+        let (front, home) = start.unwrap_or((Front::Nothing, None));
+        let other = home.filter(|home| StandardCrate::from_index(*home).is_none());
+        let (start, names, home) = match front {
+            Front::Nothing | Front::Colons => (front.words(), &path[..], None),
+            // The crate says which one it is, and not the name of its library.
+            Front::Crate if other.is_some() => (front.words(), &path[1..], other),
+            Front::Crate => (vec![EXTERN_CRATE.to_string()], &path[..], None),
+        };
+        found.push(BlockImport {
+            path: [&start, names].concat(),
+            home,
+            name,
+            is_only_type,
+        });
+        path.truncate(known);
+    }
 }
 
 impl<'a> Lowering<'a> {
@@ -287,10 +308,13 @@ impl<'a> Lowering<'a> {
         end: usize,
         declare: impl FnOnce(&mut Declared),
     ) {
-        if let Some(mut item) = item.filter(|item| !item.text.marks.is_empty()) {
-            let mut declared = Declared::default();
-            declare(&mut declared);
-            item.find_shared(&declared.0, self.start..end);
+        if let Some(mut item) = item {
+            // Without one, all of its words are from the same.
+            if !item.text.marks.is_empty() {
+                let mut declared = Declared::default();
+                declare(&mut declared);
+                item.find_shared(&declared.0, self.start..end);
+            }
             self.go_on_in(item);
         }
     }
@@ -320,9 +344,11 @@ impl<'a> Lowering<'a> {
         for statement in all {
             match statement {
                 syn::Stmt::Item(syn::Item::Use(own)) if self.is_active(&own.attrs) => {
-                    let start = own.leading_colon.map(|_| String::new());
-                    let mut path = start.into_iter().collect();
-                    imports_of(&own.tree, &mut path, &mut imports);
+                    let start = own.leading_colon.map(|colons| {
+                        let home = self.crate_at(colons.spans[0]);
+                        (self.front(own.leading_colon), home)
+                    });
+                    self.imports_of(&own.tree, start, &mut Vec::new(), &mut imports);
                 }
                 syn::Stmt::Item(syn::Item::Mod(own)) => modules.push(own.ident.to_string()),
                 syn::Stmt::Item(syn::Item::ExternCrate(own)) => {
@@ -334,6 +360,7 @@ impl<'a> Lowering<'a> {
                         true => modules.push(name.to_string()),
                         false => imports.push(BlockImport {
                             path: vec![EXTERN_CRATE.to_string(), own.ident.to_string()],
+                            home: None,
                             name: Some(name.to_string()),
                             is_only_type: false,
                         }),
@@ -452,6 +479,44 @@ impl<'a> Lowering<'a> {
 
     // ---- Whose word a name is ----
 
+    /// The crate that `$crate` means, if it stands there.
+    fn crate_at(&self, span: Span) -> Option<PackageIndex> {
+        let (tokens, start) = self.text_at(span)?;
+        tokens.crate_at(start)
+    }
+
+    /// What stands in front of the names of a path with this `::`.
+    pub(super) fn front(&self, colons: Option<syn::Token![::]>) -> Front {
+        let home = colons.and_then(|colons| self.crate_at(colons.spans[0]));
+        Front::read(colons.is_some(), home.is_some())
+    }
+
+    /// The same for a `use` or a part of one without `::`, and the crate of a `$crate`. `None` for `*`, and if each of its parts has
+    /// its own.
+    pub(super) fn front_in_use(
+        &self,
+        tree: &syn::UseTree,
+    ) -> Option<(Front, Option<PackageIndex>)> {
+        let first = match tree {
+            syn::UseTree::Path(own) => &own.ident,
+            syn::UseTree::Name(own) => &own.ident,
+            syn::UseTree::Rename(own) => &own.ident,
+            syn::UseTree::Group(_) | syn::UseTree::Glob(_) => return None,
+        };
+        let home = self.crate_at(first.span());
+        Some((Front::read_in_use(&first.to_string(), home.is_some()), home))
+    }
+
+    /// The text that was parsed, and where in it this is.
+    fn text_at(&self, span: Span) -> Option<(&Tokens, usize)> {
+        let start = span.byte_range().start;
+        match (&self.made.tokens, &self.open.item) {
+            (Some(tokens), _) => Some((tokens, start)),
+            (None, Some(item)) => Some((&item.text.tokens, item.text_start + start)),
+            (None, None) => None,
+        }
+    }
+
     /// A name that can be one of a local variable or label.
     pub(super) fn local_name(&mut self, name: &syn::Ident) -> Name {
         self.local_word(&name.to_string(), name.span())
@@ -464,12 +529,8 @@ impl<'a> Lowering<'a> {
     }
 
     fn context_at(&self, span: Span) -> Context {
-        let start = span.byte_range().start;
-        match (&self.made.tokens, &self.open.item) {
-            (Some(tokens), _) => tokens.context_at(start),
-            (None, Some(item)) => item.text.tokens.context_at(item.text_start + start),
-            (None, None) => Context::ROOT,
-        }
+        let text = self.text_at(span);
+        text.map_or(Context::ROOT, |(tokens, start)| tokens.context_at(start))
     }
 
     /// That of the macro that has written the word there, as `Span::edition` in rustc.

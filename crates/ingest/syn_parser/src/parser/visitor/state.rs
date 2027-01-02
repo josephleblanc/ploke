@@ -4,6 +4,7 @@ use crate::parser::bodies::DefnScope;
 use crate::parser::code::lower::{
     argument_can_have_impl, derived_can_have_impl, item_can_have_impl,
 };
+use crate::parser::code::{DOLLAR_CRATE, Front};
 use crate::parser::expand::{
     AttributeCall, Call, CallKind, Definition, Derives, Entered, Entry, Hides, Home, ItemOfDerive,
     Marks, NamedType, Reserved, RestatedItems, Site, Source, Step, TypesOfCalls, Use, context_at,
@@ -15,7 +16,7 @@ use crate::parser::nodes::{
 use crate::parser::nodes::{
     AnyTypeId, AssociatedItemNodeId, AttributeInputId, CallGap, CallOutcome, CallPlace,
     DeriveInputId, ItemSpan, MacroCall, MacroCallOwner, MacroNodeId, PrimaryNodeId, ReadFile,
-    UnreadCause, UnreadItem,
+    UnreadCause, UnreadItem, paths_of_use,
 };
 use crate::parser::types::{
     GenericParamKind, GenericParamNode, TypeWherePredicate, VisibilityKind, WherePredicate,
@@ -417,7 +418,7 @@ impl VisitorState {
         // The text has `crate` or the name of the crate for it.
         if home.is_some() && path.len() > 1 {
             path.retain(|name| !name.is_empty());
-            path[0] = "$crate".to_string();
+            path[0] = DOLLAR_CRATE.to_string();
         }
         (path, home)
     }
@@ -619,6 +620,19 @@ impl VisitorState {
         let Some(owner) = scope.and_then(MacroCallOwner::in_scope) else {
             return;
         };
+        let used = match syn::parse2(code.clone()) {
+            Ok(syn::Item::Use(item)) if cause == UnreadCause::Script => {
+                let colons = item.leading_colon;
+                let front = self.front(colons.map(|colons| colons.spans[0].byte_range().start));
+                let of_part = |first: &syn::Ident| {
+                    self.front_in_use(&first.to_string(), first.span().byte_range().start)
+                };
+                let mut paths = Vec::new();
+                paths_of_use(&item.tree, front.words(), &of_part, &mut paths);
+                Some(paths)
+            }
+            _ => None,
+        };
         let is_doc = |attribute: &&Attribute| attribute.path().is_ident("doc");
         let shown = attributes.iter().filter(|attribute| !is_doc(attribute));
         let shown = shown.map(ToTokens::to_token_stream).chain([code]);
@@ -629,6 +643,7 @@ impl VisitorState {
             span: self.item_span(range),
             cfgs: [&self.current_scope_cfgs[..], &own_cfgs].concat(),
             cause,
+            perhaps_used: used,
         };
         self.code_graph.unread_items.push(item);
     }
@@ -845,6 +860,17 @@ impl VisitorState {
             })));
             first = last;
         }
+    }
+
+    /// What stands in front of the names of a path. `colons`: where its `::` starts in the piece that was parsed.
+    pub(crate) fn front(&self, colons: Option<usize>) -> Front {
+        let home = colons.and_then(|start| self.crate_at(start));
+        Front::read(colons.is_some(), home.is_some())
+    }
+
+    /// The same for a `use` without `::`, or for a part of one in braces. `start`: where its first name starts.
+    pub(crate) fn front_in_use(&self, first: &str, start: usize) -> Front {
+        Front::read_in_use(first, self.crate_at(start).is_some())
     }
 
     /// The crate that `$crate` means, if it stands at this byte of the piece that was parsed.

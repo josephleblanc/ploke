@@ -299,6 +299,15 @@ impl<'a> CodeVisitor<'a> {
         self.state.process_where_predicates(&generics)
     }
 
+    /// What stands in front of `first`, if it is the first name of a `use` or of a part of one in braces.
+    fn start_in_use(&self, first: &syn1::Ident, path: &mut Vec<String>) {
+        if path.is_empty() {
+            let start = first.span().byte_range().start;
+            let front = self.state.front_in_use(&first.to_string(), start);
+            path.extend(front.words());
+        }
+    }
+
     // Helper method to extract path segments from a use tree
     // Needs cfg_bytes passed down from visit_item_use
     /// Recursively processes a `syn1::UseTree` to extract `ImportNode`s.
@@ -317,14 +326,7 @@ impl<'a> CodeVisitor<'a> {
 
         match tree {
             syn1::UseTree::Path(path) => {
-                let start = path.ident.span().byte_range().start;
-                if base_path.is_empty()
-                    && path.ident != "crate"
-                    && self.state.crate_at(start).is_some()
-                {
-                    // `$crate` of another crate, in braces, where the text has its name without `::`.
-                    base_path.push(String::new());
-                }
+                self.start_in_use(&path.ident, &mut base_path);
                 // Push the current segment onto the path and recurse.
                 base_path.push(path.ident.to_string());
                 // The result of the recursive call is the result for this path segment.
@@ -333,6 +335,7 @@ impl<'a> CodeVisitor<'a> {
             syn1::UseTree::Name(name) => {
                 // Base case: A specific item is being imported.
                 let mut full_path = base_path; // Take ownership
+                self.start_in_use(&name.ident, &mut full_path);
                 let use_name = name.ident.to_string();
                 let mut is_self_import = false;
 
@@ -409,6 +412,7 @@ impl<'a> CodeVisitor<'a> {
                 let span = self.state.item_span(rename.span().byte_range());
 
                 let mut source_path = base_path; // Take ownership
+                self.start_in_use(&rename.ident, &mut source_path);
                 source_path.push(original_name.clone());
 
                 // Full source path disambiguates `use a::X as Y` vs `use b::X as Y`; append the
@@ -3151,11 +3155,9 @@ use statement ident: {:?}
         // --- End CFG Handling ---
 
         // Process the use tree first
-        let base_path = if use_item.leading_colon.is_some() {
-            vec!["".to_string()] // Absolute path
-        } else {
-            Vec::new() // Relative path
-        };
+        let colons = use_item.leading_colon;
+        let colons = colons.map(|colons| colons.spans[0].byte_range().start);
+        let base_path = self.state.front(colons).words();
 
         let vis_kind = convert_visibility_syn1(&use_item.vis);
 

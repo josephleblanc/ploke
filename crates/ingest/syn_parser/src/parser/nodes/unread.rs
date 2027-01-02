@@ -9,6 +9,7 @@ use syn::{
 };
 
 use super::{ItemSpan, MacroCallOwner, ModuleNodeId, VisibilityKind};
+use crate::parser::code::Front;
 use crate::parser::visitor::attribute_processing::can_be_macro;
 
 /// Code in the place of an item for which the graph has no node, or not all of what it stands for.
@@ -23,6 +24,10 @@ pub struct UnreadItem {
     pub span: ItemSpan,
     pub cfgs: Vec<String>,
     pub cause: UnreadCause,
+    /// The paths of a `use` that is not in the graph, since only the build script can say whether it is there. `None` for anything
+    /// else. That of `use a::*` ends with `*`, and the word of a [`Front`] stands before its names. The text above does not tell
+    /// a `$crate` from the name of its library.
+    pub perhaps_used: Option<Vec<Vec<String>>>,
 }
 
 /// Why an item is not in the graph.
@@ -41,20 +46,6 @@ pub enum UnreadCause {
 }
 
 impl UnreadItem {
-    /// The paths of a `use` that is not in the graph, since only the build script can say whether it is there. That of
-    /// `use a::*` ends with `*`, and that of `use ::a` begins with an empty name.
-    pub(crate) fn perhaps_used(&self) -> Option<Vec<Vec<String>>> {
-        match (self.cause, syn::parse_str(&self.text)) {
-            (UnreadCause::Script, Ok(syn::Item::Use(item))) => {
-                let start = item.leading_colon.map(|_| String::new());
-                let mut paths = Vec::new();
-                add_paths(&item.tree, start.into_iter().collect(), &mut paths);
-                Some(paths)
-            }
-            _ => None,
-        }
-    }
-
     /// The name that it gives to the impl in which it stands. `None` if that can be any: a macro call, or what an attribute changes.
     pub(crate) fn name_in_impl(&self) -> Option<String> {
         let (attributes, name) = match syn::parse_str::<syn::ImplItem>(&self.text).ok()? {
@@ -75,20 +66,32 @@ impl UnreadItem {
     }
 }
 
-fn add_paths(tree: &syn::UseTree, around: Vec<String>, paths: &mut Vec<Vec<String>>) {
-    let with = |name: String| [&around[..], &[name]].concat();
+/// The paths of a `use`, see [`UnreadItem::perhaps_used`]. `front`: what stands before the first name of a part without `::`.
+pub(crate) fn paths_of_use(
+    tree: &syn::UseTree,
+    around: Vec<String>,
+    front: &impl Fn(&syn::Ident) -> Front,
+    paths: &mut Vec<Vec<String>>,
+) {
+    let with = |name: &syn::Ident| {
+        let start = match around.is_empty() {
+            true => front(name).words(),
+            false => around.clone(),
+        };
+        [start, vec![name.to_string()]].concat()
+    };
     match tree {
-        syn::UseTree::Path(path) => add_paths(&path.tree, with(path.ident.to_string()), paths),
+        syn::UseTree::Path(path) => paths_of_use(&path.tree, with(&path.ident), front, paths),
         syn::UseTree::Group(group) => {
             for tree in &group.items {
-                add_paths(tree, around.clone(), paths);
+                paths_of_use(tree, around.clone(), front, paths);
             }
         }
-        syn::UseTree::Glob(_) => paths.push(with("*".to_string())),
+        syn::UseTree::Glob(_) => paths.push([around, vec!["*".to_string()]].concat()),
         syn::UseTree::Name(own) if own.ident == "self" => paths.push(around),
-        syn::UseTree::Name(own) => paths.push(with(own.ident.to_string())),
+        syn::UseTree::Name(own) => paths.push(with(&own.ident)),
         syn::UseTree::Rename(own) if own.ident == "self" => paths.push(around),
-        syn::UseTree::Rename(own) => paths.push(with(own.ident.to_string())),
+        syn::UseTree::Rename(own) => paths.push(with(&own.ident)),
     }
 }
 

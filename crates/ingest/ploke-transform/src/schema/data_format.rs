@@ -42,7 +42,8 @@ const FORMATS: &[&str] = &[
     // A conversion is looked at when both types are known, also if that is later in the code: fewer `Deref` are open.
     // `quiet` is a new answer: an impl of `std` that runs nothing else, as `Clone` of `u8`.
     // An item that is written in code is an item of its own (`CodeItem`), and the code around it has nothing of it any more.
-    "bfed6c4a-ba93-5f09-a5c7-c490e9ce8161",
+    // `$crate` of another package is the first word of a path, where the empty word of `::` was.
+    "6c2f0972-1cbc-5b80-a603-46a5e2767838",
 ];
 
 /// What the stored rows mean, IDs and values, and which columns there are. Tables and columns are also compared by themselves.

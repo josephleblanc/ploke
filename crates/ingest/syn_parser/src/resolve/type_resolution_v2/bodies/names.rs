@@ -18,7 +18,8 @@ use super::types::{CodeStart, ItemAt, Named, OfItem, TypeGap};
 use super::*;
 use crate::parser::bodies::BlockKey;
 use crate::parser::code::{
-    self, Args, Brings, Code, Expanded, ExprId, Item, ItemKind, Literal, Name, Path,
+    self, Args, Brings, Code, DOLLAR_CRATE, Expanded, ExprId, Front, Item, ItemKind, Literal, Name,
+    Path,
 };
 use crate::parser::code::{
     BlockId, Expr, Import, LocalId, MacroRulesId, PathId, PathStart, TypeRef, TypeRefId,
@@ -378,11 +379,14 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         self.code.text(name)
     }
 
-    /// The names of `path`, with an empty one in front for `::a`.
+    /// The names of `path`, with the word of its [`Front`].
     pub(super) fn written(&self, path: &'g Path) -> Vec<&'g str> {
-        let colons = matches!(path.start, PathStart::Colons).then_some("");
+        let front = match path.start {
+            PathStart::Names(front) | PathStart::Trait { front, .. } => front,
+            PathStart::Type(_) => Front::Nothing,
+        };
         let names = path.names.iter().map(|name| self.text(*name));
-        colons.into_iter().chain(names).collect()
+        front.word().into_iter().chain(names).collect()
     }
 
     fn names_of(&self, path: &'g Path) -> Vec<String> {
@@ -402,7 +406,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         open: &mut Vec<(BlockId, usize)>,
     ) -> Known<End<'g>> {
         let is_name = match &path[0][..] {
-            "" | "crate" | "super" => false,
+            "" | "crate" | "super" | DOLLAR_CRATE => false,
             "self" => path.len() == 1 && namespace == Namespace::Value,
             _ => true,
         };
@@ -699,9 +703,13 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         let is_keyword =
             matches!(&path[..], [first, ..] if matches!(&first[..], "crate" | "self" | "super"));
         // In edition 2015 it starts at the root of the package.
-        if import.has_colons || (self.names.names.tree.paths_from_root() && !is_keyword) {
-            path.insert(0, String::new());
-        }
+        let front = match import.front {
+            Front::Nothing if self.names.names.tree.paths_from_root() && !is_keyword => {
+                Front::Colons
+            }
+            front => front,
+        };
+        path.splice(0..0, front.words());
         path
     }
 
@@ -815,8 +823,8 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             }
             return Ok(self.one_of(ends).expect("it has an item"));
         }
-        // `::name` is another package
-        if of.len() == 1 && of[0].is_empty() {
+        // `::name` is another package, and so is the name after `$crate`.
+        if let (Front::Colons | Front::Crate, []) = Front::of(of) {
             return self.outside(path, namespace, self.explain(path, namespace)?);
         }
         Ok(match self.in_modules(of, Namespace::Type)? {
@@ -1287,8 +1295,8 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
     fn type_in(&self, path: &'g Path, left: usize) -> Known<Ty> {
         let (of, of_trait, at) = match path.start {
             PathStart::Type(of) => (of, None, 0),
-            PathStart::Trait { of, names } => (of, Some(names as usize), names as usize),
-            PathStart::Names | PathStart::Colons => return Ok(UNREAD),
+            PathStart::Trait { of, names, .. } => (of, Some(names as usize), names as usize),
+            PathStart::Names(_) => return Ok(UNREAD),
         };
         let mut ty = self.type_of(of)?;
         let mut of_trait = match of_trait {
@@ -1315,7 +1323,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             TypeRef::Path(path) => {
                 let path = &self.code[*path];
                 match path.start {
-                    PathStart::Names | PathStart::Colons => {
+                    PathStart::Names(_) => {
                         let end = self.end_of(path, Namespace::Type)?;
                         let args = self.args_of(path);
                         self.type_at_end(&end, args.own, Missing::Default)?
@@ -1511,7 +1519,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             return Ok(None);
         };
         let path = &self.code[*path];
-        let (PathStart::Names, [name]) = (path.start, &path.names[..]) else {
+        let (PathStart::Names(Front::Nothing), [name]) = (path.start, &path.names[..]) else {
             return Ok(None);
         };
         let text = self.text(*name);
@@ -1532,8 +1540,8 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             Expr::Path(path) => {
                 let path = &self.code[*path];
                 let end = match path.start {
-                    PathStart::Names => self.end_of(path, Namespace::Value)?,
-                    _ => End::Gap(BodyCause::NeedsTypes),
+                    PathStart::Names(_) => self.end_of(path, Namespace::Value)?,
+                    PathStart::Type(_) | PathStart::Trait { .. } => End::Gap(BodyCause::NeedsTypes),
                 };
                 match end {
                     End::Param(impls::Arg::Const(own)) => return Ok(own),
@@ -1649,7 +1657,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         let path = &self.code[path];
         let args = self.args_of(path);
         let names = match path.start {
-            PathStart::Names | PathStart::Colons => {
+            PathStart::Names(_) => {
                 return match self.end_of(path, namespace)? {
                     End::Local(id) => Ok(Meaning::Local(id)),
                     end => self
@@ -1678,7 +1686,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 // `<Lamp>::new`
                 if let TypeRef::Path(inner) = &self.code[of]
                     && let inner = &self.code[*inner]
-                    && let PathStart::Names | PathStart::Colons = inner.start
+                    && let PathStart::Names(_) = inner.start
                 {
                     let end = self.end_of(inner, Namespace::Type)?;
                     let args = PathArgs {
@@ -1700,7 +1708,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 }
                 self.item(&self.type_of(of)?, None, (name, namespace), args.own)?
             }
-            PathStart::Trait { of, names } => {
+            PathStart::Trait { of, names, .. } => {
                 let subject = self.type_of(of)?;
                 match self.trait_at(path, names as usize, &subject)? {
                     Some(of_trait) => {
@@ -1709,7 +1717,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                     None => Leads::gap(BodyCause::NeedsTypes),
                 }
             }
-            PathStart::Names | PathStart::Colons => unreachable!("answered above"),
+            PathStart::Names(_) => unreachable!("answered above"),
         }))
     }
 
@@ -1893,7 +1901,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             return Ok(None);
         };
         let path = &self.code[*path];
-        if !matches!(path.start, PathStart::Names) {
+        if !matches!(path.start, PathStart::Names(Front::Nothing)) {
             return Ok(None);
         }
         Ok(match self.end_of(path, Namespace::Type)? {
@@ -2168,7 +2176,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         };
         let args = self.args_of(path);
         let is_itself = !path.has_lifetime
-            && matches!(path.start, PathStart::Names | PathStart::Colons)
+            && matches!(path.start, PathStart::Names(_))
             && match self.end_of(path, namespace)? {
                 // An alias has no variants to import.
                 End::Own(Importable::Variant(_)) => true,
@@ -2180,7 +2188,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             LeadTo::Item(BodyTargetId::Variant(id)) => {
                 let home = self.names.values.enums[id];
                 let named = match path.start {
-                    PathStart::Names | PathStart::Colons => match self.end_of(path, namespace)? {
+                    PathStart::Names(_) => match self.end_of(path, namespace)? {
                         End::Member(of, _) => self.type_at_end(&of, args.of, open)?,
                         _ => UNREAD,
                     },
@@ -2201,7 +2209,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 BodyTargetId::Struct(_) | BodyTargetId::Union(_) | BodyTargetId::TypeAlias(_),
             ) => {
                 let of = match path.start {
-                    PathStart::Names | PathStart::Colons => {
+                    PathStart::Names(_) => {
                         let end = self.end_of(path, Namespace::Type)?;
                         self.type_at_end(&end, args.own, open)?
                     }
@@ -2372,7 +2380,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
 
     /// Whether the last name of `path` is an item of a trait of the graph, of whatever type.
     fn is_of_trait(&self, path: &'g Path) -> Known<bool> {
-        if !matches!(path.start, PathStart::Names | PathStart::Colons) {
+        if !matches!(path.start, PathStart::Names(_)) {
             return Ok(false);
         }
         let end = self.end_of(path, Namespace::Value)?;

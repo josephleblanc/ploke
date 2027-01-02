@@ -18,6 +18,7 @@ use super::words::{declarations, words};
 use super::{Hides, NamedType, UnreadMacro};
 use crate::discovery::{CrateContext, DependencyMap as _, DependencySpec, TargetKind};
 use crate::parser::code::lower::EXTERN_CRATE;
+use crate::parser::code::{DOLLAR_CRATE, Front};
 use crate::parser::nodes::{ImportKind, ImportNode, ModuleNode};
 use crate::parser::types::VisibilityKind;
 use crate::parser::visitor::AskedFeatures;
@@ -380,8 +381,8 @@ impl Named {
     ) -> Self {
         let mut path = node.source_path.clone();
         if home.is_some() {
-            // The text has the name of the crate.
-            path.retain(|name| !name.is_empty());
+            // `crate`, or the name of the crate.
+            path = Front::of(&path).1.to_vec();
             path[0] = "crate".to_string();
         }
         let kind = match node.kind {
@@ -844,7 +845,7 @@ impl Names {
             }
             NamedKind::Import(_, entry) if entry.value.kind == Leaf::Glob => {
                 let first = entry.value.path.first().map(|first| plain(first));
-                let is_here = matches!(first, Some("crate" | "$crate" | "self" | "super"));
+                let is_here = matches!(first, Some("crate" | DOLLAR_CRATE | "self" | "super"));
                 self.leads_outside |= !is_here || entry.value.home.is_some();
                 contents.globs.push(entry);
             }
@@ -2310,7 +2311,7 @@ impl<'a> Search<'a> {
         let viewer = Some(start.module);
         let uses_start_at_root = self.names.uses_start_at_root[target];
         let way = match plain(first) {
-            "crate" | "$crate" => Way::Module(Module::root(target)),
+            "crate" | DOLLAR_CRATE => Way::Module(Module::root(target)),
             "self" => Way::Module(start.module.nearest()),
             "super" => {
                 let mut module = start.module.nearest();

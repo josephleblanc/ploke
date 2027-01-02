@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::discovery::TargetKind;
 use crate::error::SynParserError;
+use crate::parser::code::Front;
 use crate::parser::{
     ParsedCodeGraph,
     bodies::BlockKey,
@@ -348,7 +349,7 @@ pub(crate) struct GraphIndex<'a> {
     perhaps_there: FxHashMap<Scope, Vec<PerhapsThere>>,
     /// The enums of which only the build script could say that they are there as they are.
     open_enums: FxHashSet<EnumNodeId>,
-    /// What [`UnreadItem::perhaps_used`](crate::parser::nodes::UnreadItem::perhaps_used) says for each module.
+    /// What [`UnreadItem::perhaps_used`](crate::parser::nodes::UnreadItem::perhaps_used) has for each module.
     perhaps_used: FxHashMap<ModuleNodeId, Vec<Vec<String>>>,
     /// The names of primitive types that an item or import of the package has too, or can have.
     shadowed: FxHashSet<&'static str>,
@@ -492,9 +493,10 @@ impl<'a> GraphIndex<'a> {
         let hides_globs = with_items.chain(items_unread).collect();
         let mut perhaps_used = FxHashMap::<_, Vec<_>>::default();
         for item in graph.unread_items() {
-            if let (MacroCallOwner::Module(module), Some(paths)) = (item.owner, item.perhaps_used())
+            if let (MacroCallOwner::Module(module), Some(paths)) = (item.owner, &item.perhaps_used)
             {
-                perhaps_used.entry(module).or_default().extend(paths);
+                let known = perhaps_used.entry(module).or_default();
+                known.extend(paths.iter().cloned());
             }
         }
         let perhaps_there = names_without_node(graph);
@@ -1185,23 +1187,27 @@ impl<'a> ModuleNames<'a> {
         (self.index.own_library.as_deref() == Some(name)).then(|| library.at(library.tree.root()))
     }
 
-    /// What `name`, the first word of a path in `user`, stands for. `is_global`: after `::`.
+    /// What `name`, the first word of a path in `user`, stands for, with this in front.
     ///
     /// As in rustc, the names of the module come first, also those of its glob imports, and then the packages. After `::` it is
     /// a package, in edition 2015 first a name of the root. What a glob import of another package brings is not known here, so it
     /// can be such a name. Not in `use` (`skip` is the import): rustc refuses a name there that a glob import and a package have
-    /// (E0659).
+    /// (E0659). After `$crate` it is the library of that name, and nothing that the place has: no `extern crate other as name;`.
     pub(super) fn first_word(
         &'a self,
         user: Place<'a>,
         name: &str,
-        is_global: bool,
+        front: Front,
         skip: Option<ImportNodeId>,
     ) -> Result<FirstWord<'a>, SynParserError> {
-        let place = match is_global {
-            true if !self.tree.paths_from_root() => None,
-            true => Some(self.at(self.tree.root())),
-            false => Some(user),
+        let place = match front {
+            Front::Nothing => Some(user),
+            Front::Colons if self.tree.paths_from_root() => Some(self.at(self.tree.root())),
+            Front::Colons => None,
+            Front::Crate => {
+                let root = self.library_root(name);
+                return Ok(root.map_or(FirstWord::Elsewhere, FirstWord::Crate));
+            }
         };
         let root = self.crate_root(name);
         if let Some(place) = place {
@@ -1437,10 +1443,8 @@ impl<'a> ModuleNames<'a> {
         let PrimaryNodeId::Import(id) = id else {
             return false;
         };
-        let root = self.import(id).and_then(|import| {
-            let mut names = import.source_path().iter();
-            names.find(|name| !name.is_empty())
-        });
+        let root = self.import(id);
+        let root = root.and_then(|import| Front::of(import.source_path()).1.first());
         root.is_some_and(|root| matches!(root.as_str(), "std" | "core" | "alloc"))
     }
 
@@ -1656,26 +1660,43 @@ impl<'a> ModuleNames<'a> {
             None => user,
         };
         let mut place = self.at(user.module).definition();
-        let mut names = path.iter().map(String::as_str).peekable();
-        if let Some(name) = path.iter().find(|name| !name.is_empty())
+        let (front, names) = Front::of(path);
+        let mut names = names.iter().map(String::as_str).peekable();
+        if let Some(name) = names.peek()
             && let Some(why) = self.package_perhaps_there(name)
-            && (path[0].is_empty() || place.named(name, user).next().is_none())
+            && match front {
+                Front::Nothing => place.named(name, user).next().is_none(),
+                Front::Colons => true,
+                Front::Crate => false,
+            }
         {
             return Ok(why.cause());
         }
-        if names.next_if(|name| name.is_empty()).is_some() {
-            // `::name` is another crate, except that in edition 2015 it may also be an item of this one.
-            place = self.at(self.tree.root());
-            if !self.tree.paths_from_root()
-                && let Some(name) = names.next()
-            {
-                match self.crate_root(name) {
-                    Some(root) => place = root,
-                    None => return Ok(Cause::OtherCrate(name.to_string())),
+        let mut relative = true;
+        match front {
+            Front::Nothing => {}
+            Front::Colons => {
+                // `::name` is another crate, except that in edition 2015 it may also be an item of this one.
+                place = self.at(self.tree.root());
+                if !self.tree.paths_from_root()
+                    && let Some(name) = names.next()
+                {
+                    match self.crate_root(name) {
+                        Some(root) => place = root,
+                        None => return Ok(Cause::OtherCrate(name.to_string())),
+                    }
+                }
+            }
+            Front::Crate => {
+                relative = false;
+                if let Some(name) = names.next() {
+                    match self.library_root(name) {
+                        Some(root) => place = root,
+                        None => return Ok(Cause::OtherCrate(name.to_string())),
+                    }
                 }
             }
         }
-        let mut relative = true;
         while let Some(keyword) = names.next_if(|name| matches!(*name, "crate" | "self" | "super"))
         {
             relative = false;
@@ -1818,11 +1839,13 @@ impl<'a> ModuleNames<'a> {
         if let Some(cause) = self.target_of(import.id).failed_imports.get(&import.id) {
             return (*cause).clone();
         }
-        let root = import.source_path().iter().find(|name| !name.is_empty());
-        match root {
-            Some(root) if import.is_extern_crate() || self.is_crate_name(root) => {
-                Cause::OtherCrate(root.clone())
-            }
+        let (front, names) = Front::of(import.source_path());
+        let is_package = |name: &String| match front {
+            Front::Nothing | Front::Colons => import.is_extern_crate() || self.is_crate_name(name),
+            Front::Crate => true,
+        };
+        match names.first() {
+            Some(root) if is_package(root) => Cause::OtherCrate(root.clone()),
             _ => Cause::ThroughImport(import.id),
         }
     }

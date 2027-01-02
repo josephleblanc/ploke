@@ -32,7 +32,7 @@ use crate::parser::bodies::BodyOwnerId;
 use crate::parser::code::lower::{
     BlockImport, EXTERN_CRATE, Link, LinkKind, Lowering, Mark, OpenCall, OpenCode, OpenMakers,
 };
-use crate::parser::code::{Brings, Code, ItemKind, MacroRulesId, NotExpanded};
+use crate::parser::code::{Brings, Code, DOLLAR_CRATE, ItemKind, MacroRulesId, NotExpanded};
 use crate::parser::graph::CodeGraph;
 use crate::parser::nodes::{Attribute, ImportNode, PrimaryNodeId};
 use crate::parser::visitor::cfg_evaluator::ActiveCfg;
@@ -758,7 +758,7 @@ impl<'a> Body<'a> {
         let found = match name.home {
             Some(_) => self.at_path(name.path, name.home)?,
             None => {
-                let at_path = |path: &[String]| self.at_path(path, None);
+                let at_path = |path: &[String], home| self.at_path(path, home);
                 match self.in_blocks(
                     (name.path, NameKind::Bang),
                     name.here,
@@ -767,7 +767,7 @@ impl<'a> Body<'a> {
                     &at_path,
                 )? {
                     Some(found) => Some(found),
-                    None => at_path(name.path)?,
+                    None => at_path(name.path, None)?,
                 }
             }
         };
@@ -896,8 +896,8 @@ impl<'a> Body<'a> {
             // The text has `crate` or the name of the crate. A name alone comes from `local_inner_macros`
             path.retain(|name| !name.is_empty());
             match path.len() {
-                1 => path.insert(0, "$crate".to_string()),
-                _ => path[0] = "$crate".to_string(),
+                1 => path.insert(0, DOLLAR_CRATE.to_string()),
+                _ => path[0] = DOLLAR_CRATE.to_string(),
             }
         }
         self.agreed(|here, builds| {
@@ -922,17 +922,17 @@ impl<'a> Body<'a> {
     }
 
     /// The macro that an import in a block around the call gives. `used`: the imports that lead here, by their link and
-    /// their number in it. `at_path`: what a path means in the module.
+    /// their number in it. `at_path`: what a path means in the module, with the crate of its `$crate`.
     fn in_blocks<T>(
         &self,
         (path, kind): (&[String], NameKind),
         here: Link,
         links: &[(LinkKind, Link)],
         used: &mut Vec<(usize, usize)>,
-        at_path: &dyn Fn(&[String]) -> Result<Option<T>, Stop>,
+        at_path: &dyn Fn(&[String], Option<PackageIndex>) -> Result<Option<T>, Stop>,
     ) -> Result<Option<T>, Stop> {
         let first = plain(&path[0]);
-        if matches!(first, "" | "crate" | "$crate" | EXTERN_CRATE) {
+        if matches!(first, "" | "crate" | DOLLAR_CRATE | EXTERN_CRATE) {
             return Ok(None);
         }
         let is_name = !matches!(first, "self" | "super");
@@ -980,7 +980,7 @@ impl<'a> Body<'a> {
                 let found =
                     match self.in_blocks((&full, kind), Some(number), links, used, at_path)? {
                         Some(found) => Some(found),
-                        None => at_path(&full)?,
+                        None => at_path(&full, import.home)?,
                     };
                 used.pop();
                 match found {
@@ -989,7 +989,7 @@ impl<'a> Body<'a> {
                     None if full.len() == 1 => return Err(NotExpanded::Unsure.into()),
                     None => {
                         let says_it = import.name.is_some() && path.len() == 1;
-                        is_behind |= says_it && self.is_behind_path(&full, kind);
+                        is_behind |= says_it && self.is_behind_path((&full, import.home), kind);
                     }
                 }
             }
@@ -1001,12 +1001,16 @@ impl<'a> Body<'a> {
     }
 
     /// Whether a `use` of this path may bring a macro that nobody has read, in some target.
-    fn is_behind_path(&self, path: &[String], kind: NameKind) -> bool {
+    fn is_behind_path(
+        &self,
+        (path, home): (&[String], Option<PackageIndex>),
+        kind: NameKind,
+    ) -> bool {
         self.here.iter().any(|(here, builds)| {
             let question = Question {
                 module: here.module.clone(),
                 path: path.to_vec(),
-                home: None,
+                home: home.map(Home::from),
                 builds: *builds,
                 kind,
             };
@@ -1018,7 +1022,7 @@ impl<'a> Body<'a> {
     fn path_of(&self, import: &BlockImport) -> Vec<String> {
         let starts_there = matches!(
             &*import.path[0],
-            "" | "crate" | "self" | "super" | EXTERN_CRATE
+            "" | "crate" | DOLLAR_CRATE | "self" | "super" | EXTERN_CRATE
         );
         let start = (self.edition == Edition::E2015 && !starts_there).then(String::new);
         start

@@ -7,6 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
 use super::*;
+use crate::parser::code::Front;
 use crate::parser::expand::BUILT_IN;
 
 pub use crate::parser::expand::{Dependency, DependencyKind, PackageSource};
@@ -279,20 +280,31 @@ impl<'a> ModuleNames<'a> {
         let mut place = user;
         let mut rest = path;
         let mut is_first = true;
-        if let [first, after @ ..] = rest
-            && first.is_empty()
-        {
-            place = self.at(self.tree.root());
-            rest = after;
-            if !self.tree.paths_from_root()
-                && let Some((name, inside)) = after.split_first()
-            {
-                if self.package_perhaps_there(name).is_some() {
-                    return Ok(Vec::new());
+        let (front, names) = Front::of(path);
+        match front {
+            Front::Nothing => {}
+            Front::Colons => {
+                place = self.at(self.tree.root());
+                rest = names;
+                if !self.tree.paths_from_root()
+                    && let Some((name, inside)) = names.split_first()
+                {
+                    if self.package_perhaps_there(name).is_some() {
+                        return Ok(Vec::new());
+                    }
+                    match self.crate_root(name) {
+                        Some(root) => (place, rest, is_first) = (root, inside, false),
+                        None => return Ok(vec![without_self(names)]),
+                    }
                 }
-                match self.crate_root(name) {
+            }
+            Front::Crate => {
+                let Some((name, inside)) = names.split_first() else {
+                    return Ok(Vec::new());
+                };
+                match self.library_root(name) {
                     Some(root) => (place, rest, is_first) = (root, inside, false),
-                    None => return Ok(vec![without_self(after)]),
+                    None => return Ok(vec![without_self(names)]),
                 }
             }
         }

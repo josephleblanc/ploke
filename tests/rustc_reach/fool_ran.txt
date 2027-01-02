@@ -601,3 +601,130 @@ p05_private_bang_stops_derive	door	<user::Cup as std::fmt::Debug>::fmt; door; ma
 l1_macro_item_private_import_used	door	door; main; start; z::go
 l1_macro_private_fn_import_no_stop	door	door; main; start; user::go
 l1_macro_private_fn_module_no_stop	door	door; main; start; user::go
+p11_dollar_crate_in_2015	door	main; start
+p11_dollar_crate_2015_in_2015	door	main; start
+p11_dollar_crate_item_2015	door	made; main; start
+p11_dollar_crate_use_item_2015	door	main; start
+p11_dollar_crate_type_sig_2015	door	made; main; start
+p11_value	door	main; start
+p11_deeper	door	main; start
+p11_through_pub_use	door	main; start
+p11_assoc_fn	door	main; start
+p11_struct_literal	door	main; start
+p11_unit_struct	door	main; start
+p11_tuple_struct	door	main; start
+p11_drop	door	main; start
+p11_static	door	main; start
+p11_let_type	door	<elder::T as std::default::Default>::default; main; start
+p11_turbofish	door	main; start
+p11_generic_arg	door	main; start; start::mk::<elder::T>
+p11_qself	door	<L as elder::Tr>::run; main; start
+p11_trait_path	door	<L as elder::Tr>::run; main; start
+p11_pattern	door	main; start
+p11_closure_arg	door	main; start; start::{closure#0}
+p11_static_2015_mod_std_name	door	main; start
+p11_as_fragment_path	door	main; start
+p11_as_fragment_expr	door	main; start
+p11_as_tokens	door	main; start
+p11_as_fragment_type	door	main; start
+p11_macro_makes_macro	door	main; start
+p11_through_own_macro	door	main; start
+p11_in_format_args	door	main; start
+p11_use_block	door	main; start
+p11_use_block_2015	door	main; start
+p11_use_block_as	door	main; start
+p11_use_block_glob	door	main; start
+p11_use_block_braces_behind	door	main; start
+p11_use_block_braces_around	door	main; start
+p11_use_block_braces_second	door	main; start
+p11_use_block_braces_glob	door	main; start
+p11_use_block_self	door	main; start
+p11_use_block_root_as	door	main; start
+p11_use_block_root_self_as	door	main; start
+p11_use_block_trait	door	<L as elder::Tr>::run; main; start
+p11_use_block_trait_glob	door	<L as elder::Tr>::run; main; start
+p11_use_block_macro	door	main; start
+p11_use_block_macro_glob	door	main; start
+p11_fn_in_block	door	main; start; start::made
+p11_use_then_fn_in_block	door	main; start; start::made
+p11_mod_in_block	door	main; start; start::made::go
+p11_use_item_top	door	main; start
+p11_use_item_2021	door	main; start
+p11_use_item_as	door	main; start
+p11_use_item_glob	door	main; start
+p11_use_item_braces_behind	door	main; start
+p11_use_item_braces_around	door	main; start
+p11_use_item_braces_second	door	main; start
+p11_use_item_braces_glob	door	main; start
+p11_use_item_braces_rename	door	main; start
+p11_use_item_self	door	main; start
+p11_use_item_root_as	door	main; start
+p11_use_item_root_self_as	door	main; start
+p11_use_item_trait	door	<L as elder::Tr>::run; inner::f; main; start
+p11_use_item_macro	door	inner::f; main; start
+p11_use_item_twice	door	main; start
+p11_mod_made	door	made::go; main; start
+p11_mod_made_use	door	main; start
+p11_param	door	inner::made; main; start
+p11_param_ref_slice	door	inner::made; main; start
+p11_return	door	inner::made; main; start
+p11_field	door	inner::S::f; main; start
+p11_alias	door	main; start
+p11_const_type	door	main; start
+p11_bound	door	<inner::L as elder::Tr>::run; inner::made::<inner::L>; main; start
+p11_where_bound	door	<inner::L as elder::Tr>::run; inner::made::<inner::L>; main; start
+p11_impl_trait_arg	door	<inner::L as elder::Tr>::run; inner::made::<inner::L>; main; start
+p11_dyn	door	<inner::L as elder::Tr>::run; inner::made; main; start
+p11_impl_header	door	<L as elder::Tr>::run; main; start
+p11_impl_self_type	door	<elder::T as Mine>::f; main; start
+p11_supertrait	door	<inner::L as elder::Tr>::run; <inner::L as inner::Sub>::sub; inner::f; main; start
+p11_trait_default_body	door	<u8 as inner::Sub>::sub; inner::f; main; start
+p11_assoc_type	door	<u8 as inner::Has>::o; inner::f; main; start
+p11_glob_has_old	door	main; start
+p11_block_has_old	door	main; start
+p11_block_glob_has_old	door	main; start
+p11_import_has_old	door	main; start
+p11_enum_has_old	door	main; start
+p11_no_own_old	door	main; start
+p11_no_own_old_as	door	main; start
+p11_extern_crate_other_as_old_2015	door	main; start
+p11_extern_crate_other_as_old_use_2015	door	main; start
+p11_extern_crate_other_as_old_type_2015	door	inner::made; main; start
+p11_extern_crate_other_as_old_bound_2015	door	<inner::L as elder::Tr>::run; inner::made::<inner::L>; main; start
+p11_extern_crate_other_as_old_2021	door	main; start
+p11_extern_crate_other_as_old_use_2021	door	main; start
+p11_extern_crate_other_as_old_type_2021	door	inner::made; main; start
+p11_extern_crate_other_as_old_bound_2021	door	<inner::L as elder::Tr>::run; inner::made::<inner::L>; main; start
+p11_extern_crate_self_as_old	door	main; start
+p11_extern_crate_self_as_old_2015	door	main; start
+p11_extern_crate_self_as_old_use	door	main; start
+p11_extern_crate_self_as_old_bound	door	<inner::L as elder::Tr>::run; inner::made::<inner::L>; main; start
+p11_colons_qself	door	<L as old::Tr>::run; main; start
+p11_own_library	door	main; start
+p11_own_library_use	door	main; start
+p11_own_library_type	door	inner::made; main; start
+p11_own_library_bound	door	<inner::L as elder::Tr>::run; inner::made::<inner::L>; main; start
+p11_own_library_use_block	door	main; start
+p11_own_library_2021	door	main; start
+p11_own_macro	door	door; m::f; main; run; start
+p11_std_macro	door	<K as std::clone::Clone>::clone; <K as std::vec::spec_from_elem::SpecFromElem>::from_elem::<std::alloc::Global>; door; main; start
+p11_std_derive	door	<K as std::clone::Clone>::clone; <W as std::clone::Clone>::clone; door; main; start
+p11_derive_clone_path	door	<K as std::clone::Clone>::clone; <W as std::clone::Clone>::clone; door; main; start
+p11_derive_clone_bound	door	<K as std::clone::Clone>::clone; <W as std::clone::Clone>::clone; c::<W>; door; main; start
+p11_derive_clone_qself	door	<K as std::clone::Clone>::clone; <W as std::clone::Clone>::clone; door; main; start
+p11_derive_clone_vec	door	<<T as std::slice::<impl [T]>::to_vec_in::ConvertVec>::to_vec::DropGuard<'_, W, std::alloc::Global> as std::ops::Drop>::drop; <K as std::clone::Clone>::clone; <W as std::clone::Clone>::clone; <W as std::slice::<impl [T]>::to_vec_in::ConvertVec>::to_vec::<std::alloc::Global>; door; main; start
+p11_derive_eq_operator	door	<K as std::cmp::PartialEq>::eq; <W as std::cmp::PartialEq>::eq; door; main; start
+p11_derive_eq_method	door	<K as std::cmp::PartialEq>::eq; <W as std::cmp::PartialEq>::eq; door; main; start
+p11_derive_eq_path	door	<K as std::cmp::PartialEq>::eq; <W as std::cmp::PartialEq>::eq; door; main; start
+p11_derive_eq_bound	door	<K as std::cmp::PartialEq>::eq; <W as std::cmp::PartialEq>::eq; c::<W>; door; main; start
+p11_derive_eq_assert	door	<K as std::cmp::PartialEq>::eq; <W as std::cmp::PartialEq>::eq; <W as std::cmp::PartialEq>::ne; door; main; start
+p11_derive_debug_format	door	<&K as std::fmt::Debug>::fmt; <K as std::fmt::Debug>::fmt; <W as std::fmt::Debug>::fmt; door; main; start
+p11_derive_debug_dyn	door	<&K as std::fmt::Debug>::fmt; <K as std::fmt::Debug>::fmt; <W as std::fmt::Debug>::fmt; door; main; start
+p11_derive_default_path	door	<K as std::default::Default>::default; <W as std::default::Default>::default; door; main; start
+p11_derive_default_type	door	<K as std::default::Default>::default; <W as std::default::Default>::default; door; main; start
+p11_derive_default_or	door	<K as std::default::Default>::default; <W as std::default::Default>::default; door; main; start
+p11_derive_default_bound	door	<K as std::default::Default>::default; <W as std::default::Default>::default; c::<W>; door; main; start
+p11_derive_hash_method	door	<K as std::hash::Hash>::hash::<std::hash::DefaultHasher>; <W as std::hash::Hash>::hash::<std::hash::DefaultHasher>; door; main; start
+p11_derive_ord_operator	door	<K as std::cmp::PartialOrd>::partial_cmp; <W as std::cmp::PartialOrd>::lt; <W as std::cmp::PartialOrd>::partial_cmp; door; main; start
+p11_derive_in_fn	door	<start::K as std::clone::Clone>::clone; <start::W as std::clone::Clone>::clone; door; main; start
+p11_derive_copy	door	<V as std::ops::Drop>::drop; door; main; start

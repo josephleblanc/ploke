@@ -473,15 +473,16 @@ impl<'a> Lowering<'a> {
     }
 
     fn path(&mut self, qself: Option<&syn::QSelf>, path: &syn::Path) -> PathId {
+        let front = self.front(path.leading_colon);
         let start = match qself {
-            None if path.leading_colon.is_some() => PathStart::Colons,
-            None => PathStart::Names,
+            None => PathStart::Names(front),
             Some(qself) => {
                 let of = self.ty(&qself.ty);
                 match qself.position {
                     0 => PathStart::Type(of),
                     names => PathStart::Trait {
                         of,
+                        front,
                         names: names as u32,
                     },
                 }
@@ -1396,8 +1397,8 @@ impl<'a> Lowering<'a> {
             if let syn::Stmt::Item(syn::Item::Use(own)) = statement
                 && self.is_active(&own.attrs)
             {
-                let has_colons = own.leading_colon.is_some();
-                self.imports(&own.tree, has_colons, &mut Vec::new(), &mut imports);
+                let front = own.leading_colon.map(|_| self.front(own.leading_colon));
+                self.imports(&own.tree, front, &mut Vec::new(), &mut imports);
             }
         }
         self.link_block(all);
@@ -1513,24 +1514,26 @@ impl<'a> Lowering<'a> {
         }
     }
 
+    /// `front`: `None` if each part of a `{..}` says by itself what stands in front of its names.
     fn imports(
         &mut self,
         tree: &syn::UseTree,
-        has_colons: bool,
+        front: Option<Front>,
         path: &mut Vec<Name>,
         found: &mut Vec<Import>,
     ) {
         let known = path.len();
+        let front = front.or_else(|| self.front_in_use(tree).map(|(front, _)| front));
         let brings = match tree {
             syn::UseTree::Path(own) => {
                 path.push(self.name(&own.ident));
-                self.imports(&own.tree, has_colons, path, found);
+                self.imports(&own.tree, front, path, found);
                 path.truncate(known);
                 return;
             }
             syn::UseTree::Group(own) => {
                 for tree in &own.items {
-                    self.imports(tree, has_colons, path, found);
+                    self.imports(tree, front, path, found);
                 }
                 return;
             }
@@ -1555,7 +1558,8 @@ impl<'a> Lowering<'a> {
             syn::UseTree::Glob(_) => Brings::All,
         };
         found.push(Import {
-            has_colons,
+            // `use *;` has no first name.
+            front: front.unwrap_or(Front::Nothing),
             path: path[..].into(),
             brings,
         });
@@ -1572,7 +1576,7 @@ impl<'a> Lowering<'a> {
                     params.push(name);
                     for of_trait in self.traits(&own.bounds) {
                         let path = Path {
-                            start: PathStart::Names,
+                            start: PathStart::Names(Front::Nothing),
                             names: [name].into(),
                             args: None,
                             has_lifetime: false,

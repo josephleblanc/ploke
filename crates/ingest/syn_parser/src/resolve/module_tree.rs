@@ -1,6 +1,7 @@
 use cargo_toml::Edition;
 
 use crate::parser::bodies::{BlockKey, CodeBlock};
+use crate::parser::code::Front;
 use crate::parser::graph::PrimaryNodes;
 use crate::parser::nodes::{Attribute, ModuleNodeId, PrimaryNodeId, PrimaryNodeIdTrait};
 
@@ -954,13 +955,15 @@ impl ModuleTree {
 
     /// The module where the path of an import starts, if no keyword says so.
     pub(super) fn import_base(&self, module: ModuleNodeId, import: &ImportNode) -> ModuleNodeId {
-        match import.source_path().first().map(String::as_str) {
-            Some("crate" | "self" | "super") => module,
-            // `::name`
-            Some("") => self.root(),
+        let (front, names) = Front::of(import.source_path());
+        match (front, names.first().map(String::as_str)) {
+            // `$crate` says by itself where the path starts.
+            (Front::Crate, _) => module,
+            (_, Some("crate" | "self" | "super")) => module,
+            (Front::Colons, _) => self.root(),
             // In edition 2015, `use` paths start at the crate root.
-            _ if self.paths_from_root => self.root(),
-            _ => module,
+            (Front::Nothing, _) if self.paths_from_root => self.root(),
+            (Front::Nothing, _) => module,
         }
     }
 
