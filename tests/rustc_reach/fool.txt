@@ -26385,3 +26385,40 @@ edition = "2021"
 --- quiet/src/lib.rs
 #![allow(warnings)]
 pub fn run() {} pub struct L; impl L { pub fn go() {} pub fn me(&self) {} } pub fn mk() -> L { L } pub struct W { pub a: u8 } impl Drop for W { fn drop(&mut self) {} } pub static S: L = L; pub static F: fn() = run; pub trait Tr { fn call(&self) {} } impl Tr for u8 {} pub mod deep { pub fn run() {} } pub enum E { A } impl E { pub fn me(&self) {} } #[derive(Default)] pub struct Q; impl Q { pub fn me(&self) {} } 
+
+== p09_type_of_an_outside_package
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[dependencies]
+held = { path = "held" }
+top = { path = "top" }
+[workspace]
+exclude = ["held", "top"]
+--- held/Cargo.toml
+[package]
+name = "held"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- held/src/lib.rs
+pub struct L; impl L { pub fn go() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+--- top/Cargo.toml
+[package]
+name = "top"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+--- top/src/lib.rs
+#[macro_export] macro_rules! mk { () => { use ::held::L; pub fn mk() { L::go() } } }
+--- src/main.rs
+#![allow(warnings, overflowing_literals)]
+trait G1 { fn go(&self) { door() } } trait G2 { fn go(&self) {} } impl<T> G2 for &T {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+#[macro_use] extern crate top;
+mod held { pub struct L; impl L { pub fn go() {} } }
+mod m { mk! {} }
+fn start() { m::mk() }

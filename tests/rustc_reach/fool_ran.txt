@@ -1052,3 +1052,4 @@ p11_derive_path_2015	door	<K as std::clone::Clone>::clone; <W as std::clone::Clo
 p11_derive_path_in_code_2015	door	<K as std::clone::Clone>::clone; <start::W as std::clone::Clone>::clone; door; main; start
 p11_derive_path_2021	door	<K as std::clone::Clone>::clone; <W as std::clone::Clone>::clone; door; main; start
 p11_derive_path_in_code_2021	door	<K as std::clone::Clone>::clone; <start::W as std::clone::Clone>::clone; door; main; start
+p09_type_of_an_outside_package	door	m::mk; main; start
