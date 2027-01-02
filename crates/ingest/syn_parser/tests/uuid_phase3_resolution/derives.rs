@@ -428,6 +428,44 @@ fn a_version_that_was_not_compared_has_no_impls() {
     }
 }
 
+/// A `use` that leads to a module of our own can bring a macro if something in that module is not read. What is known of `serde`
+/// says that its derive makes no `use`.
+#[test]
+fn a_known_derive_brings_no_name_into_its_module() {
+    for (inside, is_hidden) in [
+        (
+            "#[derive(serde::Serialize)] #[serde(rename_all = \"camelCase\")] struct Lid;",
+            false,
+        ),
+        (
+            "use serde::Serialize; #[derive(Debug, Serialize)] struct Lid;",
+            false,
+        ),
+        ("#[derive(rival::Serialize)] struct Lid;", true),
+        (
+            "use rival::Serialize; #[derive(Serialize)] struct Lid;",
+            true,
+        ),
+        (
+            "#[derive(serde::Serialize, rival::Serialize)] struct Lid;",
+            true,
+        ),
+        (
+            "#[derive(serde::Serialize)] #[rival::other] struct Lid;",
+            true,
+        ),
+        ("use absent::*; #[other] struct Lid;", true),
+    ] {
+        let lib =
+            format!("mod inner {{ {inside} }}\nuse inner::thread_local;\nthread_local! {{}}\n");
+        let found = outcomes(&with_known_packages(&lib));
+        let hides = |(path, gap): &(String, Option<CallGap>)| {
+            path == "thread_local" && matches!(gap, Some(CallGap::Unreadable { .. }))
+        };
+        assert_eq!(found.iter().any(hides), is_hidden, "{inside}: {found:?}");
+    }
+}
+
 /// How a type is written, for the few kinds that a derive makes.
 fn written(types: &BTreeMap<AnyTypeId, &TypeNode>, id: AnyTypeId) -> String {
     let inner = types[&id].child_type_ids().into_iter();

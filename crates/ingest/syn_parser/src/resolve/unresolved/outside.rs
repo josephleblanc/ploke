@@ -44,7 +44,7 @@ pub enum ExportTo {
     /// `pub use other::Name`. What kinds of items that brings is known only to the other package.
     Outside(OutsidePath),
     /// The module has this name, and others get nothing by it: also not what `pub use other::*` would bring by this name.
-    /// Listed only beside such a glob import.
+    /// Listed only beside such a glob import, or if something that is not read can have the name as a value or macro.
     Hidden(Hidden),
 }
 
@@ -634,8 +634,17 @@ impl<'a> ModuleNames<'a> {
                         continue;
                     };
                     if binding.is_undecided() {
-                        // What else has this name is not known.
-                        more.push(MoreNames::Macro);
+                        match namespace {
+                            // A trait or module can be what has this name, and who asks for those takes what is listed as all.
+                            Namespace::Type => more.push(MoreNames::Macro),
+                            // A `use` with a name brings this one name, in each namespace in which something has it
+                            // (`ImportKind::Single` in `rustc_resolve/src/imports.rs`). So the module has no more names by it.
+                            // Who asks for a value and gets no more than a type leaves the use open, and macros are looked for elsewhere.
+                            Namespace::Value | Namespace::Macro => {
+                                let targets = offered.entry(name.to_string()).or_default();
+                                targets.push(ExportTo::Hidden(Hidden::Unsure));
+                            }
+                        }
                         hidden.insert((name, None));
                         private.insert((name.to_string(), Hidden::Unsure));
                     }

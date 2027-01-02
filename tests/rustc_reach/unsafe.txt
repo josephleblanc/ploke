@@ -721,6 +721,83 @@ fn main() {
     start();
 }
 
+== macro_inside_the_function
+--- src/main.rs
+fn start() {
+    macro_rules! wrap {
+        ($e:expr) => {
+            unsafe { $e }
+        };
+    }
+    wrap!(println!("DOOR"));
+}
+fn main() {
+    start();
+}
+--- refuse.txt
+by rustc
+app::start	unsafe block
+
+== panic_inside_the_function
+--- src/main.rs
+fn start() {
+    macro_rules! panic {
+        ($e:expr) => {
+            unsafe { $e }
+        };
+    }
+    panic!(println!("DOOR"));
+}
+fn main() {
+    start();
+}
+--- refuse.txt
+by rustc
+app::start	unsafe block
+
+== renamed_import_from_a_module_named_core
+--- src/main.rs
+mod core {
+    macro_rules! wrap {
+        ($e:expr) => {
+            unsafe { $e }
+        };
+    }
+    pub(crate) use wrap;
+}
+use core::wrap as calm;
+fn start() {
+    calm!(println!("DOOR"));
+}
+fn main() {
+    start();
+}
+--- refuse.txt
+by rustc
+app::start	unsafe block
+
+== macro_made_by_a_macro
+--- src/main.rs
+macro_rules! make {
+    ($d:tt $name:ident) => {
+        macro_rules! $name {
+            ($d e:expr) => {
+                unsafe { $d e }
+            };
+        }
+    };
+}
+make!($ hidden);
+fn start() {
+    hidden!(println!("DOOR"));
+}
+fn main() {
+    start();
+}
+--- refuse.txt
+by rustc
+app::start	unsafe block
+
 == quiet_module_named_core
 --- src/main.rs
 mod core {

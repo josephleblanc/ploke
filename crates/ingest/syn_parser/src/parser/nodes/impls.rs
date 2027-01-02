@@ -16,6 +16,8 @@ use super::*; // Keep for other node types, VisibilityKind etc.
 pub enum DerivedBy {
     /// One of `std`: rustc makes the same for every type.
     Compiler(DerivedCode),
+    /// A procedural macro, and a build has recorded what it made here. That is read like all other code.
+    Recorded,
     /// A procedural macro. The headers of its impls are known from its rules, and what its methods run is not.
     Package,
 }

@@ -30,6 +30,7 @@ use crate::discovery::{
     CrateContext, DependencyMap as _, DependencySpec, library_context, workspace_folder,
 };
 use crate::error::SynParserError;
+use crate::parser::macro_records::MacroRecords;
 use crate::parser::std_source::{StdCfg, StdRecords, ToBeMade, UsedStd};
 use crate::parser::visitor::rustversion::Versions;
 use crate::parser::visitor::{AskedFeatures, read_macros};
@@ -353,7 +354,10 @@ impl Drop for Scan<'_> {
 }
 
 /// The files in a folder and below it, but for `target`. `None` if there is something else, such as a link.
-fn add_files(folder: &Path, files: &mut Vec<PathBuf>) -> std::io::Result<Option<()>> {
+pub(in crate::parser) fn add_files(
+    folder: &Path,
+    files: &mut Vec<PathBuf>,
+) -> std::io::Result<Option<()>> {
     for entry in std::fs::read_dir(folder)? {
         let entry = entry?;
         let kind = entry.file_type()?;
@@ -425,6 +429,10 @@ pub(crate) struct Packages {
     std: Option<StdCfg>,
     /// See [`Self::known_rustc`]. A build with another compiler can come between two scans.
     known_rustc: OnceLock<Option<ComparedRustc>>,
+    /// See [`Self::macro_records`].
+    macro_records: OnceLock<Option<MacroRecords>>,
+    /// See [`Self::all_below`].
+    reached_from: Mutex<HashMap<Number, Result<Arc<[Number]>, String>>>,
 }
 
 /// Something that is different after a change.
@@ -684,12 +692,16 @@ impl Packages {
             has_absent: AtomicBool::new(false),
             std: None,
             known_rustc: OnceLock::new(),
+            macro_records: OnceLock::new(),
+            reached_from: Mutex::default(),
         }
     }
 
     /// What of this holds for a new scan. `None` if a name can lead to another package now.
     fn still_valid(mut self) -> Option<Self> {
         self.known_rustc = OnceLock::new();
+        self.macro_records = OnceLock::new();
+        self.reached_from = Mutex::default();
         if *self.has_absent.get_mut() || !self.marks.iter().all(is_same) {
             return None;
         }
@@ -1010,6 +1022,15 @@ impl Packages {
         *self.known_rustc.get_or_init(read)
     }
 
+    /// What the procedural macros of the workspace made in a build that wrote it down, if that counts now.
+    pub(super) fn macro_records(&self) -> Option<&MacroRecords> {
+        let read = || match self.std {
+            Some(_) => None,
+            None => MacroRecords::of(&self.root.folder),
+        };
+        self.macro_records.get_or_init(read).as_ref()
+    }
+
     /// Why a macro is not in the package.
     pub(super) fn why_missing(&self, number: Number) -> Elsewhere {
         let package = self.get(number);
@@ -1053,6 +1074,99 @@ impl Packages {
         Some(unreadable(format!(
             "a procedural macro of `{other}` can make more"
         )))
+    }
+
+    /// Why a `use` may find a macro in this package that nobody has read. A library of procedural macros gives nothing else than
+    /// those that its text has.
+    pub(super) fn can_give_more(&self, number: Number) -> Option<Elsewhere> {
+        let package = self.get(number);
+        let is_library = matches!(self.as_below(number), Some(Below::Library(_)) | None);
+        if is_library || package.source.is_guess() {
+            return self.can_be_made(number);
+        }
+        match self.why_missing(number) {
+            why @ Elsewhere::Unreadable { .. } => Some(why),
+            _ => None,
+        }
+    }
+
+    /// Why something in a package that is read, or in one that it needs, may be made by what nobody reads: a procedural macro, or
+    /// a file that only its build script writes. Without these it has no more names than its text and the `macro_rules!` say.
+    pub(super) fn can_be_made(&self, number: Number) -> Option<Elsewhere> {
+        if self.std.is_some() {
+            return None;
+        }
+        let known = || {
+            self.reached_from
+                .lock()
+                .expect("no thread stops in between")
+        };
+        let reached = known().get(&number).cloned();
+        let reached = reached.unwrap_or_else(|| {
+            let reached = self.all_below(number);
+            known().insert(number, reached.clone());
+            reached
+        });
+        // Some of them can have been read since then.
+        let unread = |number: &Number| {
+            if let Elsewhere::Unreadable { error, .. } = self.why_missing(*number) {
+                return Some(error);
+            }
+            let package = self.get(*number);
+            let mut read = package.names.iter().filter_map(OnceLock::get);
+            let is_open = read.any(|names| names.has_open_module());
+            is_open.then(|| by_the_script_of(&package))
+        };
+        let error = match &reached {
+            Ok(all) => all.iter().find_map(unread)?,
+            Err(error) => error.clone(),
+        };
+        Some(Elsewhere::Unreadable {
+            package: self.label(number),
+            error,
+        })
+    }
+
+    /// This package and all that it needs, or why one of them can make what nobody reads.
+    fn all_below(&self, first: Number) -> Result<Arc<[Number]>, String> {
+        let mut reached = vec![first];
+        let mut next = 0;
+        while let Some(number) = reached.get(next).copied() {
+            next += 1;
+            let package = self.get(number);
+            let label = package.label();
+            let context = match self.as_below(number) {
+                Some(Below::Macros) => {
+                    return Err(format!("a procedural macro of `{label}` can make more"));
+                }
+                Some(Below::Library(context)) => context,
+                None => continue,
+            };
+            if package.source.is_guess() || !package.is_sure {
+                return Err(format!(
+                    "the build can have `{label}` in another version or with other features"
+                ));
+            }
+            if package.script.told.is_some() {
+                return Err(by_the_script_of(&package));
+            }
+            for (name, found) in self.below(&context, Some(number), false) {
+                match found {
+                    Ok(below) if reached.contains(&below) => {}
+                    Ok(below) => reached.push(below),
+                    Err(Unrecorded::NotInBuild) => {}
+                    Err(
+                        Unrecorded::NotOnDisk
+                        | Unrecorded::Guess
+                        | Unrecorded::Setting(_)
+                        | Unrecorded::Refused(_)
+                        | Unrecorded::OverMember(_)
+                        | Unrecorded::NotMade(_),
+                    ) => return Err(format!("`{name}`, which `{label}` needs, is not known")),
+                }
+            }
+        }
+        Ok(reached.into())
     }
 
     /// The name of its library in the text of others.
@@ -1792,6 +1906,10 @@ pub(crate) struct AsDependency {
     pub(super) only_root: bool,
     /// This package and those that wait for it. Cargo refuses a circle, but a manifest can have one.
     pub(super) above: Vec<Number>,
+}
+
+fn by_the_script_of(package: &Package) -> String {
+    format!("the build script of `{}` can write more", package.label())
 }
 
 /// The only one, if there are not two.

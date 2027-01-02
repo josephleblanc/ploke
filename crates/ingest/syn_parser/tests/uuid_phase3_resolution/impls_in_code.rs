@@ -216,6 +216,8 @@ fn a_macro_on_an_item_in_code_can_make_any_impl() {
         "use http::Make as Debug; #[derive(Debug)] struct Z;",
         "{ #[derive(Debug)] struct Z; } use http::Debug;",
         "use http::test; #[test] fn z() {}",
+        "use http::derive; #[derive(Debug)] struct Z;",
+        "use http::make as derive; #[derive(Debug)] struct Z;",
         "use std::prelude::v1::derive as other; #[other(http::Make)] struct Z;",
         "#[absent] fn z() {}",
         "#[derive(Absent)] struct Z;",
@@ -225,6 +227,7 @@ fn a_macro_on_an_item_in_code_can_make_any_impl() {
         [
             "use http::Debug; fn a() { #[derive(Debug)] struct Z; }",
             "use http::test; fn a() { #[test] fn z() {} }",
+            "use http::derive; fn a() { #[derive(Debug)] struct Z; }",
             "use std::prelude::v1::derive as other; fn a() { #[other(http::Make)] struct Z; }",
             "use std::prelude::v1::derive as other; #[other(http::Make)] struct Z;",
         ]
@@ -247,6 +250,7 @@ fn a_known_macro_on_an_item_in_code_changes_nothing_outside() {
         "#[derive(Default)] enum Z { #[default] A }",
         "#[derive(std::fmt::Debug, ::core::clone::Clone)] struct Z;",
         "#[std::prelude::v1::derive(Debug)] struct Z;",
+        "use std::prelude::v1::derive; #[derive(Debug)] struct Z;",
         "#[allow(unused)] #[inline] #[rustfmt::skip] #[doc(hidden)] fn z() {}",
         "#[derive(Debug)] struct Z { #[allow(unused)] a: u8 }",
         "#[test] fn z() {}",

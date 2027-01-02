@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::sync::OnceLock;
 
 use cozo::DataValue;
-use itertools::Itertools;
+use itertools::{Either, Itertools};
 use ploke_core::Answer;
 use ploke_db::code_uses::{Cause, Target as Named, uses_of_all};
 use ploke_db::package_links::LinkGap;
@@ -28,7 +28,7 @@ use super::facts::{Facts, Gap, Piece, PieceId, PieceKind, Reason, Refusal, Step,
 use super::listed::{Ends, Listed};
 use super::lists::Forbidden;
 use super::source::{self, Code, Header, Seen, Written};
-use super::tree::{self, Handed, Tree, id_of};
+use super::tree::{self, BEHIND_USE, Handed, Tree, id_of};
 use super::unread_features;
 use super::unsafety;
 use crate::XtaskError;
@@ -406,11 +406,11 @@ const AT_ONCE: usize = 2;
 /// depends on and the standard library, each under the name that the code has for it, without a dependency that is one of ours
 /// under another name (`fancy = { package = "ours" }`: the row says `package` and, when it is stored, the namespace). After a
 /// leading `::` only an `extern crate .. as name` of ours can put our package behind such a name. Without `::`, a module of ours
-/// and an import of ours under another name can have it too, so each of those names is taken out. A bare name is ours when a
-/// `macro_rules!` of ours has it, or an import of ours with `as` from a path that does not lead outside. That refuses more than
-/// rustc would: a `mod core` in one file makes `core::some_macro!` of another file refused. It never refuses less, which is what
+/// and an import of ours under another name can have it too, so each of those names is taken out. A bare name is outside only if it
+/// is known to be: a macro of `std`, or brought by an import that leads outside, and no macro or other import of ours has it
+/// ([`unsafety::Bare`]). That refuses more than rustc would: a `mod core` in one file makes `core::some_macro!` of another file refused. It never refuses less, which is what
 /// matters.
-fn outside(rows: &Rows, graph: &Graph) -> Result<unsafety::Outside, XtaskError> {
+fn outside(rows: &Rows, graph: &Graph, trees: &Trees) -> Result<unsafety::Outside, XtaskError> {
     let underscore = |name: String| name.replace('-', "_");
     let own: BTreeSet<String> = graph
         .packages
@@ -437,32 +437,38 @@ fn outside(rows: &Rows, graph: &Graph) -> Result<unsafety::Outside, XtaskError> 
         names.remove(&text(&row[0]));
     }
     // Only an import with `as` has its `original_name`.
-    let mut renamed = Vec::new();
-    for row in rows.of(
-        "?[visible, kind, path] := *import{ visible_name: visible, original_name: original, import_kind: kind, source_path: path @ 'NOW' }, !is_null(original)",
-    )? {
+    let imports = rows.of(
+        "?[visible, kind, path, renamed] := *import{ visible_name: visible, original_name: original, import_kind: kind, source_path: path @ 'NOW' }, renamed = !is_null(original)",
+    )?;
+    let is_renamed = |row: &[DataValue]| row[3].get_bool() == Some(true);
+    for row in imports.iter().filter(|row| is_renamed(row)) {
         let visible = text(&row[0]);
         names.remove(&visible);
         if text(&row[1]) == "ExternCrate" {
             crates.remove(&visible);
         }
-        renamed.push((visible, texts(&row[2])));
     }
-    // A bare name that ours can be: each `macro_rules!` of ours, and the name that an import of ours gives with `as` to
-    // something that is not outside.
-    let mut bare: BTreeSet<String> = rows
-        .of("?[name] := *macro{ name, proc_kind: kind @ 'NOW' }, is_null(kind)")?
-        .iter()
-        .map(|row| text(&row[0]))
-        .collect();
-    for (visible, path) in renamed {
-        let leads_out = path
+    // Now `names` is whole. What an import brings from elsewhere is ours, and so is each macro of ours, also one in a body.
+    let (led_out, mut ours): (BTreeSet<_>, BTreeSet<_>) = imports.iter().partition_map(|row| {
+        let leads_out = texts(&row[2])
             .first()
-            .is_some_and(|first| crates.contains(first) || names.contains(first));
-        if !leads_out {
-            bare.insert(visible);
+            .is_some_and(|first| names.contains(first));
+        match leads_out {
+            true => Either::Left(text(&row[0])),
+            false => Either::Right(text(&row[0])),
         }
+    });
+    for row in rows.of("?[name] := *macro{ name @ 'NOW' }")? {
+        ours.insert(text(&row[0]));
     }
+    for tree in trees.by_owner.values() {
+        let written = tree.code.macro_rules.iter();
+        ours.extend(written.map(|(_, one)| tree.code.text(one.name).to_string()));
+    }
+    let bare = unsafety::Bare {
+        led_out: &led_out - &ours,
+        ours,
+    };
     Ok(unsafety::Outside {
         crates,
         names,
@@ -481,7 +487,8 @@ pub fn facts(db: &Database, trees: &Trees, forbidden: &Forbidden) -> Result<Fact
             };
             Ok((graph, known, list))
         })?;
-    let outside = tracing::info_span!("facts/outside").in_scope(|| outside(&Rows(db), &graph))?;
+    let outside =
+        tracing::info_span!("facts/outside").in_scope(|| outside(&Rows(db), &graph, trees))?;
     let _ = trees.outside.set(outside);
     let workers = std::thread::available_parallelism().map_or(1, usize::from);
     let part = graph.owners.len().div_ceil(workers).max(1);
@@ -1063,11 +1070,14 @@ impl Graph {
     ) -> String {
         // As rustc names them: what stands in code by that code, and the items of an impl by its type, also if that stands
         // elsewhere.
-        let is_beside = |of: &Id| self.in_code.get(of) == self.in_code.get(&parent);
         let code = match self.impls.contains_key(&parent) {
-            true if !self.of_type.get(&parent).is_some_and(is_beside) => None,
-            _ => home.code.and_then(|code| known.owners.get(&code)),
+            true => {
+                let of = self.of_type.get(&parent);
+                of.and_then(|of| self.in_code.get(of)).copied()
+            }
+            false => home.code,
         };
+        let code = code.and_then(|code| known.owners.get(&code));
         let module = match code.map(|number| &self.owners[*number]) {
             Some(of) => {
                 let around = self.home(of.id);
@@ -1798,7 +1808,7 @@ impl Joining<'_> {
                 }
                 Seen::Gap(reason, name) => {
                     if *reason == Reason::CodeMacro {
-                        seen_macros.insert(&name[..]);
+                        seen_macros.insert(name.strip_suffix(BEHIND_USE).unwrap_or(name));
                     }
                     if *reason == Reason::FunctionValue {
                         used_missing.extend(self.body.of_value(name));
@@ -2256,6 +2266,32 @@ mod tests {
         );
     }
 
+    /// The cause says that it is the `use` that makes `line!` unknown, in a module as well as in a function.
+    #[test]
+    fn a_built_in_macro_behind_a_use_has_a_cause_that_names_the_use() {
+        let near = "mod a { use front::line; fn in_module() -> u32 { line!() } } fn in_code() -> u32 { use front::line; line!() }
+            fn quiet() -> u32 { line!() }";
+        let front = "#[derive(deep::Odd)] pub struct Hook;";
+        let needs = "[dependencies]\ndeep = \"1\"\n";
+        let more = "[dependencies]\nfront = { path = \"../front\" }\n";
+        let packages = [("front", needs, front), ("near", more, near)];
+        let (facts, _) = facts_of("[tasks]\nelsewhere::go", &packages, "").expect("the facts");
+        let causes = facts.pieces.iter().filter_map(|piece| {
+            let name = piece.path.rsplit("::").next()?;
+            let Answer::AtLeast(part) = &piece.runs else {
+                return None;
+            };
+            let gaps = part.gaps().iter();
+            let gaps = gaps.filter(|gap| gap.reason == Reason::CodeMacro);
+            Some((name, gaps.map(|gap| gap.name.to_string()).collect_vec()))
+        });
+        let cause = vec![format!("line{BEHIND_USE}")];
+        assert_eq!(
+            causes.sorted().collect_vec(),
+            [("in_code", cause.clone()), ("in_module", cause)]
+        );
+    }
+
     /// Such a glob can also bring a type that is called as a built-in one.
     #[test]
     fn a_glob_from_a_package_that_is_not_read_can_bring_a_number() {
@@ -2366,6 +2402,23 @@ mod tests {
             let verdict = &found[&format!("app::{name}")];
             assert_eq!(*verdict == Verdict::Clear, is_clear, "{name}: {verdict:?}");
         }
+    }
+
+    /// Macros put an impl into a `const _`. It keeps the name of the function around its type, so a line that protects the function
+    /// covers it.
+    #[test]
+    fn an_impl_is_named_by_the_place_of_its_type() {
+        let app = "trait Go { fn go(&self) {} } struct Far;
+            fn beside() { struct A; impl Go for A { fn go(&self) {} } }
+            fn deeper() { struct B; const _: () = { impl Go for B { fn go(&self) {} } }; }
+            fn other() { impl Go for Far { fn go(&self) {} } }
+            const _: () = { struct C; impl Go for C { fn go(&self) {} } };";
+        let found = verdicts("[tasks]\nelsewhere::go", &[], app).expect("the facts");
+        let mut found: Vec<_> = found.keys().filter(|path| path.starts_with('<')).collect();
+        found.sort();
+        let wanted = ["Far", "_::C", "beside::A", "deeper::B"];
+        let wanted = wanted.map(|of| format!("<app::{of} as Go>::go"));
+        assert_eq!(found, wanted.iter().collect::<Vec<_>>());
     }
 
     /// A call of a closure leads to that closure, and not to another one or to what a caller gives under the same name.

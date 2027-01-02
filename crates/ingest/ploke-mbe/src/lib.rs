@@ -10,6 +10,7 @@ mod fragment;
 mod known;
 mod matching;
 mod modelled;
+mod recorded;
 mod rules;
 mod standard;
 mod structural;
@@ -23,6 +24,7 @@ pub use error::{DefinitionError, DeriveFault, ExpandError};
 pub use fragment::{Edition, Fragment, is_reserved};
 pub use known::{KnownMacro, is_same_with};
 pub use modelled::ModelledDerive;
+pub use recorded::{RecordError, RecordFault, RecordedCall, key_of};
 pub use rules::{Rules, Toolchain};
 pub use standard::{
     Built, BuiltValue, Builtin, InnerCalls, STANDARD_RELEASE, StandardCrate, StandardMacro,

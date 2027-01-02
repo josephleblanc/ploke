@@ -105,6 +105,14 @@ impl Known {
         self.follow(path)
     }
 
+    /// Whether the package is read, and has nothing at `path`, in no namespace.
+    pub(in crate::resolve::impls) fn is_absent(&self, path: &[String]) -> bool {
+        match self.there(path) {
+            There::Nothing => true,
+            There::Items(_) | There::Unknown => false,
+        }
+    }
+
     fn follow(&self, path: &[String]) -> There {
         let Some((library, names)) = path.split_first() else {
             return There::Unknown;

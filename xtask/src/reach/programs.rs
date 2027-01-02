@@ -227,19 +227,54 @@ fn judged_whole(facts: &Facts, spread: &Spread, refused: &Refused) -> Vec<String
     wrong
 }
 
+/// The files of [`FILES`] with these names (`unsafe` for `unsafe.txt`), or all if there is no name.
+fn named(stems: &[&str]) -> Result<Vec<(&'static str, &'static str, &'static str)>, XtaskError> {
+    let stem = |file: &str| Path::new(file).file_stem().map(|stem| stem.to_os_string());
+    if stems.is_empty() {
+        return Ok(FILES.to_vec());
+    }
+    let find = |name: &&str| {
+        let mut files = FILES.into_iter();
+        files
+            .find(|(cases, ..)| stem(cases).is_some_and(|stem| stem == *name))
+            .ok_or_else(|| XtaskError::new(format!("no file of programs is named `{name}`")))
+    };
+    stems.iter().map(find).collect()
+}
+
+/// How many files rustc is asked about at once. Each builds one small program at a time, in a folder of its own.
+const ASKED_AT_ONCE: usize = 4;
+
+fn ask_rustc(files: &[(&'static str, &'static str, &'static str)]) -> Result<(), XtaskError> {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let ask = || -> Result<(), XtaskError> {
+        while let Some((cases, ran, _)) =
+            files.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+        {
+            record_file(cases, ran)?;
+        }
+        Ok(())
+    };
+    std::thread::scope(|scope| {
+        let asked: Vec<_> = (0..ASKED_AT_ONCE).map(|_| scope.spawn(ask)).collect();
+        asked
+            .into_iter()
+            .try_for_each(|one| one.join().expect("no panic while rustc is asked"))
+    })
+}
+
 pub fn run(args: &[String], forbidden: &Forbidden) -> Result<(), XtaskError> {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
-    let from = match args[..] {
-        [] => None,
-        ["--ask-rustc"] => {
-            for (cases, ran, _) in FILES {
-                record_file(cases, ran)?;
-            }
-            None
+    let (from, files) = match &args[..] {
+        ["--from", folder] => (Some(PathBuf::from(folder)), FILES.to_vec()),
+        ["--ask-rustc", stems @ ..] => {
+            let files = named(stems)?;
+            ask_rustc(&files)?;
+            (None, files)
         }
-        ["--from", folder] => Some(PathBuf::from(folder)),
-        _ => return Err(XtaskError::new(super::USAGE)),
+        stems => (None, named(stems)?),
     };
+    let is_part = from.is_some() || files.len() < FILES.len();
     let mut missed = BTreeSet::new();
     let known = crate::std_record::known_packages()?;
     let said: Vec<_> = FILES
@@ -249,7 +284,7 @@ pub fn run(args: &[String], forbidden: &Forbidden) -> Result<(), XtaskError> {
         .into_iter()
         .flatten()
         .collect();
-    for (cases, ran, title) in FILES {
+    for (cases, ran, title) in files {
         let programs = match &from {
             // The folders are read once, for the first file; their names say which file they are a case of.
             Some(folder) if title == FILES[0].2 => in_folder(folder, &said, forbidden, known)?,
@@ -323,7 +358,7 @@ pub fn run(args: &[String], forbidden: &Forbidden) -> Result<(), XtaskError> {
         .difference(&missed)
         .map(|(name, _)| &name[..])
         .collect();
-    match from.is_some() || old.is_empty() {
+    match is_part || old.is_empty() {
         true => Ok(()),
         false => Err(XtaskError::new(format!(
             "not missed any more, take them out of `KNOWN_MISSED`: {}",

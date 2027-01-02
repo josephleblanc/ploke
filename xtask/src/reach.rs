@@ -21,8 +21,8 @@ mod std_named;
 mod stored;
 mod times;
 mod tree;
-mod unsafety;
 mod unread_features;
+mod unsafety;
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -47,7 +47,7 @@ use crate::std_record::{add_packages, known_packages};
 const FORBIDDEN: &str = "xtask/reach/forbidden.txt";
 const PROTECTED: &str = "xtask/reach/protected.txt";
 const USAGE: &str = "Usage: cargo xtask check-reach [dir] [--json <file>] [--pieces <file>] [--against <file>] [--protected <file>] [--forbidden <file>]
-       cargo xtask check-reach --programs [--ask-rustc]
+       cargo xtask check-reach --programs [--ask-rustc] [<file>...]
        cargo xtask check-reach --mir <package>...
        cargo xtask check-reach --limits <package>...
        cargo xtask check-reach --binary [--drops | --bottom] <package>... | --programs
@@ -56,7 +56,7 @@ const USAGE: &str = "Usage: cargo xtask check-reach [dir] [--json <file>] [--pie
   --json        writes all numbers, to compare two runs
   --pieces      writes one line for each function: its answer, the reasons, and the way to a forbidden function
   --against     compares each function with a file of an earlier run that --pieces wrote, and names those that changed
-  --programs    runs the small programs with a known answer
+  --programs    runs the small programs with a known answer, all or those of the named files (`unsafe` for `unsafe.txt`)
   --ask-rustc   first lets rustc say again what the small programs run
   --mir         compares packages of this workspace with the calls that rustc sees
   --limits      counts how many functions of these packages each kind of work could settle at most

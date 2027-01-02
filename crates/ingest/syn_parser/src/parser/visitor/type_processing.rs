@@ -1,6 +1,6 @@
 use super::state::VisitorState;
 use super::supported_syntax::tilde_const_bound;
-use crate::parser::nodes::{ImplTraitTypeId, NamedTypeId};
+use crate::parser::nodes::{DerivedBy, ImplTraitTypeId, NamedTypeId};
 use crate::parser::type_nodes::{
     ArrayType, AssocValue, Bound, FunctionType, GenericArg, GenericArgs, ImplTraitType,
     InferredType, MacroBrackets, MacroType, NamedType, NeverType, ParamNames, ParenType, Polarity,
@@ -135,7 +135,9 @@ fn with_type_owner<T>(
     find: impl FnOnce(&mut NamesInType),
     read: impl FnOnce(&mut VisitorState) -> T,
 ) -> T {
-    let Some(derived) = state.source.derived() else {
+    // What a package wrote can name its own things in a block around the impl, so there a type means what it means there.
+    let derived = state.source.derived();
+    let Some(derived) = derived.filter(|derived| derived.by != DerivedBy::Recorded) else {
         return read(state);
     };
     let mut names = NamesInType {

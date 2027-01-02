@@ -8,7 +8,7 @@ use std::sync::Arc;
 use ploke_core::Answer;
 use syn_parser::parser::bodies::BodyPlace;
 use syn_parser::parser::code::{
-    Brings, Code, Expr, ExprId, MathOp, OperatorKind, PathId, PathStart,
+    Brings, Code, Expanded, Expr, ExprId, MathOp, NotExpanded, OperatorKind, PathId, PathStart,
 };
 use syn_parser::parser::nodes::AnyNodeId;
 use syn_parser::resolve::impls::{CodeOf, Declared, Doubt, Method, Runs, Ty};
@@ -20,6 +20,10 @@ use super::facts::{Reason, Unsafe};
 use super::source::{Closure, Found, Seen, Written};
 use super::stored::Id;
 use super::unsafety::{self, Decided, Outside};
+
+/// What a gap says after the name of a macro call that is [`NotExpanded::BehindUse`].
+pub(super) const BEHIND_USE: &str =
+    " (a `use` of this name can bring a macro that nobody has read)";
 
 /// The code of one owner, kept until all packages are stored.
 pub struct Tree {
@@ -291,7 +295,7 @@ impl Reader<'_> {
             return unsafety::attribute(text);
         }
         match unsafety::decide(path) {
-            Some(Decided::Refused(kind)) => vec![(kind, format!("[#{path}]"))],
+            Some(Decided::Refused(kind)) => vec![(kind, format!("#[{path}]"))],
             _ => Vec::new(),
         }
     }
@@ -344,7 +348,12 @@ impl Reader<'_> {
                 | SiteKind::For(_) => {}
                 SiteKind::Macro(call) => {
                     let name = tree.name_of(code[call].path);
-                    gap(Reason::CodeMacro, &name);
+                    match code[call].made {
+                        Expanded::Not(NotExpanded::BehindUse) => {
+                            gap(Reason::CodeMacro, &format!("{name}{BEHIND_USE}"));
+                        }
+                        _ => gap(Reason::CodeMacro, &name),
+                    }
                     if unsafety::is_asm(&name) {
                         self.refuse(Unsafe::Asm, format!("{name}!"), place, inside);
                     }

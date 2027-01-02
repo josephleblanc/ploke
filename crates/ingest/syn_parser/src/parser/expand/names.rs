@@ -10,13 +10,14 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
-use ploke_mbe::{BuiltinDerive, PackageIndex};
+use ploke_mbe::{BuiltinDerive, KnownMacro, ModelledDerive, PackageIndex};
 
-use super::Hides;
 use super::packages::{AsDependency, BUILT_IN, Dependent, Needed, Number, Packages, Trail};
 use super::scope::{Builds, Definition};
 use super::words::{declarations, words};
+use super::{Hides, UnreadMacro};
 use crate::discovery::{CrateContext, DependencyMap as _, DependencySpec, TargetKind};
+use crate::parser::code::lower::EXTERN_CRATE;
 use crate::parser::nodes::{ImportKind, ImportNode, ModuleNode};
 use crate::parser::types::VisibilityKind;
 use crate::parser::visitor::AskedFeatures;
@@ -74,7 +75,7 @@ const EXPRESSIONS: [&str; 41] = [
 ];
 
 /// Whether the standard library has a macro of this name.
-pub(super) fn is_standard(name: &str) -> bool {
+pub fn is_standard(name: &str) -> bool {
     STANDARD.contains(&name) || EXPRESSIONS.contains(&name)
 }
 
@@ -252,6 +253,7 @@ struct Contents {
     macro_uses: Vec<Entry<Arc<Import>>>,
     /// By what is left out of the module.
     hidden: Vec<Hides>,
+    unread: HashSet<UnreadMacro>,
 }
 
 /// A name that becomes known.
@@ -267,6 +269,7 @@ enum NamedKind {
     Macro(String, Entry<Macro>),
     Import(String, Entry<Arc<Import>>),
     Hidden(Hides),
+    Unread(UnreadMacro),
 }
 
 impl Named {
@@ -412,6 +415,11 @@ impl Named {
         let kind = NamedKind::Hidden(hides);
         Self { module, kind }
     }
+
+    pub(super) fn unread(module: Module, by: UnreadMacro) -> Self {
+        let kind = NamedKind::Unread(by);
+        Self { module, kind }
+    }
 }
 
 impl Contents {
@@ -420,6 +428,9 @@ impl Contents {
         self.hidden.iter().any(is_it)
     }
 }
+
+/// What an [`Elsewhere::BehindUse`] says between its line and why that is.
+const BRINGS: &str = " can bring a macro of this name: ";
 
 /// A macro or module that only the build script could tell apart from another one.
 fn by_script(package: &str) -> Elsewhere {
@@ -582,11 +593,18 @@ pub(super) enum Elsewhere {
     Derive(BuiltinDerive),
     /// The package has no macro of this name.
     Missing(String),
+    /// A `use` says the name and can bring a macro that nobody has read: see [`Names::before_prelude`]. `error` has the line.
+    BehindUse {
+        package: String,
+        error: String,
+    },
     /// It can be in this package, whose manifest or some file has an error.
     Unreadable {
         package: String,
         error: String,
     },
+    /// The attribute `derive` of `core`, maybe under another name.
+    DeriveList,
     /// This reading of a dependency leaves out what is in others.
     NotAsked,
 }
@@ -667,6 +685,8 @@ pub(crate) struct Names {
     macro_names: HashSet<String>,
     /// Whether a `use name::*` can lead to another package.
     leads_outside: bool,
+    /// Whether some file was not read to its end.
+    has_unread_rest: bool,
     /// In edition 2015 the path of a `use` starts at the root. By target.
     uses_start_at_root: Vec<bool>,
     /// Grows with each name.
@@ -748,6 +768,7 @@ impl Names {
             dependencies,
             macro_names: HashSet::new(),
             leads_outside: false,
+            has_unread_rest: false,
             uses_start_at_root: editions
                 .map(|edition| edition == cargo_toml::Edition::E2015)
                 .collect(),
@@ -766,6 +787,11 @@ impl Names {
                     self.macro_names.insert(plain(name).to_string());
                 }
                 contents.hidden.push(hides);
+            }
+            NamedKind::Unread(by) => {
+                // No name becomes known, so nobody who waits has to look again.
+                contents.unread.insert(by);
+                return;
             }
             NamedKind::Module(name, entry) => {
                 contents
@@ -808,6 +834,10 @@ impl Names {
         self.macro_names.insert(name.clone());
         let helpers = procedural.helpers;
         self.procedural.insert((name, procedural.kind), helpers);
+    }
+
+    pub(super) fn note_unread_rest(&mut self) {
+        self.has_unread_rest = true;
     }
 
     pub(crate) fn note_error(&mut self, error: String) {
@@ -1026,17 +1056,25 @@ impl Names {
         let mut search = Search::new(self, packages, who, &Trail::of(question));
         let found = search.called(start, &question.path);
         let found = search.if_sure(found);
-        match search.missing.take() {
-            Some(why) if found.is_none() => search.answer(Some(Meant::Elsewhere(why))),
+        match (search.missing.take(), &question.path[..]) {
+            (Some(why), [name]) if found.is_none() => {
+                let behind = search.behind_use_around(plain(name), &question.module);
+                search.answer(Some(Meant::Elsewhere(behind.unwrap_or(why))))
+            }
+            (Some(why), _) if found.is_none() => search.answer(Some(Meant::Elsewhere(why))),
             _ => search.answer(found),
         }
     }
 
-    /// Why a name alone may not be that of the prelude, if no module has it: a `#[macro_use] extern crate` goes before the
-    /// prelude without a word, and its package may have more macros than are known.
+    /// Why a name alone may not be that of the prelude, if no macro of this name is found. Two things go before the prelude
+    /// without a word, and may bring a macro that nobody has read:
+    /// - a `use` that says the name, in the module or in a block around: [`Search::behind_use`],
+    /// - a `#[macro_use] extern crate`.
     ///
-    /// Nothing else that is not read can hide a name of the prelude. For one that a glob brings, rustc refuses the name
-    /// (`AmbiguityKind::GlobVsOuter`, E0659), and so it does for one that a macro makes (`MoreExpandedVsOuter`).
+    /// Nothing else can: if the inner meaning of a name is not the outer one, rustc refuses it (E0659) where a glob brings the
+    /// inner one (`AmbiguityKind::GlobVsOuter`), where a macro makes it (`MoreExpandedVsOuter`), and where one of them is a
+    /// built-in attribute such as `inline` (`BuiltinAttr`). That is `maybe_push_ambiguity` in rustc_resolve/src/ident.rs. A `use`
+    /// in the text is none of these, whatever makes the macro that it leads to.
     pub(super) fn before_prelude(
         &self,
         packages: &Packages,
@@ -1047,8 +1085,69 @@ impl Names {
         };
         let who = (question.module.target, question.builds.shown());
         let mut search = Search::new(self, packages, who, &Trail::of(question));
-        search.macro_of_extern_crate(plain(name), &question.module);
-        search.before_prelude
+        let why = search.behind_use_around(plain(name), &question.module);
+        why.or_else(|| {
+            search.macro_of_extern_crate(plain(name), &question.module);
+            search.before_prelude
+        })
+    }
+
+    /// For a block in a function, whose imports are not among the names here: why a `use` of this path in it may bring a macro
+    /// that nobody has read, if none is found there. See [`Self::before_prelude`].
+    pub(super) fn behind_path(
+        &self,
+        packages: &Packages,
+        question: &Question,
+    ) -> Option<Elsewhere> {
+        let who = (question.module.target, question.builds.shown());
+        let mut search = Search::new(self, packages, who, &Trail::of(question));
+        let start = Start {
+            module: &question.module,
+            home: question.home,
+            is_use: false,
+        };
+        search.behind_path(start, &question.path, &mut Vec::new())
+    }
+
+    /// Whether the last answer for a name of the prelude was too early: a `use` below the call, or in a file that came later,
+    /// counts for it too.
+    pub(super) fn is_behind_use(
+        &self,
+        packages: &Packages,
+        question: &Question,
+    ) -> Option<Elsewhere> {
+        let [name] = &question.path[..] else {
+            return None;
+        };
+        let why = (is_standard(plain(name))).then(|| self.before_prelude(packages, question))?;
+        why.filter(|why| matches!(why, Elsewhere::BehindUse { .. }))
+    }
+
+    /// Why something in this package may be made by what nobody reads.
+    fn can_be_made(&self, packages: &Packages, builds: Builds) -> Option<Elsewhere> {
+        if let Some(reader) = &self.as_dependency {
+            return packages.can_be_made(reader.number);
+        }
+        if self.has_open_module() {
+            return Some(by_script(&self.package));
+        }
+        let mut dependencies = self.dependencies.values().filter(|own| {
+            let Builds { normal, test } = own.there;
+            (builds.normal && normal) || (builds.test && test) || !builds.has_any()
+        });
+        dependencies.find_map(|own| match self.way_to(own, packages, builds) {
+            Way::Package(number, _) => packages.can_be_made(number),
+            Way::Module(_) | Way::Closed(Elsewhere::Standard(_)) => None,
+            // The build does not have it: it is optional, or for another system.
+            Way::Closed(Elsewhere::NotOnDisk(_)) if packages.build().has_all => None,
+            Way::Closed(why) => Some(why),
+        })
+    }
+
+    /// Whether only the build script could say which names some module has.
+    pub(super) fn has_open_module(&self) -> bool {
+        let mut modules = self.targets.iter().flat_map(HashMap::values);
+        modules.any(|contents| contents.hidden.contains(&Hides::Any))
     }
 
     /// Of a package that is read: why it may give others more macros than are known. Those that a macro of its own or of a
@@ -1090,6 +1189,11 @@ impl Names {
         };
         search.called(start, &question.path);
         let why = search.before_prelude.or(search.not_read);
+        let why = why.or_else(|| match question.kind {
+            // Whoever waits for a `name!` would go on too early.
+            NameKind::Bang => None,
+            NameKind::Derive | NameKind::Attribute => self.before_prelude(packages, question),
+        });
         why.map(Meant::Elsewhere)
     }
 
@@ -1101,6 +1205,9 @@ impl Names {
         packages: &Packages,
         question: &Question,
     ) -> Result<BuiltinDerive, Elsewhere> {
+        if let Some(other) = self.hides_derive(packages, question) {
+            return Err(other);
+        }
         let in_prelude = || match &question.path[..] {
             [name] => BuiltinDerive::from_name(plain(name))
                 .filter(|_| self.before_prelude(packages, question).is_none()),
@@ -1118,6 +1225,26 @@ impl Names {
                     _ => Elsewhere::NotAsked,
                 })
             }
+        }
+    }
+
+    /// What `derive` itself means at the place of this derive, if that is not the one of `core`. It is a macro of the prelude
+    /// like any other, and none of the built-in attributes that rustc keeps free.
+    fn hides_derive(&self, packages: &Packages, question: &Question) -> Option<Elsewhere> {
+        let question = Question {
+            path: vec!["derive".to_string()],
+            home: None,
+            kind: NameKind::Attribute,
+            ..question.clone()
+        };
+        match self.find(packages, &question) {
+            // `use core::prelude::v1::derive;`, and `core` itself, which defines it.
+            Answer::Found(Meant::Elsewhere(Elsewhere::DeriveList | Elsewhere::Standard(_))) => None,
+            Answer::Found(Meant::Elsewhere(other)) => Some(other),
+            Answer::Found(Meant::Macro { .. } | Meant::BuiltIn(_)) => {
+                unreachable!("no `name!` is an attribute")
+            }
+            Answer::Unknown | Answer::Needs(_) => self.before_prelude(packages, &question),
         }
     }
 
@@ -1246,10 +1373,15 @@ struct Search<'a> {
     not_read: Option<Elsewhere>,
     /// See [`Names::before_prelude`].
     before_prelude: Option<Elsewhere>,
+    /// Whether [`Self::behind_use`] has an answer for the name that is called.
+    is_behind: bool,
     /// Of a search with [`Trail::at_root`]: a place that comes first could have the name, and is not read.
     has_doubt: bool,
     /// Whether something on the way is an [`Entry::is_open`].
     is_open: bool,
+    /// Whether [`Self::behind_use`] is not worked out, but taken for so wherever a `use` says the name. For a search that is
+    /// made to answer that.
+    takes_for_hidden: bool,
 }
 
 #[derive(Clone)]
@@ -1281,8 +1413,10 @@ impl<'a> Search<'a> {
             missing: None,
             not_read: None,
             before_prelude: None,
+            is_behind: false,
             has_doubt: false,
             is_open: false,
+            takes_for_hidden: false,
         }
     }
 
@@ -1396,7 +1530,10 @@ impl<'a> Search<'a> {
                         }),
                     })
                 }
-                // Under another name `derive` itself would pass for one that makes nothing
+                Way::Closed(Elsewhere::Standard(_)) if name == "derive" => {
+                    Some(Meant::Elsewhere(Elsewhere::DeriveList))
+                }
+                // Another one could pass for one that makes nothing
                 Way::Closed(Elsewhere::Standard(_)) if !is_harmless_in_core(name) => {
                     Some(Meant::Elsewhere(Elsewhere::NotAsked))
                 }
@@ -1407,16 +1544,240 @@ impl<'a> Search<'a> {
             true => Module::root(start.module.target),
             false => start.module.clone(),
         };
+        // Of a block further in
+        let mut behind = None;
         loop {
             let found = self.macro_in(&module, name, Some(start.module));
             if found.is_some() {
-                return found;
+                return behind.map(Meant::Elsewhere).or(found);
             }
+            behind = behind.or_else(|| self.behind_use(&module, name));
+            self.is_behind |= behind.is_some();
             if !module.is_block() {
-                return self.macro_of_extern_crate(name, start.module);
+                let found = self.macro_of_extern_crate(name, start.module);
+                return found.map(|found| behind.map_or(found, Meant::Elsewhere));
             }
             module.path.pop();
         }
+    }
+
+    /// The same as [`Self::behind_use`], for the module and for the blocks around the name.
+    fn behind_use_around(&mut self, name: &str, viewer: &Module) -> Option<Elsewhere> {
+        let mut module = viewer.clone();
+        loop {
+            let why = self.behind_use(&module, name);
+            if why.is_some() || !module.is_block() {
+                return why;
+            }
+            module.path.pop();
+        }
+    }
+
+    /// Of a module in which no macro of this name is found: why a `use` in it that says the name may bring one all the same. In
+    /// Rust such a `use` goes before a glob, before what is further out, and before the prelude. A type of this name is no
+    /// answer: a macro can stand beside it.
+    fn behind_use(&mut self, module: &Module, name: &str) -> Option<Elsewhere> {
+        self.behind_lines(module, name, &mut Vec::new())
+    }
+
+    /// Who may see a line is not asked: also one that nobody else sees goes before the globs of its module.
+    fn behind_lines(
+        &mut self,
+        module: &Module,
+        name: &str,
+        seen: &mut Vec<(Module, String)>,
+    ) -> Option<Elsewhere> {
+        let contents = self.contents(module)?;
+        let mut all = contents.imports.get(name)?.iter();
+        all.find_map(|entry| {
+            let import = &*entry.value;
+            if import.kind != Leaf::Name || !self.has(entry, module.target) {
+                return None;
+            }
+            if self.takes_for_hidden {
+                return Some(Elsewhere::NotAsked);
+            }
+            let start = Start {
+                module,
+                home: import.home,
+                is_use: true,
+            };
+            self.behind_path(start, &import.path, seen)
+        })
+    }
+
+    /// Why there may be a macro at the end of this path of a `use` that nobody has read.
+    fn behind_path(
+        &mut self,
+        start: Start,
+        path: &[String],
+        seen: &mut Vec<(Module, String)>,
+    ) -> Option<Elsewhere> {
+        let (name, way) = path.split_last()?;
+        let name = plain(name);
+        let why = match way {
+            [] => {
+                let starts_at_root = self.names.uses_start_at_root[start.module.target];
+                let mut module = match start.is_use && starts_at_root {
+                    true => Module::root(start.module.target),
+                    false => start.module.clone(),
+                };
+                loop {
+                    let why = self.behind_module(&module, name, seen);
+                    if why.is_some() || !module.is_block() {
+                        break why;
+                    }
+                    module.path.pop();
+                }
+            }
+            way => match self.way(start, way) {
+                Some(Way::Module(module)) => self.behind_module(&module, name, seen),
+                other => self.behind_way(other),
+            },
+        }?;
+        let line = path.join("::");
+        let line = line.trim_start_matches("::");
+        let (package, error) = match why {
+            // The first line on the way is the one that the text beside the name has.
+            Elsewhere::BehindUse { package, error } => {
+                let error = error.rsplit_once(BRINGS).map(|(_, why)| why.to_string());
+                (package, error.unwrap_or_default())
+            }
+            Elsewhere::Unreadable { package, error } => (package, error),
+            Elsewhere::NotOnDisk(package) => (package, "it is not on disk".to_string()),
+            Elsewhere::Missing(package) | Elsewhere::Standard(package) => {
+                (package, "its macros are not all known".to_string())
+            }
+            Elsewhere::StandardMacro { .. }
+            | Elsewhere::Procedural { .. }
+            | Elsewhere::Derive(_)
+            | Elsewhere::DeriveList
+            | Elsewhere::NotAsked => (
+                self.names.package.clone(),
+                "its macros are not all known".to_string(),
+            ),
+        };
+        Some(Elsewhere::BehindUse {
+            package,
+            error: format!("`use {line}`{BRINGS}{error}"),
+        })
+    }
+
+    /// The same for a path that does not end in a module of this package.
+    fn behind_way(&self, way: Option<Way>) -> Option<Elsewhere> {
+        match way {
+            Some(Way::Package(number, _)) => self.packages.can_give_more(number),
+            Some(Way::Closed(Elsewhere::Standard(_))) => None,
+            Some(Way::Closed(why)) => Some(why),
+            // An unread macro can make the module.
+            Some(Way::Module(_)) | None => self.names.can_be_made(self.packages, self.builds),
+        }
+    }
+
+    /// Whether something is called in the module whose output is not known, and can be a `use`. The derives and attributes of
+    /// `std` make none, and neither does one that [`KnownMacro`] has.
+    fn has_unread_macro(&mut self, module: &Module, contents: &Contents) -> bool {
+        contents.unread.iter().any(|by| match by {
+            UnreadMacro::Derive(path) => {
+                let list = ["derive".to_string()];
+                !self.makes_no_use(module, path, NameKind::Derive)
+                    || !self.makes_no_use(module, &list, NameKind::Attribute)
+            }
+            UnreadMacro::Attribute(path) => !self.makes_no_use(module, path, NameKind::Attribute),
+            UnreadMacro::Call => true,
+        })
+    }
+
+    fn makes_no_use(&mut self, module: &Module, path: &[String], kind: NameKind) -> bool {
+        let trail = Trail {
+            kind,
+            ..Trail::default()
+        };
+        let who = (self.target, self.builds);
+        let mut search = Search::new(self.names, self.packages, who, &trail);
+        search.takes_for_hidden = true;
+        let start = Start {
+            module,
+            home: None,
+            is_use: false,
+        };
+        let found = search.called(start, path);
+        let found = search.if_sure(found);
+        let is_hidden = search.before_prelude.is_some()
+            || search.is_behind
+            || search.not_read.is_some()
+            || search.missing.is_some();
+        self.needs.append(&mut search.needs);
+        match (found, path, kind) {
+            (Some(Meant::Elsewhere(found)), ..) => match &found {
+                Elsewhere::Derive(_) | Elsewhere::DeriveList | Elsewhere::Standard(_) => true,
+                Elsewhere::Procedural { package, name, .. } => {
+                    let is_known = KnownMacro::find(package, name).is_some()
+                        || ModelledDerive::find(package, name)
+                            .is_some_and(ModelledDerive::is_for_item);
+                    found.is_compared() && is_known
+                }
+                Elsewhere::StandardMacro { .. }
+                | Elsewhere::NotOnDisk(_)
+                | Elsewhere::Missing(_)
+                | Elsewhere::BehindUse { .. }
+                | Elsewhere::Unreadable { .. }
+                | Elsewhere::NotAsked => false,
+            },
+            (Some(Meant::Macro { .. } | Meant::BuiltIn(_)), ..) => false,
+            (None, [name], NameKind::Derive) => {
+                !is_hidden && BuiltinDerive::from_name(plain(name)).is_some()
+            }
+            // One of `std`, or a word such as `serde`: rustc refuses it if no macro here reads it, and each of these is asked
+            // too. What a glob can bring is asked beside this.
+            (None, [_], NameKind::Attribute) => !is_hidden,
+            (None, ..) => false,
+        }
+    }
+
+    /// Why a module of this package may have a macro of this name that nobody has read. A `use` that brings it stands in the
+    /// module itself, or an unread macro that is called there makes it. A macro that such a one defines is no answer: rustc refuses
+    /// each `use` of it (`MoreExpandedVsOuter`).
+    fn behind_module(
+        &mut self,
+        module: &Module,
+        name: &str,
+        seen: &mut Vec<(Module, String)>,
+    ) -> Option<Elsewhere> {
+        let place = (module.clone(), name.to_string());
+        if seen.contains(&place) {
+            return None;
+        }
+        seen.push(place);
+        let whole = |search: &Self| search.names.can_be_made(search.packages, search.builds);
+        let Some(contents) = self.contents(module) else {
+            return whole(self);
+        };
+        if contents.hidden.contains(&Hides::Any) {
+            return Some(by_script(&self.names.package));
+        }
+        if (self.names.has_unread_rest || self.has_unread_macro(module, contents))
+            && let Some(why) = whole(self)
+        {
+            return Some(why);
+        }
+        if let Some(why) = self.behind_lines(module, name, seen) {
+            return Some(why);
+        }
+        contents.globs.iter().find_map(|entry| {
+            if !self.has(entry, module.target) {
+                return None;
+            }
+            let start = Start {
+                module,
+                home: entry.value.home,
+                is_use: true,
+            };
+            match self.way(start, &entry.value.path) {
+                Some(Way::Module(module)) => self.behind_module(&module, name, seen),
+                other => self.behind_way(other),
+            }
+        })
     }
 
     /// The macros of `#[macro_use] extern crate`, which is always at the root. The last one that has it counts.
@@ -1532,6 +1893,9 @@ impl<'a> Search<'a> {
                 // Also if it has the name: what is not read can have a line that says it.
                 self.doubt();
                 if let Some(Meaning::Macro(found)) = self.follow(entry, home, name, true, viewer) {
+                    if has_other && let Some(why) = self.behind_use(home, name) {
+                        return Some(Meant::Elsewhere(why));
+                    }
                     self.is_open |= entry.is_open || contents.hidden.contains(&Hides::Any);
                     return Some(found);
                 }
@@ -1660,7 +2024,12 @@ impl<'a> Search<'a> {
     }
 
     fn extern_crate(&self, import: &Import, target: Target) -> Way {
-        match plain(&import.path[0]) {
+        self.package_itself(&import.path[0], target)
+    }
+
+    /// What `extern crate name` means: no other `extern crate` counts for it.
+    fn package_itself(&self, name: &str, target: Target) -> Way {
+        match plain(name) {
             "self" => Way::Module(Module::root(target)),
             package => {
                 let absent = || Way::Closed(Elsewhere::NotOnDisk(package.to_string()));
@@ -1743,6 +2112,11 @@ impl<'a> Search<'a> {
                 let mut module = start.module.nearest();
                 module.path.pop()?;
                 Way::Module(module)
+            }
+            EXTERN_CRATE => {
+                let (package, after) = rest.split_first()?;
+                rest = after;
+                self.package_itself(package, target)
             }
             // `::name`
             "" if rest.is_empty() => {

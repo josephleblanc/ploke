@@ -53,6 +53,10 @@ quiet_tokio_pin_in_a_body	-	<&mut {async block@src/main.rs:2:18: 2:23} as std::o
 quiet_bare_pin_after_a_use	-	main; start
 unsafe_in_the_argument_of_pin	door	main; start
 quiet_words_in_a_string	-	main; start
+macro_inside_the_function	door	main; start
+panic_inside_the_function	door	main; start
+renamed_import_from_a_module_named_core	door	main; start
+macro_made_by_a_macro	door	main; start
 quiet_module_named_core	-	main; start
 quiet_forbid_unsafe_code	-	main; start
 quiet_thread_local_in_a_body	-	main; start; start::HELD::__rust_std_internal_init_fn; start::HELD::{constant#0}::{closure#1}; start::HELD::{constant#0}::{closure#1}::{closure#0}; start::{closure#0}

@@ -1007,6 +1007,12 @@ fn said_by_compiler(workspace: &Path) -> Option<String> {
     folders.ok()?.compiler()
 }
 
+/// The folder of the builds in `workspace`. `None` if the settings of Cargo cannot be read.
+pub(crate) fn target_folder(workspace: &Path) -> Option<PathBuf> {
+    let folders = CargoSettings::of_process().folders(&absolute(workspace));
+    Some(folders.ok()?.target)
+}
+
 /// The standard library of the last build in `workspace`, if that was for `target`. The error says why nothing names it.
 pub(crate) fn standard_of(workspace: &Path, target: &str) -> Result<StdVersion, UnreadFile> {
     let unread = |path: PathBuf, error: String| UnreadFile {

@@ -30,7 +30,7 @@ use super::{Expansion, LARGEST, OpenFile, Source, edition_of, select};
 use crate::discovery::CrateContext;
 use crate::parser::bodies::BodyOwnerId;
 use crate::parser::code::lower::{
-    BlockImport, Link, LinkKind, Lowering, Mark, OpenCall, OpenCode, OpenMakers,
+    BlockImport, EXTERN_CRATE, Link, LinkKind, Lowering, Mark, OpenCall, OpenCode, OpenMakers,
 };
 use crate::parser::code::{Brings, Code, ItemKind, MacroRulesId, NotExpanded};
 use crate::parser::graph::CodeGraph;
@@ -57,6 +57,7 @@ pub(crate) struct OpenBody {
 }
 
 /// Where a walk has found some code.
+#[derive(Clone)]
 pub(super) struct Here {
     pub(super) module: Module,
     pub(super) scope: Scope,
@@ -758,7 +759,13 @@ impl<'a> Body<'a> {
             Some(_) => self.at_path(name.path, name.home)?,
             None => {
                 let at_path = |path: &[String]| self.at_path(path, None);
-                match self.in_blocks(name.path, name.here, links, &mut Vec::new(), &at_path)? {
+                match self.in_blocks(
+                    (name.path, NameKind::Bang),
+                    name.here,
+                    links,
+                    &mut Vec::new(),
+                    &at_path,
+                )? {
                     Some(found) => Some(found),
                     None => at_path(name.path)?,
                 }
@@ -865,9 +872,10 @@ impl<'a> Body<'a> {
                     Elsewhere::NotOnDisk(_) | Elsewhere::Unreadable { .. } => {
                         Meaning::Not(NotExpanded::Package)
                     }
+                    Elsewhere::BehindUse { .. } => Meaning::Not(NotExpanded::BehindUse),
                     Elsewhere::Procedural { .. } => Meaning::Not(NotExpanded::Procedural),
                     Elsewhere::Missing(_) => return None,
-                    Elsewhere::NotAsked | Elsewhere::Derive(_) => {
+                    Elsewhere::NotAsked | Elsewhere::Derive(_) | Elsewhere::DeriveList => {
                         Meaning::Not(NotExpanded::NotFound)
                     }
                 },
@@ -917,22 +925,22 @@ impl<'a> Body<'a> {
     /// their number in it. `at_path`: what a path means in the module.
     fn in_blocks<T>(
         &self,
-        path: &[String],
+        (path, kind): (&[String], NameKind),
         here: Link,
         links: &[(LinkKind, Link)],
         used: &mut Vec<(usize, usize)>,
         at_path: &dyn Fn(&[String]) -> Result<Option<T>, Stop>,
     ) -> Result<Option<T>, Stop> {
         let first = plain(&path[0]);
-        if matches!(first, "" | "crate" | "$crate") {
+        if matches!(first, "" | "crate" | "$crate" | EXTERN_CRATE) {
             return Ok(None);
         }
         let is_name = !matches!(first, "self" | "super");
         let mut at = here;
         while let Some(number) = at {
-            let (kind, above) = &links[number];
+            let (link, above) = &links[number];
             at = *above;
-            let (imports, modules) = match kind {
+            let (imports, modules) = match link {
                 LinkKind::Block { imports, modules } => (imports, modules),
                 LinkKind::Module | LinkKind::Unknown => return Err(NotExpanded::Unsure.into()),
                 LinkKind::Rules { .. } | LinkKind::Call(_) => continue,
@@ -949,8 +957,16 @@ impl<'a> Body<'a> {
             };
             let is_glob = |import: &BlockImport| import.name.is_none();
             let all = || imports.iter().enumerate();
-            let named = all().filter(|(_, import)| named(import));
-            for (index, import) in named.chain(all().filter(|(_, import)| is_glob(import))) {
+            let (named, globs) = (
+                all().filter(|(_, import)| named(import)),
+                all().filter(|(_, import)| is_glob(import)),
+            );
+            // A `use` that says the name goes before a glob and before all that is further out
+            let mut is_behind = false;
+            for (index, import) in named.chain(globs) {
+                if import.name.is_none() && is_behind {
+                    break;
+                }
                 if used.contains(&(number, index)) {
                     continue;
                 }
@@ -960,25 +976,49 @@ impl<'a> Body<'a> {
                 };
                 let full = [&self.path_of(import)[..], rest].concat();
                 used.push((number, index));
-                let found = match self.in_blocks(&full, Some(number), links, used, at_path)? {
-                    Some(found) => Some(found),
-                    None => at_path(&full)?,
-                };
+                let found =
+                    match self.in_blocks((&full, kind), Some(number), links, used, at_path)? {
+                        Some(found) => Some(found),
+                        None => at_path(&full)?,
+                    };
                 used.pop();
                 match found {
                     Some(found) => return Ok(Some(found)),
                     // `use name as other;` of a macro above it
                     None if full.len() == 1 => return Err(NotExpanded::Unsure.into()),
-                    None => {}
+                    None => {
+                        let says_it = import.name.is_some() && path.len() == 1;
+                        is_behind |= says_it && self.is_behind_path(&full, kind);
+                    }
                 }
+            }
+            if is_behind {
+                return Err(NotExpanded::BehindUse.into());
             }
         }
         Ok(None)
     }
 
+    /// Whether a `use` of this path may bring a macro that nobody has read, in some target.
+    fn is_behind_path(&self, path: &[String], kind: NameKind) -> bool {
+        self.here.iter().any(|(here, builds)| {
+            let question = Question {
+                module: here.module.clone(),
+                path: path.to_vec(),
+                home: None,
+                builds: *builds,
+                kind,
+            };
+            self.names.behind_path(self.packages, &question).is_some()
+        })
+    }
+
     /// In edition 2015 the path of a `use` starts at the root.
     fn path_of(&self, import: &BlockImport) -> Vec<String> {
-        let starts_there = matches!(&*import.path[0], "" | "crate" | "self" | "super");
+        let starts_there = matches!(
+            &*import.path[0],
+            "" | "crate" | "self" | "super" | EXTERN_CRATE
+        );
         let start = (self.edition == Edition::E2015 && !starts_there).then(String::new);
         start
             .into_iter()

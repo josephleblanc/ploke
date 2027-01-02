@@ -5,8 +5,8 @@ use crate::parser::code::lower::{
     argument_can_have_impl, derived_can_have_impl, item_can_have_impl,
 };
 use crate::parser::expand::{
-    AttributeCall, Call, CallKind, Definition, Derives, Entered, Entry, Hides, Home, Marks,
-    Reserved, RestatedItems, Site, Source, Step, TypesOfCalls, Use,
+    AttributeCall, Call, CallKind, Definition, Derives, Entered, Entry, Hides, Home, ItemOfDerive,
+    Marks, Reserved, RestatedItems, Site, Source, Step, TypesOfCalls, Use, context_at,
 };
 use crate::parser::graph::CodeGraph;
 use crate::parser::nodes::{
@@ -437,6 +437,23 @@ impl VisitorState {
                 let has_other = paths.iter().any(is_other);
                 // A procedural macro gets a call in a type as it is written. Serde then gives `T` in `call!(T)` no bound.
                 let text = has_other.then(|| ModelledDerive::text_of(item, &is_active));
+                let around = [
+                    &self.current_scope_cfgs[..],
+                    &self.with_call_cfgs(own_cfgs.clone()),
+                ]
+                .concat();
+                let builds = active_cfg.builds(&around);
+                let recorded = has_other.then(|| {
+                    let in_builds =
+                        |attributes: &[_]| active_cfg.builds(&extract_cfg_strings(attributes));
+                    ItemOfDerive::read(item, builds, &in_builds, &self.source, self.text_start)
+                });
+                let recorded = recorded.flatten();
+                let contexts = paths
+                    .iter()
+                    .map(|path| context_at(&self.source, path.bytes.start + self.text_start));
+                let contexts = contexts.collect();
+                let marks = self.source.marks().to_vec();
                 let params = item.names_of_params().into();
                 let item = match self.types.has_some() {
                     true => self.read_with_types(item, &is_active),
@@ -464,6 +481,9 @@ impl VisitorState {
                 self.entries.push(Entry::Derives(Derives {
                     params,
                     failed,
+                    recorded,
+                    contexts,
+                    marks,
                     item,
                     text,
                     builds: self.active_cfg.builds(builds),
