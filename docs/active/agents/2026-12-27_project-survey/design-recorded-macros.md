@@ -7,9 +7,11 @@ its output is recorded, put in its place and judged like written code. Everythin
 
 | Part | State |
 |---|---|
-| A build that records (`cargo xtask record-macros`) | not built |
-| Slice a: derives on items outside of bodies, own workspace | not built |
-| Slices b to e: attribute macros, `name!`, in bodies, outside packages | not built |
+| A build that records (`cargo xtask record-macros`) | built: all three kinds of macros, all members of the workspace, all targets |
+| Slice a: derives on items outside of bodies, own workspace | built, compared with rustc (`cargo xtask compare-rustc --recorded`) and with the rules of A5 (`--rules`): see "Results" |
+| Derives on items in bodies (part of slice d) | read in the same way, with a test; the comparison with rustc covers them only as far as they are in the library or its tests |
+| Slices b and c: attribute macros and `name!` | recorded and not read: each of these calls is as open as before |
+| Slice d, calls in bodies, and slice e, outside packages | not built. The build records only the members of the workspace |
 | Judgement of the macro packages (box J2) | not here; its place is `RunPermit` |
 
 ## The way, in short
@@ -43,7 +45,7 @@ What a macro can see or make, and what the record does with it:
 | `def_site` | unstable | cannot occur |
 | Text of tokens | `to_string` of a whole stream keeps comments (`/// doc`), single tokens do not | kind and text of each token |
 | `'a` | `'` joint, then `a` | one lifetime |
-| Joint punctuation | rustc says joint only before another operator; `proc-macro2` outside of rustc also before `'` | kept in the output, not compared in the input |
+| Joint punctuation | rustc says joint only before another operator | kept in the output, not compared in the input |
 | Groups without brackets | around each `$e:expr`, `$t:ty`, `$v:vis`, `$l:lifetime`, `$m:meta`; not around `$n:ident`. Two around one thing become one | see "Groups" |
 | Comments for documentation | `#[doc = " text"]` with escapes, for lines and for blocks | compared by the value of the text |
 | Literals, `r#type` | as written | the text |
@@ -55,6 +57,9 @@ What a macro can see or make, and what the record does with it:
 
 **Groups.** rustc's parser does not look at a group without brackets that comes out of a procedural macro (`InvisibleOrigin::skip` in `rustc_ast/src/token.rs`), but one that is still as `macro_rules!` made it counts. The record cannot tell them apart. So a group counts as nothing where it makes no
 difference: one token tree, or words without an operator. In all other cases the record is not used.
+A group of `$t:ty` has the span of what is in it, and a macro can give this span to its own words (`quote_spanned!`). So the span of a group without brackets says of no word whose it is: only tokens do.
+
+**Attributes on the macro itself.** `#[proc_macro_error]` and the like change the function that they stand on. The wrapper knows a list of attributes and where each goes. A macro with another one gets no recorder, and is counted in a warning.
 
 ## 2. The input, as rustc gives it
 
@@ -86,6 +91,11 @@ A record that does not count is as if it were not there. All of this has to be t
 | The input | Each token, in full. Not compared: joint marks and groups without brackets. If that lets two records fit that say different things, none counts |
 | The same input with two answers | None counts. This also finds macros that answer differently in the library and in its tests, by chance or by the clock, if the build asks twice |
 
+**The version.** ploke's lookup can know the package and be unsure of the version, mostly since the result of a build script does not hold. Then the record settles it, if no other package or version has a macro of this name with the same input: it is of the build with this lock file, so it has what
+rustc ran. If another one has, the derive stays open.
+
+**Build scripts** have no record. All of them have the same unit name, and ploke reads no macro calls in `build.rs`.
+
 Too strict on purpose: a change in `Cargo.lock` makes all records old. The build that records is then needed again.
 
 **Not seen: what a macro reads beside its input**, as environment variables that Cargo does not set, files, or the clock. Stable Rust has no way to ask. Reading is what box J2 has to judge in the source of the macro; until then this is an assumption: the macros of this workspace do not do it in a way that matters.
@@ -101,10 +111,13 @@ Also not seen: `RUSTFLAGS` in the environment.
 
 So ploke needs what it has for `macro_rules!`: a `Context` for each token. Call site is the context of the call; mixed site is a new one, with a mark for this call; a token of the input keeps its own. The code that tells locals apart is the same.
 
+**Editions.** For rustc a call-site token has the edition of the macro's package, and ploke reads it with that of the caller. The same edition is read. Two different ones from 2021 on are read unless the word `into_iter` is in the output. Any other pair stays open.
+
 ## 5. Order
 
-- A name of a macro can come from what another macro made. ploke expands items in the order of the text, and waits for names that are not known. Derives are last, since "a derive defines no macro". A procedural derive could: it can make `macro_rules!`, `use` and `mod`. **So a recorded derive that makes one of these outside of a block is not read, and stays open.** The same for a `name!` outside of a block, since it could make them.
+- A name of a macro can come from what another macro made. ploke expands items in the order of the text, and waits for names that are not known. Derives are last, since "a derive defines no macro". A procedural derive could: it can make `macro_rules!`, `use` and `mod`. **So a recorded derive that makes one of these is not read, and stays open**, also if it is in a block. The same for a `name!` outside of a block, since it could make them.
 - What a derive makes can have derives (`ExpectedData` writes `#[derive(Debug, Clone, PartialEq)]`). They go through the same loop, until nothing is new.
+- Calls of `name!` in what a derive made are expanded too, after the names in it are known. Not expanded: a macro that is not known for certain, and one whose result would bring names too late for others (a macro, a module).
 - Attribute macros and `name!` (slices b and c) make names like a `macro_rules!` does, so they go into the walk and not to the end.
 
 ## 6. Where it lives
@@ -123,7 +136,35 @@ So ploke needs what it has for `macro_rules!`: a `Context` for each token. Call 
 
 ## Not tried, and open
 
-- Macros whose entry functions are made by a `macro_rules!`: the wrapper counts them and has no record for them.
+- Macros whose entry functions are made by a `macro_rules!`: the wrapper counts them and has no record for them. In this workspace: one in `derive_more-impl` 2.0.1 and one in `schemars_derive` 1.0.4.
+- Whether the ploke app ever starts the recording build for a user's project. Now only the command does. It runs the macros that the build of the project runs anyway, and costs one more build and its target folder.
 - Edition 2015 in the package that calls (none in this workspace).
 - A package that is asked for twice, for the host and for the target. The records of both are taken.
-- Time and size on the whole workspace: below, once it is built.
+- What a macro leaves only by a `*` import in a block from another package stays "not found".
+
+## Results
+
+On this workspace, 2027-01-01. Both measurements are of the same program and the same source, once with the record and once with `index.json` moved away. In both, 10 packages had no result of their build script that holds.
+
+| | |
+|---|---|
+| Record | 5,595 different calls in 20 packages, by 63 packages with macros. 56 s, 3.2 GB in `target/ploke-macros/build` |
+| Two builds, the second from an empty folder | all 20 files and the index are the same, byte for byte |
+| `compare-rustc --recorded` | 5,290 items equal to those of rustc, 54 that are only in tests or other targets, 0 only in ploke, 0 only in rustc, 0 open |
+| `compare-rustc --rules` | 4,356 calls: the headers by the rules of A5 are those in the record. None differs, none is refused |
+
+An item is "equal" if all its words are those of rustc, apart from attributes, last commas, and what stands in the place of a call of `name!`: 4,628 of them have one. The code that such a call makes is not compared here.
+
+| `with-std count-calls` | without | with |
+|---|---|---|
+| Calls in code | 381,139 | 571,526 |
+| of them not known | 131,992 (34.6%) | 169,376 (29.6%) |
+| Types of expressions that are known | 1,648,688 (63.0%) | 2,107,368 (58.1%) |
+
+| `with-std check-reach`, without tests | without | with |
+|---|---|---|
+| Written code: clear / forbidden / can't tell | 8,296 / 2,306 / 31,499 | 8,348 / 2,313 / 32,629 |
+| Derived: clear / forbidden / can't tell | 2,216 / 0 / 15,558 | 9,043 / 0 / 35,134 |
+
+No piece that was clear or forbidden has another answer now. 73 places changed from "can't tell" to clear, tests included: 55 are derived methods with code that is read now. The other 18 ask for an impl, a `Deref` or a `Drop` that no unread macro can add any more.
+**The derived ones look better than they are:** of 6,862 new clear pieces 6,794 are constants (`FIELDS`, `const _`), and 68 are code. Of the 20,963 new ones that are "can't tell", 20,512 call code of another package, such as `serde` or `clap`, which is not judged.
