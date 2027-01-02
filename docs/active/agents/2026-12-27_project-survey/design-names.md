@@ -99,7 +99,7 @@ impl<'a> Place<'a> {
 A small model of these modules was compiled: outside of `names`, a call of the step is E0624, a field of `Place` or `Found` E0616, making a `Found` E0451. In `path.rs` the tables are closed too.
 
 **Who needs more than `meaning`, and why.** These keep their own code; no new type is made for them.
-- *Ribs* (`in_ribs`, `in_graph`, `site_at` in `bodies/names.rs`): variables stand between the items of two blocks, and `use` lines in code have no node. They walk the ribs as today and ask the three functions for one block. After the last rib they ask `meaning`, also for the path of a `use`. For the traits of `use m::*` there is `traits_through` (L1).
+- *Ribs* (`in_ribs`, `in_graph`, `site_at` in `bodies/names.rs`): variables stand between the items of two blocks, and `use` lines in code have no node. They walk the ribs as today and ask the three functions for one block. After the last rib they ask `meaning`, also for the path of a `use`. For the traits of `use m::*` there is `traits_through`.
 - *Imports* (`import_targets`): asked before all links are there, without the import itself, for the IDs of imports and not for where they end, with a doubt for each namespace. `Found` has none of that. So the function stays as it is and moves to `names/imports.rs`. It shares `lookup` and `resolve_module` with `meaning`, and its start comes from `Asked::new`. *Offers* have no name to ask for: they list.
 
 **Order:** settings; files, macros and new `mod` lines in turns; merge; records; imports; all other names; then signatures, types, calls, check. **After an edit** the package is read again if its `inputs_hash` changed, which has the keys of the records in it. A member is read again when one that it uses offers other names (`signatures`, [R29](../2026-12-30_protection-gaps.md)).
@@ -124,7 +124,6 @@ A small model of these modules was compiled: outside of `names`, a call of the s
 
 | # | Program | What ploke does | Step |
 |---|---|---|---|
-| P3 | `fn start() { use crate::m::*; 1u8.shine() }`, where `m` has a *private* trait with a harmless `shine` | Takes the private one | L1 |
 | P4 | `use crate::v::*; use crate::m::thing::{self}; thing()` in a function, `m` has a module and a fn `thing`; also `{self as other}`, and `use crate::m::thing::self;` | Takes the fn | L1 |
 | P5, P6 | `mod a { use crate::x::m; pub(crate) use crate::y::*; }`, elsewhere `use crate::a::*; use crate::c::*; m! {}`. Each `m!` makes a `fn go`, that of `c` opens the door. P6: `b::m! {}`, and `a` has a private import `b`, `mod b` or `struct b` | Takes that of `y` | L1 |
 | P7, P8 | A 2015 macro writes `::quiet::run()`, `::quiet::L::go()`, `use ::quiet::run;` or `use quiet::run;` into a function of a 2021 package with an own `mod quiet`; also `::$x::run()` with `quiet` from the caller. P8: it makes the whole `fn`, one of these `use` lines between items, or a type in a signature | Takes the package, or the nearest module | L2b |
@@ -134,7 +133,6 @@ A small model of these modules was compiled: outside of `names`, a call of the s
 | P12 | `mod i { use first::*; pub fn f(x: help::T) { x.run() } }`. `help` is a member, `first` is not read and has a module `help`. Also in a field, a bound, the header of an `impl` | Takes `T` of the member | L0 |
 | P13 | A member has `pub use first::*; pub use ours::*;`, both have `run`, and `mid::run()` is called below `#![allow(ambiguous_glob_imports)]` | Takes that of `ours` | L0 |
 | P14 | A member has `make::make! {}`, a procedural macro that makes `pub fn run`, and `pub use ours::*;` with another `run`. No lint is needed | Takes that of `ours` | L0 |
-| P15 | `fn start() { struct Own; use crate::m::*; 1u8.shine() }`, where `m` has a trait `Own` with a harmless `shine`; also `use crate::o::Own;` of a struct | The struct does not hide the trait | L1 |
 | P16 | `use crate::a::*; use super::b::*; quiet::run()`. Both lead to one glob, and only the way by `b` may see its `mod quiet`. There is a package `quiet` | Asks only the first way, takes the package | L1 |
 | P17 | `extern crate other as deep;` in the root, and `::deep::run()`. There is also a package `deep` | Takes the package | L2b |
 
@@ -159,7 +157,6 @@ Each leaves ploke working and is one branch. Names after "gone" may not be in th
 - *Fails first:* P12, P13, P14. *Must not change:* several `pub use` lines of one name in `within` (each has its own namespace); `link_code`, which asks one path at a time; the tests `links_between_packages`, `types_between_packages` and `impls_between_packages` of `ploke-db`. New doubts are right only beside something unread: compare the causes in `outside_gap` and `body_outside` for our own workspace. How many there are was not counted. A door behind such a name is then "can't tell" and no longer found, as `Found` there is items or a gap; both are refused.
 
 **L1. Repair what stays anyway.** Six repairs, a commit each.
-- *Globs in code, P3 and P15:* `site_at` asks a new `traits_through(place, asker, hidden)` in place of `traits_at(place)`. It is `add_traits` for that module, with the function as the one that looks, and with the types, traits and modules that the block has itself: items with and without a node, and what its `use` lines bring by name. If the block only *perhaps* has the name, the trait goes to `TraitsHere::perhaps`.
 - *Ways through globs, P16:* `seen` in `lookup_once` and `add_traits` holds the imports on the way from the asker to here, and is taken back on return. It only stops circles. If that is too slow: remember each glob with the innermost module around all that look through it, as `pub(in m)` asks no more than that (a guess).
 - *`self`, P4:* `Import` in code says "only the type", as `ImportNode::is_self_import` does. `imports()` (`code/lower.rs`) sets it with and without braces and with `as`; `in_ribs` skips such an import for values and macros. *Macros, P5 and P6:* in `macro_in` and `module_in` (`expand/names.rs`) a name that the asker may not see stops the globs, and is "not yet" while files are being read. For `macro_in` only if it leads to a macro, for `module_in` only to a module or type. `Contents` has no types yet: it gets their names.
 - *Must not change:* an `impl` without a trait in a method (`Shape` is then not in scope); `mod a { use crate::x::m; pub(crate) use crate::y::*; }` with a *function* `x::m`, where `m!` of `y` comes through; private functions and constructors behind a glob in a block, which hide nothing further out.

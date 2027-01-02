@@ -24,7 +24,10 @@ use crate::parser::code::{
     BlockId, Expr, Import, LocalId, MacroRulesId, PathId, PathStart, TypeRef, TypeRefId,
 };
 use crate::parser::nodes::{OrdinaryTypeDefId, TraitNodeId};
-use crate::resolve::unresolved::{outside::OutsideGlob, traits_here::TraitsHere};
+use crate::resolve::unresolved::{
+    outside::{Hidden, OutsideGlob},
+    traits_here::{InFront, TraitsHere},
+};
 
 /// What is written and not read.
 pub(super) const UNREAD: Ty = Ty::UNREAD;
@@ -985,7 +988,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                     let path = self.names_of(of_trait);
                     let (asked, first) = ((&path[..], Namespace::Type), of_trait.names.first());
                     let end = self.find(&ribs[..at], asked, first.copied(), &mut Vec::new())?;
-                    self.add_brought(end, (&path, false), &mut found)?;
+                    self.add_brought(end, (&path, None), &mut found)?;
                 }
                 let site = impls.site_in_impl(&around, &found.own, &found.outside);
                 let site = Rc::new(site);
@@ -1003,33 +1006,146 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             let traits = self.names.names.names.traits_of_block(key);
             found.own.extend(traits);
         }
-        for (number, import) in self.code[block].imports.iter().enumerate() {
+        let imports = &self.code[block].imports;
+        let mut in_front = None;
+        for (number, import) in imports.iter().enumerate() {
             let path = self.path_of(import);
             let is_glob = import.brings == Brings::All;
-            if is_glob
+            if is_glob && in_front.is_none() {
+                in_front = Some(self.in_front(block, ribs)?);
+            }
+            let glob = in_front.as_ref().filter(|_| is_glob);
+            if glob.is_some_and(|glob| glob.has_unread) {
+                // Each trait that it brings can be hidden.
+                found.globs.push(OutsideGlob::all(Vec::new()));
+                continue;
+            }
+            if let Some(in_front) = glob
                 && let Start::Owner(path) = start_in(ribs, &path)
                 && let Some(place) = self.module_named(&path)?
             {
-                self.add_module(place, &path, &mut found)?;
+                self.add_module(place, (&path, in_front), &mut found)?;
                 continue;
             }
-            let mut open = vec![(block, number)];
-            let asked = (&path[..], Namespace::Type);
-            let end = self.find(ribs, asked, None, &mut open)?;
-            self.add_brought(end, (&path, is_glob), &mut found)?;
+            let end = self.end_of_import(ribs, (block, number), &path)?;
+            self.add_brought(end, (&path, glob), &mut found)?;
         }
         Ok(found)
     }
 
+    /// What the import leads to among the types.
+    fn end_of_import(
+        &self,
+        ribs: &[Rib<'g>],
+        import: (BlockId, usize),
+        path: &[String],
+    ) -> Known<End<'g>> {
+        self.find(ribs, (path, Namespace::Type), None, &mut vec![import])
+    }
+
+    /// The names that `block`, the last of `ribs`, has itself among the types.
+    fn in_front(&self, block: BlockId, ribs: &[Rib<'g>]) -> Known<InFront> {
+        let mut found = match self.key_of(block) {
+            Some(key) => {
+                let names = &self.names.names.names;
+                names.names_of_block(key, self.site.user)?
+            }
+            None => InFront::default(),
+        };
+        let own = &self.code[block];
+        for item in &own.items {
+            let Some(name) = item.name else {
+                found.has_unread |= matches!(item.kind, ItemKind::Unread);
+                continue;
+            };
+            let name = self.text(name).to_string();
+            let hidden = match &item.kind {
+                // If the node is not among the names, no build has it, or an attribute macro has taken it.
+                ItemKind::InGraph { is_type: true, .. } => {
+                    match found.names.iter().any(|(own, _)| *own == name) {
+                        true => continue,
+                        false => Hidden::Unsure,
+                    }
+                }
+                ItemKind::Struct { .. }
+                | ItemKind::Enum(_)
+                | ItemKind::Union(_)
+                | ItemKind::Type { .. }
+                | ItemKind::Trait { .. }
+                | ItemKind::ExternCrate { .. }
+                | ItemKind::Module(_) => Hidden::In(Namespace::Type),
+                ItemKind::Unread => Hidden::Unsure,
+                ItemKind::Function(_)
+                | ItemKind::Value { .. }
+                | ItemKind::Impl { .. }
+                | ItemKind::Foreign(_)
+                | ItemKind::InGraph { is_type: false, .. } => continue,
+            };
+            found.names.push((name, hidden));
+        }
+        for (number, import) in own.imports.iter().enumerate() {
+            let Brings::Name(name) = import.brings else {
+                continue;
+            };
+            let end = self.end_of_import(ribs, (block, number), &self.path_of(import))?;
+            let hidden = match self.is_type(&end) {
+                Some(true) => Hidden::In(Namespace::Type),
+                Some(false) => continue,
+                None => Hidden::Unsure,
+            };
+            found.names.push((self.text(name).to_string(), hidden));
+        }
+        let made = own.made_names.iter();
+        let made = made.map(|name| (self.text(*name).to_string(), Hidden::Unsure));
+        found.names.extend(made);
+        Ok(found)
+    }
+
+    /// Whether a `use` that leads to `end`, which was looked up among the types, brings something there. `None` if nobody knows.
+    fn is_type(&self, end: &End<'g>) -> Option<bool> {
+        match end {
+            End::Either(all) => {
+                let mut all = all.iter().map(|end| self.is_type(end));
+                let first = all.next()?;
+                all.all(|other| other == first).then_some(first).flatten()
+            }
+            End::Outside(paths) => {
+                if self.names.elsewhere.item(paths, Namespace::Type).is_some() {
+                    return Some(true);
+                }
+                let mut all = paths
+                    .iter()
+                    .map(|path| self.names.impls.is_type_outside(path));
+                let first = all.next()?;
+                all.all(|other| other == first).then_some(first).flatten()
+            }
+            End::Gap(_) => end.is_nothing().then_some(false),
+            End::Member(..) => None,
+            End::Own(_)
+            | End::OwnSelf
+            | End::Param(_)
+            | End::Builtin(_)
+            | End::Code(_)
+            | End::CodeParam
+            | End::Header(_) => Some(true),
+            End::Local(_) | End::Foreign(_) => Some(false),
+        }
+    }
+
     /// The traits of a module of the package, for a `use path::*`.
-    fn add_module(&self, place: Place<'r>, path: &[String], found: &mut Brought) -> Known<()> {
-        let here = self.names.names.names.traits_at(place)?;
+    fn add_module(
+        &self,
+        place: Place<'r>,
+        (path, in_front): (&[String], &InFront),
+        found: &mut Brought,
+    ) -> Known<()> {
+        let names = &self.names.names.names;
+        let here = names.traits_through(place, self.site.user, in_front)?;
         found.own.extend(here.own);
         let outside = here.outside.into_iter().map(|(_, path)| path);
         found.outside.extend(outside);
-        found
-            .globs
-            .extend(here.globs.into_iter().map(|(_, glob)| glob));
+        let globs = here.globs.into_iter().map(|(_, glob)| glob);
+        found.globs.extend(globs);
         // What is perhaps among its names can be any trait.
         let perhaps = here.perhaps.map(|_| OutsideGlob::all(path.to_vec()));
         found.globs.extend(perhaps);
@@ -1037,11 +1153,11 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         Ok(())
     }
 
-    /// The traits that come with a `use` of `path`, which leads to `end`, or with `path::*`.
+    /// The traits that come with a `use` of `path`, which leads to `end`. With `path::*`, `glob` has the names in front of it.
     fn add_brought(
         &self,
         end: End<'g>,
-        (path, is_glob): (&[String], bool),
+        (path, glob): (&[String], Option<&InFront>),
         found: &mut Brought,
     ) -> Known<()> {
         let mut ends = vec![end];
@@ -1054,32 +1170,42 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                     let meant = paths.iter().map(|path| (Some(()), path));
                     let meant = self.names.impls.can_be_meant(meant);
                     let paths: Vec<_> = meant.into_iter().cloned().collect();
-                    match elsewhere.item(&paths, Namespace::Type) {
-                        Some(Importable::Item(PrimaryNodeId::Trait(id))) => found.own.push(id),
-                        Some(Importable::Item(PrimaryNodeId::Module(id))) if is_glob => {
-                            let more = elsewhere.traits_in(id);
+                    let globs = glob.map(|in_front| {
+                        let without = &in_front.names;
+                        let globs = paths.iter().map(|path| OutsideGlob {
+                            path: path.clone(),
+                            without: without.clone(),
+                        });
+                        globs.collect::<Vec<_>>()
+                    });
+                    match (elsewhere.item(&paths, Namespace::Type), globs) {
+                        (Some(Importable::Item(PrimaryNodeId::Trait(id))), _) => found.own.push(id),
+                        (Some(Importable::Item(PrimaryNodeId::Module(id))), Some(globs)) => {
+                            let mut more = elsewhere.traits_in(id);
+                            for glob in &globs {
+                                more.leave_out(glob);
+                            }
                             found.own.extend(more.own.into_iter().map(|(_, id)| id));
                             let outside = more.outside.into_iter().map(|(_, path)| path);
                             found.outside.extend(outside);
                             found.globs.extend(more.globs);
                         }
                         // It brings in no trait.
-                        Some(_) => {}
-                        None if is_glob => {
-                            let globs = paths.into_iter().map(OutsideGlob::all);
-                            found.globs.extend(globs);
-                        }
-                        None => found.outside.extend(paths),
+                        (Some(_), _) => {}
+                        (None, Some(globs)) => found.globs.extend(globs),
+                        (None, None) => found.outside.extend(paths),
                     }
                 }
-                End::Own(Importable::Item(PrimaryNodeId::Module(id))) if is_glob => {
-                    let place = self.names.names.names.at(id).definition();
-                    self.add_module(place, path, found)?;
+                End::Own(Importable::Item(PrimaryNodeId::Module(id))) => {
+                    if let Some(in_front) = glob {
+                        let place = self.names.names.names.at(id).definition();
+                        self.add_module(place, (path, in_front), found)?;
+                    }
                 }
                 // It can be any trait.
-                end @ End::Gap(_) if !end.is_nothing() => match is_glob {
-                    true => found.globs.push(OutsideGlob::all(path.to_vec())),
-                    false => found.outside.push(path.to_vec()),
+                end @ End::Gap(_) if !end.is_nothing() => match glob {
+                    Some(_) => found.globs.push(OutsideGlob::all(path.to_vec())),
+                    None => found.outside.push(path.to_vec()),
                 },
                 _ => {}
             }

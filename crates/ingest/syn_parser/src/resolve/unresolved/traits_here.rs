@@ -33,10 +33,22 @@ pub(super) fn is_path_word(name: &str) -> bool {
 /// The names that mean something else in front of a glob import, among the types.
 type HiddenNames<'a> = FxHashMap<&'a str, Vec<Hidden>>;
 
-/// What is perhaps not there hides nothing.
-fn is_hidden(names: &HiddenNames<'_>, name: &str) -> bool {
-    let mut all = names.get(name).into_iter().flatten();
-    all.any(|hidden| *hidden != Hidden::Unsure)
+/// `None` if it is not known.
+fn is_hidden(names: &HiddenNames<'_>, name: &str) -> Option<bool> {
+    let mut all = names.get(name).into_iter().flatten().peekable();
+    if all.peek().is_none() {
+        return Some(false);
+    }
+    all.any(|hidden| *hidden != Hidden::Unsure).then_some(true)
+}
+
+/// The names that a block of code has itself, among the types. As in a module, they stand in front of those that its
+/// `use path::*` lines bring.
+#[derive(Debug, Clone, Default)]
+pub(in crate::resolve) struct InFront {
+    pub(in crate::resolve) names: Vec<(String, Hidden)>,
+    /// Whether the block can have any other name too.
+    pub(in crate::resolve) has_unread: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -189,6 +201,71 @@ impl<'a> ModuleNames<'a> {
         Ok(TraitsHere::of_both([normal?, test?]))
     }
 
+    /// The traits that `use path::*` in the code of `asker` brings, where `path` leads to `place`: only those that `asker` may see,
+    /// and that nothing in the same block hides.
+    pub(in crate::resolve) fn traits_through(
+        &'a self,
+        place: Place<'a>,
+        asker: Place<'a>,
+        in_front: &InFront,
+    ) -> Result<TraitsHere, SynParserError> {
+        let mut hidden = HiddenNames::default();
+        for (name, why) in &in_front.names {
+            hidden.entry(name).or_default().push(why.clone());
+        }
+        let through = |asker: Place<'a>| {
+            let mut found = TraitsHere::default();
+            place.add_traits(&[asker], &hidden, &mut FxHashSet::default(), &mut found)?;
+            found.sort();
+            Ok(found)
+        };
+        let builds = asker.builds();
+        if !(builds.normal && builds.test) {
+            return through(asker);
+        }
+        let [normal, test] = [true, false].map(|normal| {
+            let only = Some(Builds {
+                normal,
+                test: !normal,
+            });
+            through(Place { only, ..asker })
+        });
+        Ok(TraitsHere::of_both([normal?, test?]))
+    }
+
+    /// The names of the items with a node in the block `key` of the code of `user`, and what else the graph knows to be there.
+    pub(in crate::resolve) fn names_of_block(
+        &'a self,
+        key: BlockKey,
+        user: Place<'a>,
+    ) -> Result<InFront, SynParserError> {
+        let here = Place {
+            block: Some(key),
+            ..self.at(user.module)
+        };
+        let mut hidden = HiddenNames::default();
+        here.add_own_names(user, &mut hidden)?;
+        let names = hidden.into_iter().flat_map(|(name, all)| {
+            let all = all.into_iter();
+            all.map(|hidden| (name.to_string(), hidden))
+        });
+        let mut names: Vec<_> = names.collect();
+        let all = self.index.perhaps_there.get(&here.scope());
+        for own in all.into_iter().flatten() {
+            if let PerhapsNamed::One(name) = &own.name
+                && own.can_be(name, Namespace::Type)
+            {
+                names.push((name.clone(), Hidden::Unsure));
+            }
+        }
+        // No item has an empty name.
+        let has_unread = self.doubt_in_block(key, ("", Namespace::Type), user)?;
+        Ok(InFront {
+            names,
+            has_unread: has_unread.is_some(),
+        })
+    }
+
     /// As in rustc, nothing further in hides a trait that is further out: `traits_in_scope` in `rustc_resolve/src/lib.rs` goes
     /// through each block and module, and never stops.
     fn traits_of(&'a self, place: Place<'a>) -> Result<TraitsHere, SynParserError> {
@@ -251,7 +328,12 @@ impl<'a> Place<'a> {
         found: &mut TraitsHere,
     ) -> Result<(), SynParserError> {
         let own = self.all_named(users[0]);
-        for (_, ids) in own.filter(|(name, _)| !is_hidden(hidden, name)) {
+        for (name, ids) in own {
+            let is_sure = match is_hidden(hidden, name) {
+                Some(true) => continue,
+                Some(false) => true,
+                None => false,
+            };
             for id in ids {
                 if self.sight_of(id, Namespace::Type, users)? == Sight::No {
                     continue;
@@ -268,6 +350,10 @@ impl<'a> Place<'a> {
                     }
                     continue;
                 }
+                let found = match is_sure {
+                    true => &mut *found,
+                    false => found.perhaps(),
+                };
                 for (_, item) in &binding.items {
                     if let Importable::Item(PrimaryNodeId::Trait(id)) = item {
                         found.own.push(*id);

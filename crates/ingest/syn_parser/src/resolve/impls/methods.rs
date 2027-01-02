@@ -964,6 +964,14 @@ impl<'a> Impls<'a> {
         meant.map(|(_, path)| *path).collect()
     }
 
+    /// Whether a `use` of `path`, which leads to another package, brings a type, trait or module. `None` if nobody knows.
+    pub(in crate::resolve) fn is_type_outside(&self, path: &[String]) -> Option<bool> {
+        match self.links.types_outside.contains(path) {
+            true => Some(true),
+            false => self.links.known.is_type(path),
+        }
+    }
+
     fn arguments_of(&self, owner: CodeOwner, place: &Place<'a>) -> Found<Vec<OpaqueId>> {
         let params = match owner {
             CodeOwner::Function(id) => self.functions.get(&id).map(|node| &node.parameters[..]),

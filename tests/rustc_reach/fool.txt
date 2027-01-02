@@ -8943,3 +8943,391 @@ impl m::Shape for X { fn a(self) { struct Y; impl Y { fn go() { 1u8.b() } } Y::g
 fn start() { m::Shape::a(X) }
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
+
+== p03_private_trait_glob_fn2
+--- src/main.rs
+#![allow(warnings)]
+mod m { trait Own: Sized { fn shine(self); } impl Own for u8 { fn shine(self) {} } pub trait Soft { fn shine(&self); } impl Soft for u8 { fn shine(&self) { crate::door() } } }
+fn start() { use crate::m::*; 1u8.shine() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p03_private_trait_glob_const
+--- src/main.rs
+#![allow(warnings)]
+mod m { trait Own: Sized { fn shine(self); } impl Own for u8 { fn shine(self) {} } pub trait Soft { fn shine(&self); } impl Soft for u8 { fn shine(&self) { crate::door() } } }
+fn start() { struct Q; impl Q { fn go() { use crate::m::*; 1u8.shine() } } Q::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p03_self_in_super_visible
+--- src/main.rs
+#![allow(warnings)]
+mod m { pub mod n { pub(super) trait Own: Sized { fn shine(self); } impl Own for u8 { fn shine(self) {} } pub trait Soft { fn shine(&self); } impl Soft for u8 { fn shine(&self) { crate::door() } } } }
+fn start() { use crate::m::n::*; 1u8.shine() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p15_block_struct_hides_glob_trait2
+--- src/main.rs
+#![allow(warnings)]
+mod m { pub trait Own: Sized { fn shine(self); } impl Own for u8 { fn shine(self) {} } pub trait Soft { fn shine(&self); } impl Soft for u8 { fn shine(&self) { crate::door() } } }
+fn start() { struct Own; use crate::m::*; 1u8.shine() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p15_block_use_hides_glob_trait2
+--- src/main.rs
+#![allow(warnings)]
+mod o { pub struct Own; }
+mod m { pub trait Own: Sized { fn shine(self); } impl Own for u8 { fn shine(self) {} } pub trait Soft { fn shine(&self); } impl Soft for u8 { fn shine(&self) { crate::door() } } }
+fn start() { use crate::o::Own; use crate::m::*; 1u8.shine() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p03_glob_private_trait_fn
+--- src/main.rs
+#![allow(warnings)]
+mod m { trait Own: Sized { fn shine(self) {} } impl Own for u8 {} pub trait Soft { fn shine(&self) { crate::door() } } impl Soft for u8 {} }
+fn start() { use crate::m::*; 1u8.shine() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p03_glob_private_import_fn
+--- src/main.rs
+#![allow(warnings)]
+mod o { pub trait Own: Sized { fn shine(self) {} } impl Own for u8 {} }
+mod m { use crate::o::Own; pub trait Soft { fn shine(&self) { crate::door() } } impl Soft for u8 {} }
+fn start() { use crate::m::*; 1u8.shine() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p03_glob_private_glob_fn
+--- src/main.rs
+#![allow(warnings)]
+mod o { pub trait Own: Sized { fn shine(self) {} } impl Own for u8 {} }
+mod m { use crate::o::*; pub trait Soft { fn shine(&self) { crate::door() } } impl Soft for u8 {} }
+fn start() { use crate::m::*; 1u8.shine() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p15_block_struct_hides_glob_trait
+--- src/main.rs
+#![allow(warnings)]
+mod m { pub trait Own: Sized { fn shine(self) {} } impl Own for u8 {} pub trait Soft { fn shine(&self) { crate::door() } } impl Soft for u8 {} }
+fn start() { struct Own; use crate::m::*; 1u8.shine() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p15_block_use_hides_glob_trait
+--- src/main.rs
+#![allow(warnings)]
+mod o { pub struct Own; }
+mod m { pub trait Own: Sized { fn shine(self) {} } impl Own for u8 {} pub trait Soft { fn shine(&self) { crate::door() } } impl Soft for u8 {} }
+fn start() { use crate::o::Own; use crate::m::*; 1u8.shine() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p15_module_outside_macro_does_not_hide
+--- src/main.rs
+#![allow(warnings)]
+mod m { pub trait Write2: Sized { fn shine(self) { crate::door() } } impl Write2 for u8 {} pub use self::Write2 as vec; }
+mod g { pub trait Glow { fn shine(&self) {} } impl Glow for u8 {} }
+mod u { use crate::g::Glow; use std::vec; use crate::m::*; pub fn go() { let _v: Vec<u8> = vec![]; 1u8.shine() } }
+fn start() { u::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p15_block_outside_macro_does_not_hide
+--- src/main.rs
+#![allow(warnings)]
+mod m { pub trait Write2: Sized { fn shine(self) { crate::door() } } impl Write2 for u8 {} pub use self::Write2 as matches; }
+mod g { pub trait Glow { fn shine(&self) {} } impl Glow for u8 {} }
+fn start() { use crate::g::Glow; use std::matches; use crate::m::*; let _ = matches!(1, 2); 1u8.shine() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p15_outside_glob_hidden
+--- src/main.rs
+#![allow(warnings)]
+trait Soft { fn by_ref(&mut self) -> u8; }
+struct R; impl std::io::Read for R { fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> { Ok(0) } }
+impl Soft for R { fn by_ref(&mut self) -> u8 { door(); 1 } }
+fn start() { struct Read; use std::io::prelude::*; let _ = Read; R.by_ref(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p03_private_trait_of_ancestor_seen
+--- src/main.rs
+#![allow(warnings)]
+mod m { trait Shine { fn shine(&self) { crate::door() } } impl Shine for u8 {} pub mod k { pub fn go() { use super::*; 1u8.shine() } } }
+fn start() { m::k::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p15_const_does_not_hide
+--- src/main.rs
+#![allow(warnings)]
+mod m { pub trait Own: Sized { fn shine(self); } impl Own for u8 { fn shine(self) { crate::door() } } pub trait Soft { fn shine(&self); } impl Soft for u8 { fn shine(&self) {} } }
+fn start() { const Own: u8 = 1; use crate::m::*; 1u8.shine() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p15_struct_made_by_macro
+--- src/main.rs
+#![allow(warnings)]
+mod m { pub trait Own: Sized { fn shine(self); } impl Own for u8 { fn shine(self) {} } pub trait Soft { fn shine(&self); } impl Soft for u8 { fn shine(&self) { crate::door() } } }
+macro_rules! s { () => { struct Own; } }
+fn start() { s!(); use crate::m::*; 1u8.shine() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p15_use_of_std_type
+--- src/main.rs
+#![allow(warnings)]
+mod m { pub trait Own: Sized { fn shine(self); } impl Own for u8 { fn shine(self) {} } pub trait Soft { fn shine(&self); } impl Soft for u8 { fn shine(&self) { crate::door() } } }
+fn start() { use std::string::String as Own; use crate::m::*; 1u8.shine() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p15_use_of_std_fn_does_not_hide
+--- src/main.rs
+#![allow(warnings)]
+mod m { pub trait Own: Sized { fn shine(self); } impl Own for u8 { fn shine(self) { crate::door() } } pub trait Soft { fn shine(&self); } impl Soft for u8 { fn shine(&self) {} } }
+fn start() { use std::mem::swap as Own; use crate::m::*; 1u8.shine() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p15_use_variant
+--- src/main.rs
+#![allow(warnings)]
+mod m { pub trait Own: Sized { fn shine(self); } impl Own for u8 { fn shine(self) {} } pub trait Soft { fn shine(&self); } impl Soft for u8 { fn shine(&self) { crate::door() } } }
+enum E { Own }
+fn start() { use crate::E::Own; use crate::m::*; 1u8.shine() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p15_mod_hides
+--- src/main.rs
+#![allow(warnings)]
+mod m { pub trait Own: Sized { fn shine(self); } impl Own for u8 { fn shine(self) {} } pub trait Soft { fn shine(&self); } impl Soft for u8 { fn shine(&self) { crate::door() } } }
+fn start() { mod Own {} use crate::m::*; 1u8.shine() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p15_use_of_private_ctor_struct
+--- src/main.rs
+#![allow(warnings)]
+mod m { pub trait Own: Sized { fn shine(self); } impl Own for u8 { fn shine(self) {} } pub trait Soft { fn shine(&self); } impl Soft for u8 { fn shine(&self) { crate::door() } } }
+mod o { pub struct Own(u8); }
+fn start() { use crate::o::Own; use crate::m::*; 1u8.shine() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p15_outer_block_does_not_hide
+--- src/main.rs
+#![allow(warnings)]
+mod m { pub trait Own: Sized { fn shine(self); } impl Own for u8 { fn shine(self) { crate::door() } } pub trait Soft { fn shine(&self); } impl Soft for u8 { fn shine(&self) {} } }
+fn start() { struct Own; { use crate::m::*; 1u8.shine() } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p15_inner_block_does_not_hide
+--- src/main.rs
+#![allow(warnings)]
+mod m { pub trait Own: Sized { fn shine(self); } impl Own for u8 { fn shine(self) { crate::door() } } pub trait Soft { fn shine(&self); } impl Soft for u8 { fn shine(&self) {} } }
+fn start() { use crate::m::*; { struct Own; 1u8.shine() } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p15_glob_through_glob
+--- src/main.rs
+#![allow(warnings)]
+mod m { pub trait Own: Sized { fn shine(self); } impl Own for u8 { fn shine(self) {} } pub trait Soft { fn shine(&self); } impl Soft for u8 { fn shine(&self) { crate::door() } } }
+mod n { pub use crate::m::*; }
+fn start() { struct Own; use crate::n::*; 1u8.shine() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p15_trait_hides_trait
+--- src/main.rs
+#![allow(warnings)]
+mod m { pub trait Own: Sized { fn shine(self); } impl Own for u8 { fn shine(self) {} } pub trait Soft { fn shine(&self); } impl Soft for u8 { fn shine(&self) { crate::door() } } }
+mod o { pub trait Own {} }
+fn start() { use crate::o::Own; use crate::m::*; 1u8.shine() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p15_in_mod_in_fn
+--- src/main.rs
+#![allow(warnings)]
+mod m { pub trait Own: Sized { fn shine(self); } impl Own for u8 { fn shine(self) {} } pub trait Soft { fn shine(&self); } impl Soft for u8 { fn shine(&self) { crate::door() } } }
+fn start() { mod i { struct Own; use crate::m::*; pub fn go() { 1u8.shine() } } i::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p15_self_import_hides
+--- src/main.rs
+#![allow(warnings)]
+mod m { pub trait Own: Sized { fn shine(self); } impl Own for u8 { fn shine(self) {} } pub trait Soft { fn shine(&self); } impl Soft for u8 { fn shine(&self) { crate::door() } } }
+mod o { pub mod Own {} }
+fn start() { use crate::o::Own::{self}; use crate::m::*; 1u8.shine() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p15_extern_crate_hides
+--- src/main.rs
+#![allow(warnings)]
+mod m { pub trait Own: Sized { fn shine(self); } impl Own for u8 { fn shine(self) {} } pub trait Soft { fn shine(&self); } impl Soft for u8 { fn shine(&self) { crate::door() } } }
+fn start() { extern crate std as Own; use crate::m::*; 1u8.shine() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p03_private_trait_in_child
+--- src/main.rs
+#![allow(warnings)]
+mod m { trait Own: Sized { fn shine(self); } impl Own for u8 { fn shine(self) { crate::door() } } pub trait Soft { fn shine(&self); } impl Soft for u8 { fn shine(&self) {} } pub mod k { pub fn go() { use super::*; 1u8.shine() } } }
+fn start() { m::k::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p03_private_trait_outside_two_globs
+--- src/main.rs
+#![allow(warnings)]
+mod m { mod h { pub(super) trait Own: Sized { fn shine(self); } impl Own for u8 { fn shine(self) {} } pub trait Soft { fn shine(&self); } impl Soft for u8 { fn shine(&self) { crate::door() } } } pub use self::h::*; }
+fn start() { use crate::m::*; 1u8.shine() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p15_block_macro_makes_struct_word
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "mk"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mk = { path = "../mk" }
+--- app/src/main.rs
+#![allow(warnings)]
+mod m { pub trait Shine: Sized { fn shine(&self) { crate::door() } } impl Shine for u8 {} pub trait Soft { fn shine(&self) {} } impl Soft for u8 {} }
+use m::Shine;
+fn start() { use crate::m::*; mk::mk! { Soft } 1u8.shine() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- mk/Cargo.toml
+[package]
+name = "mk"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- mk/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro] pub fn mk(_: TokenStream) -> TokenStream { "struct Soft;".parse().unwrap() }
+
+== p15_block_macro_makes_struct_no_word
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "mk"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mk = { path = "../mk" }
+--- app/src/main.rs
+#![allow(warnings)]
+mod m { pub trait Shine: Sized { fn shine(&self) { crate::door() } } impl Shine for u8 {} pub trait Soft { fn shine(&self) {} } impl Soft for u8 {} }
+use m::Shine;
+fn start() { use crate::m::*; mk::mk! {  } 1u8.shine() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- mk/Cargo.toml
+[package]
+name = "mk"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- mk/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro] pub fn mk(_: TokenStream) -> TokenStream { "struct Soft;".parse().unwrap() }
+
+== p15_block_macro_makes_struct_with_item
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "mk"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mk = { path = "../mk" }
+--- app/src/main.rs
+#![allow(warnings)]
+mod m { pub trait Shine: Sized { fn shine(&self) { crate::door() } } impl Shine for u8 {} pub trait Soft { fn shine(&self) {} } impl Soft for u8 {} }
+use m::Shine;
+fn start() { use crate::m::*; const Q: u8 = 1; pub struct Node; mk::mk! {  } 1u8.shine() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- mk/Cargo.toml
+[package]
+name = "mk"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- mk/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro] pub fn mk(_: TokenStream) -> TokenStream { "struct Soft;".parse().unwrap() }
+
+== l1_module_struct_hides_glob_trait2
+--- src/main.rs
+#![allow(warnings)]
+mod m { pub trait Own: Sized { fn shine(self); } impl Own for u8 { fn shine(self) {} } pub trait Soft { fn shine(&self); } impl Soft for u8 { fn shine(&self) { crate::door() } } }
+struct Own; use crate::m::*;
+fn start() { 1u8.shine() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== l1_private_ctor_in_block
+--- src/main.rs
+#![allow(warnings)]
+mod a { pub struct Lamp(u8); }
+fn Lamp(_: u8) { door() }
+fn start() { use crate::a::Lamp; Lamp(1); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== l1_private_ctor_glob_in_block
+--- src/main.rs
+#![allow(warnings)]
+mod a { pub struct Lamp(u8); }
+fn Lamp(_: u8) { door() }
+fn start() { use crate::a::*; Lamp(1); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== l1_private_fn_glob_in_block
+--- src/main.rs
+#![allow(warnings)]
+mod a { fn run() {} pub fn other() {} }
+fn run() { door() }
+fn start() { use crate::a::*; run(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== l1_private_fn_stops_globs_in_block
+--- src/main.rs
+#![allow(warnings)]
+mod c { pub fn run() {} }
+mod a { fn run() {} pub use crate::c::*; }
+fn run() { door() }
+fn start() { use crate::a::*; run(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }

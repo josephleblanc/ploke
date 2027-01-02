@@ -480,3 +480,41 @@ p02_trait_of_std	door	<V as std::io::Write>::flush; <W as std::io::Write>::write
 p02_method_of_trait_in_trait_impl	door	<X as m::Shape>::a; <X as m::Shape>::a::L::go::inner; <u8 as <X as m::Shape>::a::L>::go; <u8 as m::Shape>::b; door; main; start
 l1_trait_of_impl_body	door	<X as m::Shape>::a; <u8 as m::Shape>::b; door; main; start
 l1_trait_of_impl_not_in_inner_impl	door	<X as m::Shape>::a; <X as m::Shape>::a::Y::go; <u8 as m::Soft>::b; door; main; start
+p03_private_trait_glob_fn2	door	<u8 as m::Soft>::shine; door; main; start
+p03_private_trait_glob_const	door	<u8 as m::Soft>::shine; door; main; start; start::Q::go
+p03_self_in_super_visible	door	<u8 as m::n::Soft>::shine; door; main; start
+p15_block_struct_hides_glob_trait2	door	<u8 as m::Soft>::shine; door; main; start
+p15_block_use_hides_glob_trait2	door	<u8 as m::Soft>::shine; door; main; start
+p03_glob_private_trait_fn	door	<u8 as m::Soft>::shine; door; main; start
+p03_glob_private_import_fn	door	<u8 as m::Soft>::shine; door; main; start
+p03_glob_private_glob_fn	door	<u8 as m::Soft>::shine; door; main; start
+p15_block_struct_hides_glob_trait	door	<u8 as m::Soft>::shine; door; main; start
+p15_block_use_hides_glob_trait	door	<u8 as m::Soft>::shine; door; main; start
+p15_module_outside_macro_does_not_hide	door	<u8 as m::Write2>::shine; door; main; start; u::go
+p15_block_outside_macro_does_not_hide	door	<u8 as m::Write2>::shine; door; main; start
+p15_outside_glob_hidden	door	<R as Soft>::by_ref; door; main; start
+p03_private_trait_of_ancestor_seen	door	<u8 as m::Shine>::shine; door; m::k::go; main; start
+p15_const_does_not_hide	door	<u8 as m::Own>::shine; door; main; start
+p15_struct_made_by_macro	door	<u8 as m::Soft>::shine; door; main; start
+p15_use_of_std_type	door	<u8 as m::Soft>::shine; door; main; start
+p15_use_of_std_fn_does_not_hide	door	<u8 as m::Own>::shine; door; main; start
+p15_use_variant	door	<u8 as m::Soft>::shine; door; main; start
+p15_mod_hides	door	<u8 as m::Soft>::shine; door; main; start
+p15_use_of_private_ctor_struct	door	<u8 as m::Soft>::shine; door; main; start
+p15_outer_block_does_not_hide	door	<u8 as m::Own>::shine; door; main; start
+p15_inner_block_does_not_hide	door	<u8 as m::Own>::shine; door; main; start
+p15_glob_through_glob	door	<u8 as m::Soft>::shine; door; main; start
+p15_trait_hides_trait	door	<u8 as m::Soft>::shine; door; main; start
+p15_in_mod_in_fn	door	<u8 as m::Soft>::shine; door; main; start; start::i::go
+p15_self_import_hides	door	<u8 as m::Soft>::shine; door; main; start
+p15_extern_crate_hides	door	<u8 as m::Soft>::shine; door; main; start
+p03_private_trait_in_child	door	<u8 as m::Own>::shine; door; m::k::go; main; start
+p03_private_trait_outside_two_globs	door	<u8 as m::h::Soft>::shine; door; main; start
+p15_block_macro_makes_struct_word	door	<u8 as m::Shine>::shine; door; main; start
+p15_block_macro_makes_struct_no_word	door	<u8 as m::Shine>::shine; door; main; start
+p15_block_macro_makes_struct_with_item	door	<u8 as m::Shine>::shine; door; main; start
+l1_module_struct_hides_glob_trait2	door	<u8 as m::Soft>::shine; door; main; start
+l1_private_ctor_in_block	door	Lamp; door; main; start
+l1_private_ctor_glob_in_block	door	Lamp; door; main; start
+l1_private_fn_glob_in_block	door	door; main; run; start
+l1_private_fn_stops_globs_in_block	door	door; main; run; start
