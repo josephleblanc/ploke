@@ -332,6 +332,47 @@ let g = lamp.level as u32 + same(3); // g: u32",
     );
 }
 
+/// `&P<8, u8>` becomes a `&P<MAX, i32>` by its `Deref` if `MAX` is not 8, and nobody works that out. So the other argument is
+/// not learned from it: rule 5 in section 12 of `design-outside-signatures.md`.
+#[test]
+fn a_constant_that_is_not_known_teaches_nothing() {
+    check_in(
+        &format!(
+            "{ITEMS}pub struct P<const N: usize, T>(pub T); pub const MAX: usize = 9; pub const LEN: usize = 8;
+static NINE: P<9, i32> = P(1);
+impl std::ops::Deref for P<8, u8> {{ type Target = P<9, i32>; fn deref(&self) -> &P<9, i32> {{ &NINE }} }}
+pub fn go(own: &P<8, u8>, len: &P<LEN, u8>, all: &[u8; LEN])"
+        ),
+        "\
+let a: &P<MAX, _> = own; let b = a.0; // b: ? doubt about a type = i32
+let c: &P<{ 4 + 5 }, _> = own; let d = c.0; // d: ? doubt about a type = i32
+let e: &P<8, _> = own; let f = e.0; // f: u8
+let g: &P<LEN, _> = len; let h = g.0; // h: u8
+let i: &[_; LEN] = all; let j = i[0]; // j: u8",
+    );
+}
+
+/// The constant of an alias whose arguments are left out is an unknown like a type.
+#[test]
+fn a_constant_that_is_left_out_follows_from_the_rest() {
+    check_in(
+        &format!(
+            "{ITEMS}pub struct Of<I, X>(pub I, pub X); impl<I, X> Of<I, X> {{ pub fn new(i: I, x: X) -> Self {{ Of(i, x) }} }}
+pub type Row<I, const K: usize> = Of<I, [usize; K]>;
+pub type Many<I, X> = Of<I, [X; 1]>;
+pub fn made<T, const N: usize>(x: T) -> [T; N] {{ loop {{}} }}
+pub fn go<const K: usize>(own: [usize; 3], any: [usize; K])"
+        ),
+        "\
+let a = Row::new(1u8, own); // a: Of<u8, [usize; 3]>
+let b = Row::new(1u8, any); let g = b.1[0]; // g: usize
+let c: Row<u8, 4> = Row::new(1u8, made(1)); // c: Of<u8, [usize; 4]>
+let d = Row::new(1u8, made(1)); // d: Of<u8, [usize; 5]>
+let e: &Of<u8, [usize; 5]> = &d;
+let f = Many::new(1u8, [1u16]); // f: Of<u8, [u16; 1]>",
+    );
+}
+
 /// A `!` that is pushed says nothing of the elements, whatever says it later: rule R2 of `design-inference.md`.
 #[test]
 fn a_value_that_never_comes_says_nothing() {

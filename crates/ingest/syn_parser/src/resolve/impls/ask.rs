@@ -135,7 +135,7 @@ impl<'a> Impls<'a> {
         };
         let numbers = args.iter().zip(0..);
         let numbers = numbers.map(|(arg, at)| match arg {
-            Arg::Type(_) => Arg::Type(Ty::Var(at)),
+            Arg::Type(_) | Arg::Open(_) => Arg::Type(Ty::Var(at)),
             Arg::Const(_) => Arg::Const(Const::Var(at)),
         });
         let numbers: Vec<_> = numbers.collect();
@@ -184,7 +184,7 @@ impl<'a> Impls<'a> {
                 let params = own_args(params_of(self.links.def(*id)?));
                 let params = params.iter().map(|param| match param {
                     Arg::Type(param) => !has(&goals, param),
-                    Arg::Const(_) => false,
+                    Arg::Const(_) | Arg::Open(_) => false,
                 });
                 params.collect()
             }

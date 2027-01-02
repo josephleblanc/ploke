@@ -57,6 +57,7 @@ fn steps(cases: &[Case<'_>], record: &Arc<StdRecord>) -> Vec<Vec<(String, Option
             match arg {
                 StepArg::Is(Arg::Type(ty)) => text(ty),
                 StepArg::Is(Arg::Const(value)) => format!("{value:?}"),
+                StepArg::Is(Arg::Open(_)) => "?".to_string(),
                 StepArg::Function => "fn".to_string(),
                 StepArg::Closure(held) => format!(
                     "closure([{}])",

@@ -161,7 +161,9 @@ pub struct Through<T: Has>(pub T::Unit);
             "(u8, Lamp) = (1, Lamp) | Lamp",
             "[Lamp; 2] = [Lamp, Lamp] | Lamp",
             "[Lamp; 0] = []",
-            "[Lamp; 0x0] = [] | (Lamp)",
+            "[Lamp; 0x0] = [] | ",
+            // ploke works nothing out.
+            "[Lamp; 1 - 1] = [] | (Lamp)",
             "Plain = Plain(1, String::new())",
             "Room = Room { lamp: Lamp, count: 1 } | Lamp",
             "Either = Either::Left(Lamp) | Lamp, (Bulb)",

@@ -349,6 +349,7 @@ fn asked_arg(params: &[Arg], given: &Given, arg: &StepArg) -> Option<StepArg> {
     Some(match arg {
         StepArg::Is(Arg::Type(ty)) => asked(params, given, ty)?,
         StepArg::Is(Arg::Const(value)) => asked_const(params, given, value)?,
+        StepArg::Is(Arg::Open(_)) => arg.clone(),
         StepArg::Function => StepArg::Function,
         StepArg::Closure(held) => {
             let parts = held.iter().map(|part| asked_arg(params, given, part));
@@ -408,6 +409,7 @@ fn has_vars(arg: &Arg) -> bool {
     match arg {
         Arg::Type(ty) => ty.without_vars() != *ty,
         Arg::Const(value) => matches!(value, Const::Var(_)),
+        Arg::Open(_) => false,
     }
 }
 

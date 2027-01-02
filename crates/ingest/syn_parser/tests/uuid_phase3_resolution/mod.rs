@@ -25,6 +25,7 @@ pub mod canon_resolver;
 mod cfg_select;
 #[cfg(feature = "body_uses")]
 mod code_trees;
+mod constant_arguments;
 #[cfg(feature = "typed_type_graph")]
 #[cfg(feature = "expand_macros")]
 mod dependency_macros;

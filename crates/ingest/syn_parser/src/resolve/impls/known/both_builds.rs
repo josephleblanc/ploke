@@ -216,7 +216,7 @@ impl<'f> Same<'f> {
         let args = args.iter().map(|arg| match arg {
             Arg::Type(ty) => Arg::Type(self.ty(ty)),
             // It has the place of a value, and an open type there fits each of them.
-            Arg::Const(_) => Arg::Type(open()),
+            Arg::Const(_) | Arg::Open(_) => Arg::Type(open()),
         });
         args.collect()
     }

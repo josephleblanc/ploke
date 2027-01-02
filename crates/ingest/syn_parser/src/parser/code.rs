@@ -894,6 +894,9 @@ pub enum StatementEnd {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Import {
     pub front: Front,
+    /// That of who has written the first word, if it is another one than that of the target. In edition 2015 the path starts at
+    /// the root of the crate.
+    pub edition: Option<Edition>,
     pub path: Box<[Name]>,
     pub brings: Brings,
 }

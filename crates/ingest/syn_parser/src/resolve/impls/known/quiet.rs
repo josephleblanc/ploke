@@ -329,6 +329,7 @@ impl Names<'_> {
                 let is_lost = matches!(value, Const::Param(ParamKey::Own(_)) | Const::Var(_));
                 (!is_lost).then_some(StepArg::Is(Arg::Const(value)))
             }
+            Arg::Open(_) => None,
         }
     }
 

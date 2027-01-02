@@ -144,7 +144,7 @@ fn is_constructor(impls: &Impls<'_>, to: &LeadTo) -> bool {
     match to {
         LeadTo::Item(id) => matches!(id, BodyTargetId::Variant(_) | BodyTargetId::Struct(_)),
         // `Some` of the prelude, or `core::option::Option::Some`
-        LeadTo::Outside(path) => impls.variant_of_std(path, Vec::new()).is_some(),
+        LeadTo::Outside(path) => impls.variant_of_std(path, &[]).is_some(),
         LeadTo::Elsewhere(_) | LeadTo::InCode | LeadTo::Foreign(_) => false,
     }
 }

@@ -109,7 +109,7 @@ impl<'a> Impls<'a> {
     }
 
     /// The enum of `std` with `args`, and its variant, that `path` leads to.
-    pub fn variant_of_std(&self, path: &[String], args: Vec<Arg>) -> Option<(Ty, String)> {
+    pub fn variant_of_std(&self, path: &[String], args: &[WrittenArg]) -> Option<(Ty, String)> {
         let known = self.links.known;
         let (of, variant) = known.variant_at(path)?;
         // Also if the path names an alias, such as `std::io::Result::Ok`
@@ -127,10 +127,14 @@ impl<'a> Impls<'a> {
     }
 
     /// The type of `std` at `path`, such as `ops::Range`, with `args`.
-    pub fn type_of_std(&self, path: &str, args: Vec<Arg>) -> Ty {
+    pub fn type_of_std(&self, path: &str, args: Vec<Ty>) -> Ty {
+        let args = args.into_iter();
+        let args: Vec<_> = args
+            .map(|ty| WrittenArg::of_type(ty, OpenId::Unread))
+            .collect();
         let path = ["std"].into_iter().chain(path.split("::"));
         let path: Vec<_> = path.map(str::to_string).collect();
-        self.outside_type(&path, args, Missing::Open)
+        self.outside_type(&path, &args, Missing::Open)
     }
 
     /// The fields of a value of type `ty`, which is a struct or union, or an enum that has this variant now. `None` if
