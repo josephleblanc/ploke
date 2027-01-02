@@ -9724,3 +9724,950 @@ enum E { Run } mod m { #[allow(non_snake_case)] pub fn Run() { crate::door() } }
 fn start() { use crate::m::*; { enum E { Run } } Run() }
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
+
+== p05_macro_item_private_import
+--- src/main.rs
+#![allow(warnings)]
+mod x { macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m; }
+mod y { macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m; }
+mod c { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; }
+mod a { use crate::x::m; pub(crate) use crate::y::*; }
+mod user { use crate::a::*; use crate::c::*; m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p06_macro_item_private_module
+--- src/main.rs
+#![allow(warnings)]
+mod x { pub mod b { macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m; } }
+mod y { pub mod b { macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m; } }
+mod c { pub mod b { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; } }
+mod a { use crate::x::b; pub(crate) use crate::y::*; }
+mod user { use crate::a::*; use crate::c::*; b::m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p06_macro_item_private_mod_line
+--- src/main.rs
+#![allow(warnings)]
+mod y { pub mod b { macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m; } }
+mod c { pub mod b { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; } }
+mod a { mod b {} pub(crate) use crate::y::*; }
+mod user { use crate::a::*; use crate::c::*; b::m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p06_macro_item_private_struct
+--- src/main.rs
+#![allow(warnings)]
+mod y { pub mod b { macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m; } }
+mod c { pub mod b { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; } }
+mod a { struct b; pub(crate) use crate::y::*; }
+mod user { use crate::a::*; use crate::c::*; b::m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p05_macro_private_import
+--- src/main.rs
+#![allow(warnings)]
+mod x { macro_rules! m { () => {} } pub(crate) use m; }
+mod y { macro_rules! m { () => {} } pub(crate) use m; }
+mod c { macro_rules! m { () => { crate::door() } } pub(crate) use m; }
+mod a { use crate::x::m; pub(crate) use crate::y::*; }
+mod user { use crate::a::*; use crate::c::*; pub fn run() { m!() } }
+fn start() { user::run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p05_macro_private_import_short
+--- src/main.rs
+#![allow(warnings)]
+mod x { macro_rules! m { () => {} } pub(crate) use m; }
+mod y { macro_rules! m { () => {} } pub(crate) use m; }
+mod c { macro_rules! m { () => { crate::door() } } pub(crate) use m; }
+mod a { use crate::x::m; pub(crate) use crate::y::*; }
+use a::*; use c::*;
+fn start() { m!() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p06_private_enum
+--- src/main.rs
+#![allow(warnings)]
+mod y { pub mod b { macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m; } }
+mod c { pub mod b { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; } }
+mod a { enum b { A } pub(crate) use crate::y::*; }
+mod user { use crate::a::*; use crate::c::*; b::m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p06_private_union
+--- src/main.rs
+#![allow(warnings)]
+mod y { pub mod b { macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m; } }
+mod c { pub mod b { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; } }
+mod a { union b { a: u8 } pub(crate) use crate::y::*; }
+mod user { use crate::a::*; use crate::c::*; b::m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p06_private_alias
+--- src/main.rs
+#![allow(warnings)]
+mod y { pub mod b { macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m; } }
+mod c { pub mod b { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; } }
+mod a { type b = u8; pub(crate) use crate::y::*; }
+mod user { use crate::a::*; use crate::c::*; b::m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p06_private_trait
+--- src/main.rs
+#![allow(warnings)]
+mod y { pub mod b { macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m; } }
+mod c { pub mod b { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; } }
+mod a { trait b {} pub(crate) use crate::y::*; }
+mod user { use crate::a::*; use crate::c::*; b::m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p06_private_import_of_struct
+--- src/main.rs
+#![allow(warnings)]
+mod x { pub struct b; }
+mod y { pub mod b { macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m; } }
+mod c { pub mod b { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; } }
+mod a { use crate::x::b; pub(crate) use crate::y::*; }
+mod user { use crate::a::*; use crate::c::*; b::m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p06_private_import_of_variant
+--- src/main.rs
+#![allow(warnings)]
+mod x { pub enum E { b } }
+mod y { pub mod b { macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m; } }
+mod c { pub mod b { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; } }
+mod a { use crate::x::E::b; pub(crate) use crate::y::*; }
+mod user { use crate::a::*; use crate::c::*; b::m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p06_private_import_of_self
+--- src/main.rs
+#![allow(warnings)]
+mod x { pub mod b {} pub fn b() {} }
+mod y { pub mod b { macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m; } }
+mod c { pub mod b { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; } }
+mod a { use crate::x::b::{self}; pub(crate) use crate::y::*; }
+mod user { use crate::a::*; use crate::c::*; b::m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p06_private_extern_crate
+--- src/main.rs
+#![allow(warnings)]
+mod y { pub mod b { macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m; } }
+mod c { pub mod b { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; } }
+mod a { extern crate std as b; pub(crate) use crate::y::*; }
+mod user { use crate::a::*; use crate::c::*; b::m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p06_private_import_of_std_module
+--- src/main.rs
+#![allow(warnings)]
+mod y { pub mod b { macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m; } }
+mod c { pub mod b { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; } }
+mod a { use std::mem as b; pub(crate) use crate::y::*; }
+mod user { use crate::a::*; use crate::c::*; b::m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p06_private_import_of_std_type
+--- src/main.rs
+#![allow(warnings)]
+mod y { pub mod b { macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m; } }
+mod c { pub mod b { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; } }
+mod a { use std::string::String as b; pub(crate) use crate::y::*; }
+mod user { use crate::a::*; use crate::c::*; b::m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p06_private_const_no_stop
+--- src/main.rs
+#![allow(warnings)]
+mod y { pub mod b { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; } }
+mod a { const b: u8 = 1; pub(crate) use crate::y::*; }
+mod user { use crate::a::*; b::m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p06_two_steps
+--- src/main.rs
+#![allow(warnings)]
+mod y { pub mod b { macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m; } }
+mod c { pub mod b { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; } }
+mod a { mod b {} pub(crate) use crate::y::*; }
+mod n { pub(crate) use crate::a::*; }
+mod user { use crate::n::*; use crate::c::*; b::m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p05_import_to_made_module
+--- src/main.rs
+#![allow(warnings)]
+mod y { macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m; }
+mod c { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; }
+mod a { use crate::x::m; pub(crate) use crate::y::*; }
+mod user { use crate::a::*; use crate::c::*; m! {} }
+fn start() { user::go() }
+macro_rules! mk { () => { mod x { macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m; } } }
+mk! {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p05_visible_import_to_made_module
+--- src/main.rs
+#![allow(warnings)]
+mod y { macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m; }
+mod a { pub(crate) use crate::x::m; pub(crate) use crate::y::*; }
+mod user { use crate::a::*; m! {} }
+fn start() { user::go() }
+macro_rules! mk { () => { mod x { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; } } }
+mk! {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p05_import_as
+--- src/main.rs
+#![allow(warnings)]
+mod x { macro_rules! n { () => {} } pub(crate) use n; }
+mod y { macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m; }
+mod c { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; }
+mod a { use crate::x::n as m; pub(crate) use crate::y::*; }
+mod user { use crate::a::*; use crate::c::*; m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p05_import_of_text
+--- src/main.rs
+#![allow(warnings)]
+mod y { macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m; }
+mod c { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; }
+mod a { macro_rules! m { () => {} } use m; pub(crate) use crate::y::*; }
+mod user { use crate::a::*; use crate::c::*; m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p05_import_of_std
+--- src/main.rs
+#![allow(warnings)]
+mod y { macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m; }
+mod c { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; }
+mod a { use std::vec as m; pub(crate) use crate::y::*; }
+mod user { use crate::a::*; use crate::c::*; m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p05_two_steps
+--- src/main.rs
+#![allow(warnings)]
+mod x { macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m; }
+mod y { macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m; }
+mod c { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; }
+mod a { use crate::x::m; pub(crate) use crate::y::*; }
+mod n { pub(crate) use crate::a::*; }
+mod user { use crate::n::*; use crate::c::*; m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p05_self_no_stop
+--- src/main.rs
+#![allow(warnings)]
+mod x { pub mod m {} macro_rules! k { () => {} } pub(crate) use k as n; }
+mod y { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; }
+mod a { use crate::x::m::{self}; pub(crate) use crate::y::*; }
+mod user { use crate::a::*; m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p05_seen_from_inside
+--- src/main.rs
+#![allow(warnings)]
+mod x { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; }
+mod y { macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m; }
+mod a { use crate::x::m; pub(crate) use crate::y::*; pub mod user { use super::*; m! {} } }
+fn start() { a::user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p05_import_from_file
+--- src/main.rs
+#![allow(warnings)]
+mod x;
+mod y { macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m; }
+mod c { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; }
+mod a { use crate::x::m; pub(crate) use crate::y::*; }
+mod user { use crate::a::*; use crate::c::*; m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- src/x.rs
+macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m;
+
+== p06_import_of_module_from_file
+--- src/main.rs
+#![allow(warnings)]
+mod x;
+mod y { pub mod b { macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m; } }
+mod c { pub mod b { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; } }
+mod a { use crate::x::b; pub(crate) use crate::y::*; }
+mod user { use crate::a::*; use crate::c::*; b::m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- src/x.rs
+pub mod b {}
+
+== p06_import_of_type_from_file
+--- src/main.rs
+#![allow(warnings)]
+mod x;
+mod y { pub mod b { macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m; } }
+mod c { pub mod b { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; } }
+mod a { use crate::x::b; pub(crate) use crate::y::*; }
+mod user { use crate::a::*; use crate::c::*; b::m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- src/x.rs
+pub struct b;
+
+== p06_import_of_made_type
+--- src/main.rs
+#![allow(warnings)]
+macro_rules! mk { () => { pub struct b; } }
+mod x { mk! {} }
+mod y { pub mod b { macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m; } }
+mod c { pub mod b { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; } }
+mod a { use crate::x::b; pub(crate) use crate::y::*; }
+mod user { use crate::a::*; use crate::c::*; b::m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p06_import_of_made_module
+--- src/main.rs
+#![allow(warnings)]
+mod y { pub mod b { macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m; } }
+mod c { pub mod b { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; } }
+mod a { use crate::x::b; pub(crate) use crate::y::*; }
+mod user { use crate::a::*; use crate::c::*; b::m! {} }
+fn start() { user::go() }
+macro_rules! mk { () => { mod x { pub mod b {} } } }
+mk! {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p06_import_of_reexported_type
+--- src/main.rs
+#![allow(warnings)]
+mod x { pub struct b; }
+mod w { pub use crate::x::*; }
+mod y { pub mod b { macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m; } }
+mod c { pub mod b { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; } }
+mod a { use crate::w::b; pub(crate) use crate::y::*; }
+mod user { use crate::a::*; use crate::c::*; b::m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p06_import_of_alias_as
+--- src/main.rs
+#![allow(warnings)]
+mod x { pub type t = u8; }
+mod y { pub mod b { macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m; } }
+mod c { pub mod b { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; } }
+mod a { use crate::x::t as b; pub(crate) use crate::y::*; }
+mod user { use crate::a::*; use crate::c::*; b::m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p06_block_struct
+--- src/main.rs
+#![allow(warnings)]
+mod y { pub mod b { macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m; } }
+mod c { pub mod b { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; } }
+mod a { mod b {} pub(crate) use crate::y::*; }
+fn start() { use crate::a::*; use crate::c::*; b::m! {} go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p06_visible_type_hides_outer_module
+--- src/main.rs
+#![allow(warnings)]
+mod c { pub mod b { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; } }
+mod y { pub mod b { macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m; } }
+mod a { pub fn b() {} pub(crate) use crate::c::*; }
+mod user { use crate::a::*; b::m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p06_import_of_std_function_no_stop
+--- src/main.rs
+#![allow(warnings)]
+mod y { pub mod b { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; } }
+mod a { use std::mem::swap as b; pub(crate) use crate::y::*; }
+mod user { use crate::a::*; b::m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p06_import_of_self_function_no_stop
+--- src/main.rs
+#![allow(warnings)]
+mod y { pub mod b { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; } }
+mod a { use self::inner::b; mod inner { pub fn b() {} } pub(crate) use crate::y::*; }
+mod user { use crate::a::*; b::m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p05_two_private_between
+--- src/main.rs
+#![allow(warnings)]
+mod x { pub(crate) use crate::z::*; }
+mod z { macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m; }
+mod y { macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m; }
+mod c { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; }
+mod a { use crate::x::m; pub(crate) use crate::y::*; }
+mod user { use crate::a::*; use crate::c::*; m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p05_in_super
+--- src/main.rs
+#![allow(warnings)]
+mod x { macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m; }
+mod y { macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m; }
+mod c { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; }
+mod p { use crate::x::m; pub(crate) use crate::y::*; pub mod q { pub(crate) use super::*; } }
+mod user { use crate::p::q::*; use crate::c::*; m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p05_const_no_stop
+--- src/main.rs
+#![allow(warnings)]
+mod y { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; }
+mod a { const m: u8 = 1; pub(crate) use crate::y::*; }
+mod user { use crate::a::*; m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p05_struct_no_stop
+--- src/main.rs
+#![allow(warnings)]
+mod y { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; }
+mod a { struct m; pub(crate) use crate::y::*; }
+mod user { use crate::a::*; m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p05_import_of_struct_no_stop
+--- src/main.rs
+#![allow(warnings)]
+mod x { pub struct m; }
+mod y { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; }
+mod a { use crate::x::m; pub(crate) use crate::y::*; }
+mod user { use crate::a::*; m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p06_other_package_private_struct
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old", "mk"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+old = { path = "../old" }
+mk = { path = "../mk" }
+--- app/src/main.rs
+#![allow(warnings)]
+mod c { pub mod b { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; } macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; }
+mod user { use old::a::*; use crate::c::*; b::m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub mod y { pub mod b { pub use crate::quiet_m as m; } pub use crate::quiet_m as m; }
+#[macro_export] macro_rules! quiet_m { () => { pub fn go() {  } } }
+pub mod a { struct b; pub use crate::y::*; }
+--- mk/Cargo.toml
+[package]
+name = "mk"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- mk/src/lib.rs
+use proc_macro::TokenStream;
+#[proc_macro_derive(Mark)] pub fn mark(_: TokenStream) -> TokenStream { "impl Cup { pub fn go() {} }".parse().unwrap() }
+#[proc_macro_attribute] pub fn plain(_: TokenStream, item: TokenStream) -> TokenStream { item }
+
+== p06_other_package_private_mod
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old", "mk"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+old = { path = "../old" }
+mk = { path = "../mk" }
+--- app/src/main.rs
+#![allow(warnings)]
+mod c { pub mod b { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; } macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; }
+mod user { use old::a::*; use crate::c::*; b::m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub mod y { pub mod b { pub use crate::quiet_m as m; } pub use crate::quiet_m as m; }
+#[macro_export] macro_rules! quiet_m { () => { pub fn go() {  } } }
+pub mod a { mod b {} pub use crate::y::*; }
+--- mk/Cargo.toml
+[package]
+name = "mk"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- mk/src/lib.rs
+use proc_macro::TokenStream;
+#[proc_macro_derive(Mark)] pub fn mark(_: TokenStream) -> TokenStream { "impl Cup { pub fn go() {} }".parse().unwrap() }
+#[proc_macro_attribute] pub fn plain(_: TokenStream, item: TokenStream) -> TokenStream { item }
+
+== p06_other_package_private_import
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old", "mk"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+old = { path = "../old" }
+mk = { path = "../mk" }
+--- app/src/main.rs
+#![allow(warnings)]
+mod c { pub mod b { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; } macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; }
+mod user { use old::a::*; use crate::c::*; b::m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub mod y { pub mod b { pub use crate::quiet_m as m; } pub use crate::quiet_m as m; }
+#[macro_export] macro_rules! quiet_m { () => { pub fn go() {  } } }
+pub mod x { pub struct b; }
+pub mod a { use crate::x::b; pub use crate::y::*; }
+--- mk/Cargo.toml
+[package]
+name = "mk"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- mk/src/lib.rs
+use proc_macro::TokenStream;
+#[proc_macro_derive(Mark)] pub fn mark(_: TokenStream) -> TokenStream { "impl Cup { pub fn go() {} }".parse().unwrap() }
+#[proc_macro_attribute] pub fn plain(_: TokenStream, item: TokenStream) -> TokenStream { item }
+
+== p06_other_package_made_struct
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old", "mk"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+old = { path = "../old" }
+mk = { path = "../mk" }
+--- app/src/main.rs
+#![allow(warnings)]
+mod c { pub mod b { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; } macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; }
+mod user { use old::a::*; use crate::c::*; b::m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub mod y { pub mod b { pub use crate::quiet_m as m; } pub use crate::quiet_m as m; }
+#[macro_export] macro_rules! quiet_m { () => { pub fn go() {  } } }
+macro_rules! ty { () => { struct b; } }
+pub mod a { ty! {} pub use crate::y::*; }
+--- mk/Cargo.toml
+[package]
+name = "mk"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- mk/src/lib.rs
+use proc_macro::TokenStream;
+#[proc_macro_derive(Mark)] pub fn mark(_: TokenStream) -> TokenStream { "impl Cup { pub fn go() {} }".parse().unwrap() }
+#[proc_macro_attribute] pub fn plain(_: TokenStream, item: TokenStream) -> TokenStream { item }
+
+== p06_other_package_import_of_made_struct
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old", "mk"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+old = { path = "../old" }
+mk = { path = "../mk" }
+--- app/src/main.rs
+#![allow(warnings)]
+mod c { pub mod b { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; } macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; }
+mod user { use old::a::*; use crate::c::*; b::m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub mod y { pub mod b { pub use crate::quiet_m as m; } pub use crate::quiet_m as m; }
+#[macro_export] macro_rules! quiet_m { () => { pub fn go() {  } } }
+macro_rules! ty { () => { pub struct b; } }
+pub mod x { ty! {} }
+pub mod a { use crate::x::b; pub use crate::y::*; }
+--- mk/Cargo.toml
+[package]
+name = "mk"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- mk/src/lib.rs
+use proc_macro::TokenStream;
+#[proc_macro_derive(Mark)] pub fn mark(_: TokenStream) -> TokenStream { "impl Cup { pub fn go() {} }".parse().unwrap() }
+#[proc_macro_attribute] pub fn plain(_: TokenStream, item: TokenStream) -> TokenStream { item }
+
+== p05_other_package_private_import
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old", "mk"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+old = { path = "../old" }
+mk = { path = "../mk" }
+--- app/src/main.rs
+#![allow(warnings)]
+mod c { pub mod b { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; } macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; }
+mod user { use old::a::*; use crate::c::*; m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+pub mod y { pub mod b { pub use crate::quiet_m as m; } pub use crate::quiet_m as m; }
+#[macro_export] macro_rules! quiet_m { () => { pub fn go() {  } } }
+#[macro_export] macro_rules! third { () => { pub fn go() {  } } }
+pub mod a { use crate::third as m; pub use crate::y::*; }
+--- mk/Cargo.toml
+[package]
+name = "mk"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- mk/src/lib.rs
+use proc_macro::TokenStream;
+#[proc_macro_derive(Mark)] pub fn mark(_: TokenStream) -> TokenStream { "impl Cup { pub fn go() {} }".parse().unwrap() }
+#[proc_macro_attribute] pub fn plain(_: TokenStream, item: TokenStream) -> TokenStream { item }
+
+== p05_private_import_from_package
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old", "mk"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+old = { path = "../old" }
+mk = { path = "../mk" }
+--- app/src/main.rs
+#![allow(warnings)]
+mod y { macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m; }
+mod c { pub mod b { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; } macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; }
+mod a { use old::third as m; pub(crate) use crate::y::*; }
+mod user { use crate::a::*; use crate::c::*; m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+#[macro_export] macro_rules! third { () => { pub fn go() {  } } }
+
+--- mk/Cargo.toml
+[package]
+name = "mk"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- mk/src/lib.rs
+use proc_macro::TokenStream;
+#[proc_macro_derive(Mark)] pub fn mark(_: TokenStream) -> TokenStream { "impl Cup { pub fn go() {} }".parse().unwrap() }
+#[proc_macro_attribute] pub fn plain(_: TokenStream, item: TokenStream) -> TokenStream { item }
+
+== p05_private_derive_stops_bang
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old", "mk"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+old = { path = "../old" }
+mk = { path = "../mk" }
+--- app/src/main.rs
+#![allow(warnings)]
+mod y { macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m; }
+mod c { pub mod b { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; } macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; }
+mod a { use mk::Mark as m; pub(crate) use crate::y::*; }
+mod user { use crate::a::*; use crate::c::*; m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+
+--- mk/Cargo.toml
+[package]
+name = "mk"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- mk/src/lib.rs
+use proc_macro::TokenStream;
+#[proc_macro_derive(Mark)] pub fn mark(_: TokenStream) -> TokenStream { "impl Cup { pub fn go() {} }".parse().unwrap() }
+#[proc_macro_attribute] pub fn plain(_: TokenStream, item: TokenStream) -> TokenStream { item }
+
+== p05_private_attribute_stops_bang
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old", "mk"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+old = { path = "../old" }
+mk = { path = "../mk" }
+--- app/src/main.rs
+#![allow(warnings)]
+mod y { macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m; }
+mod c { pub mod b { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; } macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; }
+mod a { use mk::plain as m; pub(crate) use crate::y::*; }
+mod user { use crate::a::*; use crate::c::*; m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+
+--- mk/Cargo.toml
+[package]
+name = "mk"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- mk/src/lib.rs
+use proc_macro::TokenStream;
+#[proc_macro_derive(Mark)] pub fn mark(_: TokenStream) -> TokenStream { "impl Cup { pub fn go() {} }".parse().unwrap() }
+#[proc_macro_attribute] pub fn plain(_: TokenStream, item: TokenStream) -> TokenStream { item }
+
+== p05_private_bang_stops_derive
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "old", "mk"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+old = { path = "../old" }
+mk = { path = "../mk" }
+--- app/src/main.rs
+#![allow(warnings)]
+mod y { pub use mk::Mark as Debug; }
+mod a { macro_rules! Debug { () => {} } use Debug; pub(crate) use crate::y::*; }
+mod user { use crate::a::*; #[derive(Debug)] struct Cup; pub fn go() { let _ = format!("{:?}", Cup); crate::door() } }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- old/Cargo.toml
+[package]
+name = "old"
+version = "0.1.0"
+edition = "2021"
+--- old/src/lib.rs
+#![allow(warnings)]
+
+--- mk/Cargo.toml
+[package]
+name = "mk"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- mk/src/lib.rs
+use proc_macro::TokenStream;
+#[proc_macro_derive(Mark)] pub fn mark(_: TokenStream) -> TokenStream { "impl Cup { pub fn go() {} }".parse().unwrap() }
+#[proc_macro_attribute] pub fn plain(_: TokenStream, item: TokenStream) -> TokenStream { item }
+
+== l1_macro_item_private_import_used
+--- src/main.rs
+#![allow(warnings)]
+mod x { macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m; }
+mod y { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; }
+mod a { use crate::x::m; pub(crate) use crate::y::*; }
+mod z { use crate::y::*; m! {} }
+fn start() { z::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== l1_macro_private_fn_import_no_stop
+--- src/main.rs
+#![allow(warnings)]
+mod x { pub fn m() {} }
+mod y { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; }
+mod c { macro_rules! m { () => { pub fn go() {  } } } pub(crate) use m; }
+mod a { use crate::x::m; pub(crate) use crate::y::*; }
+mod user { use crate::a::*; m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== l1_macro_private_fn_module_no_stop
+--- src/main.rs
+#![allow(warnings)]
+mod x { pub fn b() {} }
+mod y { pub mod b { macro_rules! m { () => { pub fn go() { crate::door() } } } pub(crate) use m; } }
+mod a { use crate::x::b; pub(crate) use crate::y::*; }
+mod user { use crate::a::*; b::m! {} }
+fn start() { user::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }

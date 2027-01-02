@@ -6,7 +6,7 @@ use crate::parser::code::lower::{
 };
 use crate::parser::expand::{
     AttributeCall, Call, CallKind, Definition, Derives, Entered, Entry, Hides, Home, ItemOfDerive,
-    Marks, Reserved, RestatedItems, Site, Source, Step, TypesOfCalls, Use, context_at,
+    Marks, NamedType, Reserved, RestatedItems, Site, Source, Step, TypesOfCalls, Use, context_at,
 };
 use crate::parser::graph::CodeGraph;
 use crate::parser::nodes::{
@@ -83,6 +83,8 @@ pub struct VisitorState {
     pub(crate) source: Source,
     /// Where the piece that was parsed starts in it. The visitor counts from there.
     pub(crate) text_start: usize,
+    /// Of a dependency: whether its types are empty, see [`keep_names`](crate::parser::expand::keep_names).
+    pub(crate) only_names: bool,
     pub(crate) types: TypesOfCalls,
     /// For the item that is visited, see [`Self::repeatable_node_id`].
     pub(crate) reserved: Option<Reserved>,
@@ -198,6 +200,7 @@ impl VisitorState {
             active_cfg,
             source: Source::File(text),
             text_start: 0,
+            only_names: false,
             types: TypesOfCalls::default(),
             reserved: None,
             file,
@@ -713,17 +716,19 @@ impl VisitorState {
                 names
             }
             Ok(
+                syn::Item::Enum(syn::ItemEnum { ident, .. })
+                | syn::Item::Struct(syn::ItemStruct { ident, .. })
+                | syn::Item::Trait(syn::ItemTrait { ident, .. })
+                | syn::Item::TraitAlias(syn::ItemTraitAlias { ident, .. })
+                | syn::Item::Type(syn::ItemType { ident, .. })
+                | syn::Item::Union(syn::ItemUnion { ident, .. }),
+            ) => vec![Hides::Type(ident.to_string())],
+            Ok(
                 syn::Item::Const(_)
-                | syn::Item::Enum(_)
                 | syn::Item::Fn(_)
                 | syn::Item::ForeignMod(_)
                 | syn::Item::Impl(_)
-                | syn::Item::Static(_)
-                | syn::Item::Struct(_)
-                | syn::Item::Trait(_)
-                | syn::Item::TraitAlias(_)
-                | syn::Item::Type(_)
-                | syn::Item::Union(_),
+                | syn::Item::Static(_),
             ) => Vec::new(),
             _ => vec![any, Hides::Any, Hides::Prelude],
         };
@@ -784,6 +789,34 @@ impl VisitorState {
             self.active_cfg.builds(cfgs),
             marks,
         ))));
+    }
+
+    /// Records the name of a type or trait: no glob brings a module of this name past it.
+    pub(super) fn record_type(
+        &mut self,
+        name: String,
+        visibility: VisibilityKind,
+        attributes: &[syn::Attribute],
+    ) {
+        let cfgs = self.with_call_cfgs(extract_cfg_strings(attributes));
+        let is_made = matches!(self.source, Source::Made(_));
+        if !self.active_cfg.includes(&cfgs) {
+            if self.active_cfg.is_by_script(&cfgs) {
+                let hides = Hides::Type(name);
+                self.entries
+                    .push(Entry::Step(Step::Hide { hides, is_made }));
+            }
+            return;
+        }
+        let cfgs = [&self.current_scope_cfgs[..], &cfgs].concat();
+        self.entries.push(Entry::Step(Step::Type(NamedType {
+            name,
+            visibility,
+            builds: self.active_cfg.builds(&cfgs),
+            // An attribute macro could give it another name.
+            is_open: self.active_cfg.is_by_script(&cfgs) || !self.is_as_written(attributes),
+            is_made,
+        })));
     }
 
     /// Records the last nodes of `use_statements`, from the number `first` on. `parts`: how many of them share a

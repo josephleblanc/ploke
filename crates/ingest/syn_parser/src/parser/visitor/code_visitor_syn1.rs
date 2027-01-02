@@ -678,6 +678,14 @@ impl<'a> CodeVisitor<'a> {
         }
     }
 
+    fn record_type(&mut self, item: &syn1::Item) {
+        if let Some((name, visibility, attributes)) = type_item(item) {
+            let visibility = convert_visibility_syn1(visibility);
+            self.state
+                .record_type(name.to_string(), visibility, &convert(attributes));
+        }
+    }
+
     /// Lets an item wait if there are macro calls in its types that are not expanded yet. `list`: where the items
     /// are that `made_file` put into this one.
     fn waits_for_types(&mut self, item: &syn1::Item, list: Option<MadePlace>) -> bool {
@@ -1579,6 +1587,15 @@ impl<'a> CodeVisitor<'a> {
 #[allow(clippy::needless_lifetimes)]
 impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
     fn visit_item(&mut self, item: &'ast syn1::Item) {
+        if self.state.only_names
+            && let syn1::Item::Struct(syn1::ItemStruct {
+                fields: syn1::Fields::Unit,
+                ..
+            }) = item
+        {
+            self.record_type(item);
+            return;
+        }
         let attributes = super::attribute_processing_syn1::item_attributes(item);
         if self.is_left_open(attributes, item) {
             return;
@@ -1597,6 +1614,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 return;
             }
         }
+        self.record_type(item);
         use syn1::Item::*;
         match item {
             Const(_) | Enum(_) | ExternCrate(_) | Fn(_) | ForeignMod(_) | Impl(_) | Macro(_)
@@ -3697,6 +3715,23 @@ fn type_to_string(ty: proc_macro2::TokenStream) -> String {
     // Normalize whitespace and remove extra spaces from token stream
     let s = ty.to_string();
     s.split_whitespace().collect::<Vec<&str>>().join(" ")
+}
+
+/// An item whose name is that of a type or trait. A module has steps of its own, and an `extern crate` is an import.
+#[rustfmt::skip]
+pub(in crate::parser) fn type_item(item: &syn1::Item) -> Option<(&syn1::Ident, &syn1::Visibility, &[syn1::Attribute])> {
+    use syn1::Item::*;
+    Some(match item {
+        Enum(item) => (&item.ident, &item.vis, &item.attrs),
+        Struct(item) => (&item.ident, &item.vis, &item.attrs),
+        Trait(item) => (&item.ident, &item.vis, &item.attrs),
+        TraitAlias(item) => (&item.ident, &item.vis, &item.attrs),
+        Type(item) => (&item.ident, &item.vis, &item.attrs),
+        Union(item) => (&item.ident, &item.vis, &item.attrs),
+        Const(_) | ExternCrate(_) | Fn(_) | ForeignMod(_) | Impl(_) | Macro(_) | Mod(_)
+        | Static(_) | Use(_) | Verbatim(_) => return None,
+        _ => return None,
+    })
 }
 
 /// An item whose name stands for one item only.
