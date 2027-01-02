@@ -7,7 +7,9 @@ use std::sync::Arc;
 
 use ploke_core::Answer;
 use syn_parser::parser::bodies::BodyPlace;
-use syn_parser::parser::code::{Code, Expr, ExprId, MathOp, OperatorKind, PathId, PathStart};
+use syn_parser::parser::code::{
+    Code, Expanded, Expr, ExprId, MathOp, NotExpanded, OperatorKind, PathId, PathStart,
+};
 use syn_parser::parser::nodes::AnyNodeId;
 use syn_parser::resolve::impls::{CodeOf, Declared, Doubt, Method, Runs, Ty};
 use syn_parser::resolve::type_resolution_v2::bodies::BodyReport;
@@ -17,6 +19,10 @@ use super::builds::can_have;
 use super::facts::Reason;
 use super::source::{Closure, Found, Seen, Written};
 use super::stored::Id;
+
+/// What a gap says after the name of a macro call that is [`NotExpanded::BehindUse`].
+pub(super) const BEHIND_USE: &str =
+    " (a `use` of this name can bring a macro that nobody has read)";
 
 /// The code of one owner, kept until all packages are stored.
 pub struct Tree {
@@ -256,7 +262,13 @@ impl Reader<'_> {
                 | SiteKind::Field(_)
                 | SiteKind::For(_) => {}
                 SiteKind::Macro(call) => {
-                    gap(Reason::CodeMacro, &tree.name_of(code[call].path));
+                    let name = tree.name_of(code[call].path);
+                    match code[call].made {
+                        Expanded::Not(NotExpanded::BehindUse) => {
+                            gap(Reason::CodeMacro, &format!("{name}{BEHIND_USE}"));
+                        }
+                        _ => gap(Reason::CodeMacro, &name),
+                    }
                 }
                 SiteKind::Derive(path) => gap(Reason::CodeMacro, &tree.name_of(path)),
                 SiteKind::Unsafe => gap(Reason::Unsafe, "unsafe"),

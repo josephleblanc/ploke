@@ -235,12 +235,24 @@ pub(crate) enum Step {
         hides: Hides,
         is_made: bool,
     },
+    /// A derive, an attribute or a call whose output nobody has read. It can put a `use` into the module.
+    Unread(UnreadMacro),
     /// A call that is expanded. What it makes follows, up to its [`Self::Made`].
     Called(Lookup),
     /// The end of what the last call makes that has not ended.
     Made,
     /// Code with macro calls. They are expanded at the end, see [`bodies`].
     Body(Arc<OpenBody>),
+}
+
+/// Whose output is not read, as it is written.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) enum UnreadMacro {
+    /// By the path of the derive. That of a built-in one is read, if the name means it there.
+    Derive(Vec<String>),
+    /// The same for an attribute.
+    Attribute(Vec<String>),
+    Call,
 }
 
 /// What can have another meaning because of something that is not read.
@@ -691,6 +703,8 @@ fn names_of(
             };
             vec![(name, *is_made)]
         }
+        // Nobody knows it before the walk.
+        Step::Unread(by) => vec![(Named::unread(module.clone(), by.clone()), true)],
         _ => Vec::new(),
     }
 }
@@ -1327,6 +1341,11 @@ impl<'a> Expansion<'a> {
                         Entry::Step(step) => step,
                         Entry::Derives(mut inner) => {
                             inner.builds = here.builds.and(inner.builds);
+                            let calls = &file.state.code_graph.macro_calls[inner.calls.clone()];
+                            for call in calls {
+                                let by = UnreadMacro::Derive(call.path.clone());
+                                self.names.add(Named::unread(here.module.clone(), by));
+                            }
                             derives.push((here.clone(), inner));
                             continue;
                         }
@@ -1335,6 +1354,10 @@ impl<'a> Expansion<'a> {
                             continue;
                         }
                         left @ (Entry::Call(_) | Entry::Visit(_) | Entry::Attribute(_)) => {
+                            if !matches!(&left, Entry::Call(call) if call.is_type) {
+                                let by = Named::unread(here.module.clone(), UnreadMacro::Call);
+                                self.names.add(by);
+                            }
                             file.state.entries.push(left);
                             continue;
                         }
@@ -1375,6 +1398,8 @@ impl<'a> Expansion<'a> {
             }
         };
         let Some((_, meant)) = found else {
+            let by = Named::unread(here.module.clone(), UnreadMacro::Call);
+            self.names.add(by);
             file.state.entries.push(Entry::Call(call));
             return true;
         };
@@ -1399,6 +1424,10 @@ impl<'a> Expansion<'a> {
             })
         });
         let outcome = made.unwrap_or_else(CallOutcome::Gap);
+        if let CallOutcome::Gap(_) = &outcome {
+            let by = Named::unread(here.module.clone(), UnreadMacro::Call);
+            self.names.add(by);
+        }
         let is_sure = !matches!(
             outcome,
             CallOutcome::ExpandedUnsure | CallOutcome::ExpandedVersionGuess
@@ -1415,6 +1444,7 @@ impl<'a> Expansion<'a> {
         by_file: Vec<Vec<(Here, Derives)>>,
     ) -> Vec<(Helpers, Vec<(Here, Vec<Entry>)>)> {
         let mut questions: HashMap<(Module, Vec<String>), Vec<Question>> = HashMap::new();
+        let mut lists: HashSet<Question> = HashSet::new();
         let question = |module: &Module, path: &[String], derives: &Derives| Question {
             module: module.clone(),
             path: path.to_vec(),
@@ -1429,6 +1459,12 @@ impl<'a> Expansion<'a> {
                     let writes = call.path.last().map(|name| ModelledDerive::writes_by(name));
                     let writes = writes.into_iter().flatten();
                     let writes = writes.map(|name| vec![name.to_string()]);
+                    // See `Names::hides_derive`.
+                    let list = question(module, &["derive".to_string()], derives);
+                    lists.insert(Question {
+                        kind: NameKind::Attribute,
+                        ..list
+                    });
                     for path in [call.path.clone()].into_iter().chain(writes) {
                         let known = questions.entry((module.clone(), path.clone()));
                         let known = known.or_default();
@@ -1439,7 +1475,7 @@ impl<'a> Expansion<'a> {
                 }
             }
         }
-        let questions: Vec<_> = questions.into_values().flatten().collect();
+        let questions: Vec<_> = questions.into_values().flatten().chain(lists).collect();
         self.read_for(&questions);
         let (names, rules) = (&self.names, &self.rules);
         let compiler = rules.packages.known_rustc();
@@ -1516,6 +1552,13 @@ impl<'a> Expansion<'a> {
     /// Settles what can only be known once every file is read. Gives what others can call.
     pub(crate) fn finish(mut self, open: &mut [OpenFile]) -> Names {
         let mut no_macros = vec![HashMap::new(); open.len()];
+        if self
+            .steps
+            .iter()
+            .any(|steps| steps.has_walk && !steps.is_done)
+        {
+            self.names.note_unread_rest();
+        }
         if self.rules.as_dependency.is_none() {
             let helpers = self.expand_derives(open);
             no_macros = self.resolve_attributes(open, &helpers);
@@ -1526,6 +1569,10 @@ impl<'a> Expansion<'a> {
                 let file = &mut open[walk.file];
                 let found = self.meaning_at_end(question);
                 let outcome = match (answer, &found) {
+                    (None, None) => match self.names.is_behind_use(self.rules.packages, question) {
+                        Some(why) => CallOutcome::Gap(why.into()),
+                        None => continue,
+                    },
                     (
                         None | Some(Meant::BuiltIn(_) | Meant::Elsewhere(_)),
                         Some(Meant::Macro { .. }),
@@ -1755,22 +1802,36 @@ impl Walk {
                         scope: self.scope.clone(),
                         builds: self.builds,
                     };
+                    let calls = &file.state.code_graph.macro_calls[derives.calls.clone()];
+                    let unread = calls
+                        .iter()
+                        .map(|call| UnreadMacro::Derive(call.path.clone()));
+                    let unread = unread.map(|by| Entry::Step(Step::Unread(by)));
+                    steps.left.extend(unread);
                     self.derives.push((here, derives));
                     None
                 }
                 Entry::Attribute(mut call) => {
                     call.builds = self.builds.and(call.builds);
+                    let path = file.state.code_graph.macro_calls[call.index].path.clone();
                     self.attributes.push((self.module.clone(), call));
-                    None
+                    Some(Step::Unread(UnreadMacro::Attribute(path)))
                 }
                 Entry::Call(call) => {
                     let Some((question, meant)) = self.meaning_of(&call, file, names, rules) else {
                         steps.left.push(Entry::Call(call));
                         break;
                     };
+                    let index = call.index;
                     let step = with_texts(|| self.call(call, question, meant, file, rules, names));
-                    if step.is_some() {
-                        steps.left.push(Entry::Step(Step::Made));
+                    match (&step, file.outcome(index)) {
+                        (Some(_), _) => steps.left.push(Entry::Step(Step::Made)),
+                        // These of the standard library make no `use`.
+                        (None, CallOutcome::Gap(CallGap::OtherPackage(_))) => {}
+                        (None, _) => {
+                            let step = Step::Unread(UnreadMacro::Call);
+                            steps.left.push(Entry::Step(step));
+                        }
                     }
                     let first = steps.left.len();
                     steps.left.extend(file.take_entries());
@@ -1895,7 +1956,7 @@ impl Walk {
                     self.bodies.push((body.clone(), here));
                 }
             }
-            Step::Called(_) => {}
+            Step::Called(_) | Step::Unread(_) => {}
             Step::Made => {
                 self.calls.pop();
             }
@@ -2495,8 +2556,11 @@ impl From<Elsewhere> for CallGap {
             Elsewhere::NotOnDisk(package) => Self::NotOnDisk(package),
             Elsewhere::Procedural { package, name, .. } => Self::Procedural { package, name },
             Elsewhere::Missing(package) => Self::NotInPackage(package),
-            Elsewhere::Unreadable { package, error } => Self::Unreadable { package, error },
-            Elsewhere::NotAsked => Self::NotFound,
+            Elsewhere::Unreadable { package, error } | Elsewhere::BehindUse { package, error } => {
+                Self::Unreadable { package, error }
+            }
+            // Under another name nobody reads what stands in it.
+            Elsewhere::NotAsked | Elsewhere::DeriveList => Self::NotFound,
             Elsewhere::Derive(_) => unreachable!("`Names::derive` returns it as a derive"),
         }
     }

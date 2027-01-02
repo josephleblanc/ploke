@@ -27,7 +27,7 @@ use super::facts::{Facts, Gap, Piece, PieceId, PieceKind, Reason, Step, Target};
 use super::listed::{Ends, Listed};
 use super::lists::Forbidden;
 use super::source::{self, Code, Header, Seen, Written};
-use super::tree::{self, Handed, Tree, id_of};
+use super::tree::{self, BEHIND_USE, Handed, Tree, id_of};
 use super::unread_features;
 use crate::XtaskError;
 use crate::compare_rustc::failed;
@@ -1505,7 +1505,7 @@ impl Joining<'_> {
             match &found.seen {
                 Seen::Gap(reason, name) => {
                     if *reason == Reason::CodeMacro {
-                        seen_macros.insert(&name[..]);
+                        seen_macros.insert(name.strip_suffix(BEHIND_USE).unwrap_or(name));
                     }
                     if *reason == Reason::FunctionValue {
                         used_missing.extend(self.body.of_value(name));
@@ -1960,6 +1960,32 @@ mod tests {
         assert_eq!(
             asked.sorted().collect_vec(),
             wanted.into_iter().sorted().collect_vec()
+        );
+    }
+
+    /// The cause says that it is the `use` that makes `line!` unknown, in a module as well as in a function.
+    #[test]
+    fn a_built_in_macro_behind_a_use_has_a_cause_that_names_the_use() {
+        let near = "mod a { use front::line; fn in_module() -> u32 { line!() } } fn in_code() -> u32 { use front::line; line!() }
+            fn quiet() -> u32 { line!() }";
+        let front = "#[derive(deep::Odd)] pub struct Hook;";
+        let needs = "[dependencies]\ndeep = \"1\"\n";
+        let more = "[dependencies]\nfront = { path = \"../front\" }\n";
+        let packages = [("front", needs, front), ("near", more, near)];
+        let (facts, _) = facts_of("[tasks]\nelsewhere::go", &packages, "").expect("the facts");
+        let causes = facts.pieces.iter().filter_map(|piece| {
+            let name = piece.path.rsplit("::").next()?;
+            let Answer::AtLeast(part) = &piece.runs else {
+                return None;
+            };
+            let gaps = part.gaps().iter();
+            let gaps = gaps.filter(|gap| gap.reason == Reason::CodeMacro);
+            Some((name, gaps.map(|gap| gap.name.to_string()).collect_vec()))
+        });
+        let cause = vec![format!("line{BEHIND_USE}")];
+        assert_eq!(
+            causes.sorted().collect_vec(),
+            [("in_code", cause.clone()), ("in_module", cause)]
         );
     }
 

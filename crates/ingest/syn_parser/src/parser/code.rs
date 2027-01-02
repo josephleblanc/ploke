@@ -350,6 +350,8 @@ pub enum NotExpanded {
     Unsure,
     /// The package of the macro is not on disk or cannot be read.
     Package,
+    /// A `use` says the name and can bring a macro that nobody has read, which goes before all that is further out.
+    BehindUse,
     /// The build can have another version of the package.
     VersionGuess,
     /// Only running it would tell, which ploke never does.
