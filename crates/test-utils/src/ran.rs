@@ -18,6 +18,25 @@ pub struct Ran {
     pub functions: Vec<Function>,
 }
 
+/// The names in a list of functions, apart by `; `. The one in `[Lamp; 2]` is part of a name.
+pub fn names_of(listed: &str) -> Vec<&str> {
+    let (mut names, mut open, mut start) = (Vec::new(), 0usize, 0);
+    for (at, sign) in listed.char_indices() {
+        match sign {
+            '[' => open += 1,
+            ']' => open = open.saturating_sub(1),
+            ';' if open == 0 && listed[at..].starts_with("; ") => {
+                names.push(&listed[start..at]);
+                start = at + 2;
+            }
+            _ => {}
+        }
+    }
+    names.push(&listed[start..]);
+    names.retain(|name| !name.is_empty());
+    names
+}
+
 impl Ran {
     /// All lines of a file. Lines that start with `#` say nothing.
     pub fn read(text: &str) -> Result<Vec<Self>, String> {
@@ -32,9 +51,8 @@ impl Ran {
                     _ => return Err(format!("`{line}`: no `door` or `-` after the name")),
                 };
                 let listed = parts.next().unwrap_or_default();
-                let functions = listed
-                    .split("; ")
-                    .filter(|function| !function.is_empty())
+                let functions = names_of(listed)
+                    .into_iter()
                     .map(Function::parse)
                     .collect::<Result<_, _>>()?;
                 Ok(Self {
@@ -1191,6 +1209,20 @@ mod tests {
     fn parts(path: &str) -> (Vec<Part>, Item) {
         let function = Function::parse(path).expect("a function");
         (function.way, function.item)
+    }
+
+    #[test]
+    fn the_length_of_an_array_does_not_end_a_name() {
+        let text = "a\tdoor\t<[Lamp; 2] as Drop>::drop; go::<[[u8; 2]; 3]>; door\nb\t-\t\n";
+        let all = Ran::read(text).expect("two lines");
+        let raw = |ran: &Ran| -> Vec<String> {
+            ran.functions.iter().map(|one| one.raw.clone()).collect()
+        };
+        assert_eq!(
+            raw(&all[0]),
+            ["<[Lamp; 2] as Drop>::drop", "go::<[[u8; 2]; 3]>", "door"]
+        );
+        assert_eq!(raw(&all[1]), Vec::<String>::new());
     }
 
     #[test]

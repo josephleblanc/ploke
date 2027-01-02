@@ -338,8 +338,8 @@ mod tests {
     }
 
     fn judge_of(facts: &Facts, ran: &str) -> Judged {
-        let ran: Vec<_> = ran
-            .split("; ")
+        let ran: Vec<_> = ploke_test_utils::ran::names_of(ran)
+            .into_iter()
             .map(|f| Function::parse(f).expect("a function"))
             .collect();
         judge(
