@@ -121,12 +121,6 @@ mod a { pub fn door() {} } fn start() { a::door() }
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { let _: fn() = door; start() }
 
-== reads_only
---- src/main.rs
-fn start() { let _ = std::fs::read_to_string("Cargo.toml"); }
-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
-fn main() { let _: fn() = door; start() }
-
 == switched_off
 --- src/main.rs
 fn start() { #[cfg(windows)] { door() } }

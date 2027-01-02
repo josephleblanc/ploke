@@ -98,8 +98,7 @@ fn scope_of(gap: &super::facts::Gap) -> Scope {
         | Reason::SharedFile
         | Reason::Unread
         | Reason::LeftOut
-        | Reason::UnreadFeature
-        | Reason::Unsafe => Scope::Anything,
+        | Reason::UnreadFeature => Scope::Anything,
     }
 }
 
@@ -110,15 +109,18 @@ pub fn judge(
     ran: &[Function],
     forbidden: &Forbidden,
 ) -> Result<Judged, String> {
+    // An item without code has no key: rustc lists no impl and no block of a foreign library.
     let keys: Vec<_> = facts
         .pieces
         .iter()
-        .map(|piece| {
-            Key::of(
+        .map(|piece| match piece.kind {
+            PieceKind::Item => Ok(None),
+            _ => Key::of(
                 &piece.path,
                 ROOT,
                 piece.closure.as_ref().map(|number| number.as_closure()),
             )
+            .map(Some),
         })
         .collect::<Result<_, _>>()?;
     // The item of a trait that has no piece with code is not here: `std` wrote it, or it was not read. What it runs is
@@ -127,11 +129,11 @@ pub fn judge(
         .pieces
         .iter()
         .zip(&keys)
-        .filter(|(piece, _)| {
+        .filter(|(piece, key)| {
             let (steps, gaps) = parts(&piece.runs);
-            !steps.is_empty() || !gaps.is_empty()
+            key.is_some() && (!steps.is_empty() || !gaps.is_empty())
         })
-        .map(|(_, key)| key.function.raw.clone())
+        .map(|(_, key)| key.as_ref().expect("a key").function.raw.clone())
         .collect();
     let nodes: Vec<Node> = facts
         .pieces
@@ -171,12 +173,17 @@ pub fn judge(
                         .then_some((Scope::Impls, text.clone()));
                     Some((scope, text)).into_iter().chain(extra)
                 })
+                // What the piece refuses in its own text can run anything, as `unsafe` can: the piece is `forbidden` by it.
+                .chain(piece.refusals.first().map(|one| {
+                    let text = format!("{}: {}", one.kind.key(), one.name);
+                    (Scope::Anything, text)
+                }))
                 .collect();
             Node {
                 path: &piece.path,
                 package: &piece.package,
                 is_code: is_code(piece),
-                key: Some(key.clone()),
+                key: key.clone(),
                 gaps,
                 steps: steps
                     .iter()
@@ -291,6 +298,7 @@ mod tests {
             is_test: false,
             closure: None,
             can_panic: false,
+            refusals: Vec::new(),
             runs: Answer::new(
                 steps
                     .split(' ')
@@ -315,6 +323,7 @@ mod tests {
             is_test: false,
             closure: closure.map(|number| Number::exact(&[], number)),
             can_panic: false,
+            refusals: Vec::new(),
             runs: Answer::new(Vec::new(), Vec::new()),
         }));
         Facts {

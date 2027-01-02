@@ -647,6 +647,12 @@ use std::env; fn start() { door() }
 fn door() { println!("DOOR"); let _ = env::set_current_dir("/"); }
 fn main() { start() }
 
+== reads_only
+--- src/main.rs
+use std::fs; fn start() { door() }
+fn door() { println!("DOOR"); let _ = fs::read_to_string("Cargo.toml"); }
+fn main() { start() }
+
 == changes_the_environment
 --- src/main.rs
 use std::env as e; fn start() { let set = door; set() }
@@ -682,7 +688,7 @@ full = []
 --- tokio/src/lib.rs
 pub mod signal { mod ctrl { pub fn ctrl_c() {} } pub use ctrl::*; }
 #[cfg(feature = "full")] pub mod process { pub struct Command; }
-#[cfg(feature = "full")] pub mod fs { pub fn write() {} pub fn copy() {} pub fn rename() {} pub fn hard_link() {} pub fn symlink() {} pub fn create_dir() {} pub fn create_dir_all() {} pub fn remove_file() {} pub fn remove_dir() {} pub fn remove_dir_all() {} pub fn set_permissions() {} pub struct File; impl File { pub fn create() {} pub fn create_new() {} pub fn options() {} } pub struct OpenOptions; pub struct DirBuilder; }
+#[cfg(feature = "full")] pub mod fs { pub fn write() {} pub fn copy() {} pub fn rename() {} pub fn hard_link() {} pub fn symlink() {} pub fn create_dir() {} pub fn create_dir_all() {} pub fn remove_file() {} pub fn remove_dir() {} pub fn remove_dir_all() {} pub fn set_permissions() {} pub struct File; impl File { pub fn create() {} pub fn create_new() {} pub fn options() {} pub fn set_len() {} pub fn set_permissions() {} } pub struct OpenOptions; pub struct DirBuilder; }
 #[cfg(feature = "full")] pub mod task { pub fn spawn() {} pub fn spawn_local() {} pub fn spawn_blocking() {} pub fn block_in_place() {} pub struct JoinSet; pub struct LocalSet; }
 #[cfg(feature = "full")] pub use task::spawn;
 #[cfg(feature = "full")] pub mod runtime { pub struct Runtime; }

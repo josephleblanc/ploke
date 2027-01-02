@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::ops::Range;
 
-use super::facts::Reason;
+use super::facts::{Reason, Unsafe};
 
 pub const NUMBERS: [&str; 17] = [
     "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize", "f32",
@@ -18,6 +18,8 @@ pub enum Seen {
         is_call: bool,
     },
     Gap(Reason, String),
+    /// `unsafe` as the tree has it, or an attribute that is refused. It is no gap: outside of protected code the piece is `forbidden`.
+    Refused(Unsafe, String),
     /// `f()` for a closure of the same owner, by its number.
     Closure {
         name: String,

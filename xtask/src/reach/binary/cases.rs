@@ -16,7 +16,7 @@ use crate::XtaskError;
 use crate::compare_rustc::reach::write_case;
 use crate::compare_rustc::{failed, pinned_cargo};
 use crate::reach::lists::{Forbidden, is_below};
-use crate::reach::programs::{FILES, truth};
+use crate::reach::programs::{FILES, WHOLE, truth};
 
 /// Each builds a program.
 const WORKERS: usize = 4;
@@ -52,6 +52,10 @@ pub fn run(forbidden: &Forbidden, cut: &Cuts) -> Result<(), XtaskError> {
     let doors = Doors::ask(root, forbidden, false)?;
     let mut cases = Vec::new();
     for (file, ran, _) in FILES {
+        // A refusal of `unsafe` is no function in machine code. `--programs` judges those programs whole.
+        if file == WHOLE {
+            continue;
+        }
         let truth = truth(&root.join(ran))?;
         let text = std::fs::read_to_string(root.join(file)).map_err(|e| failed(file, e))?;
         for case in text.split("\n== ").skip(1) {

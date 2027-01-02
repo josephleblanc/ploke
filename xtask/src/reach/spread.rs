@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, VecDeque};
 
 use ploke_core::Answer;
 
-use super::facts::{Facts, Gap, PieceId, Reason, Step, Target};
+use super::facts::{Facts, Gap, PieceId, Reason, Step, Target, Unsafe};
 use super::lists::{Forbidden, Guard};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -47,6 +47,8 @@ pub struct Reach {
     pub crossed: bool,
     /// Then the panic hook runs, which a program has once. So it changes no verdict, and is said beside it.
     pub can_panic: bool,
+    /// What is refused in editable code, itself or by a certain step: [`Unsafe::bit`]. Outside of protected code that is `forbidden`.
+    pub refused: u32,
 }
 
 pub struct Spread {
@@ -66,6 +68,7 @@ struct Side {
     groups: usize,
     kinds: Vec<u32>,
     reasons: Vec<u32>,
+    refused: Vec<u32>,
     /// Whether a group has a certain way to protected code that is no entry point, or is one. Only from outside: protected
     /// code may run protected code.
     crossed: Vec<bool>,
@@ -91,11 +94,16 @@ enum Next {
     Door(String, usize),
     /// Protected code that is no entry point: the way ends with that piece itself.
     Guarded(u32, usize),
+    /// A piece that is refused in its own text, and for what. It ends the way as a door does.
+    Refused(u32, Unsafe),
 }
 
 struct Own {
     kinds: Vec<u32>,
     reasons: Vec<u32>,
+    /// What each piece refuses in its own text, [`Unsafe::bit`] of each, and the first of it.
+    refused: Vec<u32>,
+    first_refusal: Vec<Option<Unsafe>>,
     panics: Vec<bool>,
     /// The forbidden function that it names, with the line, and whether it is certain that this one is meant.
     doors: Vec<Option<(String, usize, bool)>>,
@@ -113,6 +121,21 @@ pub fn spread(facts: &Facts, forbidden: &Forbidden, guard: &Guard) -> Spread {
     let mut own = Own {
         kinds: vec![0; count],
         reasons: vec![0; count],
+        refused: facts
+            .pieces
+            .iter()
+            .map(|piece| {
+                piece
+                    .refusals
+                    .iter()
+                    .fold(0, |bits, one| bits | one.kind.bit())
+            })
+            .collect(),
+        first_refusal: facts
+            .pieces
+            .iter()
+            .map(|piece| piece.refusals.first().map(|one| one.kind))
+            .collect(),
         panics: vec![false; count],
         doors: vec![None; count],
     };
@@ -215,6 +238,7 @@ pub fn spread(facts: &Facts, forbidden: &Forbidden, guard: &Guard) -> Spread {
                 reasons,
                 crossed: side.crossed[group],
                 can_panic: side.panics[group],
+                refused: side.refused[group],
             }
         })
         .collect();
@@ -245,6 +269,7 @@ impl Side {
         let mut side = Self {
             kinds: vec![0; groups],
             reasons: vec![0; groups],
+            refused: vec![0; groups],
             crossed: vec![false; groups],
             panics: vec![false; groups],
             next: vec![None; steps.len()],
@@ -259,13 +284,16 @@ impl Side {
         let order = side.callees_first();
         for number in &order {
             let group = side.group_of[*number] as usize;
-            let (mut kinds, mut crossed) = (own.kinds[*number], false);
+            let (mut kinds, mut crossed, mut refused) =
+                (own.kinds[*number], false, own.refused[*number]);
             for step in &side.steps[*number] {
                 let to = side.group_of[step.to as usize] as usize;
                 kinds |= side.kinds[to];
+                refused |= side.refused[to];
                 crossed |= side.crossed[to];
             }
             side.kinds[group] |= kinds;
+            side.refused[group] |= refused;
             side.crossed[group] |= crossed;
         }
         // After that: of a group, all has to be known before one of its steps is judged.
@@ -292,9 +320,10 @@ impl Side {
         side
     }
 
-    /// Whether it is only one of several that it can be, and leads to a forbidden function.
+    /// Whether it is only one of several that it can be, and leads to a forbidden function or to refused code.
     fn may_reach(&self, step: &Way) -> bool {
-        !step.is_sure && self.kinds[self.group_of[step.to as usize] as usize] != 0
+        let to = self.group_of[step.to as usize] as usize;
+        !step.is_sure && (self.kinds[to] != 0 || self.refused[to] != 0)
     }
 
     /// Whether it is only one of several that it can be, and leads to protected code that is no entry point.
@@ -323,6 +352,14 @@ impl Side {
                 && (*is_sure || !only_sure)
             {
                 *next = Some(Next::Door(path.clone(), *line));
+            }
+        }
+        // What a piece refuses in its own text is the end of a way, as a door is. Each caller with a certain step to it is refused too.
+        for (number, next) in self.next.iter_mut().enumerate() {
+            if next.is_none()
+                && let Some(first) = own.first_refusal[number]
+            {
+                *next = Some(Next::Refused(number as u32, first));
             }
         }
         if let Some(guarded) = guarded {
@@ -515,6 +552,22 @@ impl Spread {
                     way.push(path.clone());
                     break;
                 }
+                Next::Refused(to, kind) => {
+                    let end = &facts.pieces[*to as usize];
+                    let line = |piece: &super::facts::Piece| {
+                        piece
+                            .refusals
+                            .iter()
+                            .find(|one| one.kind == *kind)
+                            .map_or(piece.line, |one| one.line)
+                    };
+                    way.push(format!("{} ({}:{})", piece.path, piece.file, line(piece)));
+                    if *to as usize != now {
+                        way.push(format!("{} ({}:{})", end.path, end.file, line(end)));
+                    }
+                    way.push(kind.text().to_string());
+                    break;
+                }
                 Next::Guarded(to, line) => {
                     way.push(format!("{} ({}:{line})", piece.path, piece.file));
                     let end = &facts.pieces[*to as usize];
@@ -576,6 +629,7 @@ mod tests {
                 is_test: false,
                 closure: None,
                 can_panic: name(line) == "f",
+                refusals: Vec::new(),
                 runs: Answer::new(steps, gaps),
             }
         });

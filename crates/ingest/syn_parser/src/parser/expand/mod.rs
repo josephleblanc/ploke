@@ -73,6 +73,7 @@ use beside::Beside;
 use bodies::Here;
 pub(crate) use bodies::OpenBody;
 pub use features::BuildFeatures;
+pub use names::is_standard;
 use names::{Answer, BuiltIn, Elsewhere, Meant, Module, Named, Question};
 pub(crate) use names::{Home, NameKind, Names, Procedural};
 pub(crate) use names_only::{keep_names, keep_names_syn1};

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use ploke_core::Answer;
 use syn_parser::parser::bodies::BodyPlace;
 use syn_parser::parser::code::{
-    Code, Expanded, Expr, ExprId, MathOp, NotExpanded, OperatorKind, PathId, PathStart,
+    Brings, Code, Expanded, Expr, ExprId, MathOp, NotExpanded, OperatorKind, PathId, PathStart,
 };
 use syn_parser::parser::nodes::AnyNodeId;
 use syn_parser::resolve::impls::{CodeOf, Declared, Doubt, Method, Runs, Ty};
@@ -16,9 +16,10 @@ use syn_parser::resolve::type_resolution_v2::bodies::BodyReport;
 use syn_parser::resolve::type_resolution_v2::bodies::sites::{Around as Inside, SiteKind, Sites};
 
 use super::builds::can_have;
-use super::facts::Reason;
+use super::facts::{Reason, Unsafe};
 use super::source::{Closure, Found, Seen, Written};
 use super::stored::Id;
+use super::unsafety::{self, Decided, Outside};
 
 /// What a gap says after the name of a macro call that is [`NotExpanded::BehindUse`].
 pub(super) const BEHIND_USE: &str =
@@ -30,6 +31,7 @@ pub struct Tree {
     pub(super) sites: Sites,
     /// The names of the uses of the sites, by path.
     written: HashMap<PathId, String>,
+    taken: BTreeSet<String>,
     /// For each call of a closure of the same code the number of its expression, by the place of `f` in `f()`.
     called: HashMap<BodyPlace, usize>,
     /// By the place of the call, as the graph has it.
@@ -126,13 +128,29 @@ impl Tree {
             *open.entry(key(place)).or_default() += 1;
         }
         handed.retain(|place, _| open[place] == 0);
+        // What an import in this code brings, `use crate::mine as std;` too: the name can be one of a package then.
+        let taken = code
+            .blocks
+            .iter()
+            .flat_map(|(_, block)| block.imports.iter())
+            .filter_map(|import| match import.brings {
+                Brings::Name(name) => Some(code.text(name).to_string()),
+                Brings::Nameless | Brings::All => None,
+            })
+            .collect();
         Ok(Self {
             handed,
             written: names.collect(),
             called: called.collect(),
+            taken,
             code,
             sites,
         })
+    }
+
+    /// The names that an import inside this code brings ([`unsafety::is_outside`]).
+    fn takes(&self, name: &str) -> bool {
+        self.taken.contains(name)
     }
 
     /// Nothing is known if it is `None`.
@@ -153,12 +171,30 @@ impl Tree {
             _ => names,
         }
     }
+
+    /// The macros whose call stands exactly at `place`, as they are written: what they made is there. A written `unsafe` block
+    /// inside the arguments of a macro has a place of its own, inside the call, so it is not one of these. Several can share a
+    /// place when the body of one macro calls another.
+    fn calls_at(&self, place: BodyPlace) -> impl Iterator<Item = String> + '_ {
+        self.code
+            .macro_calls
+            .iter()
+            .filter(move |one| self.code.place_of(one.0) == place)
+            .map(|one| self.name_of(self.code[one.0].path))
+    }
 }
 
 struct Reader<'a> {
     tree: &'a Tree,
     /// Those that some package can have.
     features: &'a HashSet<String>,
+    /// The text of the piece, as its places are.
+    text: &'a str,
+    /// The code is what a derive of the standard library made: its `unsafe` is trusted.
+    is_derived: bool,
+    /// The names that mean a package that is not ours. A macro that is written with one of them in front made code that is
+    /// outside ([`unsafety::is_outside`]).
+    outside: &'a Outside,
     written: Written,
 }
 
@@ -166,12 +202,23 @@ fn bytes(place: BodyPlace) -> Range<usize> {
     place.start as usize..place.end as usize
 }
 
-/// `is_unsafe`: whether it is an `unsafe fn`.
-pub fn read(tree: &Tree, is_unsafe: bool, features: &HashSet<String>) -> Written {
+/// `is_unsafe`: whether it is an `unsafe fn`. `is_derived`: the code is what a derive of the standard library made, whose `unsafe`
+/// is trusted as that of `std`. `text`: the text of the piece as it was read, for what stands in an attribute.
+pub fn read(
+    tree: &Tree,
+    is_unsafe: bool,
+    is_derived: bool,
+    features: &HashSet<String>,
+    text: &str,
+    outside: &Outside,
+) -> Written {
     let code = &*tree.code;
     let mut reader = Reader {
         tree,
         features,
+        text,
+        is_derived,
+        outside,
         written: Written::default(),
     };
     let closures = tree.sites.closures.iter().map(|id| Closure {
@@ -188,7 +235,7 @@ pub fn read(tree: &Tree, is_unsafe: bool, features: &HashSet<String>) -> Written
     }
     if is_unsafe {
         let start = BodyPlace { start: 0, end: 0 };
-        reader.gap(Reason::Unsafe, "unsafe fn", start, Inside::default());
+        reader.refuse(Unsafe::Fn, "unsafe fn", start, Inside::default());
     }
     reader.sites();
     reader.written
@@ -213,6 +260,44 @@ impl Reader<'_> {
 
     fn gap(&mut self, reason: Reason, name: impl Into<String>, place: BodyPlace, inside: Inside) {
         self.push(Seen::Gap(reason, name.into()), place, inside);
+    }
+
+    fn refuse(&mut self, kind: Unsafe, name: impl Into<String>, place: BodyPlace, inside: Inside) {
+        if !self.is_derived {
+            self.push(Seen::Refused(kind, name.into()), place, inside);
+        }
+    }
+
+    /// An `unsafe` block as the tree has it. It is refused unless macros of other packages alone made it: rustc's lint does not
+    /// report what the body of such a macro wrote ([`unsafety::is_outside`]), and here that is a block whose place is that of the
+    /// calls. Of several calls at that place, each has to be of another package ([`unsafety::all_outside`]): the ones written
+    /// there, and the ones that their bodies wrote there (`tokio::select!` writes `::tokio::count!` and a bare `panic!`).
+    fn unsafe_block(&mut self, place: BodyPlace, inside: Inside) {
+        let trusted = unsafety::all_outside(self.tree.calls_at(place), self.outside, |name| {
+            self.tree.takes(name)
+        });
+        if !trusted {
+            self.refuse(Unsafe::Block, "unsafe block", place, inside);
+        }
+    }
+
+    /// What an attribute in the code refuses, by its name as the tree has it and, for a `cfg_attr`, by what it adds, which stands in
+    /// the text of the piece.
+    fn refused_attribute(&self, number: usize) -> Vec<(Unsafe, String)> {
+        let attribute = &self.tree.code.attributes[number];
+        let path = &attribute.path[..];
+        if path == "cfg_attr" {
+            let place = attribute.place;
+            let text = self
+                .text
+                .get(place.start as usize..place.end as usize)
+                .unwrap_or_default();
+            return unsafety::attribute(text);
+        }
+        match unsafety::decide(path) {
+            Some(Decided::Refused(kind)) => vec![(kind, format!("#[{path}]"))],
+            _ => Vec::new(),
+        }
     }
 
     fn sites(&mut self) {
@@ -269,9 +354,12 @@ impl Reader<'_> {
                         }
                         _ => gap(Reason::CodeMacro, &name),
                     }
+                    if unsafety::is_asm(&name) {
+                        self.refuse(Unsafe::Asm, format!("{name}!"), place, inside);
+                    }
                 }
                 SiteKind::Derive(path) => gap(Reason::CodeMacro, &tree.name_of(path)),
-                SiteKind::Unsafe => gap(Reason::Unsafe, "unsafe"),
+                SiteKind::Unsafe => self.unsafe_block(place, inside),
                 SiteKind::GlobImport(block, number) => {
                     let import = &code[block].imports[number];
                     let names = import.path.iter().map(|name| code.text(*name));
@@ -289,6 +377,9 @@ impl Reader<'_> {
                     let first = path.split("::").next().unwrap_or_default();
                     if attribute.is_open || !HARMLESS.contains(&first) && first != "clippy" {
                         gap(Reason::AttributeMacro, path);
+                    }
+                    for (kind, name) in self.refused_attribute(number) {
+                        self.refuse(kind, name, place, inside);
                     }
                 }
                 SiteKind::LeftOut(number) => {

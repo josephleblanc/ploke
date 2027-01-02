@@ -79,6 +79,11 @@ impl<'l> Ends<'l> {
         path_of: impl Fn(Id) -> String,
     ) -> Result<Self, XtaskError> {
         let mut ends = Self::default();
+        // A line about `std` that names nothing is an error, as any other.
+        let lost = super::std_named::missing(lines)?;
+        if !lost.is_empty() {
+            return Err(XtaskError::new(lost.join("\n")));
+        }
         let read: HashSet<_> = owners.iter().map(|(_, path)| package_of(path)).collect();
         let used = Rows(db).of("?[name] := *dependency{ name @ 'NOW' }")?;
         let used: BTreeSet<_> = used.iter().map(|row| text(&row[0])).collect();

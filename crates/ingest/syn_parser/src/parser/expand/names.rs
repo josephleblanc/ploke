@@ -75,7 +75,7 @@ const EXPRESSIONS: [&str; 41] = [
 ];
 
 /// Whether the standard library has a macro of this name.
-pub(super) fn is_standard(name: &str) -> bool {
+pub fn is_standard(name: &str) -> bool {
     STANDARD.contains(&name) || EXPRESSIONS.contains(&name)
 }
 

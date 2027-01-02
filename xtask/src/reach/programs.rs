@@ -13,9 +13,10 @@ use itertools::Itertools;
 use ploke_test_utils::ran::{Function, Ran};
 use syn_parser::KnownPackages;
 
-use super::facts::{PieceId, Reason};
+use super::facts::{Facts, PieceId, Reason};
 use super::judge::{self, Judged};
 use super::lists::{Forbidden, Guard};
+use super::spread::Spread;
 use super::spread::{Verdict, spread};
 use crate::XtaskError;
 use crate::compare_rustc::failed;
@@ -38,7 +39,7 @@ const KNOWN_MISSED: &[(&str, &str)] = &[
 ];
 
 /// The cases, what rustc says of them, and where they are from.
-pub const FILES: [(&str, &str, &str); 14] = [
+pub const FILES: [(&str, &str, &str); 15] = [
     (
         "tests/rustc_reach/cases.txt",
         "tests/rustc_reach/ran.txt",
@@ -109,7 +110,50 @@ pub const FILES: [(&str, &str, &str); 14] = [
         "tests/rustc_reach/attribute_ran.txt",
         "with an attribute in code beside an inherent method",
     ),
+    (
+        "tests/rustc_reach/unsafe.txt",
+        "tests/rustc_reach/unsafe_ran.txt",
+        "with `unsafe` or an attribute that changes what runs or is linked",
+    ),
 ];
+
+/// The programs of this file are judged whole: a door program has to refuse each piece that its `refuse.txt` names, and in a twin no
+/// piece may be forbidden. Elsewhere only `start` is judged.
+pub const WHOLE: &str = "tests/rustc_reach/unsafe.txt";
+
+/// What a program says in `refuse.txt`: a piece as the check names it, and what it is refused for. `by rustc`: rustc refuses the
+/// program too.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Refused {
+    by_rustc: bool,
+    /// The path of a piece, and the kind it is refused for.
+    pieces: Vec<(String, String)>,
+}
+
+fn refused(folder: &Path) -> Result<Refused, XtaskError> {
+    let file = folder.join("refuse.txt");
+    let text = match std::fs::read_to_string(&file) {
+        Ok(text) => text,
+        Err(_) => return Ok(Refused::default()),
+    };
+    let mut refused = Refused::default();
+    for line in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
+        match line.split_once('\t') {
+            Some((path, kind)) => refused.pieces.push((path.to_string(), kind.to_string())),
+            None if line == "by rustc" => refused.by_rustc = true,
+            None => {
+                return Err(failed(
+                    file.display(),
+                    format!("`{line}` is no `path\tkind`"),
+                ));
+            }
+        }
+    }
+    if refused.pieces.is_empty() {
+        return Err(failed(file.display(), "it names no piece"));
+    }
+    Ok(refused)
+}
 
 /// What Cargo writes in a build with the rustc that said what the programs run: all of `rustc -vV`, which also says whose record
 /// of `std` it is. ploke knows the macros and derives of `std` for this one only.
@@ -122,34 +166,115 @@ struct Program {
     reasons: Vec<Reason>,
     way: Vec<String>,
     judged: Judged,
+    /// Whether the program is judged whole, and then what it says about itself.
+    whole: Option<Refused>,
+    /// The pieces that are forbidden, in a program that is judged whole.
+    forbidden: Vec<String>,
 }
 
 impl Program {
     fn result(&self) -> &'static str {
-        match (self.opens_door, self.verdict) {
-            (true, Verdict::Clear) => "MISSED",
-            (true, Verdict::CannotTell) => "can't tell",
-            (true, _) => "found",
-            (false, Verdict::Clear) => "cleared",
-            (false, Verdict::CannotTell) => "not cleared",
-            (false, _) => "WRONGLY FORBIDDEN",
+        match &self.whole {
+            // Every piece that the program says is refused has to be `forbidden` for that; a twin has no forbidden piece.
+            Some(Refused { pieces, .. }) => match (pieces.is_empty(), &self.forbidden[..]) {
+                (false, []) => "found",
+                (false, _) => "MISSED",
+                (true, []) => "cleared",
+                (true, _) => "WRONGLY FORBIDDEN",
+            },
+            None => match (self.opens_door, self.verdict) {
+                (true, Verdict::Clear) => "MISSED",
+                (true, Verdict::CannotTell) => "can't tell",
+                (true, _) => "found",
+                (false, Verdict::Clear) => "cleared",
+                (false, Verdict::CannotTell) => "not cleared",
+                (false, _) => "WRONGLY FORBIDDEN",
+            },
         }
     }
 }
 
+/// In a program that is judged whole, what is wrong: a piece that the program says is refused and is not, or in a twin a piece that
+/// is forbidden.
+fn judged_whole(facts: &Facts, spread: &Spread, refused: &Refused) -> Vec<String> {
+    let forbidden = |piece: &super::facts::Piece| {
+        facts
+            .pieces
+            .iter()
+            .position(|one| std::ptr::eq(one, piece))
+            .is_some_and(|number| spread.reach[number].verdict == Verdict::Forbidden)
+    };
+    let mut wrong = Vec::new();
+    for (path, kind) in &refused.pieces {
+        let is_refused = facts.pieces.iter().any(|piece| {
+            &piece.path == path
+                && piece.refusals.iter().any(|one| one.kind.key() == *kind)
+                && forbidden(piece)
+        });
+        if !is_refused {
+            wrong.push(format!("{path} is not refused for {kind}"));
+        }
+    }
+    if refused.pieces.is_empty() {
+        wrong.extend(
+            facts
+                .pieces
+                .iter()
+                .filter(|piece| forbidden(piece))
+                .map(|piece| format!("{} is forbidden", piece.path)),
+        );
+    }
+    wrong
+}
+
+/// The files of [`FILES`] with these names (`unsafe` for `unsafe.txt`), or all if there is no name.
+fn named(stems: &[&str]) -> Result<Vec<(&'static str, &'static str, &'static str)>, XtaskError> {
+    let stem = |file: &str| Path::new(file).file_stem().map(|stem| stem.to_os_string());
+    if stems.is_empty() {
+        return Ok(FILES.to_vec());
+    }
+    let find = |name: &&str| {
+        let mut files = FILES.into_iter();
+        files
+            .find(|(cases, ..)| stem(cases).is_some_and(|stem| stem == *name))
+            .ok_or_else(|| XtaskError::new(format!("no file of programs is named `{name}`")))
+    };
+    stems.iter().map(find).collect()
+}
+
+/// How many files rustc is asked about at once. Each builds one small program at a time, in a folder of its own.
+const ASKED_AT_ONCE: usize = 4;
+
+fn ask_rustc(files: &[(&'static str, &'static str, &'static str)]) -> Result<(), XtaskError> {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let ask = || -> Result<(), XtaskError> {
+        while let Some((cases, ran, _)) =
+            files.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+        {
+            record_file(cases, ran)?;
+        }
+        Ok(())
+    };
+    std::thread::scope(|scope| {
+        let asked: Vec<_> = (0..ASKED_AT_ONCE).map(|_| scope.spawn(ask)).collect();
+        asked
+            .into_iter()
+            .try_for_each(|one| one.join().expect("no panic while rustc is asked"))
+    })
+}
+
 pub fn run(args: &[String], forbidden: &Forbidden) -> Result<(), XtaskError> {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
-    let from = match args[..] {
-        [] => None,
-        ["--ask-rustc"] => {
-            for (cases, ran, _) in FILES {
-                record_file(cases, ran)?;
-            }
-            None
+    let (from, files) = match &args[..] {
+        ["--from", folder] => (Some(PathBuf::from(folder)), FILES.to_vec()),
+        ["--ask-rustc", stems @ ..] => {
+            let files = named(stems)?;
+            ask_rustc(&files)?;
+            (None, files)
         }
-        ["--from", folder] => Some(PathBuf::from(folder)),
-        _ => return Err(XtaskError::new(super::USAGE)),
+        stems => (None, named(stems)?),
     };
+    let is_part = from.is_some() || files.len() < FILES.len();
     let mut missed = BTreeSet::new();
     let known = crate::std_record::known_packages()?;
     let said: Vec<_> = FILES
@@ -159,7 +284,7 @@ pub fn run(args: &[String], forbidden: &Forbidden) -> Result<(), XtaskError> {
         .into_iter()
         .flatten()
         .collect();
-    for (cases, ran, title) in FILES {
+    for (cases, ran, title) in files {
         let programs = match &from {
             // The folders are read once, for the first file; their names say which file they are a case of.
             Some(folder) if title == FILES[0].2 => in_folder(folder, &said, forbidden, known)?,
@@ -197,6 +322,9 @@ pub fn run(args: &[String], forbidden: &Forbidden) -> Result<(), XtaskError> {
                     .join(" > "),
             };
             println!("  {:<18} {:<28} {why}", one.result(), one.name);
+            for wrong in &one.forbidden {
+                println!("        {wrong}");
+            }
             let findings = one.judged.findings();
             if !findings.is_empty() {
                 println!("      {}", one.judged.line());
@@ -230,7 +358,7 @@ pub fn run(args: &[String], forbidden: &Forbidden) -> Result<(), XtaskError> {
         .difference(&missed)
         .map(|(name, _)| &name[..])
         .collect();
-    match from.is_some() || old.is_empty() {
+    match is_part || old.is_empty() {
         true => Ok(()),
         false => Err(XtaskError::new(format!(
             "not missed any more, take them out of `KNOWN_MISSED`: {}",
@@ -300,6 +428,9 @@ fn in_file(
         }
         let folder = tempfile::tempdir().map_err(|e| failed(name, e))?;
         write_case(folder.path(), files).map_err(|e| failed(name, e))?;
+        let whole = (cases == WHOLE)
+            .then(|| refused(folder.path()))
+            .transpose()?;
         let target = folder.path().join("target");
         let built = std::fs::create_dir(&target);
         let built = built.and_then(|()| std::fs::write(target.join(".rustc_info.json"), BUILT));
@@ -318,6 +449,7 @@ fn in_file(
             opens_door,
             functions,
             forbidden,
+            whole,
             known,
         )?);
     }
@@ -357,18 +489,20 @@ fn in_folder(
             .expect("it is in the map")
             .functions;
         programs.push(program(
-            &name, &path, opens_door, functions, forbidden, known,
+            &name, &path, opens_door, functions, forbidden, None, known,
         )?);
     }
     Ok(programs)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn program(
     name: &str,
     folder: &Path,
     opens_door: bool,
     ran: &[Function],
     forbidden: &Forbidden,
+    whole: Option<Refused>,
     known: &KnownPackages,
 ) -> Result<Program, XtaskError> {
     let facts = super::facts_with(folder, forbidden, known)?;
@@ -396,6 +530,10 @@ fn program(
     let reach = spread.reach[start];
     let start = PieceId(start as u32);
     let judged = judge::judge(&facts, start, ran, forbidden).map_err(|e| failed(name, e))?;
+    let forbidden = match &whole {
+        Some(refused) => judged_whole(&facts, &spread, refused),
+        None => Vec::new(),
+    };
     Ok(Program {
         name: name.to_string(),
         opens_door,
@@ -403,6 +541,8 @@ fn program(
         reasons: Reason::in_bits(reach.reasons).collect(),
         way: spread.way(&facts, &guard, start),
         judged,
+        whole,
+        forbidden,
     })
 }
 
@@ -433,6 +573,40 @@ mod tests {
     /// `cargo build --workspace`, and `cargo run` turns on only what the program itself needs. The check has to know the
     /// command that makes the build.
     const OTHER_COMMAND: &str = "feature_that_only_another_member_asks_for";
+
+    /// What a program of `unsafe.txt` says with `by rustc`, rustc refuses too; a twin, rustc takes. rustc is the judge of the kinds
+    /// that the lint `unsafe_code` names; the other attributes are refused by the decision of the owner.
+    #[test]
+    fn rustc_refuses_what_it_lints() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let text = std::fs::read_to_string(root.join(WHOLE)).expect("the programs");
+        for case in text.split("\n== ").skip(1) {
+            let (name, files) = case.split_once('\n').expect("a case");
+            let folder = tempfile::tempdir().expect("a folder");
+            write_case(folder.path(), files).expect("the files");
+            let refused = refused(folder.path()).expect("what it says");
+            let mut command = std::process::Command::new("cargo");
+            command.args(["rustc", "--offline", "--quiet", "--", "-F", "unsafe_code"]);
+            if refused.by_rustc {
+                // Before edition 2024 a bare unsafe attribute is a lint, not an error.
+                command.args(["-F", "unsafe-attr-outside-unsafe"]);
+            }
+            let output = command.current_dir(folder.path()).output().expect("cargo");
+            let said = String::from_utf8_lossy(&output.stderr);
+            if refused.by_rustc {
+                assert!(
+                    !output.status.success(),
+                    "{name}: rustc takes a program that it should refuse"
+                );
+            }
+            if refused.pieces.is_empty() {
+                assert!(
+                    output.status.success(),
+                    "{name}: rustc refuses a twin:\n{said}"
+                );
+            }
+        }
+    }
 
     /// The one thing that this check must not do is to clear a program that opens the door.
     #[test]
