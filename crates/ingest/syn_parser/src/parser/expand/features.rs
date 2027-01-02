@@ -79,6 +79,8 @@ pub(super) struct Build {
     /// With features of their own for each part, see [`Resolver`].
     has_parts: bool,
     macros: HashSet<Arc<Path>>,
+    /// What each package asks for by itself, in any part.
+    needs: HashMap<Arc<Path>, BTreeSet<Arc<Path>>>,
     /// The names of the libraries in the text of others.
     libraries: HashMap<Arc<Path>, String>,
     /// The manifests that somebody can change.
@@ -474,6 +476,20 @@ impl Build {
         all.into_values().collect()
     }
 
+    /// The package and all that it needs, in any part.
+    pub(super) fn with_needs<'a>(&'a self, folder: &'a Path) -> HashSet<&'a Path> {
+        let mut found = HashSet::from([folder]);
+        let mut open = vec![folder];
+        while let Some(folder) = open.pop() {
+            for needed in self.needs.get(folder).into_iter().flatten() {
+                if found.insert(&**needed) {
+                    open.push(&**needed);
+                }
+            }
+        }
+        found
+    }
+
     /// See the field. Each name once, with whether the program asks for it and not only a test.
     pub(super) fn lacking(&self) -> BTreeMap<&str, bool> {
         let mut all = BTreeMap::new();
@@ -697,7 +713,13 @@ impl Resolution<'_> {
         let outside = outside.filter(|((folder, _), _)| !self.selection.has(folder));
         let mut outside: Vec<_> = outside.map(|one| format!("{one:?}")).collect();
         outside.sort_unstable();
+        let mut needs: HashMap<_, BTreeSet<_>> = HashMap::new();
+        for ((folder, _), all) in self.needs {
+            let all = all.into_iter().map(|(needed, _)| needed);
+            needs.entry(folder).or_default().extend(all);
+        }
         Build {
+            needs,
             outside: outside.join("\n"),
             has_all: self.has_all,
             lacking: self.lacking,

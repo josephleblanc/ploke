@@ -5,7 +5,7 @@
 //! ([`ActiveCfg::is_never`]). Macros are not expanded: what they are given and what they are made of is text like any other. A file
 //! that no `mod` or `include!` leads to is not read, and if one of those could not be followed, that is said.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use proc_macro2::{Delimiter, Group};
@@ -18,7 +18,7 @@ use walkdir::WalkDir;
 
 use super::features::BuiltWith;
 use super::include;
-use super::names::is_standard;
+use super::leads::{Leads, Of, To, texts_in};
 use super::packages::Packages;
 use crate::discovery::build_script::Given;
 use crate::discovery::{BuildScript, CrateContext, DependencyMap as _, TargetKind, context_with};
@@ -41,7 +41,8 @@ pub struct BuiltPackage {
     pub makes_code: bool,
     pub files: Vec<BuiltFile>,
     /// Files with one of the words that can be part of it, and nobody knows whether: what the build script wrote and no
-    /// `include!` here names, and the others of the package if there is an [`Unfollowed::InPackage`].
+    /// `include!` here names, and the others of the package if there is an [`Unfollowed::InPackage`] or a macro that leads to a
+    /// file ([`Leads`]).
     pub beside: Vec<BuiltFile>,
     pub unfollowed: Vec<Unfollowed>,
 }
@@ -72,6 +73,8 @@ pub enum Unfollowed {
 /// What is asked for of one package.
 struct Job<'a> {
     built: BuiltWith<'a>,
+    /// What the macros lead to that others let this package call.
+    leads: Leads,
     is_member: bool,
     for_tests: bool,
 }
@@ -82,8 +85,33 @@ pub(super) fn all<R: Send>(
     of: impl Fn(&BuiltPackage) -> R + Send + Sync,
 ) -> Result<Vec<R>, SynParserError> {
     let build = packages.build();
+    let all: Vec<_> = build.all();
+    let of_macros: HashSet<&Path> = build
+        .macro_folders()
+        .flat_map(|folder| build.with_needs(folder))
+        .collect();
+    let folders: BTreeSet<&Path> = all.iter().map(|built| built.folder).collect();
+    let folders = folders.into_iter().collect();
+    let leading = in_parallel(folders, |folder| {
+        let of = match of_macros.contains(folder) {
+            true => Of::Code,
+            false => Of::Others,
+        };
+        let mut files = files_of(folder);
+        files.retain(|path| !is_apart(folder, path));
+        (folder, leads_of(&files, of))
+    })?;
+    let leading: Vec<_> = leading
+        .into_iter()
+        .filter(|(_, leads)| *leads != Leads::default())
+        .collect();
     let mut jobs = Vec::new();
-    for built in build.all() {
+    for built in all {
+        let needs = build.with_needs(built.folder);
+        let leading = leading
+            .iter()
+            .filter(|(folder, _)| *folder != built.folder && needs.contains(folder));
+        let leads = leading.fold(Leads::default(), |all, (_, leads)| all.with(*leads));
         let is_member = build.selection.has(built.folder);
         // Others get a package without its tests.
         let parts = match is_member {
@@ -95,6 +123,7 @@ pub(super) fn all<R: Send>(
         };
         jobs.extend(parts.into_iter().flatten().map(|for_tests| Job {
             built,
+            leads,
             is_member,
             for_tests,
         }));
@@ -167,14 +196,14 @@ impl Job<'_> {
         let has_word = |text: &str| words.iter().any(|word| text.contains(word));
         let all = files_of(folder);
         let (mut with_word, mut leads_away, mut has_own_cfg_if) = (Vec::new(), false, false);
-        for path in all.clone() {
-            match std::fs::read(&path) {
+        for path in &all {
+            match std::fs::read(path) {
                 Ok(text) => {
                     let text = String::from_utf8_lossy(&text);
                     leads_away |= can_lead_away(&text);
                     has_own_cfg_if |= text.contains("macro_rules! cfg_if");
                     if has_word(&text) {
-                        with_word.push(path);
+                        with_word.push(path.clone());
                     }
                 }
                 Err(error) => {
@@ -185,7 +214,10 @@ impl Job<'_> {
         }
         let script = context.build_script.as_ref();
         let written = match script {
-            Some(BuildScript::Ran(run)) => files_of(&run.out_dir),
+            Some(BuildScript::Ran(run)) => {
+                let found = files_of(&run.out_dir).into_iter();
+                found.chain(others_of(&run.out_dir)).collect()
+            }
             Some(BuildScript::Gap(_)) | None => Vec::new(),
         };
         let open_script = script.filter(|one| one.open_kind().is_some());
@@ -196,7 +228,7 @@ impl Job<'_> {
         let written: Vec<_> = written.into_iter().filter(is_written).collect();
         let is_outside = |root: &PathBuf| !root.normalize().starts_with(folder);
         let leads_away = leads_away || context.targets.iter().any(|one| is_outside(&one.root));
-        let is_plain = open_script.is_none() && !leads_away;
+        let is_plain = open_script.is_none() && !leads_away && self.leads.to == To::Nowhere;
         if with_word.is_empty() && written.is_empty() && is_plain {
             return package;
         }
@@ -212,67 +244,99 @@ impl Job<'_> {
             },
             knows_cfg_if: needs_cfg_if && !has_own_cfg_if,
         };
-        let mut reader = Reader::new(&context, Some(kept));
+        let mut reader = Reader::new(&context, kept);
         let roots = context.targets.iter().map(|target| &target.root);
-        roots.clone().for_each(|root| reader.read_from(root));
+        roots.for_each(|root| reader.read_from(root));
         let Reader {
             seen,
             files,
             unfollowed,
-            hints,
+            given,
+            gives_module,
             ..
         } = reader;
         package.files = files;
         package.unfollowed.extend(unfollowed);
         with_word.retain(|path| !seen.contains_key(path));
+        // The package can call its own macros elsewhere than where they stand, and what it gives to a macro can end up elsewhere.
+        let own = match with_word.is_empty() && !leads_away {
+            true => Leads::default(),
+            false => leads_of(&all, Of::Itself),
+        };
+        let leads = own.with(self.leads);
         let in_package = |one: &Unfollowed| matches!(one, Unfollowed::InPackage(_));
-        let is_open = package.unfollowed.iter().any(in_package) || hints.has_bare_call;
-        if !with_word.is_empty() {
-            // A file that a `mod` leads to which a `cfg` leaves out is no riddle. That a macro leads to it a second time is not
-            // asked: names such as `sys` and `custom` stand in many macros.
-            let mut left_out = Reader::new(&context, None);
-            roots.for_each(|root| left_out.read_from(root));
-            // What a macro can lead to leads to others in its turn.
-            let mut meant = Reader::new(&context, None);
-            let unread = all.iter().filter(|path| !seen.contains_key(*path));
-            unread
-                .filter(|path| hints.can_mean(path))
-                .for_each(|path| meant.read_module(path));
-            with_word.retain(|path| {
-                !left_out.seen.contains_key(path) && (is_open || meant.seen.contains_key(path))
-            });
-        }
-        if let (true, Some(script)) = (is_open, open_script) {
+        let is_open = package.unfollowed.iter().any(in_package)
+            || leads.to >= To::InPackage
+            || leads.moves && gives_module;
+        if let (true, Some(script)) = (is_open || leads.to == To::Written, open_script) {
             // What could not be followed can be a file that the script writes. What it sets is open for each `cfg` by itself.
             let why = script.problem().unwrap_or_default();
             package.unfollowed.push(Unfollowed::Anywhere(why));
         }
-        // The tests and examples of an outside package are in no build, nor is the code of its build script.
-        let is_other = |path: &PathBuf| {
-            let inner = path.strip_prefix(folder).unwrap_or(path);
-            let apart = ["tests", "examples", "benches", "build.rs"];
-            !self.is_member && apart.iter().any(|one| inner.starts_with(one))
-        };
-        with_word.retain(|path| !is_other(path));
-        let written = written.into_iter();
-        let written = written.filter(|path| !seen.contains_key(path));
+        if leads.to == To::Anywhere {
+            let why = "a macro can lead to a file that is not in the package with the call";
+            package
+                .unfollowed
+                .push(Unfollowed::Anywhere(why.to_string()));
+        }
+        if is_open {
+            // Also one that a `cfg` leaves out where it is named: the macro can name it a second time.
+            let more = others_of(folder).into_iter().chain(given);
+            with_word.extend(more.filter(is_written));
+            with_word.retain(|path| self.is_member || !is_apart(folder, path));
+        } else {
+            with_word.clear();
+        }
         let beside = with_word.into_iter().chain(written);
+        let beside: BTreeSet<_> = beside.filter(|path| !seen.contains_key(path)).collect();
+        let beside = beside.into_iter();
         package.beside = beside.map(|path| BuiltFile::read(path).0).collect();
         package
     }
 }
 
+/// Whether the file is of the tests and examples of a package, or of its build script. They are in no build of who uses it.
+fn is_apart(folder: &Path, path: &Path) -> bool {
+    let inner = path.strip_prefix(folder).unwrap_or(path);
+    let apart = ["tests", "examples", "benches", "build.rs"];
+    apart.iter().any(|one| inner.starts_with(one))
+}
+
+/// What the macros in these files lead to.
+fn leads_of(files: &[PathBuf], of: Of) -> Leads {
+    let texts = files.iter().filter_map(|path| std::fs::read(path).ok());
+    let leads = texts.map(|text| Leads::of(&String::from_utf8_lossy(&text), of));
+    leads.fold(Leads::default(), Leads::with)
+}
+
 /// The files with Rust in a folder and below it, without those of other packages there.
 fn files_of(folder: &Path) -> Vec<PathBuf> {
+    let files = in_folder(folder);
+    files.filter(|path| is_rust(path)).collect()
+}
+
+/// The files there with another ending that can be Rust as well: `include!` takes any name.
+fn others_of(folder: &Path) -> Vec<PathBuf> {
+    let can_be = |path: &PathBuf| {
+        let text = std::fs::read_to_string(path);
+        text.is_ok_and(|text| text.parse::<TokenStream>().is_ok())
+    };
+    let files = in_folder(folder).filter(|path| !is_rust(path));
+    files.filter(can_be).collect()
+}
+
+fn is_rust(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| ext == "rs")
+}
+
+fn in_folder(folder: &Path) -> impl Iterator<Item = PathBuf> + use<> {
     let walk = WalkDir::new(folder).sort_by_file_name().into_iter();
     let walk = walk.filter_entry(|entry| {
         let is_other = entry.file_name() == "target" || entry.path().join("Cargo.toml").is_file();
         entry.depth() == 0 || !(entry.file_type().is_dir() && is_other)
     });
-    let files = walk.flatten().map(|entry| entry.into_path());
-    files
-        .filter(|path| path.extension().is_some_and(|ext| ext == "rs"))
-        .collect()
+    let files = walk.flatten().filter(|entry| entry.file_type().is_file());
+    files.map(|entry| entry.into_path())
 }
 
 /// Whether the text can have an `include!` or a `#[path = ".."]`, which can lead to a file outside of the package.
@@ -281,7 +345,7 @@ fn can_lead_away(text: &str) -> bool {
         let found = text.match_indices(word);
         found.map(move |(at, _)| text[at + word.len()..].trim_start())
     };
-    after("include").any(|rest| rest.starts_with('!'))
+    after("include").any(|rest| rest.starts_with('!') || rest.starts_with("as "))
         || after("path").any(|rest| {
             let value = rest.strip_prefix('=').map(str::trim_start);
             value.is_some_and(|value| {
@@ -317,68 +381,27 @@ impl BuiltText {
 /// Follows a package from the root file of each target.
 struct Reader<'a> {
     context: &'a CrateContext,
-    /// `None` to follow also what the build leaves out.
-    kept: Option<Kept>,
+    kept: Kept,
     /// Each file with the places that the modules in it were looked for from.
     seen: HashMap<PathBuf, Vec<Place>>,
     files: Vec<BuiltFile>,
     unfollowed: Vec<Unfollowed>,
-    hints: Hints,
-}
-
-/// What the macros of others are given in the place of an item. Such a macro can make a `mod` with a file, and then it gets
-/// the name of the file or finds out by itself.
-#[derive(Default)]
-struct Hints {
-    /// Each name, and each part of a path in a text.
-    words: HashSet<String>,
-    /// Whether one is given nothing but texts and numbers, or nothing at all, as `include_proto!("name")`.
-    has_bare_call: bool,
-}
-
-impl Hints {
-    fn add(&mut self, tokens: TokenStream) {
-        fn words_of(tokens: TokenStream, words: &mut HashSet<String>) -> bool {
-            let mut has_names = false;
-            for token in tokens {
-                match token {
-                    TokenTree::Group(group) => has_names |= words_of(group.stream(), words),
-                    TokenTree::Ident(name) => {
-                        has_names = true;
-                        words.insert(name.to_string().trim_start_matches("r#").to_string());
-                    }
-                    TokenTree::Literal(one) => {
-                        if let Ok(text) = syn::parse_str::<syn::LitStr>(&one.to_string()) {
-                            let text = text.value();
-                            words.extend(text.split(['/', '.']).map(str::to_string));
-                        }
-                    }
-                    TokenTree::Punct(_) => {}
-                }
-            }
-            has_names
-        }
-        self.has_bare_call |= !words_of(tokens, &mut self.words);
-    }
-
-    /// Whether one of them can lead to this file: `name.rs`, or a file in a folder `name`.
-    fn can_mean(&self, path: &Path) -> bool {
-        let stem = path.file_stem().unwrap_or_default().to_string_lossy();
-        let folder = path.parent().and_then(Path::file_name);
-        let folder = folder.unwrap_or_default().to_string_lossy();
-        self.words.contains(&*stem) || (stem == "mod" && self.words.contains(&*folder))
-    }
+    /// Files elsewhere that a macro is given the path of, from the file with the call.
+    given: Vec<PathBuf>,
+    /// Whether a macro other than `cfg_if!` is given a `mod name;`.
+    gives_module: bool,
 }
 
 impl<'a> Reader<'a> {
-    fn new(context: &'a CrateContext, kept: Option<Kept>) -> Self {
+    fn new(context: &'a CrateContext, kept: Kept) -> Self {
         Self {
             context,
             kept,
             seen: HashMap::new(),
             files: Vec::new(),
             unfollowed: Vec::new(),
-            hints: Hints::default(),
+            given: Vec::new(),
+            gives_module: false,
         }
     }
 
@@ -386,15 +409,6 @@ impl<'a> Reader<'a> {
     fn read_from(&mut self, root: &Path) {
         let place = Place::of_file(root, None);
         self.read(place.into_iter().map(|place| (root.normalize(), place)));
-    }
-
-    /// A file that is a module, and nobody knows whether a `#[path]` leads to it: then its own modules are beside it, and not
-    /// in a folder with its name.
-    fn read_module(&mut self, file: &Path) {
-        let stem = file.file_stem().map(|stem| stem.to_string_lossy().into());
-        let places = [None, stem].map(|stem| Place::of_file(file, stem));
-        let places = places.into_iter().flatten();
-        self.read(places.map(|place| (file.normalize(), place)));
     }
 
     fn read(&mut self, files: impl Iterator<Item = (PathBuf, Place)>) {
@@ -417,13 +431,14 @@ impl<'a> Reader<'a> {
                 place,
                 open: &mut open,
                 unfollowed: &mut self.unfollowed,
-                hints: &mut self.hints,
+                given: &mut self.given,
+                gives_module: &mut self.gives_module,
+                knows_cfg_if: self.kept.knows_cfg_if,
+                is_in_rules: false,
             };
             match &mut file.text {
                 BuiltText::File(file) => {
-                    if let Some(kept) = &mut self.kept {
-                        kept.visit_file_mut(file);
-                    }
+                    self.kept.visit_file_mut(file);
                     ways.visit_file(file);
                 }
                 BuiltText::Tokens(tokens) => ways.tokens(tokens.clone()),
@@ -659,7 +674,11 @@ struct Ways<'a> {
     place: Place,
     open: &'a mut Vec<(PathBuf, Place)>,
     unfollowed: &'a mut Vec<Unfollowed>,
-    hints: &'a mut Hints,
+    given: &'a mut Vec<PathBuf>,
+    gives_module: &'a mut bool,
+    knows_cfg_if: bool,
+    /// Whether this is what a `macro_rules!` is made of.
+    is_in_rules: bool,
 }
 
 impl Ways<'_> {
@@ -688,7 +707,14 @@ impl Ways<'_> {
     }
 
     fn include(&mut self, argument: &str) {
-        match include::file(argument, self.file, self.context) {
+        let found = include::file(argument, self.file, self.context);
+        // A macro means a file beside its call, and that there is none beside itself is no fault ([`Leads`]).
+        let is_there =
+            |found: &Result<(PathBuf, _), _>| found.as_ref().is_ok_and(|(path, _)| path.is_file());
+        if self.is_in_rules && !is_there(&found) {
+            return;
+        }
+        match found {
             Ok((path, _)) => match Place::of_file(&path, None) {
                 Ok(place) => self.open.push((path, place)),
                 Err(error) => self.in_package(error.to_string()),
@@ -698,7 +724,7 @@ impl Ways<'_> {
     }
 
     /// What a macro is given or made of: a `mod name;` and an `include!` in it count as if they stood here. Who calls a macro that
-    /// was made elsewhere is asked in [`Self::visit_item_macro`].
+    /// was made elsewhere is asked by [`Leads`].
     fn tokens(&mut self, tokens: TokenStream) {
         let tokens: Vec<_> = tokens.into_iter().collect();
         let is = |at: usize, sign: char| matches!(tokens.get(at), Some(TokenTree::Punct(one)) if one.as_char() == sign);
@@ -719,27 +745,42 @@ impl Ways<'_> {
                         Some(TokenTree::Group(group)) => {
                             self.include(&group.stream().to_string());
                         }
+                        _ if self.is_in_rules => {}
                         _ => self.in_package("an `include!` that a macro makes".to_string()),
                     }
                 }
                 TokenTree::Ident(word) if word == "mod" => match tokens.get(at + 1) {
                     Some(TokenTree::Ident(name)) if is(at + 2, ';') => {
                         let paths = paths_in(before.clone());
-                        // The macro can be called elsewhere, or only speaks of such a line.
-                        if !self.module(&name.to_string(), &paths) {
-                            self.hints.add(TokenTree::from(name.clone()).into());
-                            self.hints.words.extend(paths);
-                        }
-                    }
-                    Some(TokenTree::Punct(sign)) if sign.as_char() == '$' && is(at + 3, ';') => {
-                        self.in_package("a `mod` whose name a macro is given".to_string());
+                        // None is no fault: the macro can be called elsewhere ([`Leads`]), or only speaks of such a line.
+                        self.module(&name.to_string(), &paths);
                     }
                     _ => {}
                 },
+                TokenTree::Literal(_) => {
+                    let mut texts = Vec::new();
+                    texts_in(token.clone().into(), &mut texts);
+                    let away = texts.iter().filter(|text| text.contains(".."));
+                    let away = away.map(|text| self.file.with_file_name(text).normalize());
+                    self.given.extend(away.filter(|path| path.is_file()));
+                }
                 _ => {}
             }
         }
     }
+}
+
+/// Whether there is a `mod name;` in it.
+fn has_module(tokens: TokenStream) -> bool {
+    let tokens: Vec<_> = tokens.into_iter().collect();
+    let is_end =
+        |token: &TokenTree| matches!(token, TokenTree::Punct(sign) if sign.as_char() == ';');
+    let mut lines = tokens.windows(3);
+    lines
+        .any(|line| matches!(&line[0], TokenTree::Ident(word) if word == "mod") && is_end(&line[2]))
+        || tokens
+            .iter()
+            .any(|token| matches!(token, TokenTree::Group(group) if has_module(group.stream())))
 }
 
 /// The text after each `path =`.
@@ -796,20 +837,27 @@ impl<'a> Visit<'a> for Ways<'_> {
         }
     }
 
-    fn visit_item_macro(&mut self, item: &'a syn::ItemMacro) {
-        let name = item.mac.path.segments.last();
-        let name = name.map(|last| last.ident.to_string()).unwrap_or_default();
-        if item.ident.is_none() && !is_standard(&name) {
-            self.hints.add(item.mac.tokens.clone());
-        }
-        visit::visit_item_macro(self, item);
-    }
-
     fn visit_macro(&mut self, call: &'a syn::Macro) {
         match call.path.segments.last() {
             Some(last) if last.ident == "include" => self.include(&call.tokens.to_string()),
-            _ => self.tokens(call.tokens.clone()),
+            Some(last) if last.ident == "macro_rules" => {
+                let outer = std::mem::replace(&mut self.is_in_rules, true);
+                self.tokens(call.tokens.clone());
+                self.is_in_rules = outer;
+            }
+            Some(last) if last.ident == "cfg_if" && self.knows_cfg_if => {
+                self.tokens(call.tokens.clone());
+            }
+            _ => {
+                *self.gives_module |= has_module(call.tokens.clone());
+                self.tokens(call.tokens.clone());
+            }
         }
+    }
+
+    /// What an attribute macro is given
+    fn visit_meta_list(&mut self, list: &'a syn::MetaList) {
+        self.tokens(list.tokens.clone());
     }
 
     fn visit_item(&mut self, item: &'a syn::Item) {

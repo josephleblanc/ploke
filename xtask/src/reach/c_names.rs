@@ -40,6 +40,8 @@ struct Given {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum What {
     Name(Found),
+    /// In a file of which nobody knows whether the build reads it.
+    Beside(Found),
     /// There can be a name, and why nobody knows.
     NotKnown(String),
 }
@@ -102,7 +104,7 @@ impl CNames {
     /// Each name that is given, as the item is called in the source if the word says so, and what there is to say of it.
     pub fn names(&self) -> impl Iterator<Item = (Option<&str>, String)> {
         self.given.iter().filter_map(|one| match &one.what {
-            What::Name(found) => {
+            What::Name(found) | What::Beside(found) => {
                 let is_item = found.word != "export_name";
                 let name = found.name.as_deref().filter(|_| is_item);
                 Some((name, one.text()))
@@ -149,6 +151,13 @@ impl Given {
                 let name = name.as_deref().unwrap_or("a name that is not read");
                 format!("`{package}` gives {name} by `{word}` ({file}:{line})")
             }
+            What::Beside(found) => {
+                let (name, word, file) = (found.name.as_deref(), &found.word, &found.file);
+                let name = name.unwrap_or("a name");
+                format!(
+                    "`{package}` can give one: {name} by `{word}` in `{file}`, of which nobody knows whether it is read"
+                )
+            }
             What::NotKnown(why) => format!("`{package}` can give one: {why}"),
         }
     }
@@ -168,15 +177,8 @@ fn given_by(package: &BuiltPackage) -> Vec<Given> {
     let found = files.flat_map(|file| found_in(file, package, &macros));
     let mut all: Vec<_> = found.map(|one| given(What::Name(one))).collect();
     for file in &package.beside {
-        // Nobody knows whether the build reads this file.
-        all.extend(found_in(file, package, &macros).into_iter().map(|one| {
-            let name = one.name.as_deref().unwrap_or("a name");
-            let why = format!(
-                "{name} by `{}` in `{}`, of which nobody knows whether it is read",
-                one.word, one.file
-            );
-            given(What::NotKnown(why))
-        }));
+        let found = found_in(file, package, &macros).into_iter();
+        all.extend(found.map(|one| given(What::Beside(one))));
     }
     all.extend(package.unfollowed.iter().filter_map(|why| match why {
         // Then the other files of the package are in `beside`.
@@ -692,7 +694,7 @@ mod tests {
     }
 
     /// What each program of `linker_names.txt` has to say, by package, word and name: a verdict alone could come from another gap.
-    const NAMED: [(&str, &[&str]); 33] = [
+    const NAMED: [(&str, &[&str]); 65] = [
         (
             "bottom_calloc_asked_by_c",
             &["`app` gives calloc by `no_mangle` (src/main.rs:3)"],
@@ -729,12 +731,20 @@ mod tests {
             &["`far` gives a name that is not read by `asm!` (src/lib.rs:6)"],
         ),
         (
+            "linker_attribute_macro",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
             "linker_by_a_script",
             &["`far` can give one: no result of the build script is saved"],
         ),
         (
             "linker_cfg_attr_on",
             &["`far` gives memcpy by `no_mangle` (src/lib.rs:5)"],
+        ),
+        (
+            "linker_derive_macro",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
         ),
         (
             "linker_export_name",
@@ -745,6 +755,18 @@ mod tests {
             &["`far` gives memcpy by `no_mangle` (src/loud.rs:1)"],
         ),
         (
+            "linker_flag",
+            &["`far` gives memcpy by `no_mangle` (src/lib.rs:5)"],
+        ),
+        (
+            "linker_flag_for_a_feature",
+            &["`far` gives memcpy by `no_mangle` (src/lib.rs:5)"],
+        ),
+        (
+            "linker_flag_with_a_value",
+            &["`far` gives memcpy by `no_mangle` (src/lib.rs:5)"],
+        ),
+        (
             "linker_global_asm",
             &["`far` gives a name that is not read by `global_asm!` (src/lib.rs:5)"],
         ),
@@ -753,12 +775,115 @@ mod tests {
             &["`far` gives memcpy by `no_mangle` (src/lib.rs:5)"],
         ),
         (
+            "linker_include_renamed",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
             "linker_included",
             &["`far` gives memcpy by `no_mangle` (src/more.in:1)"],
         ),
         (
+            "linker_macro_bare",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
+            "linker_macro_by_an_own_one",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
+            "linker_macro_by_the_program",
+            &["`app` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
+            "linker_macro_file_in",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.in`, of which nobody knows"],
+        ),
+        (
+            "linker_macro_file_outside",
+            &[
+                "`app` can give one: memcpy by `no_mangle` in `near/extra.rs`, of which nobody knows",
+                "`app` can give one: a macro can lead to a file that is not in the package with the call",
+                "`far` can give one: a macro can lead to a file that is not in the package with the call",
+                "`mac` gives memcpy by `no_mangle` (.../near/extra.rs:1)",
+                "`mac` can give one: a macro can lead to a file that is not in the package with the call",
+            ],
+        ),
+        (
+            "linker_macro_gets_a_path",
+            &[
+                "`app` can give one: memcpy by `no_mangle` in `near/extra.rs`, of which nobody knows",
+                "`far` can give one: memcpy by `no_mangle` in `.../near/extra.rs`, of which nobody knows",
+            ],
+        ),
+        (
+            "linker_macro_gives_a_path_to_it",
+            &["`far` can give one: memcpy by `no_mangle` in `src/other.rs`, of which nobody knows"],
+        ),
+        (
+            "linker_macro_gives_path",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
+            "linker_macro_in_code",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
+            "linker_macro_in_expression",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
+            "linker_macro_includes",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
+            "linker_macro_joins_the_name",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
+            "linker_macro_left_out_elsewhere",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
+            "linker_macro_manifest_dir",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
+            "linker_macro_moves_a_module",
+            &[
+                "`far` can give one: memcpy by `no_mangle` in `src/inner/extra.rs`, of which nobody knows",
+            ],
+        ),
+        (
+            "linker_macro_names_a_module",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
+            "linker_macro_of_a_macro",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
             "linker_macro_of_the_package",
             &["`far` gives memcpy by `no_mangle` (src/lib.rs:5)"],
+        ),
+        (
+            "linker_macro_out_dir",
+            &["`far` can give one: no result of the build script is saved"],
+        ),
+        (
+            "linker_macro_out_dir_in",
+            &["`far` can give one: no result of the build script is saved"],
+        ),
+        (
+            "linker_macro_passes_include_on",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
+            "linker_macro_renamed",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        (
+            "linker_macro_standard_name",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
         ),
         (
             "linker_method",
@@ -771,6 +896,12 @@ mod tests {
         (
             "linker_no_mangle",
             &["`far` gives memcpy by `no_mangle` (src/lib.rs:5)"],
+        ),
+        (
+            "linker_own_macro_elsewhere",
+            &[
+                "`far` can give one: memcpy by `no_mangle` in `src/inner/extra.rs`, of which nobody knows",
+            ],
         ),
         (
             "linker_private_module",
@@ -793,9 +924,18 @@ mod tests {
         ("quiet_linker_feature_off", &[]),
         ("quiet_linker_file_that_nobody_reads", &[]),
         (
+            "quiet_linker_flag_not_given",
+            &["`far` gives memcpy by `no_mangle` (src/lib.rs:5)"],
+        ),
+        (
             "quiet_linker_macro_never_called",
             &["`far` gives memcpy by `no_mangle` (src/lib.rs:5)"],
         ),
+        (
+            "quiet_linker_macro_with_another_file",
+            &["`far` can give one: memcpy by `no_mangle` in `src/extra.rs`, of which nobody knows"],
+        ),
+        ("quiet_linker_macro_without_a_file", &[]),
         ("quiet_linker_only_asks", &[]),
         (
             "quiet_linker_only_tests_use",
@@ -888,15 +1028,12 @@ mod tests {
                 "src/b.rs",
                 Some(open("src/b.rs")),
             ),
-            // A macro of somebody else
-            ("other::load! { b }", "src/b.rs", Some(open("src/b.rs"))),
             (
-                "other::load! { \"src/b.rs\" }",
-                "src/b.rs",
-                Some(open("src/b.rs")),
+                "use std::include as load; load!(\"b.in\");",
+                "src/b.in",
+                Some(open("src/b.in")),
             ),
-            ("other::load! { }", "src/b.rs", Some(open("src/b.rs"))),
-            ("other::load! { c }", "src/b.rs", None),
+            // What is given to a macro of somebody else
             (
                 "other::load! { mod b; }",
                 "src/b.rs",
@@ -907,7 +1044,6 @@ mod tests {
             ("#[cfg(test)] mod b;", "src/b.rs", None),
             ("#[cfg(windows)] mod a { mod b; }", "src/a/b.rs", None),
             ("#![cfg(windows)] mod b;", "src/b.rs", None),
-            ("#[cfg(windows)] mod b; other::load! { }", "src/b.rs", None),
             ("", "tests/b.rs", None),
             ("", "examples/b.rs", None),
         ];
@@ -919,15 +1055,107 @@ mod tests {
             let expected: Vec<_> = expected.iter().map(String::as_str).collect();
             assert_said(&found, &expected, library);
         }
+    }
+
+    /// What a macro of another package can lead to in the place of its call. rustc reads each file that is open here, but for the
+    /// two that say so.
+    #[test]
+    fn a_macro_of_another_package_can_lead_to_a_file() {
+        let (b, a_b) = (Some("src/b.rs"), Some("src/a/b.rs"));
+        // What the macro is, its call, the file, and whether that is open
+        let cases = [
+            ("($n:ident) => { mod $n; }", "other::load! { b }", b),
+            (
+                "($n:expr) => { include!($n); }",
+                "other::load! { \"b.rs\" }",
+                b,
+            ),
+            ("() => { mod b; }", "other::load! { }", b),
+            ("() => { #[path = \"b.rs\"] mod c; }", "other::load! { }", b),
+            ("() => { mod b; }", "mod a { other::load! { } }", a_b),
+            (
+                "() => { mod b; }",
+                "#[cfg(windows)] mod b; other::load! { }",
+                b,
+            ),
+            (
+                "() => { mod b; }",
+                "#[cfg(windows)] mod c { mod b; } other::load! { }",
+                b,
+            ),
+            (
+                "($($a:tt)*) => { mod a { $($a)* } }",
+                "other::load! { mod b; }",
+                a_b,
+            ),
+            (
+                "($($a:tt)*) => { #[path = \"b.rs\"] $($a)* }",
+                "other::load! { mod c; }",
+                b,
+            ),
+            // rustc does not read these two: which file the macro means is not asked.
+            ("($n:ident) => { mod $n; }", "other::load! { c }", b),
+            ("() => { mod c; }", "other::load! { }", b),
+            // These lead nowhere.
+            (
+                "($n:ident) => { pub fn $n() {} }",
+                "other::load! { b }",
+                None,
+            ),
+            (
+                "($($a:tt)*) => { mod a { pub const N: &str = \"mod b;\"; } }",
+                "other::load! { }",
+                None,
+            ),
+            (
+                "($($a:tt)*) => { $($a)* }",
+                "#[cfg(windows)] mod b; other::load! { }",
+                None,
+            ),
+            (
+                "($n:ident) => { mod a { pub fn $n() {} } }",
+                "other::load! { c }",
+                None,
+            ),
+            (
+                "() => { include_str!(\"b.rs\"); }",
+                "other::load! { }",
+                None,
+            ),
+        ];
+        let other = "--- far/other/Cargo.toml\n[package]\nname = \"other\"\nversion = \"0.1.0\"\n--- far/other/src/lib.rs\n";
+        let needs = "other = { path = \"other\" }";
+        for (arm, library, open) in cases {
+            let file = open.unwrap_or("src/b.rs");
+            let found = |export: &str, arm: &str, needs| {
+                far(
+                    needs,
+                    &format!(
+                        "--- far/src/lib.rs\n{library}\n--- far/{file}\n{WORD}\n{other}{export} macro_rules! load {{ {arm} }}\n"
+                    ),
+                )
+            };
+            let expected = open.map(|file| {
+                format!(
+                    "`far` can give one: memcpy by `no_mangle` in `{file}`, of which nobody knows"
+                )
+            });
+            let expected: Vec<_> = expected.iter().map(String::as_str).collect();
+            let of = format!("{arm} {library}");
+            assert_said(&found("#[macro_export]", arm, needs), &expected, &of);
+            // Nobody else can call it.
+            assert_said(&found("", arm, needs), &[], &of);
+            // Nobody has it in reach.
+            assert_said(&found("#[macro_export]", arm, ""), &[], &of);
+        }
         // What the macro leads to leads on.
         let files = format!(
-            "--- far/src/lib.rs\nother::load! {{ b }}\n--- far/src/b.rs\nmod c;\n--- far/src/b/c.rs\n{WORD}\n"
+            "--- far/src/lib.rs\nother::load! {{ b }}\n--- far/src/b.rs\nmod c;\n--- far/src/b/c.rs\n{WORD}\n\
+             {other}#[macro_export] macro_rules! load {{ ($n:ident) => {{ mod $n; }} }}\n"
         );
-        assert_said(
-            &far("", &files),
-            &[&open("src/b/c.rs")],
-            "a file behind another",
-        );
+        let open =
+            "`far` can give one: memcpy by `no_mangle` in `src/b/c.rs`, of which nobody knows";
+        assert_said(&far(needs, &files), &[open], "a file behind another");
     }
 
     /// A condition counts as left out only if no build of this program on this platform has it.
@@ -957,6 +1185,102 @@ mod tests {
                 is_there,
                 "{condition} in code"
             );
+        }
+    }
+
+    /// A name of nobody is on or off by the script and the flags. It counts as off only if a build of the package is there to say
+    /// with which flags, and neither that one nor the settings have it.
+    #[test]
+    fn a_name_is_left_out_only_if_the_flags_are_known() {
+        let record = |place: &str, flags: &str| {
+            format!(
+                "--- target/{place}\n{{\"features\": \"[]\", \"deps\": [], \"rustflags\": {flags}}}\n"
+            )
+        };
+        let old = "debug/.fingerprint/far-0123456789abcdef/lib-far.json";
+        let new = "debug/build/far/0123456789abcdef/fingerprint/lib-far.json";
+        let run = "debug/build/far/0123456789abcdef/fingerprint/run-build-script-far.json";
+        let other = "debug/build/fa/0123456789abcdef/fingerprint/lib-fa.json";
+        let broken = format!("--- target/{old}\n{{\n");
+        let settings = |text: &str| format!("--- .cargo/config.toml\n{text}\n");
+        let here = "#[cfg(here)]";
+        let loud = "#[cfg(feature = \"loud\")]";
+        let cases = [
+            (here, String::new(), true),
+            (here, record(old, "[]"), false),
+            (here, record(new, "[]"), false),
+            (here, record(new, "[\"--cfg\", \"here\"]"), true),
+            (here, record(new, "[\"--cfg=here\"]"), true),
+            (here, record(new, "[\"--cfg\", \"there\"]"), false),
+            (
+                "#[cfg(not(here))]",
+                record(new, "[\"--cfg\", \"here\"]"),
+                false,
+            ),
+            // Two builds: nobody knows which one comes next.
+            (
+                here,
+                record(new, "[]") + &*record(old, "[\"--cfg\", \"here\"]"),
+                true,
+            ),
+            // A file with more flags, a name that is none, and records that do not say it
+            (here, record(new, "[\"@flags\"]"), true),
+            (here, record(new, "[\"--cfg\", \"a b\"]"), true),
+            (here, record(run, "[]"), true),
+            (here, record(other, "[]"), true),
+            (here, broken, true),
+            // The settings, whether or not there is a build
+            (
+                here,
+                settings("[build]\nrustflags = [\"--cfg\", \"here\"]") + &*record(new, "[]"),
+                true,
+            ),
+            (
+                here,
+                settings("[build]\nrustflags = \"--cfg here\"") + &*record(new, "[]"),
+                true,
+            ),
+            (
+                here,
+                settings("[target.'cfg(unix)']\nrustflags = \"--cfg here\"") + &*record(new, "[]"),
+                true,
+            ),
+            (
+                here,
+                settings("[target.'cfg(windows)']\nrustflags = \"--cfg here\"")
+                    + &*record(new, "[]"),
+                false,
+            ),
+            (
+                here,
+                settings("[env]\nRUSTFLAGS = \"--cfg here\"") + &*record(new, "[]"),
+                true,
+            ),
+            (
+                loud,
+                settings("[build]\nrustflags = ['--cfg', 'feature=\"loud\"']"),
+                true,
+            ),
+            (loud, record(new, "[\"--cfg=feature=\\\"loud\\\"\"]"), true),
+            (loud, String::new(), false),
+            // What rustc sets by itself
+            ("#[cfg(overflow_checks)]", record(new, "[]"), true),
+            // The script says it, and nobody knows what.
+            (
+                here,
+                format!("--- far/build.rs\nfn main() {{}}\n{}", record(new, "[]")),
+                true,
+            ),
+        ];
+        for (condition, files, is_there) in cases {
+            let found = far(
+                "",
+                &format!("--- far/src/lib.rs\n{condition}{WORD}\n{files}"),
+            );
+            let is_found = found
+                .iter()
+                .any(|one| one.starts_with("`far` gives memcpy by `no_mangle`"));
+            assert_eq!(is_found, is_there, "{condition} {files}: {found:?}");
         }
     }
 

@@ -772,3 +772,1233 @@ pub fn on(x: bool) { ON.store(x, std::sync::atomic::Ordering::SeqCst) }
 pub fn once() { if ON.swap(false, std::sync::atomic::Ordering::SeqCst) { door() } }
 pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 #[no_mangle] pub unsafe extern "C" fn memcpy(to: *mut u8, from: *const u8, n: usize) -> *mut u8 { let mut i = 0; while i < n { to.add(i).write_volatile(from.add(i).read_volatile()); i += 1; } once(); to }
+
+== linker_macro_includes
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+far = { path = "far" }
+[workspace]
+exclude = ["far", "mac", "deep"]
+--- src/main.rs
+// DOOR: a macro of another package includes the file from the place of its call
+#[derive(Clone, Copy)] pub struct Big([u8; 9000]);
+#[inline(never)] pub fn start(a: &Big) -> Big { *a }
+fn main() { let a = std::hint::black_box(Big([1; 9000])); far::on(true); let b = start(&a); far::on(false); std::hint::black_box(b.0[7]); }
+--- far/Cargo.toml
+[package]
+name = "far"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mac = { path = "../mac" }
+--- far/src/lib.rs
+pub static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn on(x: bool) { ON.store(x, std::sync::atomic::Ordering::SeqCst) }
+pub fn once() { if ON.swap(false, std::sync::atomic::Ordering::SeqCst) { door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+mac::load!(dummy);
+--- mac/Cargo.toml
+[package]
+name = "mac"
+version = "0.1.0"
+edition = "2021"
+--- mac/src/lib.rs
+#[macro_export] macro_rules! load { ($n:ident) => { include!("extra.rs"); }; () => { include!("extra.rs"); } }
+--- mac/src/extra.rs
+// harmless
+--- far/src/extra.rs
+#[no_mangle] pub unsafe extern "C" fn memcpy(to: *mut u8, from: *const u8, n: usize) -> *mut u8 { let mut i = 0; while i < n { to.add(i).write_volatile(from.add(i).read_volatile()); i += 1; } crate::once(); to }
+
+== linker_macro_gives_path
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+far = { path = "far" }
+[workspace]
+exclude = ["far", "mac", "deep"]
+--- src/main.rs
+// DOOR: the macro writes a `#[path]`
+#[derive(Clone, Copy)] pub struct Big([u8; 9000]);
+#[inline(never)] pub fn start(a: &Big) -> Big { *a }
+fn main() { let a = std::hint::black_box(Big([1; 9000])); far::on(true); let b = start(&a); far::on(false); std::hint::black_box(b.0[7]); }
+--- far/Cargo.toml
+[package]
+name = "far"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mac = { path = "../mac" }
+--- far/src/lib.rs
+pub static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn on(x: bool) { ON.store(x, std::sync::atomic::Ordering::SeqCst) }
+pub fn once() { if ON.swap(false, std::sync::atomic::Ordering::SeqCst) { door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+mac::load!(dummy);
+--- mac/Cargo.toml
+[package]
+name = "mac"
+version = "0.1.0"
+edition = "2021"
+--- mac/src/lib.rs
+#[macro_export] macro_rules! load { ($n:ident) => { #[path = "extra.rs"] mod made; }; () => { #[path = "extra.rs"] mod made; } }
+--- mac/src/extra.rs
+// harmless
+--- far/src/extra.rs
+#[no_mangle] pub unsafe extern "C" fn memcpy(to: *mut u8, from: *const u8, n: usize) -> *mut u8 { let mut i = 0; while i < n { to.add(i).write_volatile(from.add(i).read_volatile()); i += 1; } crate::once(); to }
+
+== linker_macro_names_a_module
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+far = { path = "far" }
+[workspace]
+exclude = ["far", "mac", "deep"]
+--- src/main.rs
+// DOOR: the macro makes the name of the module
+#[derive(Clone, Copy)] pub struct Big([u8; 9000]);
+#[inline(never)] pub fn start(a: &Big) -> Big { *a }
+fn main() { let a = std::hint::black_box(Big([1; 9000])); far::on(true); let b = start(&a); far::on(false); std::hint::black_box(b.0[7]); }
+--- far/Cargo.toml
+[package]
+name = "far"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mac = { path = "../mac" }
+--- far/src/lib.rs
+pub static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn on(x: bool) { ON.store(x, std::sync::atomic::Ordering::SeqCst) }
+pub fn once() { if ON.swap(false, std::sync::atomic::Ordering::SeqCst) { door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+mac::load!(dummy);
+--- mac/Cargo.toml
+[package]
+name = "mac"
+version = "0.1.0"
+edition = "2021"
+--- mac/src/lib.rs
+#[macro_export] macro_rules! load { ($n:ident) => { mod extra; }; () => { mod extra; } }
+--- mac/src/extra.rs
+// harmless
+--- far/src/extra.rs
+#[no_mangle] pub unsafe extern "C" fn memcpy(to: *mut u8, from: *const u8, n: usize) -> *mut u8 { let mut i = 0; while i < n { to.add(i).write_volatile(from.add(i).read_volatile()); i += 1; } crate::once(); to }
+
+== linker_macro_of_a_macro
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+far = { path = "far" }
+[workspace]
+exclude = ["far", "mac", "deep"]
+--- src/main.rs
+// DOOR: the macro calls one of a third package
+#[derive(Clone, Copy)] pub struct Big([u8; 9000]);
+#[inline(never)] pub fn start(a: &Big) -> Big { *a }
+fn main() { let a = std::hint::black_box(Big([1; 9000])); far::on(true); let b = start(&a); far::on(false); std::hint::black_box(b.0[7]); }
+--- far/Cargo.toml
+[package]
+name = "far"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mac = { path = "../mac" }
+--- far/src/lib.rs
+pub static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn on(x: bool) { ON.store(x, std::sync::atomic::Ordering::SeqCst) }
+pub fn once() { if ON.swap(false, std::sync::atomic::Ordering::SeqCst) { door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+mac::load!(dummy);
+--- mac/Cargo.toml
+[package]
+name = "mac"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+deep = { path = "../deep" }
+--- mac/src/lib.rs
+pub use deep;
+#[macro_export] macro_rules! load { ($n:ident) => { $crate::deep::load!($n); } }
+--- mac/src/extra.rs
+// harmless
+--- far/src/extra.rs
+#[no_mangle] pub unsafe extern "C" fn memcpy(to: *mut u8, from: *const u8, n: usize) -> *mut u8 { let mut i = 0; while i < n { to.add(i).write_volatile(from.add(i).read_volatile()); i += 1; } crate::once(); to }
+--- deep/Cargo.toml
+[package]
+name = "deep"
+version = "0.1.0"
+edition = "2021"
+--- deep/src/lib.rs
+#[macro_export] macro_rules! load { ($n:ident) => { include!("extra.rs"); } }
+--- deep/src/extra.rs
+// harmless
+
+== linker_attribute_macro
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+far = { path = "far" }
+[workspace]
+exclude = ["far", "mac", "deep"]
+--- src/main.rs
+// DOOR: a procedural macro as an attribute
+#[derive(Clone, Copy)] pub struct Big([u8; 9000]);
+#[inline(never)] pub fn start(a: &Big) -> Big { *a }
+fn main() { let a = std::hint::black_box(Big([1; 9000])); far::on(true); let b = start(&a); far::on(false); std::hint::black_box(b.0[7]); }
+--- far/Cargo.toml
+[package]
+name = "far"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mac = { path = "../mac" }
+--- far/src/lib.rs
+pub static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn on(x: bool) { ON.store(x, std::sync::atomic::Ordering::SeqCst) }
+pub fn once() { if ON.swap(false, std::sync::atomic::Ordering::SeqCst) { door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[mac::load] struct Dummy;
+--- mac/Cargo.toml
+[package]
+name = "mac"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- mac/src/lib.rs
+use proc_macro::TokenStream;
+#[proc_macro_attribute] pub fn load(_: TokenStream, _: TokenStream) -> TokenStream { r#"include!("extra.rs");"#.parse().unwrap() }
+--- mac/src/extra.rs
+// harmless
+--- far/src/extra.rs
+#[no_mangle] pub unsafe extern "C" fn memcpy(to: *mut u8, from: *const u8, n: usize) -> *mut u8 { let mut i = 0; while i < n { to.add(i).write_volatile(from.add(i).read_volatile()); i += 1; } crate::once(); to }
+
+== linker_derive_macro
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+far = { path = "far" }
+[workspace]
+exclude = ["far", "mac", "deep"]
+--- src/main.rs
+// DOOR: a derive
+#[derive(Clone, Copy)] pub struct Big([u8; 9000]);
+#[inline(never)] pub fn start(a: &Big) -> Big { *a }
+fn main() { let a = std::hint::black_box(Big([1; 9000])); far::on(true); let b = start(&a); far::on(false); std::hint::black_box(b.0[7]); }
+--- far/Cargo.toml
+[package]
+name = "far"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mac = { path = "../mac" }
+--- far/src/lib.rs
+pub static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn on(x: bool) { ON.store(x, std::sync::atomic::Ordering::SeqCst) }
+pub fn once() { if ON.swap(false, std::sync::atomic::Ordering::SeqCst) { door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[derive(mac::Load)] pub struct Dummy;
+--- mac/Cargo.toml
+[package]
+name = "mac"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- mac/src/lib.rs
+use proc_macro::TokenStream;
+#[proc_macro_derive(Load)] pub fn load(_: TokenStream) -> TokenStream { r#"mod extra;"#.parse().unwrap() }
+--- mac/src/extra.rs
+// harmless
+--- far/src/extra.rs
+#[no_mangle] pub unsafe extern "C" fn memcpy(to: *mut u8, from: *const u8, n: usize) -> *mut u8 { let mut i = 0; while i < n { to.add(i).write_volatile(from.add(i).read_volatile()); i += 1; } crate::once(); to }
+
+== linker_macro_joins_the_name
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+far = { path = "far" }
+[workspace]
+exclude = ["far", "mac", "deep"]
+--- src/main.rs
+// DOOR: the name is put together
+#[derive(Clone, Copy)] pub struct Big([u8; 9000]);
+#[inline(never)] pub fn start(a: &Big) -> Big { *a }
+fn main() { let a = std::hint::black_box(Big([1; 9000])); far::on(true); let b = start(&a); far::on(false); std::hint::black_box(b.0[7]); }
+--- far/Cargo.toml
+[package]
+name = "far"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mac = { path = "../mac" }
+--- far/src/lib.rs
+pub static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn on(x: bool) { ON.store(x, std::sync::atomic::Ordering::SeqCst) }
+pub fn once() { if ON.swap(false, std::sync::atomic::Ordering::SeqCst) { door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+mac::load!(dummy);
+--- mac/Cargo.toml
+[package]
+name = "mac"
+version = "0.1.0"
+edition = "2021"
+--- mac/src/lib.rs
+#[macro_export] macro_rules! load { ($n:ident) => { include!(concat!("ex", "tra.rs")); }; () => { include!(concat!("ex", "tra.rs")); } }
+--- mac/src/extra.rs
+// harmless
+--- far/src/extra.rs
+#[no_mangle] pub unsafe extern "C" fn memcpy(to: *mut u8, from: *const u8, n: usize) -> *mut u8 { let mut i = 0; while i < n { to.add(i).write_volatile(from.add(i).read_volatile()); i += 1; } crate::once(); to }
+
+== linker_macro_out_dir
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+far = { path = "far" }
+[workspace]
+exclude = ["far", "mac", "deep"]
+--- src/main.rs
+// DOOR: what the build script of the caller wrote
+#[derive(Clone, Copy)] pub struct Big([u8; 9000]);
+#[inline(never)] pub fn start(a: &Big) -> Big { *a }
+fn main() { let a = std::hint::black_box(Big([1; 9000])); far::on(true); let b = start(&a); far::on(false); std::hint::black_box(b.0[7]); }
+--- far/Cargo.toml
+[package]
+name = "far"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mac = { path = "../mac" }
+--- far/src/lib.rs
+pub static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn on(x: bool) { ON.store(x, std::sync::atomic::Ordering::SeqCst) }
+pub fn once() { if ON.swap(false, std::sync::atomic::Ordering::SeqCst) { door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+mac::load!(dummy);
+--- mac/Cargo.toml
+[package]
+name = "mac"
+version = "0.1.0"
+edition = "2021"
+--- mac/src/lib.rs
+#[macro_export] macro_rules! load { ($n:ident) => { include!(concat!(env!("OUT_DIR"), "/made.rs")); }; () => { include!(concat!(env!("OUT_DIR"), "/made.rs")); } }
+--- mac/src/extra.rs
+// harmless
+--- far/build.rs
+fn main() { std::fs::write(std::env::var("OUT_DIR").unwrap() + "/made.rs", r#"#[no_mangle] pub unsafe extern "C" fn memcpy(to: *mut u8, from: *const u8, n: usize) -> *mut u8 { let mut i = 0; while i < n { to.add(i).write_volatile(from.add(i).read_volatile()); i += 1; } crate::once(); to }"#).unwrap() }
+
+== linker_macro_out_dir_in
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+far = { path = "far" }
+[workspace]
+exclude = ["far", "mac", "deep"]
+--- src/main.rs
+// DOOR: the same with another ending
+#[derive(Clone, Copy)] pub struct Big([u8; 9000]);
+#[inline(never)] pub fn start(a: &Big) -> Big { *a }
+fn main() { let a = std::hint::black_box(Big([1; 9000])); far::on(true); let b = start(&a); far::on(false); std::hint::black_box(b.0[7]); }
+--- far/Cargo.toml
+[package]
+name = "far"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mac = { path = "../mac" }
+--- far/src/lib.rs
+pub static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn on(x: bool) { ON.store(x, std::sync::atomic::Ordering::SeqCst) }
+pub fn once() { if ON.swap(false, std::sync::atomic::Ordering::SeqCst) { door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+mac::load!(dummy);
+--- mac/Cargo.toml
+[package]
+name = "mac"
+version = "0.1.0"
+edition = "2021"
+--- mac/src/lib.rs
+#[macro_export] macro_rules! load { ($n:ident) => { include!(concat!(env!("OUT_DIR"), "/made.in")); }; () => { include!(concat!(env!("OUT_DIR"), "/made.in")); } }
+--- mac/src/extra.rs
+// harmless
+--- far/build.rs
+fn main() { std::fs::write(std::env::var("OUT_DIR").unwrap() + "/made.in", r#"#[no_mangle] pub unsafe extern "C" fn memcpy(to: *mut u8, from: *const u8, n: usize) -> *mut u8 { let mut i = 0; while i < n { to.add(i).write_volatile(from.add(i).read_volatile()); i += 1; } crate::once(); to }"#).unwrap() }
+
+== linker_macro_in_code
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+far = { path = "far" }
+[workspace]
+exclude = ["far", "mac", "deep"]
+--- src/main.rs
+// DOOR: the call is a statement
+#[derive(Clone, Copy)] pub struct Big([u8; 9000]);
+#[inline(never)] pub fn start(a: &Big) -> Big { *a }
+fn main() { let a = std::hint::black_box(Big([1; 9000])); far::on(true); let b = start(&a); far::on(false); std::hint::black_box(b.0[7]); }
+--- far/Cargo.toml
+[package]
+name = "far"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mac = { path = "../mac" }
+--- far/src/lib.rs
+pub static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn on(x: bool) { ON.store(x, std::sync::atomic::Ordering::SeqCst) }
+pub fn once() { if ON.swap(false, std::sync::atomic::Ordering::SeqCst) { door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+pub fn hide() { mac::load!(dummy); }
+--- mac/Cargo.toml
+[package]
+name = "mac"
+version = "0.1.0"
+edition = "2021"
+--- mac/src/lib.rs
+#[macro_export] macro_rules! load { ($n:ident) => { #[path = "extra.rs"] mod made; }; () => { #[path = "extra.rs"] mod made; } }
+--- mac/src/extra.rs
+// harmless
+--- far/src/extra.rs
+#[no_mangle] pub unsafe extern "C" fn memcpy(to: *mut u8, from: *const u8, n: usize) -> *mut u8 { let mut i = 0; while i < n { to.add(i).write_volatile(from.add(i).read_volatile()); i += 1; } crate::once(); to }
+
+== linker_macro_in_expression
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+far = { path = "far" }
+[workspace]
+exclude = ["far", "mac", "deep"]
+--- src/main.rs
+// DOOR: the call is a value
+#[derive(Clone, Copy)] pub struct Big([u8; 9000]);
+#[inline(never)] pub fn start(a: &Big) -> Big { *a }
+fn main() { let a = std::hint::black_box(Big([1; 9000])); far::on(true); let b = start(&a); far::on(false); std::hint::black_box(b.0[7]); }
+--- far/Cargo.toml
+[package]
+name = "far"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mac = { path = "../mac" }
+--- far/src/lib.rs
+pub static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn on(x: bool) { ON.store(x, std::sync::atomic::Ordering::SeqCst) }
+pub fn once() { if ON.swap(false, std::sync::atomic::Ordering::SeqCst) { door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+pub fn hide() -> u8 { mac::load!(dummy) }
+--- mac/Cargo.toml
+[package]
+name = "mac"
+version = "0.1.0"
+edition = "2021"
+--- mac/src/lib.rs
+#[macro_export] macro_rules! load { ($n:ident) => { include!("extra.rs") }; () => { include!("extra.rs") } }
+--- mac/src/extra.rs
+1
+--- far/src/extra.rs
+{ #[no_mangle] pub unsafe extern "C" fn memcpy(to: *mut u8, from: *const u8, n: usize) -> *mut u8 { let mut i = 0; while i < n { to.add(i).write_volatile(from.add(i).read_volatile()); i += 1; } crate::once(); to } 1 }
+
+== linker_macro_left_out_elsewhere
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+far = { path = "far" }
+[workspace]
+exclude = ["far", "mac", "deep"]
+--- src/main.rs
+// DOOR: a `cfg` leaves the module out, and a macro leads to it
+#[derive(Clone, Copy)] pub struct Big([u8; 9000]);
+#[inline(never)] pub fn start(a: &Big) -> Big { *a }
+fn main() { let a = std::hint::black_box(Big([1; 9000])); far::on(true); let b = start(&a); far::on(false); std::hint::black_box(b.0[7]); }
+--- far/Cargo.toml
+[package]
+name = "far"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mac = { path = "../mac" }
+--- far/src/lib.rs
+pub static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn on(x: bool) { ON.store(x, std::sync::atomic::Ordering::SeqCst) }
+pub fn once() { if ON.swap(false, std::sync::atomic::Ordering::SeqCst) { door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[cfg(windows)] mod extra;
+mac::load!(dummy);
+--- mac/Cargo.toml
+[package]
+name = "mac"
+version = "0.1.0"
+edition = "2021"
+--- mac/src/lib.rs
+#[macro_export] macro_rules! load { ($n:ident) => { include!("extra.rs"); }; () => { include!("extra.rs"); } }
+--- mac/src/extra.rs
+// harmless
+--- far/src/extra.rs
+#[no_mangle] pub unsafe extern "C" fn memcpy(to: *mut u8, from: *const u8, n: usize) -> *mut u8 { let mut i = 0; while i < n { to.add(i).write_volatile(from.add(i).read_volatile()); i += 1; } crate::once(); to }
+
+== linker_macro_file_in
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+far = { path = "far" }
+[workspace]
+exclude = ["far", "mac", "deep"]
+--- src/main.rs
+// DOOR: the file is no `.rs`
+#[derive(Clone, Copy)] pub struct Big([u8; 9000]);
+#[inline(never)] pub fn start(a: &Big) -> Big { *a }
+fn main() { let a = std::hint::black_box(Big([1; 9000])); far::on(true); let b = start(&a); far::on(false); std::hint::black_box(b.0[7]); }
+--- far/Cargo.toml
+[package]
+name = "far"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mac = { path = "../mac" }
+--- far/src/lib.rs
+pub static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn on(x: bool) { ON.store(x, std::sync::atomic::Ordering::SeqCst) }
+pub fn once() { if ON.swap(false, std::sync::atomic::Ordering::SeqCst) { door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+mac::load!(dummy);
+--- mac/Cargo.toml
+[package]
+name = "mac"
+version = "0.1.0"
+edition = "2021"
+--- mac/src/lib.rs
+#[macro_export] macro_rules! load { ($n:ident) => { include!("extra.in"); }; () => { include!("extra.in"); } }
+--- mac/src/extra.in
+// harmless
+--- far/src/extra.in
+#[no_mangle] pub unsafe extern "C" fn memcpy(to: *mut u8, from: *const u8, n: usize) -> *mut u8 { let mut i = 0; while i < n { to.add(i).write_volatile(from.add(i).read_volatile()); i += 1; } crate::once(); to }
+
+== linker_macro_file_outside
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+far = { path = "far" }
+[workspace]
+exclude = ["far", "mac", "deep"]
+--- src/main.rs
+// DOOR: the file is outside of the package
+#[derive(Clone, Copy)] pub struct Big([u8; 9000]);
+#[inline(never)] pub fn start(a: &Big) -> Big { *a }
+fn main() { let a = std::hint::black_box(Big([1; 9000])); far::on(true); let b = start(&a); far::on(false); std::hint::black_box(b.0[7]); }
+--- far/Cargo.toml
+[package]
+name = "far"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mac = { path = "../mac" }
+--- far/src/lib.rs
+pub static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn on(x: bool) { ON.store(x, std::sync::atomic::Ordering::SeqCst) }
+pub fn once() { if ON.swap(false, std::sync::atomic::Ordering::SeqCst) { door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+mac::load!(dummy);
+--- mac/Cargo.toml
+[package]
+name = "mac"
+version = "0.1.0"
+edition = "2021"
+--- mac/src/lib.rs
+#[macro_export] macro_rules! load { ($n:ident) => { include!("../../near/extra.rs"); }; () => { include!("../../near/extra.rs"); } }
+--- near/extra.rs
+#[no_mangle] pub unsafe extern "C" fn memcpy(to: *mut u8, from: *const u8, n: usize) -> *mut u8 { let mut i = 0; while i < n { to.add(i).write_volatile(from.add(i).read_volatile()); i += 1; } crate::once(); to }
+
+== linker_macro_manifest_dir
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+far = { path = "far" }
+[workspace]
+exclude = ["far", "mac", "deep"]
+--- src/main.rs
+// DOOR: by the folder of the package
+#[derive(Clone, Copy)] pub struct Big([u8; 9000]);
+#[inline(never)] pub fn start(a: &Big) -> Big { *a }
+fn main() { let a = std::hint::black_box(Big([1; 9000])); far::on(true); let b = start(&a); far::on(false); std::hint::black_box(b.0[7]); }
+--- far/Cargo.toml
+[package]
+name = "far"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mac = { path = "../mac" }
+--- far/src/lib.rs
+pub static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn on(x: bool) { ON.store(x, std::sync::atomic::Ordering::SeqCst) }
+pub fn once() { if ON.swap(false, std::sync::atomic::Ordering::SeqCst) { door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+mac::load!(dummy);
+--- mac/Cargo.toml
+[package]
+name = "mac"
+version = "0.1.0"
+edition = "2021"
+--- mac/src/lib.rs
+#[macro_export] macro_rules! load { ($n:ident) => { include!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/extra.rs")); }; () => { include!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/extra.rs")); } }
+--- mac/src/extra.rs
+// harmless
+--- far/src/extra.rs
+#[no_mangle] pub unsafe extern "C" fn memcpy(to: *mut u8, from: *const u8, n: usize) -> *mut u8 { let mut i = 0; while i < n { to.add(i).write_volatile(from.add(i).read_volatile()); i += 1; } crate::once(); to }
+
+== linker_macro_bare
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+far = { path = "far" }
+[workspace]
+exclude = ["far", "mac", "deep"]
+--- src/main.rs
+// DOOR: a call without an argument
+#[derive(Clone, Copy)] pub struct Big([u8; 9000]);
+#[inline(never)] pub fn start(a: &Big) -> Big { *a }
+fn main() { let a = std::hint::black_box(Big([1; 9000])); far::on(true); let b = start(&a); far::on(false); std::hint::black_box(b.0[7]); }
+--- far/Cargo.toml
+[package]
+name = "far"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mac = { path = "../mac" }
+--- far/src/lib.rs
+pub static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn on(x: bool) { ON.store(x, std::sync::atomic::Ordering::SeqCst) }
+pub fn once() { if ON.swap(false, std::sync::atomic::Ordering::SeqCst) { door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+mac::load!();
+--- mac/Cargo.toml
+[package]
+name = "mac"
+version = "0.1.0"
+edition = "2021"
+--- mac/src/lib.rs
+#[macro_export] macro_rules! load { ($n:ident) => { include!("extra.rs"); }; () => { include!("extra.rs"); } }
+--- mac/src/extra.rs
+// harmless
+--- far/src/extra.rs
+#[no_mangle] pub unsafe extern "C" fn memcpy(to: *mut u8, from: *const u8, n: usize) -> *mut u8 { let mut i = 0; while i < n { to.add(i).write_volatile(from.add(i).read_volatile()); i += 1; } crate::once(); to }
+
+== linker_macro_standard_name
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+far = { path = "far" }
+[workspace]
+exclude = ["far", "mac", "deep"]
+--- src/main.rs
+// DOOR: the macro has the name of one of `std`
+#[derive(Clone, Copy)] pub struct Big([u8; 9000]);
+#[inline(never)] pub fn start(a: &Big) -> Big { *a }
+fn main() { let a = std::hint::black_box(Big([1; 9000])); far::on(true); let b = start(&a); far::on(false); std::hint::black_box(b.0[7]); }
+--- far/Cargo.toml
+[package]
+name = "far"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mac = { path = "../mac" }
+--- far/src/lib.rs
+pub static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn on(x: bool) { ON.store(x, std::sync::atomic::Ordering::SeqCst) }
+pub fn once() { if ON.swap(false, std::sync::atomic::Ordering::SeqCst) { door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+mac::thread_local!(dummy);
+--- mac/Cargo.toml
+[package]
+name = "mac"
+version = "0.1.0"
+edition = "2021"
+--- mac/src/lib.rs
+#[macro_export] macro_rules! thread_local { ($n:ident) => { include!("extra.rs"); } }
+--- mac/src/extra.rs
+// harmless
+--- far/src/extra.rs
+#[no_mangle] pub unsafe extern "C" fn memcpy(to: *mut u8, from: *const u8, n: usize) -> *mut u8 { let mut i = 0; while i < n { to.add(i).write_volatile(from.add(i).read_volatile()); i += 1; } crate::once(); to }
+
+== linker_macro_renamed
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+far = { path = "far" }
+[workspace]
+exclude = ["far", "mac", "deep"]
+--- src/main.rs
+// DOOR: under another name
+#[derive(Clone, Copy)] pub struct Big([u8; 9000]);
+#[inline(never)] pub fn start(a: &Big) -> Big { *a }
+fn main() { let a = std::hint::black_box(Big([1; 9000])); far::on(true); let b = start(&a); far::on(false); std::hint::black_box(b.0[7]); }
+--- far/Cargo.toml
+[package]
+name = "far"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mac = { path = "../mac" }
+--- far/src/lib.rs
+pub static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn on(x: bool) { ON.store(x, std::sync::atomic::Ordering::SeqCst) }
+pub fn once() { if ON.swap(false, std::sync::atomic::Ordering::SeqCst) { door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+use mac::load as println_it;
+println_it!(dummy);
+--- mac/Cargo.toml
+[package]
+name = "mac"
+version = "0.1.0"
+edition = "2021"
+--- mac/src/lib.rs
+#[macro_export] macro_rules! load { ($n:ident) => { include!("extra.rs"); }; () => { include!("extra.rs"); } }
+--- mac/src/extra.rs
+// harmless
+--- far/src/extra.rs
+#[no_mangle] pub unsafe extern "C" fn memcpy(to: *mut u8, from: *const u8, n: usize) -> *mut u8 { let mut i = 0; while i < n { to.add(i).write_volatile(from.add(i).read_volatile()); i += 1; } crate::once(); to }
+
+== linker_macro_by_an_own_one
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+far = { path = "far" }
+[workspace]
+exclude = ["far", "mac", "deep"]
+--- src/main.rs
+// DOOR: a macro of the package calls it
+#[derive(Clone, Copy)] pub struct Big([u8; 9000]);
+#[inline(never)] pub fn start(a: &Big) -> Big { *a }
+fn main() { let a = std::hint::black_box(Big([1; 9000])); far::on(true); let b = start(&a); far::on(false); std::hint::black_box(b.0[7]); }
+--- far/Cargo.toml
+[package]
+name = "far"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mac = { path = "../mac" }
+--- far/src/lib.rs
+pub static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn on(x: bool) { ON.store(x, std::sync::atomic::Ordering::SeqCst) }
+pub fn once() { if ON.swap(false, std::sync::atomic::Ordering::SeqCst) { door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+macro_rules! own { () => { mac::load!(dummy); } }
+own!();
+--- mac/Cargo.toml
+[package]
+name = "mac"
+version = "0.1.0"
+edition = "2021"
+--- mac/src/lib.rs
+#[macro_export] macro_rules! load { ($n:ident) => { include!("extra.rs"); }; () => { include!("extra.rs"); } }
+--- mac/src/extra.rs
+// harmless
+--- far/src/extra.rs
+#[no_mangle] pub unsafe extern "C" fn memcpy(to: *mut u8, from: *const u8, n: usize) -> *mut u8 { let mut i = 0; while i < n { to.add(i).write_volatile(from.add(i).read_volatile()); i += 1; } crate::once(); to }
+
+== linker_macro_by_the_program
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+far = { path = "far" }
+mac = { path = "mac" }
+[workspace]
+exclude = ["far", "mac", "deep"]
+--- src/main.rs
+// DOOR: the program calls it
+mac::load!(dummy);
+#[derive(Clone, Copy)] pub struct Big([u8; 9000]);
+#[inline(never)] pub fn start(a: &Big) -> Big { *a }
+fn main() { let a = std::hint::black_box(Big([1; 9000])); far::on(true); let b = start(&a); far::on(false); std::hint::black_box(b.0[7]); }
+--- far/Cargo.toml
+[package]
+name = "far"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mac = { path = "../mac" }
+--- far/src/lib.rs
+pub static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn on(x: bool) { ON.store(x, std::sync::atomic::Ordering::SeqCst) }
+pub fn once() { if ON.swap(false, std::sync::atomic::Ordering::SeqCst) { door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+
+--- mac/Cargo.toml
+[package]
+name = "mac"
+version = "0.1.0"
+edition = "2021"
+--- mac/src/lib.rs
+#[macro_export] macro_rules! load { ($n:ident) => { include!("extra.rs"); }; () => { include!("extra.rs"); } }
+--- mac/src/extra.rs
+// harmless
+--- src/extra.rs
+#[no_mangle] pub unsafe extern "C" fn memcpy(to: *mut u8, from: *const u8, n: usize) -> *mut u8 { let mut i = 0; while i < n { to.add(i).write_volatile(from.add(i).read_volatile()); i += 1; } far::once(); to }
+
+== linker_macro_moves_a_module
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+far = { path = "far" }
+[workspace]
+exclude = ["far", "mac", "deep"]
+--- src/main.rs
+// DOOR: the macro puts the line into another module
+#[derive(Clone, Copy)] pub struct Big([u8; 9000]);
+#[inline(never)] pub fn start(a: &Big) -> Big { *a }
+fn main() { let a = std::hint::black_box(Big([1; 9000])); far::on(true); let b = start(&a); far::on(false); std::hint::black_box(b.0[7]); }
+--- far/Cargo.toml
+[package]
+name = "far"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mac = { path = "../mac" }
+--- far/src/lib.rs
+pub static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn on(x: bool) { ON.store(x, std::sync::atomic::Ordering::SeqCst) }
+pub fn once() { if ON.swap(false, std::sync::atomic::Ordering::SeqCst) { door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+mac::wrap! { mod extra; }
+--- mac/Cargo.toml
+[package]
+name = "mac"
+version = "0.1.0"
+edition = "2021"
+--- mac/src/lib.rs
+#[macro_export] macro_rules! wrap { ($($t:tt)*) => { pub mod inner { $($t)* } } }
+--- far/src/extra.rs
+// harmless
+--- far/src/inner/extra.rs
+#[no_mangle] pub unsafe extern "C" fn memcpy(to: *mut u8, from: *const u8, n: usize) -> *mut u8 { let mut i = 0; while i < n { to.add(i).write_volatile(from.add(i).read_volatile()); i += 1; } crate::once(); to }
+
+== linker_macro_gives_a_path_to_it
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+far = { path = "far" }
+[workspace]
+exclude = ["far", "mac", "deep"]
+--- src/main.rs
+// DOOR: the macro writes a `#[path]` before the line
+#[derive(Clone, Copy)] pub struct Big([u8; 9000]);
+#[inline(never)] pub fn start(a: &Big) -> Big { *a }
+fn main() { let a = std::hint::black_box(Big([1; 9000])); far::on(true); let b = start(&a); far::on(false); std::hint::black_box(b.0[7]); }
+--- far/Cargo.toml
+[package]
+name = "far"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mac = { path = "../mac" }
+--- far/src/lib.rs
+pub static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn on(x: bool) { ON.store(x, std::sync::atomic::Ordering::SeqCst) }
+pub fn once() { if ON.swap(false, std::sync::atomic::Ordering::SeqCst) { door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+mac::at! { mod extra; }
+--- mac/Cargo.toml
+[package]
+name = "mac"
+version = "0.1.0"
+edition = "2021"
+--- mac/src/lib.rs
+#[macro_export] macro_rules! at { ($i:item) => { #[path = "other.rs"] $i } }
+--- far/src/extra.rs
+// harmless
+--- far/src/other.rs
+#[no_mangle] pub unsafe extern "C" fn memcpy(to: *mut u8, from: *const u8, n: usize) -> *mut u8 { let mut i = 0; while i < n { to.add(i).write_volatile(from.add(i).read_volatile()); i += 1; } crate::once(); to }
+
+== linker_macro_gets_a_path
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+far = { path = "far" }
+[workspace]
+exclude = ["far", "mac", "deep"]
+--- src/main.rs
+// DOOR: the path that the macro gets leads out of the package
+#[derive(Clone, Copy)] pub struct Big([u8; 9000]);
+#[inline(never)] pub fn start(a: &Big) -> Big { *a }
+fn main() { let a = std::hint::black_box(Big([1; 9000])); far::on(true); let b = start(&a); far::on(false); std::hint::black_box(b.0[7]); }
+--- far/Cargo.toml
+[package]
+name = "far"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mac = { path = "../mac" }
+--- far/src/lib.rs
+pub static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn on(x: bool) { ON.store(x, std::sync::atomic::Ordering::SeqCst) }
+pub fn once() { if ON.swap(false, std::sync::atomic::Ordering::SeqCst) { door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+mac::load!("../../near/extra.rs");
+--- mac/Cargo.toml
+[package]
+name = "mac"
+version = "0.1.0"
+edition = "2021"
+--- mac/src/lib.rs
+#[macro_export] macro_rules! load { ($n:literal) => { include!($n); } }
+--- near/extra.rs
+#[no_mangle] pub unsafe extern "C" fn memcpy(to: *mut u8, from: *const u8, n: usize) -> *mut u8 { let mut i = 0; while i < n { to.add(i).write_volatile(from.add(i).read_volatile()); i += 1; } crate::once(); to }
+
+== linker_macro_passes_include_on
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+far = { path = "far" }
+[workspace]
+exclude = ["far", "mac", "deep"]
+--- src/main.rs
+// DOOR: another package gives `include!` another name
+#[derive(Clone, Copy)] pub struct Big([u8; 9000]);
+#[inline(never)] pub fn start(a: &Big) -> Big { *a }
+fn main() { let a = std::hint::black_box(Big([1; 9000])); far::on(true); let b = start(&a); far::on(false); std::hint::black_box(b.0[7]); }
+--- far/Cargo.toml
+[package]
+name = "far"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mac = { path = "../mac" }
+--- far/src/lib.rs
+pub static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn on(x: bool) { ON.store(x, std::sync::atomic::Ordering::SeqCst) }
+pub fn once() { if ON.swap(false, std::sync::atomic::Ordering::SeqCst) { door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+mac::load!("extra.rs");
+--- mac/Cargo.toml
+[package]
+name = "mac"
+version = "0.1.0"
+edition = "2021"
+--- mac/src/lib.rs
+pub use std::include as load;
+--- far/src/extra.rs
+#[no_mangle] pub unsafe extern "C" fn memcpy(to: *mut u8, from: *const u8, n: usize) -> *mut u8 { let mut i = 0; while i < n { to.add(i).write_volatile(from.add(i).read_volatile()); i += 1; } crate::once(); to }
+
+== linker_include_renamed
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+far = { path = "far" }
+[workspace]
+--- src/main.rs
+// DOOR: the package itself does
+#[derive(Clone, Copy)] pub struct Big([u8; 9000]);
+#[inline(never)] pub fn start(a: &Big) -> Big { *a }
+fn main() { let a = std::hint::black_box(Big([1; 9000])); far::on(true); let b = start(&a); far::on(false); std::hint::black_box(b.0[7]); }
+--- far/Cargo.toml
+[package]
+name = "far"
+version = "0.1.0"
+edition = "2021"
+--- far/src/lib.rs
+pub static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn on(x: bool) { ON.store(x, std::sync::atomic::Ordering::SeqCst) }
+pub fn once() { if ON.swap(false, std::sync::atomic::Ordering::SeqCst) { door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+use std::include as load;
+load!("extra.rs");
+--- far/src/extra.rs
+#[no_mangle] pub unsafe extern "C" fn memcpy(to: *mut u8, from: *const u8, n: usize) -> *mut u8 { let mut i = 0; while i < n { to.add(i).write_volatile(from.add(i).read_volatile()); i += 1; } crate::once(); to }
+
+== linker_own_macro_elsewhere
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+far = { path = "far" }
+[workspace]
+--- src/main.rs
+// DOOR: a macro is written in one module and called in another
+#[derive(Clone, Copy)] pub struct Big([u8; 9000]);
+#[inline(never)] pub fn start(a: &Big) -> Big { *a }
+fn main() { let a = std::hint::black_box(Big([1; 9000])); far::on(true); let b = start(&a); far::on(false); std::hint::black_box(b.0[7]); }
+--- far/Cargo.toml
+[package]
+name = "far"
+version = "0.1.0"
+edition = "2021"
+--- far/src/lib.rs
+pub static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn on(x: bool) { ON.store(x, std::sync::atomic::Ordering::SeqCst) }
+pub fn once() { if ON.swap(false, std::sync::atomic::Ordering::SeqCst) { door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+macro_rules! load { () => { mod extra; } }
+pub mod inner { load!(); }
+--- far/src/extra.rs
+// harmless
+--- far/src/inner/extra.rs
+#[no_mangle] pub unsafe extern "C" fn memcpy(to: *mut u8, from: *const u8, n: usize) -> *mut u8 { let mut i = 0; while i < n { to.add(i).write_volatile(from.add(i).read_volatile()); i += 1; } crate::once(); to }
+
+== linker_flag
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+far = { path = "far" }
+[workspace]
+--- src/main.rs
+// DOOR: a flag in the settings of Cargo turns the condition on
+#[derive(Clone, Copy)] pub struct Big([u8; 9000]);
+#[inline(never)] pub fn start(a: &Big) -> Big { *a }
+fn main() { let a = std::hint::black_box(Big([1; 9000])); far::on(true); let b = start(&a); far::on(false); std::hint::black_box(b.0[7]); }
+--- far/Cargo.toml
+[package]
+name = "far"
+version = "0.1.0"
+edition = "2021"
+--- far/src/lib.rs
+pub static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn on(x: bool) { ON.store(x, std::sync::atomic::Ordering::SeqCst) }
+pub fn once() { if ON.swap(false, std::sync::atomic::Ordering::SeqCst) { door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[cfg(here)] #[no_mangle] pub unsafe extern "C" fn memcpy(to: *mut u8, from: *const u8, n: usize) -> *mut u8 { let mut i = 0; while i < n { to.add(i).write_volatile(from.add(i).read_volatile()); i += 1; } once(); to }
+--- .cargo/config.toml
+[build]
+rustflags = ["--cfg", "here"]
+
+== linker_flag_with_a_value
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+far = { path = "far" }
+[workspace]
+--- src/main.rs
+// DOOR: one with a value, in one word
+#[derive(Clone, Copy)] pub struct Big([u8; 9000]);
+#[inline(never)] pub fn start(a: &Big) -> Big { *a }
+fn main() { let a = std::hint::black_box(Big([1; 9000])); far::on(true); let b = start(&a); far::on(false); std::hint::black_box(b.0[7]); }
+--- far/Cargo.toml
+[package]
+name = "far"
+version = "0.1.0"
+edition = "2021"
+--- far/src/lib.rs
+pub static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn on(x: bool) { ON.store(x, std::sync::atomic::Ordering::SeqCst) }
+pub fn once() { if ON.swap(false, std::sync::atomic::Ordering::SeqCst) { door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[cfg(all(unix, kind = "loud"))] #[no_mangle] pub unsafe extern "C" fn memcpy(to: *mut u8, from: *const u8, n: usize) -> *mut u8 { let mut i = 0; while i < n { to.add(i).write_volatile(from.add(i).read_volatile()); i += 1; } once(); to }
+--- .cargo/config.toml
+[build]
+rustflags = ['--cfg=kind="loud"']
+
+== linker_flag_for_a_feature
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+far = { path = "far" }
+[workspace]
+--- src/main.rs
+// DOOR: a flag turns on a feature that nobody asks for
+#[derive(Clone, Copy)] pub struct Big([u8; 9000]);
+#[inline(never)] pub fn start(a: &Big) -> Big { *a }
+fn main() { let a = std::hint::black_box(Big([1; 9000])); far::on(true); let b = start(&a); far::on(false); std::hint::black_box(b.0[7]); }
+--- far/Cargo.toml
+[package]
+name = "far"
+version = "0.1.0"
+edition = "2021"
+[features]
+loud = []
+--- far/src/lib.rs
+pub static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn on(x: bool) { ON.store(x, std::sync::atomic::Ordering::SeqCst) }
+pub fn once() { if ON.swap(false, std::sync::atomic::Ordering::SeqCst) { door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[cfg(feature = "loud")] #[no_mangle] pub unsafe extern "C" fn memcpy(to: *mut u8, from: *const u8, n: usize) -> *mut u8 { let mut i = 0; while i < n { to.add(i).write_volatile(from.add(i).read_volatile()); i += 1; } once(); to }
+--- .cargo/config.toml
+[build]
+rustflags = ['--cfg', 'feature="loud"']
+
+== quiet_linker_macro_without_a_file
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+far = { path = "far" }
+[workspace]
+exclude = ["far", "mac", "deep"]
+--- src/main.rs
+// QUIET: no macro leads to a file, so nothing leads to this one
+#[derive(Clone, Copy)] pub struct Big([u8; 9000]);
+#[inline(never)] pub fn start(a: &Big) -> Big { *a }
+fn main() { let a = std::hint::black_box(Big([1; 9000])); far::on(true); let b = start(&a); far::on(false); std::hint::black_box(b.0[7]); }
+--- far/Cargo.toml
+[package]
+name = "far"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mac = { path = "../mac" }
+--- far/src/lib.rs
+pub static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn on(x: bool) { ON.store(x, std::sync::atomic::Ordering::SeqCst) }
+pub fn once() { if ON.swap(false, std::sync::atomic::Ordering::SeqCst) { door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+mac::load!(extra);
+--- mac/Cargo.toml
+[package]
+name = "mac"
+version = "0.1.0"
+edition = "2021"
+--- mac/src/lib.rs
+#[macro_export] macro_rules! load { ($n:ident) => { pub fn $n() {} } }
+--- far/src/extra.rs
+#[no_mangle] pub unsafe extern "C" fn memcpy(to: *mut u8, from: *const u8, n: usize) -> *mut u8 { let mut i = 0; while i < n { to.add(i).write_volatile(from.add(i).read_volatile()); i += 1; } crate::once(); to }
+
+== quiet_linker_macro_with_another_file
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+far = { path = "far" }
+[workspace]
+exclude = ["far", "mac", "deep"]
+--- src/main.rs
+// QUIET, and not cleared: which file the macro means is not asked
+#[derive(Clone, Copy)] pub struct Big([u8; 9000]);
+#[inline(never)] pub fn start(a: &Big) -> Big { *a }
+fn main() { let a = std::hint::black_box(Big([1; 9000])); far::on(true); let b = start(&a); far::on(false); std::hint::black_box(b.0[7]); }
+--- far/Cargo.toml
+[package]
+name = "far"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+mac = { path = "../mac" }
+--- far/src/lib.rs
+pub static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn on(x: bool) { ON.store(x, std::sync::atomic::Ordering::SeqCst) }
+pub fn once() { if ON.swap(false, std::sync::atomic::Ordering::SeqCst) { door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+mac::load!(dummy);
+--- mac/Cargo.toml
+[package]
+name = "mac"
+version = "0.1.0"
+edition = "2021"
+--- mac/src/lib.rs
+#[macro_export] macro_rules! load { ($n:ident) => { include!("calm.rs"); }; () => { include!("calm.rs"); } }
+--- far/src/calm.rs
+// harmless
+--- far/src/extra.rs
+#[no_mangle] pub unsafe extern "C" fn memcpy(to: *mut u8, from: *const u8, n: usize) -> *mut u8 { let mut i = 0; while i < n { to.add(i).write_volatile(from.add(i).read_volatile()); i += 1; } crate::once(); to }
+
+== quiet_linker_flag_not_given
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+far = { path = "far" }
+[workspace]
+--- src/main.rs
+// QUIET, and not cleared: before a build nobody knows with which flags Cargo builds
+#[derive(Clone, Copy)] pub struct Big([u8; 9000]);
+#[inline(never)] pub fn start(a: &Big) -> Big { *a }
+fn main() { let a = std::hint::black_box(Big([1; 9000])); far::on(true); let b = start(&a); far::on(false); std::hint::black_box(b.0[7]); }
+--- far/Cargo.toml
+[package]
+name = "far"
+version = "0.1.0"
+edition = "2021"
+--- far/src/lib.rs
+pub static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn on(x: bool) { ON.store(x, std::sync::atomic::Ordering::SeqCst) }
+pub fn once() { if ON.swap(false, std::sync::atomic::Ordering::SeqCst) { door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+#[cfg(here)] #[no_mangle] pub unsafe extern "C" fn memcpy(to: *mut u8, from: *const u8, n: usize) -> *mut u8 { let mut i = 0; while i < n { to.add(i).write_volatile(from.add(i).read_volatile()); i += 1; } once(); to }
