@@ -55,6 +55,7 @@ pub use structs::{FieldNode, StructNode};
 pub use traits::TraitNode;
 pub use type_alias::TypeAliasNode;
 pub use union::UnionNode;
+pub(crate) use unread::paths_of_use;
 pub use unread::{LocalStatic, UnreadCause, UnreadItem};
 pub(crate) use unread::{local_statics, seen_by};
 

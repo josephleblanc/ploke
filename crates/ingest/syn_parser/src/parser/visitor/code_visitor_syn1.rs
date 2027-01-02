@@ -299,6 +299,15 @@ impl<'a> CodeVisitor<'a> {
         self.state.process_where_predicates(&generics)
     }
 
+    /// What stands in front of `first`, if it is the first name of a `use` or of a part of one in braces.
+    fn start_in_use(&self, first: &syn1::Ident, path: &mut Vec<String>) {
+        if path.is_empty() {
+            let start = first.span().byte_range().start;
+            let front = self.state.front_in_use(&first.to_string(), start);
+            path.extend(front.words());
+        }
+    }
+
     // Helper method to extract path segments from a use tree
     // Needs cfg_bytes passed down from visit_item_use
     /// Recursively processes a `syn1::UseTree` to extract `ImportNode`s.
@@ -317,14 +326,7 @@ impl<'a> CodeVisitor<'a> {
 
         match tree {
             syn1::UseTree::Path(path) => {
-                let start = path.ident.span().byte_range().start;
-                if base_path.is_empty()
-                    && path.ident != "crate"
-                    && self.state.crate_at(start).is_some()
-                {
-                    // `$crate` of another crate, in braces, where the text has its name without `::`.
-                    base_path.push(String::new());
-                }
+                self.start_in_use(&path.ident, &mut base_path);
                 // Push the current segment onto the path and recurse.
                 base_path.push(path.ident.to_string());
                 // The result of the recursive call is the result for this path segment.
@@ -333,6 +335,7 @@ impl<'a> CodeVisitor<'a> {
             syn1::UseTree::Name(name) => {
                 // Base case: A specific item is being imported.
                 let mut full_path = base_path; // Take ownership
+                self.start_in_use(&name.ident, &mut full_path);
                 let use_name = name.ident.to_string();
                 let mut is_self_import = false;
 
@@ -409,6 +412,7 @@ impl<'a> CodeVisitor<'a> {
                 let span = self.state.item_span(rename.span().byte_range());
 
                 let mut source_path = base_path; // Take ownership
+                self.start_in_use(&rename.ident, &mut source_path);
                 source_path.push(original_name.clone());
 
                 // Full source path disambiguates `use a::X as Y` vs `use b::X as Y`; append the
@@ -675,6 +679,14 @@ impl<'a> CodeVisitor<'a> {
                 }
                 _ => {}
             }
+        }
+    }
+
+    fn record_type(&mut self, item: &syn1::Item) {
+        if let Some((name, visibility, attributes)) = type_item(item) {
+            let visibility = convert_visibility_syn1(visibility);
+            self.state
+                .record_type(name.to_string(), visibility, &convert(attributes));
         }
     }
 
@@ -1579,6 +1591,15 @@ impl<'a> CodeVisitor<'a> {
 #[allow(clippy::needless_lifetimes)]
 impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
     fn visit_item(&mut self, item: &'ast syn1::Item) {
+        if self.state.only_names
+            && let syn1::Item::Struct(syn1::ItemStruct {
+                fields: syn1::Fields::Unit,
+                ..
+            }) = item
+        {
+            self.record_type(item);
+            return;
+        }
         let attributes = super::attribute_processing_syn1::item_attributes(item);
         if self.is_left_open(attributes, item) {
             return;
@@ -1597,6 +1618,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 return;
             }
         }
+        self.record_type(item);
         use syn1::Item::*;
         match item {
             Const(_) | Enum(_) | ExternCrate(_) | Fn(_) | ForeignMod(_) | Impl(_) | Macro(_)
@@ -3133,11 +3155,9 @@ use statement ident: {:?}
         // --- End CFG Handling ---
 
         // Process the use tree first
-        let base_path = if use_item.leading_colon.is_some() {
-            vec!["".to_string()] // Absolute path
-        } else {
-            Vec::new() // Relative path
-        };
+        let colons = use_item.leading_colon;
+        let colons = colons.map(|colons| colons.spans[0].byte_range().start);
+        let base_path = self.state.front(colons).words();
 
         let vis_kind = convert_visibility_syn1(&use_item.vis);
 
@@ -3697,6 +3717,23 @@ fn type_to_string(ty: proc_macro2::TokenStream) -> String {
     // Normalize whitespace and remove extra spaces from token stream
     let s = ty.to_string();
     s.split_whitespace().collect::<Vec<&str>>().join(" ")
+}
+
+/// An item whose name is that of a type or trait. A module has steps of its own, and an `extern crate` is an import.
+#[rustfmt::skip]
+pub(in crate::parser) fn type_item(item: &syn1::Item) -> Option<(&syn1::Ident, &syn1::Visibility, &[syn1::Attribute])> {
+    use syn1::Item::*;
+    Some(match item {
+        Enum(item) => (&item.ident, &item.vis, &item.attrs),
+        Struct(item) => (&item.ident, &item.vis, &item.attrs),
+        Trait(item) => (&item.ident, &item.vis, &item.attrs),
+        TraitAlias(item) => (&item.ident, &item.vis, &item.attrs),
+        Type(item) => (&item.ident, &item.vis, &item.attrs),
+        Union(item) => (&item.ident, &item.vis, &item.attrs),
+        Const(_) | ExternCrate(_) | Fn(_) | ForeignMod(_) | Impl(_) | Macro(_) | Mod(_)
+        | Static(_) | Use(_) | Verbatim(_) => return None,
+        _ => return None,
+    })
 }
 
 /// An item whose name stands for one item only.

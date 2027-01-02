@@ -152,9 +152,9 @@ fn names_that_macros_and_derives_make_lead_to_other_members() {
     assert_same(outcomes_of(&db, "lamps"), of_lamps());
     assert_same(outcomes_of(&db, "room"), of_room());
     let made = [
+        "$crate::tools::parts::Shine for Lamp",
         "::core::clone::Clone for Lamp",
         "::core::fmt::Debug for Lamp",
-        "::tools::parts::Shine for Lamp",
     ];
     assert_eq!(impls(&db, "lamps"), made);
 }
@@ -230,9 +230,9 @@ fn edits_in_a_row_leave_the_rows_of_a_new_database() {
     ));
     check(&db, root, [&lamps, &room]);
     let made = [
+        "$crate::tools::parts::Shine for Lamp",
         "::core::clone::Clone for Lamp",
         "::core::cmp::PartialEq for Lamp",
-        "::tools::parts::Shine for Lamp",
     ];
     assert_eq!(impls(&db, "lamps"), made);
 

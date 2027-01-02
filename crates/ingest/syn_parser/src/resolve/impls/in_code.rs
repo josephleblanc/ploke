@@ -21,7 +21,7 @@ use crate::{
         ParsedCodeGraph,
         bodies::BodyOwnerId,
         code::{
-            Block, BlockId, Code, Expanded, Item, ItemKind, MacroCall, NotExpanded, Path,
+            Block, BlockId, Code, Expanded, Front, Item, ItemKind, MacroCall, NotExpanded, Path,
             PathStart, Root, TypeRef, TypeRefId, lower::calls_without_impl,
         },
         graph::GraphAccess,
@@ -688,7 +688,7 @@ fn is_of_block(code: &Code, block: &Block, own: &Item, of: TypeRefId) -> bool {
         return false;
     };
     let Path {
-        start: PathStart::Names,
+        start: PathStart::Names(Front::Nothing),
         names,
         ..
     } = &code[*path]

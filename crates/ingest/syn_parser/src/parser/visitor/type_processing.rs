@@ -1,5 +1,6 @@
 use super::state::VisitorState;
 use super::supported_syntax::tilde_const_bound;
+use crate::parser::code::Front;
 use crate::parser::nodes::{DerivedBy, ImplTraitTypeId, NamedTypeId};
 use crate::parser::type_nodes::{
     ArrayType, AssocValue, Bound, FunctionType, GenericArg, GenericArgs, ImplTraitType,
@@ -23,13 +24,13 @@ pub(crate) fn as_written(tokens: &impl ToTokens) -> String {
     tokens.to_token_stream().to_string()
 }
 
-/// A path that starts with `::` gets an empty name first, as an import does.
+/// What stands in front of the names gets a word first, as in an import.
 fn names_and_args<'a>(
     state: &mut VisitorState,
-    is_global: bool,
+    front: Front,
     segments: impl Iterator<Item = &'a PathSegment>,
 ) -> (Vec<String>, Vec<SegmentArgs>) {
-    let mut names: Vec<_> = is_global.then(String::new).into_iter().collect();
+    let mut names = front.words();
     let mut all = Vec::new();
     for PathSegment { ident, arguments } in segments {
         let segment = names.len();
@@ -51,6 +52,11 @@ fn names_and_args<'a>(
         all.push(SegmentArgs { segment, args });
     }
     (names, all)
+}
+
+fn front_of(state: &VisitorState, path: &Path) -> Front {
+    let colons = path.leading_colon;
+    state.front(colons.map(|colons| colons.spans[0].byte_range().start))
 }
 
 fn return_type(state: &mut VisitorState, output: &ReturnType) -> Option<OrdinaryTypeUseId> {
@@ -90,8 +96,8 @@ fn generic_arg(state: &mut VisitorState, arg: &GenericArgument) -> GenericArg {
 pub(crate) fn get_or_create_trait_ref(state: &mut VisitorState, path: &Path) -> TraitTypeUseId {
     let find = |names: &mut NamesInType| names.visit_path(path);
     with_type_owner(state, find, |state| {
-        let is_global = path.leading_colon.is_some();
-        let (path, args) = names_and_args(state, is_global, path.segments.iter());
+        let front = front_of(state, path);
+        let (path, args) = names_and_args(state, front, path.segments.iter());
         state.intern(TraitRef { path, args })
     })
 }
@@ -228,10 +234,10 @@ fn impl_trait(
 }
 
 fn named_type(state: &mut VisitorState, TypePath { path, qself }: &TypePath) -> NamedTypeId {
-    let is_global = path.leading_colon.is_some();
+    let front = front_of(state, path);
     let mut segments = path.segments.iter();
     let Some(qself) = qself else {
-        let (path, args) = names_and_args(state, is_global, segments);
+        let (path, args) = names_and_args(state, front, segments);
         let qualifier = None;
         return state.intern(NamedType {
             path,
@@ -243,10 +249,10 @@ fn named_type(state: &mut VisitorState, TypePath { path, qself }: &TypePath) -> 
     let self_type = get_or_create_type(state, &qself.ty);
     let of_trait = (qself.position > 0).then(|| {
         let names = segments.by_ref().take(qself.position);
-        let (path, args) = names_and_args(state, is_global, names);
+        let (path, args) = names_and_args(state, front, names);
         state.intern(TraitRef { path, args })
     });
-    let (path, args) = names_and_args(state, false, segments);
+    let (path, args) = names_and_args(state, Front::Nothing, segments);
     let qualifier = Some(Qualifier {
         self_type,
         of_trait,

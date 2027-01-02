@@ -15,9 +15,10 @@ use ploke_mbe::{BuiltinDerive, KnownMacro, ModelledDerive, PackageIndex};
 use super::packages::{AsDependency, BUILT_IN, Dependent, Needed, Number, Packages, Trail};
 use super::scope::{Builds, Definition};
 use super::words::{declarations, words};
-use super::{Hides, UnreadMacro};
+use super::{Hides, NamedType, UnreadMacro};
 use crate::discovery::{CrateContext, DependencyMap as _, DependencySpec, TargetKind};
 use crate::parser::code::lower::EXTERN_CRATE;
+use crate::parser::code::{DOLLAR_CRATE, Front};
 use crate::parser::nodes::{ImportKind, ImportNode, ModuleNode};
 use crate::parser::types::VisibilityKind;
 use crate::parser::visitor::AskedFeatures;
@@ -245,7 +246,11 @@ struct Macro {
 
 #[derive(Default)]
 struct Contents {
+    /// Whether the file is open that has the text of the module.
+    is_read: bool,
     modules: HashMap<String, Vec<Entry<()>>>,
+    /// Structs, enums, unions, type aliases and traits. They have their names where modules have theirs.
+    types: HashMap<String, Vec<Entry<()>>>,
     macros: HashMap<String, Vec<Entry<Macro>>>,
     imports: BTreeMap<String, Vec<Entry<Arc<Import>>>>,
     globs: Vec<Entry<Arc<Import>>>,
@@ -263,9 +268,10 @@ pub(super) struct Named {
 }
 
 enum NamedKind {
-    /// Nothing but the module itself.
+    /// The module itself, whose text is there now.
     Root,
     Module(String, Entry<()>),
+    Type(String, Entry<()>),
     Macro(String, Entry<Macro>),
     Import(String, Entry<Arc<Import>>),
     Hidden(Hides),
@@ -299,6 +305,24 @@ impl Named {
         Self {
             module: around.clone(),
             kind: NamedKind::Module(plain(&node.name).to_string(), entry),
+        }
+    }
+
+    pub(super) fn type_item(
+        named: &NamedType,
+        module: &Module,
+        around: Builds,
+        is_sure: bool,
+    ) -> Self {
+        let entry = Entry {
+            value: (),
+            builds: named.builds.and(around),
+            seen: Seen::new(&named.visibility, module),
+            is_open: named.is_open || !is_sure,
+        };
+        Self {
+            module: module.clone(),
+            kind: NamedKind::Type(plain(&named.name).to_string(), entry),
         }
     }
 
@@ -357,8 +381,8 @@ impl Named {
     ) -> Self {
         let mut path = node.source_path.clone();
         if home.is_some() {
-            // The text has the name of the crate.
-            path.retain(|name| !name.is_empty());
+            // `crate`, or the name of the crate.
+            path = Front::of(&path).1.to_vec();
             path[0] = "crate".to_string();
         }
         let kind = match node.kind {
@@ -427,10 +451,18 @@ impl Contents {
         let is_it = |one: &Hides| matches!(one, Hides::Name(own) if plain(own) == name);
         self.hidden.iter().any(is_it)
     }
+
+    fn hides_type(&self, name: &str) -> bool {
+        let is_it = |one: &Hides| matches!(one, Hides::Type(own) if plain(own) == name);
+        self.hidden.iter().any(is_it)
+    }
 }
 
 /// What an [`Elsewhere::BehindUse`] says between its line and why that is.
 const BRINGS: &str = " can bring a macro of this name: ";
+
+/// The same of a line that may stand before a glob with a module.
+const BRINGS_MODULE: &str = " can bring a module or type of this name: ";
 
 /// A macro or module that only the build script could tell apart from another one.
 fn by_script(package: &str) -> Elsewhere {
@@ -781,7 +813,7 @@ impl Names {
         let path = module.path.clone();
         let contents = self.targets[module.target].entry(module.path).or_default();
         match kind {
-            NamedKind::Root => {}
+            NamedKind::Root => contents.is_read = true,
             NamedKind::Hidden(hides) => {
                 if let Hides::Name(name) = &hides {
                     self.macro_names.insert(plain(name).to_string());
@@ -806,13 +838,14 @@ impl Names {
                 let child = module.child(&name);
                 self.targets[child.target].entry(child.path).or_default();
             }
+            NamedKind::Type(name, entry) => contents.types.entry(name).or_default().push(entry),
             NamedKind::Macro(name, entry) => {
                 self.macro_names.insert(name.clone());
                 contents.macros.entry(name).or_default().push(entry);
             }
             NamedKind::Import(_, entry) if entry.value.kind == Leaf::Glob => {
                 let first = entry.value.path.first().map(|first| plain(first));
-                let is_here = matches!(first, Some("crate" | "$crate" | "self" | "super"));
+                let is_here = matches!(first, Some("crate" | DOLLAR_CRATE | "self" | "super"));
                 self.leads_outside |= !is_here || entry.value.home.is_some();
                 contents.globs.push(entry);
             }
@@ -1137,7 +1170,7 @@ impl Names {
         });
         dependencies.find_map(|own| match self.way_to(own, packages, builds) {
             Way::Package(number, _) => packages.can_be_made(number),
-            Way::Module(_) | Way::Closed(Elsewhere::Standard(_)) => None,
+            Way::Module(_) | Way::Type | Way::Closed(Elsewhere::Standard(_)) => None,
             // The build does not have it: it is optional, or for another system.
             Way::Closed(Elsewhere::NotOnDisk(_)) if packages.build().has_all => None,
             Way::Closed(why) => Some(why),
@@ -1261,7 +1294,7 @@ impl Names {
             Some(Way::Module(module)) => search.macro_in(&module, name, None),
             Some(Way::Package(number, path)) => search.macro_of(number, &path, name),
             Some(Way::Closed(elsewhere)) => Some(Meant::Elsewhere(elsewhere)),
-            None => None,
+            Some(Way::Type) | None => None,
         };
         if trail.at_root {
             return search.sure(found);
@@ -1342,8 +1375,21 @@ pub(super) enum Way {
     Module(Module),
     /// A module of another package, by the names from its root. It may not exist.
     Package(Number, Vec<String>),
+    /// A type or trait, or a variant of an enum. No macro is in it.
+    Type,
     Closed(Elsewhere),
 }
+
+/// What a `use` that says a name does to the globs beside it, if it brings nothing to the one who asks.
+enum BeforeGlobs {
+    /// It has the name for something of the same namespace, so no glob brings that.
+    Stops,
+    /// Nobody knows.
+    Perhaps(Elsewhere),
+}
+
+/// Each way to call a macro. They share one namespace.
+const KINDS: [NameKind; 3] = [NameKind::Bang, NameKind::Derive, NameKind::Attribute];
 
 /// A `use` line, by its address, that is followed for a name.
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -1382,6 +1428,12 @@ struct Search<'a> {
     /// Whether [`Self::behind_use`] is not worked out, but taken for so wherever a `use` says the name. For a search that is
     /// made to answer that.
     takes_for_hidden: bool,
+    /// Whether a module on the way is in a file that is not open yet.
+    passed_unread: bool,
+    /// Whether that is why nobody knows if a `use` stops the globs beside it. Then there is no answer yet.
+    is_too_early: bool,
+    /// Whether the search is only for what a `use` leads to, see [`Self::macro_before_globs`]. It is asked for each kind.
+    is_for_import: bool,
 }
 
 #[derive(Clone)]
@@ -1417,6 +1469,9 @@ impl<'a> Search<'a> {
             has_doubt: false,
             is_open: false,
             takes_for_hidden: false,
+            passed_unread: false,
+            is_too_early: false,
+            is_for_import: false,
         }
     }
 
@@ -1441,6 +1496,7 @@ impl<'a> Search<'a> {
     fn answer<T>(self, found: Option<T>) -> Answer<T> {
         match found {
             _ if !self.needs.is_empty() => Answer::Needs(self.needs),
+            _ if self.is_too_early => Answer::Unknown,
             Some(found) => Answer::Found(found),
             None => Answer::Unknown,
         }
@@ -1492,6 +1548,16 @@ impl<'a> Search<'a> {
         self.names.targets[module.target].get(&module.path)
     }
 
+    /// The same for a module in which a name is looked up.
+    fn enter(&mut self, module: &Module) -> Option<&'a Contents> {
+        let contents = self.contents(module);
+        self.passed_unread |= !module.is_block() && contents.is_some_and(|own| !own.is_read);
+        if contents.is_none() {
+            self.doubt();
+        }
+        contents
+    }
+
     fn has<T>(&self, entry: &Entry<T>, target: Target) -> bool {
         entry.builds.has_all_of(match target == self.target {
             true => self.builds,
@@ -1517,6 +1583,7 @@ impl<'a> Search<'a> {
                     }
                     found
                 }
+                Way::Type => None,
                 Way::Closed(Elsewhere::Standard(_)) if self.trail.kind == NameKind::Derive => {
                     let derive = BuiltinDerive::from_name(name)?;
                     Some(Meant::Elsewhere(Elsewhere::Derive(derive)))
@@ -1635,13 +1702,18 @@ impl<'a> Search<'a> {
                 other => self.behind_way(other),
             },
         }?;
+        Some(self.behind_line(path, BRINGS, why))
+    }
+
+    /// `brings`: what this line can do.
+    fn behind_line(&self, path: &[String], brings: &str, why: Elsewhere) -> Elsewhere {
         let line = path.join("::");
         let line = line.trim_start_matches("::");
         let (package, error) = match why {
             // The first line on the way is the one that the text beside the name has.
             Elsewhere::BehindUse { package, error } => {
-                let error = error.rsplit_once(BRINGS).map(|(_, why)| why.to_string());
-                (package, error.unwrap_or_default())
+                let last = error.rsplit_once(BRINGS).map(|(_, why)| why.to_string());
+                (package, last.unwrap_or(error))
             }
             Elsewhere::Unreadable { package, error } => (package, error),
             Elsewhere::NotOnDisk(package) => (package, "it is not on disk".to_string()),
@@ -1657,10 +1729,152 @@ impl<'a> Search<'a> {
                 "its macros are not all known".to_string(),
             ),
         };
-        Some(Elsewhere::BehindUse {
+        Elsewhere::BehindUse {
             package,
-            error: format!("`use {line}`{BRINGS}{error}"),
-        })
+            error: format!("`use {line}`{brings}{error}"),
+        }
+    }
+
+    /// What the `use` lines of a module that say `name` do to its globs, if none gives a macro to the one who asks. In rustc
+    /// (rustc_resolve/src/imports.rs) `best_decl` takes the own name before that of a glob, and only then `resolve_glob_import`
+    /// asks who may see it. So such a line stops the globs also if the viewer may not see it, or if its macro is called in
+    /// another way.
+    fn macro_before_globs(&mut self, home: &Module, name: &str) -> Option<BeforeGlobs> {
+        let named = self.contents(home)?.imports.get(name)?;
+        let mut perhaps = None;
+        for entry in named {
+            if entry.value.kind != Leaf::Name || !self.has(entry, home.target) {
+                continue;
+            }
+            for kind in KINDS {
+                let found = match kind == self.trail.kind {
+                    true => self.follow(entry, home, name, true, Some(home)),
+                    false if self.is_for_import => None,
+                    false => self.follow_as(kind, entry, home, name),
+                };
+                let Some(Meaning::Macro(found)) = found else {
+                    continue;
+                };
+                match self.doubt_about(&entry.value, found) {
+                    None => {
+                        self.is_open |= entry.is_open;
+                        return Some(BeforeGlobs::Stops);
+                    }
+                    Some(why) => perhaps = perhaps.or(Some(why)),
+                }
+            }
+        }
+        let perhaps = perhaps.or_else(|| self.behind_use(home, name));
+        self.is_too_early |= self.passed_unread;
+        perhaps.map(BeforeGlobs::Perhaps)
+    }
+
+    /// As [`Self::follow`], for a macro of another kind.
+    fn follow_as(
+        &mut self,
+        kind: NameKind,
+        entry: &Entry<Arc<Import>>,
+        home: &Module,
+        name: &str,
+    ) -> Option<Meaning> {
+        let trail = Trail {
+            kind,
+            ..self.trail.clone()
+        };
+        let who = (self.target, self.builds);
+        let mut search = Search::new(self.names, self.packages, who, &trail);
+        search.takes_for_hidden = self.takes_for_hidden;
+        search.is_for_import = true;
+        let found = search.follow(entry, home, name, true, Some(home));
+        self.needs.append(&mut search.needs);
+        self.has_doubt |= search.has_doubt;
+        self.passed_unread |= search.passed_unread;
+        self.is_open |= found.is_some() && search.is_open;
+        found
+    }
+
+    /// Why what a line leads to may be no macro at all. `None` if it surely is one.
+    fn doubt_about(&self, import: &Import, found: Meant) -> Option<Elsewhere> {
+        let why = match found {
+            Meant::Macro { is_sure, home, .. } => {
+                let is_guess =
+                    matches!(home, Home::Package(number) if self.packages.is_guess(number));
+                (!is_sure || is_guess).then_some(Elsewhere::NotAsked)
+            }
+            Meant::BuiltIn(_) => None,
+            Meant::Elsewhere(found) => match &found {
+                Elsewhere::Derive(_) | Elsewhere::DeriveList => None,
+                Elsewhere::Procedural { is_guess, .. } => is_guess.then_some(Elsewhere::NotAsked),
+                // Further in, a function can have the name too: `std::ptr::write`.
+                Elsewhere::StandardMacro { name, .. } => {
+                    let in_path = import.path.iter().filter(|name| !name.is_empty());
+                    (!is_standard(name) || in_path.count() != 2).then_some(found)
+                }
+                Elsewhere::Standard(_)
+                | Elsewhere::NotOnDisk(_)
+                | Elsewhere::Missing(_)
+                | Elsewhere::BehindUse { .. }
+                | Elsewhere::Unreadable { .. }
+                | Elsewhere::NotAsked => Some(found),
+            },
+        }?;
+        Some(self.behind_line(&import.path, BRINGS, why))
+    }
+
+    /// The same as [`Self::macro_before_globs`] for modules, which share their namespace with types and traits.
+    fn module_before_globs(&mut self, home: &Module, name: &str) -> Option<BeforeGlobs> {
+        let named = self.contents(home)?.imports.get(name)?;
+        let mut perhaps = None;
+        for entry in named {
+            if !self.has(entry, home.target) {
+                continue;
+            }
+            let import = &*entry.value;
+            // What a line means does not hang on the line itself (`ignore_import` in rustc_resolve/src/ident.rs): the first `x`
+            // of `use x::x;` can come by a glob beside it. While another one is looked for that hangs on it, it has no answer.
+            let is_it = |line: &Line| line.import == import && line.name == name;
+            let mut lines = self.trail.lines.iter();
+            if let Some(at) = lines.position(is_it) {
+                if at + 1 < self.trail.lines.len() {
+                    let why = self.behind_line(&import.path, BRINGS_MODULE, Elsewhere::NotAsked);
+                    perhaps = perhaps.or(Some(why));
+                }
+                continue;
+            }
+            let found = self.follow(entry, home, name, false, Some(home));
+            let why = match (found, &import.kind) {
+                (_, Leaf::ExternCrate | Leaf::OnlyModule)
+                | (Some(Meaning::Way(Way::Module(_) | Way::Package(..) | Way::Type)), _) => {
+                    self.is_open |= entry.is_open;
+                    return Some(BeforeGlobs::Stops);
+                }
+                // It can be the path of a function.
+                (Some(Meaning::Way(Way::Closed(why))), _) => Some(why),
+                // Of a dependency, not every call is expanded that makes a type.
+                _ if self.names.as_dependency.is_some() => Some(Elsewhere::NotAsked),
+                _ if self.takes_for_hidden => Some(Elsewhere::NotAsked),
+                _ => {
+                    let start = Start {
+                        module: home,
+                        home: import.home,
+                        is_use: true,
+                    };
+                    self.trail.lines.push(Line {
+                        import,
+                        name: name.to_string(),
+                        is_macro: false,
+                        viewer: None,
+                    });
+                    let why = self.behind_path(start, &import.path, &mut Vec::new());
+                    self.trail.lines.pop();
+                    why
+                }
+            };
+            let why = why.map(|why| self.behind_line(&import.path, BRINGS_MODULE, why));
+            perhaps = perhaps.or(why);
+        }
+        self.is_too_early |= self.passed_unread;
+        perhaps.map(BeforeGlobs::Perhaps)
     }
 
     /// The same for a path that does not end in a module of this package.
@@ -1670,7 +1884,9 @@ impl<'a> Search<'a> {
             Some(Way::Closed(Elsewhere::Standard(_))) => None,
             Some(Way::Closed(why)) => Some(why),
             // An unread macro can make the module.
-            Some(Way::Module(_)) | None => self.names.can_be_made(self.packages, self.builds),
+            Some(Way::Module(_) | Way::Type) | None => {
+                self.names.can_be_made(self.packages, self.builds)
+            }
         }
     }
 
@@ -1819,6 +2035,7 @@ impl<'a> Search<'a> {
                     }
                     found
                 }
+                Way::Type => None,
                 Way::Closed(elsewhere) if matches!(macro_use, MacroUse::Only(_)) => {
                     Some(Meant::Elsewhere(elsewhere))
                 }
@@ -1852,10 +2069,7 @@ impl<'a> Search<'a> {
             self.doubt();
             return None;
         }
-        let Some(contents) = self.contents(home) else {
-            self.doubt();
-            return None;
-        };
+        let contents = self.enter(home)?;
         for entry in contents.macros.get(name).into_iter().flatten() {
             let definition = &entry.value.definition;
             let can_be = self.trail.kind == NameKind::Bang || definition.is_built_in();
@@ -1874,7 +2088,7 @@ impl<'a> Search<'a> {
         }
         // Only one of these can have a macro of this name, so a doubt about another one does not matter.
         let had_doubt = self.has_doubt;
-        let mut has_other = false;
+        let has_named = contents.imports.contains_key(name);
         for entry in contents.imports.get(name).into_iter().flatten() {
             if self.is_there(entry, viewer, home) && entry.value.kind == Leaf::Name {
                 self.has_doubt = had_doubt;
@@ -1882,19 +2096,29 @@ impl<'a> Search<'a> {
                     self.is_open |= entry.is_open;
                     return Some(found);
                 }
-                has_other = true;
             }
         }
-        if has_other {
+        if has_named {
             self.doubt();
         }
-        for entry in &contents.globs {
+        // One that the viewer may not see, or that is called in another way, stops the globs all the same.
+        let own = contents.macros.get(name).into_iter().flatten();
+        let mut own = own.filter(|entry| self.has(entry, home.target));
+        let is_own = own.clone().next().is_some();
+        let is_surely_own = own.any(|entry| entry.value.is_sure && !entry.is_open);
+        for entry in contents.globs.iter().filter(|_| !is_surely_own) {
             if self.is_there(entry, viewer, home) {
                 // Also if it has the name: what is not read can have a line that says it.
                 self.doubt();
                 if let Some(Meaning::Macro(found)) = self.follow(entry, home, name, true, viewer) {
-                    if has_other && let Some(why) = self.behind_use(home, name) {
-                        return Some(Meant::Elsewhere(why));
+                    if is_own {
+                        self.is_open = true;
+                        break;
+                    }
+                    match self.macro_before_globs(home, name) {
+                        Some(BeforeGlobs::Stops) => break,
+                        Some(BeforeGlobs::Perhaps(why)) => return Some(Meant::Elsewhere(why)),
+                        None => {}
                     }
                     self.is_open |= entry.is_open || contents.hidden.contains(&Hides::Any);
                     return Some(found);
@@ -1981,6 +2205,7 @@ impl<'a> Search<'a> {
                     let answer = self.packages.module_in(number, &path, &self.trail);
                     self.take(answer).map(Meaning::Way)
                 }
+                Some(Way::Type) => None,
                 Some(Way::Closed(elsewhere)) => {
                     self.note_absent(elsewhere);
                     None
@@ -2106,7 +2331,7 @@ impl<'a> Search<'a> {
         let viewer = Some(start.module);
         let uses_start_at_root = self.names.uses_start_at_root[target];
         let way = match plain(first) {
-            "crate" | "$crate" => Way::Module(Module::root(target)),
+            "crate" | DOLLAR_CRATE => Way::Module(Module::root(target)),
             "self" => Way::Module(start.module.nearest()),
             "super" => {
                 let mut module = start.module.nearest();
@@ -2166,6 +2391,8 @@ impl<'a> Search<'a> {
                     path.push(plain(name).to_string());
                     Way::Package(number, path)
                 }
+                // A variant
+                Way::Type => return Some(way),
                 Way::Closed(_) => return Some(way),
             };
         }
@@ -2173,31 +2400,52 @@ impl<'a> Search<'a> {
     }
 
     fn module_in(&mut self, home: &Module, name: &str, viewer: Viewer) -> Option<Way> {
-        let Some(contents) = self.contents(home) else {
-            self.doubt();
-            return None;
-        };
+        let contents = self.enter(home)?;
         let mut modules = contents.modules.get(name).into_iter().flatten();
         if let Some(entry) = modules.find(|entry| self.is_there(entry, viewer, home)) {
             self.is_open |= entry.is_open;
             return Some(Way::Module(home.child(name)));
         }
+        let mut types = contents.types.get(name).into_iter().flatten();
+        if let Some(entry) = types.find(|entry| self.is_there(entry, viewer, home)) {
+            self.is_open |= entry.is_open;
+            return Some(Way::Type);
+        }
         if contents.hides(name) {
             return Some(Way::Closed(by_script(&self.names.package)));
         }
-        let named = contents.imports.get(name).into_iter().flatten();
-        for entry in named.chain(&contents.globs) {
+        for entry in contents.imports.get(name).into_iter().flatten() {
             if self.is_there(entry, viewer, home) {
-                if entry.value.kind == Leaf::Glob {
-                    self.doubt();
-                }
                 if let Some(Meaning::Way(found)) = self.follow(entry, home, name, false, viewer) {
-                    let is_glob = entry.value.kind == Leaf::Glob;
-                    let can_hide = is_glob && contents.hidden.contains(&Hides::Any);
-                    self.is_open |= entry.is_open || can_hide;
+                    self.is_open |= entry.is_open;
                     return Some(found);
                 }
                 self.doubt();
+            }
+        }
+        // One that the viewer may not see stops the globs all the same.
+        let modules = contents.modules.get(name).into_iter().flatten();
+        let own = modules.chain(contents.types.get(name).into_iter().flatten());
+        let mut own = own.filter(|entry| self.has(entry, home.target));
+        let is_own = own.clone().next().is_some();
+        let is_surely_own = own.any(|entry| !entry.is_open);
+        for entry in contents.globs.iter().filter(|_| !is_surely_own) {
+            if self.is_there(entry, viewer, home) {
+                self.doubt();
+                if let Some(Meaning::Way(found)) = self.follow(entry, home, name, false, viewer) {
+                    if is_own {
+                        self.is_open = true;
+                        return None;
+                    }
+                    match self.module_before_globs(home, name) {
+                        Some(BeforeGlobs::Stops) => return None,
+                        Some(BeforeGlobs::Perhaps(why)) => return Some(Way::Closed(why)),
+                        None => {}
+                    }
+                    let can_hide = contents.hidden.contains(&Hides::Any);
+                    self.is_open |= entry.is_open || can_hide || contents.hides_type(name);
+                    return Some(found);
+                }
             }
         }
         None

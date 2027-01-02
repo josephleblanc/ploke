@@ -655,6 +655,7 @@ impl ParsedCodeGraph {
                 span: module.span,
                 cfgs: module.cfgs.clone(),
                 cause: UnreadCause::NoFile(module.id),
+                perhaps_used: None,
             });
         }
         self.graph.unread_items.extend(items);

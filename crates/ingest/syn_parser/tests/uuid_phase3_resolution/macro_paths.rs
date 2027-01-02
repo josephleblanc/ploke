@@ -336,6 +336,59 @@ fn a_module_that_the_caller_cannot_see_is_no_way() {
     finds("2021", &[("lib.rs", &lib)], &["crate::user::made"]);
 }
 
+/// The first `x` of `use x::x;` comes by the glob beside it, as a line does not help to find what itself means. rustc ran such
+/// programs, `p05_own_name_*` in tests/rustc_reach/fool.txt.
+#[test]
+fn the_own_name_of_a_use_can_start_its_path() {
+    let made = makes("m", "made");
+    let inner =
+        format!("pub mod y {{ pub mod x {{ {made}pub(crate) use m; pub fn x() {{}} }} }}\n");
+    let uses = [
+        "use x::x;\nuse y::*;\nx::m! {}\n",
+        "use {x::{x, x as z}, y::*};\nx::m! {}\n",
+        "mod k { pub use crate::y::*; }\nuse x::x;\nuse k::*;\nx::m! {}\n",
+    ];
+    for uses in uses {
+        finds(
+            "2021",
+            &[("lib.rs", &format!("{inner}{uses}"))],
+            &["crate::made", "crate::y::x::x"],
+        );
+    }
+    let whole =
+        format!("{inner}mod i {{ use crate::i::x::x; pub use crate::y::*; }}\ni::x::m! {{}}\n");
+    finds(
+        "2021",
+        &[("lib.rs", &whole)],
+        &["crate::made", "crate::y::x::x"],
+    );
+}
+
+/// rustc refuses these ("cannot determine resolution"). Here the search has to end, without an answer.
+#[test]
+fn lines_that_need_each_other_end_the_search() {
+    let made = makes("m", "made");
+    let inner = |more: &str| {
+        format!(
+            "pub mod y {{ pub mod x {{ {made}pub(crate) use m; pub fn x() {{}} {more} }} }}\nuse x::x;\nuse y::*;\n"
+        )
+    };
+    let libs = [
+        inner("pub use std::clone::Clone as D; #[derive(crate::x::D)] struct S;"),
+        inner("#[crate::x::other] struct S;"),
+        inner("pub use super::super::*;"),
+        format!(
+            "pub mod y {{ pub mod a {{ pub fn b() {{}} pub fn a() {{}} }} pub mod b {{ {made}pub(crate) use m; \
+             pub fn a() {{}} pub fn b() {{}} }} }}\nuse a::b;\nuse b::a;\nuse y::*;\n"
+        ),
+    ];
+    for lib in libs {
+        for call in ["x::m! {}", "crate::x::x::m! {}", "b::m! {}", "a::m! {}"] {
+            parse("2021", &[("lib.rs", &format!("{lib}{call}\n"))]).expect("parses");
+        }
+    }
+}
+
 /// Cargo builds the library without `cfg(test)` for all others, also for the tests of the package.
 #[test]
 fn others_see_the_library_without_its_tests() {

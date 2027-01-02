@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::discovery::TargetKind;
 use crate::error::SynParserError;
+use crate::parser::code::Front;
 use crate::parser::{
     ParsedCodeGraph,
     bodies::BlockKey,
@@ -37,8 +38,11 @@ use super::{
 pub mod outside;
 mod perhaps_there;
 pub(super) mod traits_here;
+mod ways;
+
 use outside::{FORMAT, OutsidePath};
 use perhaps_there::{PerhapsNamed, PerhapsThere};
+use ways::{Ways, sees_all_of, through};
 
 const MAX_IMPORT_CHAIN_DEPTH: usize = 100;
 
@@ -345,7 +349,7 @@ pub(crate) struct GraphIndex<'a> {
     perhaps_there: FxHashMap<Scope, Vec<PerhapsThere>>,
     /// The enums of which only the build script could say that they are there as they are.
     open_enums: FxHashSet<EnumNodeId>,
-    /// What [`UnreadItem::perhaps_used`](crate::parser::nodes::UnreadItem::perhaps_used) says for each module.
+    /// What [`UnreadItem::perhaps_used`](crate::parser::nodes::UnreadItem::perhaps_used) has for each module.
     perhaps_used: FxHashMap<ModuleNodeId, Vec<Vec<String>>>,
     /// The names of primitive types that an item or import of the package has too, or can have.
     shadowed: FxHashSet<&'static str>,
@@ -489,9 +493,10 @@ impl<'a> GraphIndex<'a> {
         let hides_globs = with_items.chain(items_unread).collect();
         let mut perhaps_used = FxHashMap::<_, Vec<_>>::default();
         for item in graph.unread_items() {
-            if let (MacroCallOwner::Module(module), Some(paths)) = (item.owner, item.perhaps_used())
+            if let (MacroCallOwner::Module(module), Some(paths)) = (item.owner, &item.perhaps_used)
             {
-                perhaps_used.entry(module).or_default().extend(paths);
+                let known = perhaps_used.entry(module).or_default();
+                known.extend(paths.iter().cloned());
             }
         }
         let perhaps_there = names_without_node(graph);
@@ -1182,23 +1187,27 @@ impl<'a> ModuleNames<'a> {
         (self.index.own_library.as_deref() == Some(name)).then(|| library.at(library.tree.root()))
     }
 
-    /// What `name`, the first word of a path in `user`, stands for. `is_global`: after `::`.
+    /// What `name`, the first word of a path in `user`, stands for, with this in front.
     ///
     /// As in rustc, the names of the module come first, also those of its glob imports, and then the packages. After `::` it is
     /// a package, in edition 2015 first a name of the root. What a glob import of another package brings is not known here, so it
     /// can be such a name. Not in `use` (`skip` is the import): rustc refuses a name there that a glob import and a package have
-    /// (E0659).
+    /// (E0659). After `$crate` it is the library of that name, and nothing that the place has: no `extern crate other as name;`.
     pub(super) fn first_word(
         &'a self,
         user: Place<'a>,
         name: &str,
-        is_global: bool,
+        front: Front,
         skip: Option<ImportNodeId>,
     ) -> Result<FirstWord<'a>, SynParserError> {
-        let place = match is_global {
-            true if !self.tree.paths_from_root() => None,
-            true => Some(self.at(self.tree.root())),
-            false => Some(user),
+        let place = match front {
+            Front::Nothing => Some(user),
+            Front::Colons if self.tree.paths_from_root() => Some(self.at(self.tree.root())),
+            Front::Colons => None,
+            Front::Crate => {
+                let root = self.library_root(name);
+                return Ok(root.map_or(FirstWord::Elsewhere, FirstWord::Crate));
+            }
         };
         let root = self.crate_root(name);
         if let Some(place) = place {
@@ -1434,10 +1443,8 @@ impl<'a> ModuleNames<'a> {
         let PrimaryNodeId::Import(id) = id else {
             return false;
         };
-        let root = self.import(id).and_then(|import| {
-            let mut names = import.source_path().iter();
-            names.find(|name| !name.is_empty())
-        });
+        let root = self.import(id);
+        let root = root.and_then(|import| Front::of(import.source_path()).1.first());
         root.is_some_and(|root| matches!(root.as_str(), "std" | "core" | "alloc"))
     }
 
@@ -1653,26 +1660,43 @@ impl<'a> ModuleNames<'a> {
             None => user,
         };
         let mut place = self.at(user.module).definition();
-        let mut names = path.iter().map(String::as_str).peekable();
-        if let Some(name) = path.iter().find(|name| !name.is_empty())
+        let (front, names) = Front::of(path);
+        let mut names = names.iter().map(String::as_str).peekable();
+        if let Some(name) = names.peek()
             && let Some(why) = self.package_perhaps_there(name)
-            && (path[0].is_empty() || place.named(name, user).next().is_none())
+            && match front {
+                Front::Nothing => place.named(name, user).next().is_none(),
+                Front::Colons => true,
+                Front::Crate => false,
+            }
         {
             return Ok(why.cause());
         }
-        if names.next_if(|name| name.is_empty()).is_some() {
-            // `::name` is another crate, except that in edition 2015 it may also be an item of this one.
-            place = self.at(self.tree.root());
-            if !self.tree.paths_from_root()
-                && let Some(name) = names.next()
-            {
-                match self.crate_root(name) {
-                    Some(root) => place = root,
-                    None => return Ok(Cause::OtherCrate(name.to_string())),
+        let mut relative = true;
+        match front {
+            Front::Nothing => {}
+            Front::Colons => {
+                // `::name` is another crate, except that in edition 2015 it may also be an item of this one.
+                place = self.at(self.tree.root());
+                if !self.tree.paths_from_root()
+                    && let Some(name) = names.next()
+                {
+                    match self.crate_root(name) {
+                        Some(root) => place = root,
+                        None => return Ok(Cause::OtherCrate(name.to_string())),
+                    }
+                }
+            }
+            Front::Crate => {
+                relative = false;
+                if let Some(name) = names.next() {
+                    match self.library_root(name) {
+                        Some(root) => place = root,
+                        None => return Ok(Cause::OtherCrate(name.to_string())),
+                    }
                 }
             }
         }
-        let mut relative = true;
         while let Some(keyword) = names.next_if(|name| matches!(*name, "crate" | "self" | "super"))
         {
             relative = false;
@@ -1815,11 +1839,13 @@ impl<'a> ModuleNames<'a> {
         if let Some(cause) = self.target_of(import.id).failed_imports.get(&import.id) {
             return (*cause).clone();
         }
-        let root = import.source_path().iter().find(|name| !name.is_empty());
-        match root {
-            Some(root) if import.is_extern_crate() || self.is_crate_name(root) => {
-                Cause::OtherCrate(root.clone())
-            }
+        let (front, names) = Front::of(import.source_path());
+        let is_package = |name: &String| match front {
+            Front::Nothing | Front::Colons => import.is_extern_crate() || self.is_crate_name(name),
+            Front::Crate => true,
+        };
+        match names.first() {
+            Some(root) if is_package(root) => Cause::OtherCrate(root.clone()),
             _ => Cause::ThroughImport(import.id),
         }
     }
@@ -2159,10 +2185,10 @@ impl<'a> Place<'a> {
         user: Place<'a>,
         open: &FxHashSet<ImportNodeId>,
     ) -> Result<Vec<Binding<'a>>, SynParserError> {
-        let mut seen = open.clone();
+        let mut ways = Ways::new(open.clone());
         let mut place = self;
         loop {
-            let found = place.lookup_once(name, namespace, &[user], &mut seen)?;
+            let found = place.lookup_once(name, namespace, &[user], &mut ways)?;
             if found.is_empty()
                 && let Some(key) = place.block
                 && self.names.can_be_made(key, name)
@@ -2176,19 +2202,18 @@ impl<'a> Place<'a> {
         }
     }
 
-    /// `users` are the module that names something and those whose glob imports lead here. `seen` has the
-    /// imports that do not count: glob imports can go in a circle.
+    /// `users` are the module that names something and those whose glob imports lead here: see [`ways`].
     fn lookup_once(
         self,
         name: &str,
         namespace: Namespace,
         users: &[Place<'a>],
-        seen: &mut FxHashSet<ImportNodeId>,
+        ways: &mut Ways<'a>,
     ) -> Result<Vec<Binding<'a>>, SynParserError> {
         let mut found: Vec<Binding<'a>> = Vec::new();
         let mut has_own = false;
         for id in self.named(name, users[0]) {
-            if matches!(id, PrimaryNodeId::Import(id) if seen.contains(&id)) {
+            if matches!(id, PrimaryNodeId::Import(id) if ways.open.contains(&id)) {
                 continue;
             }
             if let Some(binding) = self.names.binding(id, namespace, users[0], 0)? {
@@ -2214,16 +2239,16 @@ impl<'a> Place<'a> {
         }
         // An import by name, of which only the package that it leads to could say whether it has this kind of name
         let by_name = found.len();
-        let inner_users = [users, &[self]].concat();
+        let inner_users = through(users, self);
         let mut more = None;
         for glob in self.globs(users[0]) {
-            if !self.is_visible(glob.into(), users)? || !seen.insert(glob) {
+            if !self.is_visible(glob.into(), users)? || !ways.enter(glob, &inner_users) {
                 continue;
             }
             let why = self.names.undecided_glob(glob, users[0]);
             let through: Vec<_> = match (self.names.read_by(glob), why) {
                 (_, Some(why)) if !why.why.needs_name() => vec![Binding::if_there(why)],
-                (Some(place), _) => place.lookup_once(name, namespace, &inner_users, seen)?,
+                (Some(place), _) => place.lookup_once(name, namespace, &inner_users, ways)?,
                 (None, _) => {
                     let mut through = Vec::new();
                     for variant in self.names.variants_through(glob, name, namespace) {

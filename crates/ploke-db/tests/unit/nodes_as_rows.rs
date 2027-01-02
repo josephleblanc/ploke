@@ -956,6 +956,7 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             span: place,
             cfgs,
             cause,
+            perhaps_used: _, // the traits in scope are known by now, and who reads the row has the text
         } = item;
         let cause = match cause {
             UnreadCause::Syntax => "Syntax",

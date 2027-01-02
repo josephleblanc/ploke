@@ -1544,10 +1544,7 @@ impl Known {
     /// The traits that a glob import brings, and the paths of what can be more of them: `other::*` for any.
     pub(super) fn traits_by(&self, glob: &OutsideGlob) -> (Vec<TraitKey>, Vec<Vec<String>>) {
         let (traits, mut unread) = self.traits_in(&glob.path);
-        let is_type = |path: &[String]| {
-            let is_type = self.type_at(path).is_some() || self.trait_at(path).is_some();
-            (is_type || self.is_no_trait(path)).then_some(is_type)
-        };
+        let is_type = |path: &[String]| self.is_type(path);
         let mut found = Vec::new();
         for (name, key) in traits {
             match glob.hides(&name, is_type) {
@@ -1639,6 +1636,27 @@ impl Known {
                 }
                 _ => name == "MIN" || name == "MAX",
             }
+    }
+
+    /// Whether there is a type, trait or module at `path`, so that its name hides others among the types. `None` if nobody knows.
+    pub(super) fn is_type(&self, path: &[String]) -> Option<bool> {
+        if !self.has_names(path) {
+            // The table does not have all types.
+            let is_type = self.type_at(path).is_some() || self.trait_at(path).is_some();
+            return is_type.then_some(true);
+        }
+        let all = match self.there(path) {
+            tree::There::Items(all) => all,
+            tree::There::Nothing => return Some(false),
+            tree::There::Unknown => return None,
+        };
+        Some(all.iter().any(|item| match item {
+            NamedItem::Module(_) | NamedItem::Type(_) | NamedItem::Trait(_) => true,
+            NamedItem::Constructor(..)
+            | NamedItem::Function(_)
+            | NamedItem::Value(_)
+            | NamedItem::Macro => false,
+        }))
     }
 
     /// Whether `path`, at which there is no trait that ploke knows, names something else of `std`.
