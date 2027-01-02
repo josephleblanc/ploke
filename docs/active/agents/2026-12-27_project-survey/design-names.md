@@ -124,7 +124,6 @@ A small model of these modules was compiled: outside of `names`, a call of the s
 
 | # | Program | What ploke does | Step |
 |---|---|---|---|
-| P4 | `use crate::v::*; use crate::m::thing::{self}; thing()` in a function, `m` has a module and a fn `thing`; also `{self as other}`, and `use crate::m::thing::self;` | Takes the fn | L1 |
 | P5, P6 | `mod a { use crate::x::m; pub(crate) use crate::y::*; }`, elsewhere `use crate::a::*; use crate::c::*; m! {}`. Each `m!` makes a `fn go`, that of `c` opens the door. P6: `b::m! {}`, and `a` has a private import `b`, `mod b` or `struct b` | Takes that of `y` | L1 |
 | P7, P8 | A 2015 macro writes `::quiet::run()`, `::quiet::L::go()`, `use ::quiet::run;` or `use quiet::run;` into a function of a 2021 package with an own `mod quiet`; also `::$x::run()` with `quiet` from the caller. P8: it makes the whole `fn`, one of these `use` lines between items, or a type in a signature | Takes the package, or the nearest module | L2b |
 | P9 | A 2021 macro writes `::quiet::run()` into a 2015 package with an own `mod quiet`, or `use quiet::run;` into a module that has one | Takes the module of the root | L2b |
@@ -156,7 +155,7 @@ Each leaves ploke working and is one branch. Names after "gone" may not be in th
 - *Fails first:* P12, P13, P14. *Must not change:* several `pub use` lines of one name in `within` (each has its own namespace); `link_code`, which asks one path at a time; the tests `links_between_packages`, `types_between_packages` and `impls_between_packages` of `ploke-db`. New doubts are right only beside something unread: compare the causes in `outside_gap` and `body_outside` for our own workspace. How many there are was not counted. A door behind such a name is then "can't tell" and no longer found, as `Found` there is items or a gap; both are refused.
 
 **L1. Repair what stays anyway.** Six repairs, a commit each.
-- *`self`, P4:* `Import` in code says "only the type", as `ImportNode::is_self_import` does. `imports()` (`code/lower.rs`) sets it with and without braces and with `as`; `in_ribs` skips such an import for values and macros. *Macros, P5 and P6:* in `macro_in` and `module_in` (`expand/names.rs`) a name that the asker may not see stops the globs, and is "not yet" while files are being read. For `macro_in` only if it leads to a macro, for `module_in` only to a module or type. `Contents` has no types yet: it gets their names.
+- *Macros, P5 and P6:* in `macro_in` and `module_in` (`expand/names.rs`) a name that the asker may not see stops the globs, and is "not yet" while files are being read. For `macro_in` only if it leads to a macro, for `module_in` only to a module or type. `Contents` has no types yet: it gets their names.
 - *Must not change:* an `impl` without a trait in a method (`Shape` is then not in scope); `mod a { use crate::x::m; pub(crate) use crate::y::*; }` with a *function* `x::m`, where `m!` of `y` comes through; private functions and constructors behind a glob in a block, which hide nothing further out.
 
 **L2a. `$crate`.** Before L2b, which would break what is right today. *Rule:* `$crate::run` is `run` in the root of the package that has the macro. No module, glob or `extern crate a as x` of the place where it stands is asked.

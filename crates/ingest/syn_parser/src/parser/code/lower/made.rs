@@ -152,6 +152,8 @@ pub(in crate::parser) struct BlockImport {
     pub(in crate::parser) path: Vec<String>,
     /// `None` for `*`.
     pub(in crate::parser) name: Option<String>,
+    /// `a::{self}`: see `Brings::OnlyType`.
+    pub(in crate::parser) is_only_type: bool,
 }
 
 /// A macro call that is not expanded yet.
@@ -236,6 +238,11 @@ pub(super) fn in_graph(item: &syn::Item) -> Option<(bool, bool)> {
 
 fn imports_of(tree: &syn::UseTree, path: &mut Vec<String>, found: &mut Vec<BlockImport>) {
     let known = path.len();
+    let is_only_type = match tree {
+        syn::UseTree::Name(own) => own.ident == "self",
+        syn::UseTree::Rename(own) => own.ident == "self",
+        syn::UseTree::Path(_) | syn::UseTree::Group(_) | syn::UseTree::Glob(_) => false,
+    };
     let name = match tree {
         syn::UseTree::Path(own) => {
             path.push(own.ident.to_string());
@@ -267,6 +274,7 @@ fn imports_of(tree: &syn::UseTree, path: &mut Vec<String>, found: &mut Vec<Block
     found.push(BlockImport {
         path: path_of_import,
         name,
+        is_only_type,
     });
 }
 
@@ -327,6 +335,7 @@ impl<'a> Lowering<'a> {
                         false => imports.push(BlockImport {
                             path: vec![EXTERN_CRATE.to_string(), own.ident.to_string()],
                             name: Some(name.to_string()),
+                            is_only_type: false,
                         }),
                     }
                 }

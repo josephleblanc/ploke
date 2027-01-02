@@ -310,7 +310,7 @@ fn name_others(graph: &mut CodeGraph) {
         }
         for import in &block.imports {
             match import.brings {
-                Brings::Name(name) => {
+                Brings::Name(name) | Brings::OnlyType(name) => {
                     let is_same = |one: &&&ImportNode| one.visible_name == code.text(name);
                     if written.iter().find(is_same).is_none() {
                         names.push(name);
@@ -952,7 +952,8 @@ impl<'a> Body<'a> {
                 return Err(NotExpanded::Unsure.into());
             }
             let named = |import: &BlockImport| match &import.name {
-                Some(name) => plain(name) == first,
+                // `a::{self}` brings no macro.
+                Some(name) => plain(name) == first && !(import.is_only_type && path.len() == 1),
                 None => false,
             };
             let is_glob = |import: &BlockImport| import.name.is_none();

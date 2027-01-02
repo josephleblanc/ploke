@@ -255,20 +255,27 @@ fn an_item_with_a_node_is_only_named() {
 #[test]
 fn a_block_has_its_items_and_imports() {
     let tree = tree_of(
-        "fn go() { mod own { use a::{self, b as c, d::*, e as _}; fn f(&self, g: u8) -> u8 { 1 } struct H(u8);
+        "fn go() { mod own { use a::{self, self as g, b as c, d::*, e as _}; fn f(&self, g: u8) -> u8 { 1 } struct H(u8);
          impl I for H { const J: u8 = 1; } mod k {} extern { fn l(); } m! { fn n() {} } } }",
     );
     let block = block_of_module(&tree);
     let imports = block.imports.iter().map(|import| {
         let path: Vec<_> = import.path.iter().map(|name| tree.text(*name)).collect();
         let brings = match import.brings {
-            Brings::Name(name) => tree.text(name),
-            Brings::Nameless => "_",
-            Brings::All => "*",
+            Brings::Name(name) => tree.text(name).to_string(),
+            Brings::OnlyType(name) => format!("only type {}", tree.text(name)),
+            Brings::Nameless => "_".to_string(),
+            Brings::All => "*".to_string(),
         };
         format!("{} {brings}", path.join("::"))
     });
-    let wanted = ["a a", "a::b c", "a::d *", "a::e _"];
+    let wanted = [
+        "a only type a",
+        "a only type g",
+        "a::b c",
+        "a::d *",
+        "a::e _",
+    ];
     assert_eq!(imports.collect::<Vec<_>>(), wanted);
     let items = block.items.iter().map(|item| {
         let kind = match &item.kind {

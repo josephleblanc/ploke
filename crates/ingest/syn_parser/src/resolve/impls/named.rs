@@ -16,7 +16,7 @@ use crate::{
     parser::{
         ParsedCodeGraph,
         bodies::BodyOwnerId,
-        code::{Brings, Code, ItemKind, PathStart},
+        code::{Code, ItemKind, PathStart},
         graph::{CodeWords, GraphAccess},
         nodes::{AnyNodeId, AsAnyNodeId, GraphNode},
         relations::SyntacticRelation,
@@ -145,7 +145,7 @@ fn words_of(code: &Code) -> Vec<String> {
         crates.extend(externs);
         for import in &block.imports {
             used.extend(import.path.first().map(|word| code.text(*word)));
-            if let Brings::Name(name) = import.brings
+            if let Some(name) = import.brings.name()
                 && import.path[..] != [name]
             {
                 here.insert(code.text(name));

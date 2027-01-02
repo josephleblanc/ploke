@@ -9550,3 +9550,177 @@ version = "0.1.0"
 edition = "2021"
 --- quiet/src/lib.rs
 pub fn run() {}
+
+== p04_self_fn
+--- src/main.rs
+#![allow(warnings)]
+mod v { pub fn thing() { crate::door() } }
+mod m { pub mod thing {} pub fn thing() {} }
+fn start() { use crate::v::*; use crate::m::thing::{self}; thing() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p04_self_as_fn
+--- src/main.rs
+#![allow(warnings)]
+mod v { pub fn other() { crate::door() } }
+mod m { pub mod thing {} pub fn thing() {} }
+fn start() { use crate::v::*; use crate::m::thing::{self as other}; other() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p04_self_enum_block
+--- src/main.rs
+#![allow(warnings)]
+mod v { pub fn thing() { crate::door() } }
+mod m { pub enum thing { A } pub fn thing() {} }
+fn start() { use crate::v::*; use crate::m::thing::{self}; thing() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p04_self_no_braces_block
+--- src/main.rs
+#![allow(warnings)]
+mod v { pub fn thing() { crate::door() } }
+mod m { pub mod thing {} pub fn thing() {} }
+fn start() { use crate::v::*; use crate::m::thing::self; thing() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p04_self_outer_block
+--- src/main.rs
+#![allow(warnings)]
+mod m { pub mod thing {} pub fn thing() {} }
+fn thing() { door() }
+fn start() { use crate::m::thing::{self}; thing() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p04_self_as_macro
+--- src/main.rs
+#![allow(warnings)]
+mod v { macro_rules! mac { () => { crate::door() } } pub(crate) use mac as other; }
+mod m { pub mod mac {} mod q { macro_rules! mac { () => { () } } pub(crate) use mac; } pub(crate) use self::q::*; }
+fn start() { use crate::v::*; use crate::m::mac::{self as other}; other!() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p04_self_module_as
+--- src/main.rs
+#![allow(warnings)]
+mod v { pub fn me() { crate::door() } }
+fn start() { use crate::v::*; use self::{self as me}; me() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p04_self_module_braces_as
+--- src/main.rs
+#![allow(warnings)]
+mod v { pub fn me() { crate::door() } }
+fn start() { use crate::v::*; use {self as me}; me() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p04_self_macro_further_out
+--- src/main.rs
+#![allow(warnings)]
+mod m { pub mod mac {} mod q { macro_rules! mac { () => { () } } pub(crate) use mac; } pub(crate) use self::q::*; }
+use m::mac;
+mod v { macro_rules! mac { () => { crate::door() } } pub(crate) use mac; }
+fn start() { use crate::v::mac; { use crate::m::mac::{self}; mac!() } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p04_trait_self
+--- src/main.rs
+#![allow(warnings)]
+mod m { pub trait Shape: Sized { fn b(self); } impl Shape for u8 { fn b(self) { crate::door() } } pub trait Soft { fn b(&self) {} } impl Soft for u8 {} }
+use m::Soft;
+fn start() { use crate::m::Shape::{self}; 1u8.b() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p04_self_macro
+--- src/main.rs
+#![allow(warnings)]
+mod v { macro_rules! mac { () => { crate::door() } } pub(crate) use mac; }
+mod m { pub mod mac {} mod q { macro_rules! mac { () => { () } } pub(crate) use mac; } pub(crate) use self::q::*; }
+fn start() { use crate::v::*; use crate::m::mac::{self}; mac!() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p04_self_in_mod_in_fn
+--- src/main.rs
+#![allow(warnings)]
+mod v { pub fn thing() { crate::door() } }
+mod m { pub mod thing {} pub fn thing() {} }
+fn start() { mod i { use crate::v::*; use crate::m::thing::{self}; pub fn go() { thing() } } i::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p04_self_type_path
+--- src/main.rs
+#![allow(warnings)]
+mod m { pub mod thing { pub fn run() { crate::door() } } pub fn thing() {} }
+mod v { pub mod thing { pub fn run() {} } }
+fn start() { use crate::v::*; use crate::m::thing::{self}; thing::run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p04_self_nested
+--- src/main.rs
+#![allow(warnings)]
+mod v { pub fn thing() { crate::door() } }
+mod m { pub mod thing { pub fn k() {} } pub fn thing() {} }
+fn start() { use crate::v::*; use crate::m::{thing::{self, k}}; k(); thing() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== p04_use_fn_without_self
+--- src/main.rs
+#![allow(warnings)]
+mod v { pub fn thing() {} }
+mod m { pub mod thing {} pub fn thing() { crate::door() } }
+fn start() { use crate::v::*; use crate::m::thing; thing() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== l1_self_module
+--- src/main.rs
+#![allow(warnings)]
+mod v { pub fn thing() { crate::door() } }
+mod m { pub mod thing {} pub fn thing() {} }
+use crate::v::*; use crate::m::thing::{self};
+fn start() { thing() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== l1_self_no_braces_module
+--- src/main.rs
+#![allow(warnings)]
+mod v { pub fn thing() { crate::door() } }
+mod m { pub mod thing {} pub fn thing() {} }
+use crate::v::*; use crate::m::thing::self;
+fn start() { thing() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== l1_item_private_import
+--- src/main.rs
+#![allow(warnings)]
+mod x { pub fn run() {} }
+mod y { pub fn run() {} }
+mod c { pub fn run() { crate::door() } }
+mod a { use crate::x::run; pub use crate::y::*; }
+use a::*; use c::*;
+fn start() { run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== l1_use_in_block_glob_enum
+--- src/main.rs
+#![allow(warnings)]
+enum E { Run } mod m { #[allow(non_snake_case)] pub fn Run() { crate::door() } }
+fn start() { use crate::m::*; { enum E { Run } } Run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }

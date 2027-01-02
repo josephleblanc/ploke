@@ -743,10 +743,23 @@ pub struct Import {
 pub enum Brings {
     /// The last name of the path, or the one after `as`.
     Name(Name),
+    /// The same for `a::{self}`, `a::self` and `a::{self as b}`, which bring the module or type `a` and no function or macro of
+    /// that name. The path ends with `a`.
+    OnlyType(Name),
     /// `as _`
     Nameless,
     /// `*`
     All,
+}
+
+impl Brings {
+    /// The one name that it brings, in any namespace.
+    pub fn name(self) -> Option<Name> {
+        match self {
+            Self::Name(name) | Self::OnlyType(name) => Some(name),
+            Self::Nameless | Self::All => None,
+        }
+    }
 }
 
 /// An item in the code. But for [`ItemKind::InGraph`] there is no node for it, and its code counts for the owner.

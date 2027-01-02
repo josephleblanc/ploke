@@ -490,7 +490,7 @@ impl Walk<'_, '_> {
         for (at, import) in imports.iter().enumerate() {
             match import.brings {
                 Brings::All => self.add(SiteKind::GlobImport(id, at), self.code.place_of(id)),
-                Brings::Name(_) | Brings::Nameless => {}
+                Brings::Name(_) | Brings::OnlyType(_) | Brings::Nameless => {}
             }
         }
         items.iter().for_each(|item| self.item(item));

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use ploke_core::Answer;
 use syn_parser::parser::bodies::BodyPlace;
 use syn_parser::parser::code::{
-    Brings, Code, Expanded, Expr, ExprId, MathOp, NotExpanded, OperatorKind, PathId, PathStart,
+    Code, Expanded, Expr, ExprId, MathOp, NotExpanded, OperatorKind, PathId, PathStart,
 };
 use syn_parser::parser::nodes::AnyNodeId;
 use syn_parser::resolve::impls::{CodeOf, Declared, Doubt, Method, Runs, Ty};
@@ -133,10 +133,8 @@ impl Tree {
             .blocks
             .iter()
             .flat_map(|(_, block)| block.imports.iter())
-            .filter_map(|import| match import.brings {
-                Brings::Name(name) => Some(code.text(name).to_string()),
-                Brings::Nameless | Brings::All => None,
-            })
+            .filter_map(|import| import.brings.name())
+            .map(|name| code.text(name).to_string())
             .collect();
         Ok(Self {
             handed,

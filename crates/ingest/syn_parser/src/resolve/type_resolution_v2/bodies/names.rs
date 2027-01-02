@@ -569,9 +569,12 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 end.map(|end| Some(end).filter(|end| !end.is_nothing()))
             };
             for (number, import) in own.imports.iter().enumerate() {
-                if let Brings::Name(name) = &import.brings
-                    && is_first(name)
-                {
+                let name = match import.brings {
+                    // As a function or macro it means what is further out.
+                    Brings::OnlyType(_) if namespace_here != Namespace::Type => None,
+                    brings => brings.name(),
+                };
+                if name.as_ref().is_some_and(is_first) {
                     let path = [&self.path_of(import)[..], rest].concat();
                     named.extend(follow(number, open, (&path, namespace))?);
                 }
@@ -1084,7 +1087,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             found.names.push((name, hidden));
         }
         for (number, import) in own.imports.iter().enumerate() {
-            let Brings::Name(name) = import.brings else {
+            let Some(name) = import.brings.name() else {
                 continue;
             };
             let end = self.end_of_import(ribs, (block, number), &self.path_of(import))?;

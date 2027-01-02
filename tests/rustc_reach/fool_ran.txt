@@ -527,3 +527,22 @@ p16_outside_glob_one_way	door	main; start; z::user::go
 l1_glob_twice_hidden_once	door	door; main; start; z::Box::new
 l1_glob_twice_visible_first_pkg	door	door; main; p::user::run; p::z::quiet::run; start
 l1_glob_once_visible_pkg	door	door; main; p::user::run; p::z::quiet::run; start
+p04_self_fn	door	door; main; start; v::thing
+p04_self_as_fn	door	door; main; start; v::other
+p04_self_enum_block	door	door; main; start; v::thing
+p04_self_no_braces_block	door	door; main; start; v::thing
+p04_self_outer_block	door	door; main; start; thing
+p04_self_as_macro	door	door; main; start
+p04_self_module_as	door	door; main; start; v::me
+p04_self_module_braces_as	door	door; main; start; v::me
+p04_self_macro_further_out	door	door; main; start
+p04_trait_self	door	<u8 as m::Shape>::b; door; main; start
+p04_self_macro	door	door; main; start
+p04_self_in_mod_in_fn	door	door; main; start; start::i::go; v::thing
+p04_self_type_path	door	door; m::thing::run; main; start
+p04_self_nested	door	door; m::thing::k; main; start; v::thing
+p04_use_fn_without_self	door	door; m::thing; main; start
+l1_self_module	door	door; main; start; v::thing
+l1_self_no_braces_module	door	door; main; start; v::thing
+l1_item_private_import	door	c::run; door; main; start
+l1_use_in_block_glob_enum	door	door; m::Run; main; start

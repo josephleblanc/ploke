@@ -1535,7 +1535,7 @@ impl<'a> Lowering<'a> {
                 return;
             }
             syn::UseTree::Name(own) => match path.last() {
-                Some(last) if own.ident == "self" => Brings::Name(*last),
+                Some(last) if own.ident == "self" => Brings::OnlyType(*last),
                 _ => {
                     let name = self.name(&own.ident);
                     path.push(name);
@@ -1548,6 +1548,7 @@ impl<'a> Lowering<'a> {
                 }
                 match own.rename == "_" {
                     true => Brings::Nameless,
+                    false if own.ident == "self" => Brings::OnlyType(self.name(&own.rename)),
                     false => Brings::Name(self.name(&own.rename)),
                 }
             }
