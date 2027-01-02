@@ -234,14 +234,6 @@ pub(super) fn in_graph(item: &syn::Item) -> Option<(bool, bool)> {
     })
 }
 
-/// Whether an item can change what a macro name means.
-pub(super) fn changes_names(item: &syn::Item) -> bool {
-    matches!(
-        item,
-        syn::Item::Macro(_) | syn::Item::Use(_) | syn::Item::Mod(_) | syn::Item::ExternCrate(_)
-    )
-}
-
 fn imports_of(tree: &syn::UseTree, path: &mut Vec<String>, found: &mut Vec<BlockImport>) {
     let known = path.len();
     let name = match tree {

@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use ploke_core::Answer;
-use syn_parser::parser::nodes::{AnyNodeId, CallGap, CallOutcome, DerivedBy, GraphNode};
+use syn_parser::parser::nodes::{AnyNodeId, CallGap, CallOutcome, CallPlace, DerivedBy, GraphNode};
 use syn_parser::resolve::type_resolution_v2::bodies::{LeadTo, resolve_types_and_bodies};
 use syn_parser::{GraphAccess, ParserOutput, try_run_phases_and_merge};
 use tempfile::TempDir;
@@ -64,6 +64,22 @@ pub fn spanned(item: TokenStream) -> TokenStream {
     respan(beside(item.clone()), last(item).expect("a word"))
 }
 
+/// It calls macros of another package, in the block that it makes, as the derives of serde do.
+#[proc_macro_derive(Calling)]
+pub fn calling(item: TokenStream) -> TokenStream {
+    format!(
+        "const _: () = {{
+            extern crate tools as _tools;
+            _tools::nothing!();
+            early!();
+            use _tools::cloned as early;
+            _tools::defines!();
+            impl crate::Name for {} {{ fn name(&self) -> String {{ _tools::run!(crate::helper(2)); Made(1).clone(); String::new() }} }}
+        }};",
+        name(&item)
+    ).parse().unwrap()
+}
+
 /// It makes a macro, which others below could call.
 #[proc_macro_derive(Rules)]
 pub fn rules(_: TokenStream) -> TokenStream {
@@ -85,8 +101,15 @@ pub fn same(_: TokenStream, item: TokenStream) -> TokenStream {
 }
 "##;
 
+const TOOLS: &str = r##"
+#[macro_export] macro_rules! nothing { () => {}; }
+#[macro_export] macro_rules! cloned { () => { #[derive(Clone)] struct Made(u8); $crate::cloned!(1); }; (1) => { impl Made { const ONE: u8 = 1; } }; }
+#[macro_export] macro_rules! defines { () => { macro_rules! inner { () => {} } }; }
+#[macro_export] macro_rules! run { ($what:expr) => { $what; crate::other() }; }
+"##;
+
 const USER: &str = r##"
-use echo::{Beside, Named, Rules, Spanned, same};
+use echo::{Beside, Calling, Named, Rules, Spanned, same};
 
 pub trait Name { fn name(&self) -> String; }
 pub fn helper(_: u8) {}
@@ -124,6 +147,9 @@ pub enum Ways<'a, #[cfg(any())] Gone, #[cfg(all())] T: 'a, const N: usize = 1> {
 #[derive(Clone, Copy)]
 pub(crate) union Both where u8: Copy { #[cfg(any())] no: u8, r#type: u8, b: <u8 as std::ops::Add<u8>>::Output }
 
+#[derive(Calling)]
+pub struct Caller;
+
 pub fn body() {
     #[derive(Named)] struct Local;
 }
@@ -160,7 +186,7 @@ impl Workspace {
         };
         made.write(
             "Cargo.toml",
-            "[workspace]\nmembers = [\"echo\", \"user\"]\nresolver = \"2\"\n",
+            "[workspace]\nmembers = [\"echo\", \"tools\", \"user\"]\nresolver = \"2\"\n",
         );
         made.write(
             "rust-toolchain.toml",
@@ -171,8 +197,10 @@ impl Workspace {
             &package("echo", "[lib]\nproc-macro = true\n"),
         );
         made.write("echo/src/lib.rs", MACROS);
+        made.write("tools/Cargo.toml", &package("tools", ""));
+        made.write("tools/src/lib.rs", TOOLS);
         // Cargo leaves the program out when it builds the tests.
-        let needs = "[dependencies]\necho = { path = \"../echo\" }\n\
+        let needs = "[dependencies]\necho = { path = \"../echo\" }\ntools = { path = \"../tools\" }\n\
             [[bin]]\nname = \"alone\"\ntest = false\n";
         let alone = "trait Name { fn name(&self) -> String; }\nfn other() {}\nfn main() {}\n\
             #[derive(echo::Beside)] struct Alone;\n";
@@ -225,7 +253,7 @@ fn derives(output: &ParserOutput) -> BTreeMap<String, String> {
         let Some(on) = call.place.derives_on() else {
             continue;
         };
-        if !["Named", "Beside", "Spanned", "Rules", "Counted"].contains(&name.as_str()) {
+        if !["Named", "Beside", "Spanned", "Calling", "Rules", "Counted"].contains(&name.as_str()) {
             continue;
         }
         let mut types = graph.defined_types().iter();
@@ -276,6 +304,7 @@ fn assert_derives(workspace: &Workspace, expected: &[(&str, &str)]) {
         ("Short", "runs other"),
         ("Long", "runs other"),
         ("Both", "runs other"),
+        ("Caller", "runs other, helper"),
         // The macro gets another item in the tests.
         ("Split", "no record"),
         // It gets what `#[same]` made, and nobody has read that.
@@ -301,8 +330,53 @@ fn assert_derives(workspace: &Workspace, expected: &[(&str, &str)]) {
 #[track_caller]
 fn assert_no_record(workspace: &Workspace) {
     let found = derives(&workspace.read());
-    assert_eq!(found.len(), 13);
+    assert_eq!(found.len(), 14);
     assert!(found.values().all(|it| it == "no record"), "{found:?}");
+}
+
+/// The calls in the place of an item are expanded too, and what they make is read. Only a macro comes too late.
+#[test]
+fn a_call_in_what_a_derive_made_is_expanded() {
+    let workspace = Workspace::new();
+    workspace.record();
+    let output = workspace.read();
+    let graph = output.merged_graph.as_ref().expect("a graph");
+    let calls = graph.macro_calls().iter();
+    let calls = calls.filter(|call| matches!(call.place, CallPlace::Items(_)));
+    let calls: BTreeMap<_, _> = calls
+        .filter(|call| !["make", "span"].contains(&call.path[0].as_str()))
+        .map(|call| {
+            let outcome = match &call.outcome {
+                CallOutcome::Gap(why) => why.to_string(),
+                outcome => outcome.kind_str().to_string(),
+            };
+            (call.path.join("::"), outcome)
+        })
+        .collect();
+    let late = "what the macro makes is not a list of items: it makes the macro `inner`, which is known too late";
+    let expected = [
+        ("$crate::cloned", "Expanded"),
+        ("_tools::defines", late),
+        ("_tools::nothing", "Expanded"),
+        ("early", "Expanded"),
+    ];
+    let expected = expected.map(|(path, outcome)| (path.to_string(), outcome.to_string()));
+    assert_eq!(calls, BTreeMap::from(expected));
+    // The item, its derive and the impl that the inner call made
+    let mut types = graph.defined_types().iter();
+    let made = types.find(|node| node.name() == "Made");
+    let made = made.expect("the item").any_id();
+    let mut derives = graph.macro_calls().iter().filter(|call| {
+        let on = call.place.derives_on();
+        on.is_some_and(|on| AnyNodeId::from(on) == made)
+    });
+    let clone = derives.next().expect("its derive");
+    assert_eq!(
+        (&clone.outcome, derives.count()),
+        (&CallOutcome::Expanded, 0)
+    );
+    let mut consts = graph.impls().iter().flat_map(|node| &node.assoc_consts);
+    assert!(consts.any(|node| node.name == "ONE"));
 }
 
 #[test]

@@ -253,13 +253,17 @@ impl<'a> Lowering<'a> {
         lowering.attributes(attributes);
         let root = match value {
             syn::Expr::Block(value) if is_visited => {
-                // The macros and imports among the items are not in the tree
-                let changes_names = |one: &syn::Stmt| match one {
-                    syn::Stmt::Item(item) => made::changes_names(item),
-                    _ => false,
+                // The items are not in the tree. An import holds in all of the block. A macro holds below its text, and a module
+                // can have one with `#[macro_use]`.
+                let has_macros = |one: &syn::Stmt| {
+                    matches!(
+                        one,
+                        syn::Stmt::Item(syn::Item::Macro(_) | syn::Item::Mod(_))
+                    )
                 };
-                if value.block.stmts.iter().any(changes_names) {
-                    lowering.link(LinkKind::Unknown);
+                match value.block.stmts.iter().any(has_macros) {
+                    true => lowering.link(LinkKind::Unknown),
+                    false => lowering.link_block(&value.block.stmts.iter().collect::<Vec<_>>()),
                 }
                 let statements = value.block.stmts.iter();
                 let code = statements.filter(|one| !matches!(one, syn::Stmt::Item(_)));

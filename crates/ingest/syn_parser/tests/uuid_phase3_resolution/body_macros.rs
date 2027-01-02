@@ -744,3 +744,29 @@ fn a_package_that_a_block_may_not_have_is_no_answer() {
         assert_eq!(gaps(&parse(text)), [why], "{text}");
     }
 }
+
+/// The items in the value of a const are in the graph, and the code has only the rest. The names that they bring hold for the
+/// calls in it too.
+#[test]
+fn a_call_in_the_block_of_a_const_has_the_names_of_the_block() {
+    let text = "\
+pub const fn one() {}
+#[macro_export] macro_rules! first { () => { let _ = $crate::one(); }; }
+#[macro_export] macro_rules! nothing { () => {}; }
+const _: () = { extern crate self as me; me::first!(); me::nothing!(); };
+const _: () = { use crate::first as other; other!(); };
+const _: () = { use crate::*; first!(); };
+static LAMP: () = { first!(); };";
+    let output = parse(text);
+    assert_eq!(gaps(&output), []);
+    let made = uses(text);
+    let made = made.iter().filter(|line| line.contains("Call Function@1"));
+    assert_eq!(made.count(), 4, "{:?}", uses(text));
+
+    let text = "\
+macro_rules! first { () => {}; }
+const _: () = { macro_rules! first { () => { 1 }; } first!(); };
+const _: () = { #[macro_use] mod inner { macro_rules! first { () => { 1 }; } } first!(); };
+const _: () = { #[cfg(unix)] extern crate std as me; me::println!(); };";
+    assert_eq!(gaps(&parse(text)), [NotExpanded::Unsure; 3]);
+}

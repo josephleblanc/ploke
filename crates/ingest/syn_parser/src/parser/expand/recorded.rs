@@ -303,6 +303,36 @@ fn has_word(tokens: &Tokens, word: &str) -> bool {
 /// A macro or a module in a block is refused too: the walk through what a derive made, [`Expansion::walk_recorded`], has no files
 /// and no macros of the text.
 fn comes_late(file: &syn::File) -> Option<String> {
+    let late = file.items.iter().find_map(|item| match item {
+        syn::Item::Const(_)
+        | syn::Item::Enum(_)
+        | syn::Item::Fn(_)
+        | syn::Item::Impl(_)
+        | syn::Item::Static(_)
+        | syn::Item::Struct(_)
+        | syn::Item::Trait(_)
+        | syn::Item::Type(_)
+        | syn::Item::Union(_) => None,
+        syn::Item::ExternCrate(_) => Some("an `extern crate`"),
+        syn::Item::Macro(_) => Some("a macro or a call of one"),
+        syn::Item::Mod(_) => Some("a module"),
+        syn::Item::Use(_) => Some("a `use`"),
+        // `syn` can get new kinds.
+        _ => Some("an item that is not known"),
+    });
+    let late = late.map(str::to_string);
+    late.or_else(|| comes_late_below(file))
+}
+
+/// The same for what a call in a block made: its names stay in the block.
+pub(super) fn comes_late_in_block(made: &Tokens) -> Option<String> {
+    match syn::parse_file(&format!("const _: () = {{ {} }};", made.text())) {
+        Ok(file) => comes_late_below(&file),
+        Err(_) => Some("something that is no code of a block".to_string()),
+    }
+}
+
+fn comes_late_below(file: &syn::File) -> Option<String> {
     /// A macro in the place of an item of an impl or the like, and what is refused in a block.
     #[derive(Default)]
     struct Calls(Option<String>);
@@ -352,26 +382,6 @@ fn comes_late(file: &syn::File) -> Option<String> {
         }
     }
 
-    let late = file.items.iter().find_map(|item| match item {
-        syn::Item::Const(_)
-        | syn::Item::Enum(_)
-        | syn::Item::Fn(_)
-        | syn::Item::Impl(_)
-        | syn::Item::Static(_)
-        | syn::Item::Struct(_)
-        | syn::Item::Trait(_)
-        | syn::Item::Type(_)
-        | syn::Item::Union(_) => None,
-        syn::Item::ExternCrate(_) => Some("an `extern crate`"),
-        syn::Item::Macro(_) => Some("a macro or a call of one"),
-        syn::Item::Mod(_) => Some("a module"),
-        syn::Item::Use(_) => Some("a `use`"),
-        // `syn` can get new kinds.
-        _ => Some("an item that is not known"),
-    });
-    if let Some(late) = late {
-        return Some(late.to_string());
-    }
     let mut calls = Calls::default();
     calls.visit_file(file);
     calls.0

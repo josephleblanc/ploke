@@ -1298,50 +1298,113 @@ impl<'a> Expansion<'a> {
         all
     }
 
-    /// Goes through what derives of a file made, from a record: keeps the code with calls for [`Self::expand_bodies`], and gives
-    /// the derives.
+    /// Goes through what derives of a file made, from a record: expands the calls in the place of an item, keeps the code with
+    /// calls for [`Self::expand_bodies`], and gives the derives.
     fn walk_recorded(
         &mut self,
         number: usize,
         recorded: Vec<(Here, Vec<Entry>)>,
         file: &mut OpenFile,
     ) -> Vec<(Here, Derives)> {
-        let mut walks = self.walks.iter_mut().filter(|walk| walk.file == number);
-        let (Some(walk), None) = (walks.next(), walks.next()) else {
+        let mut walks = self.walks.iter().enumerate();
+        let mut walks = walks.by_ref().filter(|(_, walk)| walk.file == number);
+        let (Some((walk, _)), None) = (walks.next(), walks.next()) else {
             // A call in it can mean something else in each target. It stays as it is.
             let left = recorded.into_iter().flat_map(|(_, left)| left);
             file.state.entries.extend(left);
             return Vec::new();
         };
         let mut derives = Vec::new();
-        for (mut here, entries) in recorded {
-            for entry in entries {
-                let step = match entry {
-                    Entry::Step(step) => step,
-                    Entry::Derives(mut inner) => {
-                        inner.builds = here.builds.and(inner.builds);
-                        derives.push((here.clone(), inner));
-                        continue;
+        for (here, entries) in recorded {
+            self.walks[walk].made = 0;
+            let mut is_sure = !self.walks[walk].is_open;
+            let mut made = vec![(here, entries)];
+            while let Some((mut here, entries)) = made.pop() {
+                // A name holds in all of its block, also above it. So the calls come after all names.
+                let mut calls = Vec::new();
+                for entry in entries {
+                    let step = match entry {
+                        Entry::Step(step) => step,
+                        Entry::Derives(mut inner) => {
+                            inner.builds = here.builds.and(inner.builds);
+                            derives.push((here.clone(), inner));
+                            continue;
+                        }
+                        Entry::Call(call) if !call.is_type => {
+                            calls.push((here.clone(), call));
+                            continue;
+                        }
+                        left @ (Entry::Call(_) | Entry::Visit(_) | Entry::Attribute(_)) => {
+                            file.state.entries.push(left);
+                            continue;
+                        }
+                    };
+                    let names = names_of(&step, file, &here.module, here.builds, is_sure);
+                    for (name, _) in names {
+                        self.names.add(name);
                     }
-                    left @ (Entry::Call(_) | Entry::Visit(_) | Entry::Attribute(_)) => {
-                        file.state.entries.push(left);
-                        continue;
+                    enter(&mut here.module, &step, file);
+                    if let Step::Enter(_) = step {
+                        self.names.add(Named::root(here.module.clone()));
                     }
-                };
-                let names = names_of(&step, file, &here.module, here.builds, !walk.is_open);
-                for (name, _) in names {
-                    self.names.add(name);
+                    if let Step::Body(body) = step {
+                        self.walks[walk].bodies.push((body, here.clone()));
+                    }
                 }
-                enter(&mut here.module, &step, file);
-                if let Step::Enter(_) = step {
-                    self.names.add(Named::root(here.module.clone()));
-                }
-                if let Step::Body(body) = step {
-                    walk.bodies.push((body, here.clone()));
+                for (here, call) in calls {
+                    let first = file.state.entries.len();
+                    is_sure &= self.call_recorded(walk, &here, call, file);
+                    made.push((here, file.state.entries.split_off(first)));
                 }
             }
         }
         derives
+    }
+
+    /// Expands a call in what a recorded derive made. Whether the macro is sure to be the one that is called. One that is not known
+    /// is left with the other entries of the file.
+    fn call_recorded(&mut self, walk: usize, here: &Here, call: Call, file: &mut OpenFile) -> bool {
+        let found = loop {
+            let walk = &mut self.walks[walk];
+            let found = walk.stand_in(here, |walk| {
+                walk.meaning_of(&call, file, &self.names, &self.rules)
+            });
+            match (found, walk.wait.take()) {
+                (None, Some(Wait::Packages(needed))) if self.read(needed.clone()) => {}
+                (found, _) => break found,
+            }
+        };
+        let Some((_, meant)) = found else {
+            file.state.entries.push(Entry::Call(call));
+            return true;
+        };
+        let index = call.index;
+        let (names, rules) = (&self.names, &self.rules);
+        let made = self.walks[walk].stand_in(here, |walk| {
+            with_texts(|| match meant? {
+                Meant::Macro {
+                    definition,
+                    is_sure,
+                    home,
+                } => {
+                    let made = walk.expand(&call, &definition, home, file, rules, names)?;
+                    if let Some(what) = recorded::comes_late_in_block(&made.tokens) {
+                        let why = format!("it makes {what}, which is known too late");
+                        return Err(CallGap::Items(why));
+                    }
+                    walk.visit(call, made, file, rules)?;
+                    Ok(outcome_of(is_sure, rules.is_guess(home)))
+                }
+                Meant::BuiltIn(_) | Meant::Elsewhere(_) => Err(CallGap::Late),
+            })
+        });
+        let outcome = made.unwrap_or_else(CallOutcome::Gap);
+        let is_sure = !matches!(
+            outcome,
+            CallOutcome::ExpandedUnsure | CallOutcome::ExpandedVersionGuess
+        );
+        file.set_outcome(index, outcome);
+        is_sure
     }
 
     /// Expands these derives. What each name means is looked up once all names are known. Gives for each file the attributes that
@@ -1521,7 +1584,31 @@ fn is_for_all(outcome: &CallOutcome) -> bool {
     )
 }
 
+/// Of a call whose macro is known, with or without doubt.
+fn outcome_of(is_sure: bool, is_guess: bool) -> CallOutcome {
+    match (is_sure, is_guess) {
+        (false, _) => CallOutcome::ExpandedUnsure,
+        (true, true) => CallOutcome::ExpandedVersionGuess,
+        (true, false) => CallOutcome::Expanded,
+    }
+}
+
 impl Walk {
+    /// Does something as if this walk were at that place.
+    fn stand_in<T>(&mut self, here: &Here, act: impl FnOnce(&mut Self) -> T) -> T {
+        let Here {
+            module,
+            scope,
+            builds,
+        } = here.clone();
+        let module = std::mem::replace(&mut self.module, module);
+        let scope = std::mem::replace(&mut self.scope, scope);
+        let builds = std::mem::replace(&mut self.builds, builds);
+        let done = act(self);
+        (self.module, self.scope, self.builds) = (module, scope, builds);
+        done
+    }
+
     /// A name alone means the macro of the text above it first.
     fn in_text(&self, question: &Question) -> Option<Found<'_>> {
         match &question.path[..] {
@@ -1923,11 +2010,7 @@ impl Walk {
             }) => {
                 let made = self.expand(&call, &definition, home, file, rules, names);
                 let is_guess = rules.is_guess(home);
-                let outcome = match (is_sure, is_guess) {
-                    (false, _) => CallOutcome::ExpandedUnsure,
-                    (true, true) => CallOutcome::ExpandedVersionGuess,
-                    (true, false) => CallOutcome::Expanded,
-                };
+                let outcome = outcome_of(is_sure, is_guess);
                 // A macro that it defines is another one in another version.
                 let is_sure = is_sure && !is_guess;
                 made.map(|made| (made, Expanded::Rules(definition), is_sure, outcome))
